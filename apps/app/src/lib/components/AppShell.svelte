@@ -40,7 +40,7 @@
     {
       target: owner ? "supplier" : "team",
       label: "Nastavení",
-      current: ["supplier", "bank", "team", "account"].includes(view),
+      current: ["supplier", "bank", "team", "account", "integrations"].includes(view),
     },
   ] satisfies { target: View; label: string; current: boolean }[]);
 

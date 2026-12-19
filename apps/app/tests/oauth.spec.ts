@@ -1,0 +1,296 @@
+import { customerRecord } from "@cinkbot/core/directory";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { expect, test } from "@playwright/test";
+
+const clientAddress = { "x-test-client": "127.0.0.5" };
+test.use({ extraHTTPHeaders: clientAddress });
+
+test("REST and MCP honor the profile, scope, audience and lifetime of each consent", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(60_000);
+  await using listener = createServer((_request, response) => response.end("OK"));
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const address = listener.address();
+  if (!address || typeof address === "string") throw new Error("Missing callback address");
+  const callback = "http://127.0.0.1:" + address.port + "/callback";
+  const scope = "directory:read directory:write offline_access";
+  const customers = baseURL + "/api/v1/customers";
+  const mcp = new URL("/mcp", baseURL);
+  const discovery = await page.request.get("/.well-known/oauth-authorization-server/api/auth");
+  expect(discovery.ok()).toBeTruthy();
+  expect((await discovery.json()).code_challenge_methods_supported).toContain("S256");
+  expect(
+    (await page.request.post("/api/auth/oauth2/consent", { data: { accept: true } })).status()
+  ).toBe(404);
+  expect((await page.request.post("/api/auth/organization/create", { data: {} })).status()).toBe(
+    404
+  );
+  expect(
+    (
+      await page.request.post("/api/auth/oauth2/register", {
+        data: { redirect_uris: ["https://example.test/"] },
+      })
+    ).status()
+  ).toBe(400);
+
+  const register = async (name: string) => {
+    const response = await fetch(baseURL + "/api/auth/oauth2/register", {
+      method: "POST",
+      headers: { ...clientAddress, "content-type": "application/json" },
+      body: JSON.stringify({
+        client_name: name,
+        application_type: "native",
+        redirect_uris: [callback],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+        scope,
+      }),
+    });
+    expect(response.status).toBeLessThan(300);
+    return (await response.json()).client_id as string;
+  };
+  const id = await register("Read only");
+  const writer = await register("Writer");
+
+  const email = randomUUID() + "@example.test";
+  const password = randomUUID();
+  await page.goto("/?register=1");
+  await page.getByLabel("Jméno a příjmení").fill("Test OAuth");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Heslo").fill(password);
+  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(page.getByLabel("Obec")).toBeVisible();
+  const business = new URL(page.url()).searchParams.get("business")!;
+  expect(business).toBeTruthy();
+  const settings = "/?business=" + business + "&view=integrations";
+  await page.goto("/?business=" + business + "&new=1");
+  await page.getByLabel("Jméno nebo název firmy").fill("Other profile");
+  await page.getByRole("button", { name: "Vytvořit profil" }).click();
+  await expect(page.getByLabel("Obec")).toBeVisible();
+  const other = new URL(page.url()).searchParams.get("business")!;
+  expect(other).not.toBe(business);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.context().clearCookies();
+
+  async function connect(client_id: string, resource: string, login = false) {
+    const code_verifier = randomBytes(32).toString("base64url");
+    const state = randomUUID();
+    const query = new URLSearchParams({
+      client_id,
+      resource,
+      scope,
+      state,
+      redirect_uri: callback,
+      response_type: "code",
+      code_challenge_method: "S256",
+      code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
+    });
+    await page.goto("/api/auth/oauth2/authorize?" + query);
+    if (login) {
+      await page.getByLabel("E-mail").fill(email, { timeout: 5000 });
+      await page.getByLabel("Heslo").fill(password);
+      await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
+    }
+    await expect(page.getByRole("heading", { name: /Připojit aplikaci/ })).toBeVisible();
+    if (login) {
+      const modified = new URL(page.url());
+      modified.searchParams.set("scope", "directory:write");
+      expect((await page.request.get(modified.href)).status()).toBe(400);
+    }
+    const permission = page.getByRole("switch", { name: /Přidávat/ });
+    await expect(permission).toBeVisible();
+    await expect(page.getByRole("switch", { name: /Číst klienty/ })).toHaveAccessibleDescription(
+      /kontaktní údaje a poznámky/
+    );
+    const selector = page.getByRole("combobox", { name: "Fakturační profil" });
+    await expect(selector).toHaveValue("");
+    await selector.selectOption(business);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      360
+    );
+    await expect(selector).toHaveValue(business);
+    await expect(permission).not.toBeChecked();
+    if (client_id === writer) await permission.click();
+    await page.getByRole("switch", { name: /Obnovovat přístup/ }).click();
+    await page.getByRole("button", { name: "Povolit přístup" }).click();
+    await page.waitForURL((url) => url.href.startsWith(callback + "?"), { timeout: 5000 });
+    const result = new URL(page.url()).searchParams;
+    expect(result.get("state")).toBe(state);
+    expect(result.has("code")).toBeTruthy();
+    // A cookie-bearing cross-origin form must still pass through SvelteKit's CSRF checks.
+    expect(
+      (
+        await page.request.post("/api/auth/oauth2/token", {
+          headers: { origin: "https://other.example.test", cookie: "example=1" },
+          form: { grant_type: "authorization_code" },
+        })
+      ).status()
+    ).toBe(403);
+    const exchange = await fetch(baseURL + "/api/auth/oauth2/token", {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id,
+        grant_type: "authorization_code",
+        code: result.get("code")!,
+        resource,
+        redirect_uri: callback,
+        code_verifier,
+      }),
+    });
+    expect(exchange.status).toBe(200);
+    const token = await exchange.json();
+    expect(token.scope).toBe(client_id === writer ? scope : "directory:read offline_access");
+    expect(Boolean(token.refresh_token)).toBe(true);
+    return token as { access_token: string; refresh_token: string };
+  }
+  const headers = (token: string) => ({ authorization: "Bearer " + token });
+  const get = (token: string) => fetch(customers, { headers: headers(token) });
+  const create = (token: string) =>
+    fetch(customers, {
+      method: "POST",
+      headers: { ...headers(token), "content-type": "application/json" },
+      body: JSON.stringify({ name: "Test REST" }),
+    });
+  const refresh = (refresh_token: string) =>
+    fetch(baseURL + "/api/auth/oauth2/token", {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: id,
+        grant_type: "refresh_token",
+        resource: baseURL + "/api/v1",
+        refresh_token,
+      }),
+    });
+  const first = await connect(id, baseURL + "/api/v1", true);
+  const renewed = await refresh(first.refresh_token);
+  expect(renewed.status).toBe(200);
+  const { access_token: apiToken, refresh_token: rotated } = await renewed.json();
+  expect((await get(apiToken)).status).toBe(200);
+  expect((await create(apiToken)).status).toBe(403);
+  const { access_token: apiWriter } = await connect(writer, baseURL + "/api/v1");
+  expect((await create(apiWriter)).status).toBe(201);
+
+  const { access_token: mcpToken } = await connect(id, mcp.href);
+  expect((await get(mcpToken)).status).toBe(401);
+  const list = (token: string) =>
+    fetch(mcp, {
+      method: "POST",
+      headers: {
+        ...headers(token),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 }),
+    });
+  expect((await list(apiToken)).status).toBe(401);
+  const client = new Client({ name: "test", version: "0.1.0" });
+  const authorized = new Client({ name: "writer", version: "0.1.0" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => mcpToken } }),
+      { timeout: 5000 }
+    );
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toContain("list_customers");
+    expect(tools.map((t) => t.name)).not.toContain("create_customer");
+    const read = (organizationId: string) =>
+      client.callTool({ name: "list_customers", arguments: { organizationId } });
+    expect((await read(business)).structuredContent).toMatchObject({
+      items: [{ name: "Test REST" }],
+    });
+    expect((await read(other)).isError).toBeTruthy();
+    expect(
+      (
+        await client.callTool({
+          name: "create_customer",
+          arguments: { organizationId: business, name: "forbidden" },
+        })
+      ).isError
+    ).toBeTruthy();
+    const { access_token: writeToken } = await connect(writer, mcp.href);
+    await authorized.connect(
+      new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => writeToken } }),
+      { timeout: 5000 }
+    );
+    const created = await authorized.callTool({
+      name: "create_customer",
+      arguments: { organizationId: business, name: "Test MCP" },
+    });
+    expect(created.structuredContent).toMatchObject({ name: "Test MCP", organizationId: business });
+    expect((await (await get(apiToken)).json()).total).toBe(2);
+    const { id: customerId } = customerRecord.parse(created.structuredContent);
+    const record = customers + "/" + customerId;
+    const update = (token: string, method: "PUT" | "PATCH", body: object) =>
+      fetch(record, {
+        method,
+        headers: { ...headers(token), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const fields = {
+      name: "Test MCP Říčany",
+      ico: "00123456",
+      dic: "",
+      city: "Říčany",
+      street: "",
+      postalCode: "",
+      email: "",
+      phone: "",
+      note: "",
+      version: 1,
+    };
+    expect((await update(apiToken, "PUT", fields)).status).toBe(403);
+    expect((await update(apiWriter, "PUT", { ...fields, organizationId: other })).status).toBe(400);
+    expect(await (await update(apiWriter, "PUT", fields)).json()).toMatchObject({
+      city: "Říčany",
+      version: 2,
+    });
+    const stale = await update(apiWriter, "PATCH", { archived: true, version: 1 });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "conflict" } });
+    const archive = (version: number) =>
+      authorized.callTool({
+        name: "set_customer_archived",
+        arguments: { organizationId: business, id: customerId, version, archived: true },
+      });
+    expect((await archive(1)).structuredContent).toMatchObject({ error: { code: "conflict" } });
+    expect((await archive(2)).structuredContent).toMatchObject({ version: 3, archived: true });
+    const filtered = await fetch(customers + "?search=ricany&archived=true", {
+      headers: headers(apiToken),
+    });
+    expect(await filtered.json()).toMatchObject({ total: 1, items: [{ id: customerId }] });
+    const match = await fetch(customers + "/by-ico?ico=00123456", { headers: headers(apiToken) });
+    expect(await match.json()).toMatchObject({ match: { id: customerId, archived: true } });
+    await page.goto(settings);
+    const grants = page.getByRole("listitem").filter({ hasText: "Read only" });
+    await expect(grants).toHaveCount(2);
+    for (const channel of ["MCP", "REST API"]) {
+      const grant = grants.filter({ hasText: channel });
+      await grant.getByRole("button", { name: "Odebrat přístup" }).click();
+      const confirm = page.getByRole("alertdialog");
+      await expect(confirm).toContainText(channel);
+      await expect(confirm).toContainText("Test OAuth");
+      await expect(confirm).toContainText(/#[A-Z0-9]{6}/);
+      await confirm.getByRole("button", { name: "Odebrat přístup" }).click();
+      await expect(grant).toHaveCount(0);
+      await expect(page.getByText(/Přístup odebrán/)).toBeVisible();
+      if (channel === "MCP") expect((await get(apiToken)).status).toBe(200);
+    }
+    expect((await get(apiToken)).status).toBe(401);
+    expect((await list(mcpToken)).status).toBe(401);
+    expect((await get(apiWriter)).status).toBe(200);
+    const { access_token: replacement } = await connect(id, baseURL + "/api/v1");
+    expect((await get(replacement)).status).toBe(200);
+    expect((await refresh(rotated)).status).toBe(400);
+    expect((await get(apiToken)).status).toBe(401);
+  } finally {
+    await Promise.all([client.close(), authorized.close()]);
+  }
+});

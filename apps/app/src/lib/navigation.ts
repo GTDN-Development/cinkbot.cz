@@ -8,6 +8,7 @@ export const labels = {
   bank: "Banka a platby",
   team: "Tým a přístupy",
   account: "Osobní účet",
+  integrations: "Propojené aplikace",
 } as const;
 
 export type View = keyof typeof labels;

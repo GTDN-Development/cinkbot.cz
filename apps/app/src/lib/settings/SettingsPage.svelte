@@ -7,6 +7,7 @@
     Landmark,
     Users,
     UserRound,
+    Plug,
     ChevronsUpDown,
     CloudCheck,
     CloudUpload,
@@ -19,10 +20,11 @@
   import { Badge } from "@cinkbot/ui/badge";
   import type { PageProps } from "../../routes/$types";
   import { viewHref, labels } from "../navigation.ts";
-  import { roles } from "../roles.ts";
+  import { directoryAccess, roles } from "../roles.ts";
   import { saveErrors } from "../supplier-form.ts";
   import { SupplierEditor } from "./editor.svelte.ts";
   import SupplierForm from "./SupplierForm.svelte";
+  import Connections from "./Connections.svelte";
   import Team from "../components/Team.svelte";
 
   let { data, form, submit }: Pick<PageProps, "data" | "form"> & { submit: SubmitFunction } =
@@ -86,6 +88,14 @@
       aria-current={data.view === "account" ? "page" : undefined}
     >
       <UserRound />{labels.account}
+    </Button>
+    <Button
+      class="aria-[current=page]:bg-secondary justify-start gap-2.5 font-normal aria-[current=page]:font-medium max-md:h-11"
+      variant="ghost"
+      href={viewHref(profile.id, "integrations")}
+      aria-current={data.view === "integrations" ? "page" : undefined}
+    >
+      <Plug />{labels.integrations}
     </Button>
   </div>
 {/snippet}
@@ -183,6 +193,8 @@
         <SupplierForm {editor} view={data.view} year={data.year} />
       {:else if data.view === "team" && owner}
         <Team {data} {form} {submit} />
+      {:else if data.view === "integrations"}
+        <Connections {profile} />
       {:else}
         <section class="grid gap-5">
           <div>
@@ -192,7 +204,7 @@
             <p class="text-sm text-muted-foreground">
               {data.view === "account"
                 ? "Jedno přihlášení pro všechny vaše fakturační profily."
-                : "O změnu role požádejte vlastníka profilu."}
+                : "O změnu role požádejte vlastníka profilu " + profile.name + "."}
             </p>
           </div>
           <Item.Root variant="outline">
@@ -203,6 +215,17 @@
             </Item.Content>
             <Badge variant="secondary">{roles[profile.role]}</Badge>
           </Item.Root>
+          {#if data.view === "team"}
+            <p>{directoryAccess[profile.role]}</p>
+            <div class="flex flex-wrap gap-2">
+              <Button href={viewHref(profile.id, "customers")} class="max-md:h-11">
+                {labels.customers}
+              </Button>
+              <Button href={viewHref(profile.id, "catalog")} variant="outline" class="max-md:h-11">
+                {labels.catalog}
+              </Button>
+            </div>
+          {/if}
         </section>
       {/if}
     </div>
@@ -215,7 +238,7 @@
     if (!open) confirmLeave?.(false);
   }}
 >
-  <AlertDialog.Content>
+  <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
     <AlertDialog.Header>
       <AlertDialog.Title>Odejít bez uložení?</AlertDialog.Title>
       <AlertDialog.Description>
@@ -223,8 +246,10 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Zůstat</AlertDialog.Cancel>
-      <Button variant="destructive" onclick={() => confirmLeave?.(true)}>Zahodit změny</Button>
+      <AlertDialog.Cancel class="max-md:h-11">Zůstat</AlertDialog.Cancel>
+      <Button variant="destructive" class="max-md:h-11" onclick={() => confirmLeave?.(true)}>
+        Zahodit změny
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

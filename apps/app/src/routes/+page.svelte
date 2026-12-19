@@ -76,7 +76,7 @@
   {:else if data.profile && !creating && !data.invite}
     <AppShell {data} {submit} view={data.view}>
       {#key data.profile.id + ":" + data.view}
-        {#if ["supplier", "bank", "team", "account"].includes(data.view)}
+        {#if ["supplier", "bank", "team", "account", "integrations"].includes(data.view)}
           <SettingsPage {data} {form} {submit} bind:this={settingsPage} />
         {:else}
           {#if form?.error && !form.field}
