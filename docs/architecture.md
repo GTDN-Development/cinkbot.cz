@@ -1,6 +1,6 @@
 # Application architecture
 
-Cinkbot will use a modular monolith. One SvelteKit server will handle the app, HTTP API and agent connections. A separate worker will run background jobs. Both will use the same TypeScript business logic and PostgreSQL database.
+Cinkbot uses a modular monolith. One SvelteKit server handles the app, HTTP API and agent connections. A separate worker will run background jobs using the same TypeScript business logic and PostgreSQL database.
 
 The [app](../apps/app) uses Better Auth for accounts and organization membership. The page loader reads the current [invoicing profile](../apps/app/src/lib/business.remote.ts). Login, onboarding and membership changes use SvelteKit form actions. Supplier settings use a [remote query and command](../apps/app/src/lib/supplier.remote.ts). The native form fallback calls the same operations. The [roadmap](roadmap.md) tracks the remaining features.
 
@@ -31,7 +31,27 @@ Define each business action in `packages/core` first. An operation declares a na
 | MCP       | The official TypeScript SDK exposes authorized tools at `/mcp` using Better Auth MCP and OAuth |
 | WebMCP    | Supported browsers register tools for the current session and call the server to execute them  |
 
-Derive tool schemas and API contracts from the same definitions. For example, the web form, REST route and `issue_invoice` tool all call the same operation. It checks permissions, validates input and output, and records changes in one transaction. Return structured errors so callers can distinguish invalid input, stale versions and uncertain outcomes.
+The [web forms](../apps/app/src/lib/directory.remote.ts) and [interface registry](../apps/app/src/lib/server/tools.ts) call the same [directory operations](../packages/core/src/directory-operations.ts). The [executor](../packages/core/src/operations.ts) checks permissions, validates input and output, and records changes in one transaction. Write events and integration reads identify the caller and operation without storing request bodies. Errors distinguish invalid input, stale versions and uncertain outcomes.
+
+## Directory interfaces
+
+The public contract at `GET /api/v1/openapi.json` describes customers and catalog items. REST derives the profile from the OAuth grant. MCP and WebMCP advertise it as a constant `organizationId` and the server checks it on every call.
+
+| Action                                                   | REST path under `/api/v1`                                                          |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Search active or archived records                        | `GET /customers` or `GET /catalog` with `search`, `archived`, `limit` and `offset` |
+| Find an exact IČO in either list without contacting ARES | `GET /customers/by-ico?ico=…`                                                      |
+| Preview public billing details                           | `POST /customers/ares` with `ico`                                                  |
+| Create a record                                          | `POST /customers` or `POST /catalog`                                               |
+| Read, replace or change archive status                   | `GET`, `PUT` or `PATCH` on `/customers/{id}` or `/catalog/{id}`                    |
+
+Prices are integer haléře. Search ignores case and diacritics. Each nonempty IČO belongs to a single customer per profile, including archived records. A replacement needs every editable field and the current `version`. A status change needs `archived` and `version`. On a conflict, read the current record before retrying.
+
+The editor holds the version it opened even when the list refreshes. On a conflict it compares the original, local and latest values. Unrelated edits can be combined. If two people changed the same field differently, the person editing chooses which value to keep. Applying the comparison only updates the form. Saving still checks the version that was reviewed.
+
+REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE (S256). Request one resource per grant, the absolute URL of `/api/v1` or `/mcp`. Discover the authorization server under `/.well-known/oauth-protected-resource/api/v1` or `/.well-known/oauth-protected-resource/mcp`. Select `directory:read` for customer details including notes and the catalog, `directory:write` for changes and optionally `offline_access` for refresh tokens. Approval binds the connection to one profile and membership. Users revoke individual grants in **Nastavení → Propojené aplikace**. Dynamic registration is limited to loopback installations with loopback callbacks. Other installations need provisioned clients.
+
+[WebMCP](../apps/app/src/lib/webmcp.ts) uses the browser session and the profile displayed in the tab. Changing profiles removes the previous tool registrations. The app remains usable when the browser lacks a tool registration API.
 
 ## Access and delegation
 
@@ -59,6 +79,8 @@ Keep the number, dates, currency, totals and organization and customer IDs in re
 4. **Send.** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice.
 
 Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Derive overdue status from the due date and outstanding balance.
+
+The [draft calculations](../packages/core/src/draft-totals.ts) currently assume net prices, a caller-supplied whole VAT percentage and quantities with up to three decimal places. They round the net amount half up per line, then round that line's VAT to one haléř. Confirm these assumptions before issuance. The [snapshot helpers](../packages/core/src/draft-snapshots.ts) copy allowlisted fields, compare source versions and apply only reviewed changes. The editor and persistence layer are still pending.
 
 ## Payments
 

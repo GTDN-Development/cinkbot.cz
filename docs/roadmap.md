@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Accounts, app navigation and supplier settings are in place. Customers and the catalog are next. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+Accounts, app navigation, supplier settings and the directory are in place. Shared drafts are next. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
@@ -16,13 +16,13 @@ The responsive navigation includes a profile switcher, page search and the invoi
 
 ## 3. Customers and catalog
 
-Add manual customer entry, ARES lookup, customer search and reusable invoice items. Expose the first customer operations through REST, MCP and WebMCP.
+The directory supports manual customer entry, ARES previews, duplicate IČO checks, reusable items, search, archiving, restoration and CSV export. Phone layouts show labeled values and direct contact links. The [directory interfaces](architecture.md#directory-interfaces) expose customer and catalog operations through REST, MCP and WebMCP.
 
 **Verify** that manual entry works when ARES is unavailable. Test the same permitted and denied requests across interfaces, including a revoked integration grant.
 
 ## 4. Shared invoice drafts
 
-Design the mobile editor and preview. Add draft saving, CZK totals, VAT calculations and explicit refresh of copied data.
+Pure functions cover initial CZK and VAT calculations, detached copies of billing details and selective refresh. Design the mobile editor, detail and preview. Add versioned draft storage and connect these functions to shared operations and the editor.
 
 **Verify** that an agent can create a draft for 18 people at CZK 700 each and a person can review CZK 12,600 on the web. After the person edits it, a stale agent write must return a conflict. Directory updates must leave the draft unchanged until accepted.
 
