@@ -22,7 +22,7 @@
     customers: boolean;
     editable: boolean;
     pending: boolean;
-    open: (row: Row) => void;
+    open: (row: Row, trigger?: HTMLElement) => void;
     archive: (row: Row) => void;
   } = $props();
 
@@ -34,7 +34,7 @@
   <button
     type="button"
     class="focus-visible:ring-ring/50 block w-full rounded-sm text-left font-semibold hover:underline focus-visible:ring-[3px] focus-visible:outline-none max-sm:min-h-11 max-sm:text-[15px]"
-    onclick={() => open(row)}
+    onclick={(event) => open(row, event.currentTarget)}
   >
     <span class="line-clamp-2 wrap-anywhere">{row.name}</span>
   </button>

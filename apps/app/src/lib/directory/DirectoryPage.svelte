@@ -159,11 +159,12 @@
     problem = "";
   }
 
-  function open(row: Row | null) {
+  function open(row: Row | null, trigger?: HTMLElement) {
     if (cancelLink) void showList({}, true);
     notice = null;
     problem = "";
-    const focused = document.activeElement;
+    // Safari can leave focus on the preceding control after a pointer click.
+    const focused = trigger ?? document.activeElement;
     const menu = focused?.closest('[role="menu"]');
     returnTo = menu
       ? document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')
@@ -266,7 +267,10 @@
       />
     {/if}
     {#if editable}
-      <Button class="max-md:h-11 max-sm:px-2.5" onclick={() => open(null)}>
+      <Button
+        class="max-md:h-11 max-sm:px-2.5"
+        onclick={(event) => open(null, event.currentTarget)}
+      >
         <Plus />{createLabel}
       </Button>
     {/if}
@@ -350,7 +354,12 @@
           Vrátit zpět
         </Button>
       {:else if outside}
-        <Button size="sm" variant="outline" class="max-md:h-11" onclick={() => open(record)}>
+        <Button
+          size="sm"
+          variant="outline"
+          class="max-md:h-11"
+          onclick={(event) => open(record, event.currentTarget)}
+        >
           Zobrazit
         </Button>
       {/if}

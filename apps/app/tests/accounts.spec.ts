@@ -365,6 +365,7 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
 
 test("keyboard focus follows the input and password group, errors describe the right field", async ({
   page,
+  browserName,
 }) => {
   await page.goto("/");
   const email = page.getByLabel("E-mail");
@@ -381,7 +382,11 @@ test("keyboard focus follows the input and password group, errors describe the r
   await expect(group).toHaveCSS("box-shadow", /0px 0px 0px 3px/);
   await expect(password).toHaveCSS("border-width", "0px");
   await password.fill("short");
-  await page.keyboard.press("Tab");
+  // WebKit on macOS uses Option+Tab to include buttons in keyboard navigation.
+  await page.keyboard.press(
+    browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab"
+  );
+  await expect(page.getByRole("button", { name: "Zobrazit znaky" })).toBeFocused();
   await page.keyboard.press("Space");
   await expect(password).toHaveAttribute("type", "text");
   await page.getByRole("button", { name: "Přihlásit se" }).click();
