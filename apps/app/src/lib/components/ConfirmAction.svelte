@@ -37,7 +37,7 @@
 <form
   id={formId}
   method="POST"
-  action={"?/" + action + "&business=" + encodeURIComponent(organizationId)}
+  action={"?/" + action + "&view=team&business=" + encodeURIComponent(organizationId)}
   use:enhance={submit}
   onsubmit={() => (open = false)}
 >

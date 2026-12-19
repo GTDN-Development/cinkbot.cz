@@ -1,0 +1,361 @@
+<script lang="ts">
+  import { enhance, type SubmitFunction } from "$app/forms";
+  import { onMount, type Snippet } from "svelte";
+  import { CircleHelp, LogOut, Menu, UserRound, X } from "@lucide/svelte";
+  import * as Avatar from "@cinkbot/ui/avatar";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
+  import * as Dialog from "@cinkbot/ui/dialog";
+  import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
+  import { Kbd } from "@cinkbot/ui/kbd";
+  import { Separator } from "@cinkbot/ui/separator";
+  import * as Sheet from "@cinkbot/ui/sheet";
+  import logo from "@cinkbot/ui/brand/logo.svg";
+  import symbol from "@cinkbot/ui/brand/symbol.svg";
+  import { labels, viewHref, type View } from "../navigation.ts";
+  import type { PageProps } from "../../routes/$types";
+  import ProfileSwitcher from "./ProfileSwitcher.svelte";
+  import QuickSearch from "./QuickSearch.svelte";
+
+  let {
+    data,
+    submit,
+    view,
+    children,
+  }: {
+    data: PageProps["data"];
+    submit: SubmitFunction;
+    view: View;
+    children: Snippet;
+  } = $props();
+
+  const width = "mx-auto w-full max-w-7xl min-w-0 px-4 sm:px-6 lg:px-8";
+  const profileId = $derived(data.profile?.id ?? "");
+  const owner = $derived(data.profile?.role === "owner");
+  const invoices = $derived(view === "invoices" || view === "recurring");
+  const navigation = $derived([
+    { target: "overview", label: labels.overview, current: view === "overview" },
+    { target: "invoices", label: "Faktury", current: invoices },
+    { target: "customers", label: labels.customers, current: view === "customers" },
+    { target: "catalog", label: labels.catalog, current: view === "catalog" },
+    {
+      target: owner ? "supplier" : "team",
+      label: "Nastavení",
+      current: ["supplier", "bank", "team", "account"].includes(view),
+    },
+  ] satisfies { target: View; label: string; current: boolean }[]);
+
+  const mobileTrigger = buttonVariants({ variant: "ghost", size: "icon", class: "size-11" });
+  const closeButton = buttonVariants({
+    variant: "ghost",
+    size: "icon-sm",
+    class: "absolute top-3 right-3 max-md:size-10",
+  });
+
+  let mounted = $state(false);
+  let menu = $state(false);
+  let help = $state(false);
+  let shortcuts = $state(false);
+  let logoutForm: HTMLFormElement;
+  let previousFocus: HTMLElement | null;
+
+  onMount(() => {
+    mounted = true;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    function resize() {
+      if (desktop.matches) menu = false;
+    }
+    desktop.addEventListener("change", resize);
+    return () => desktop.removeEventListener("change", resize);
+  });
+
+  function showHelp(onlyShortcuts: boolean) {
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    shortcuts = onlyShortcuts;
+    help = true;
+  }
+
+  function handleKey(event: KeyboardEvent) {
+    if (
+      event.key !== "?" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.defaultPrevented ||
+      event.isComposing
+    )
+      return;
+    if (
+      event.target instanceof HTMLElement &&
+      (event.target.isContentEditable || event.target.closest("input,textarea,select"))
+    )
+      return;
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+    event.preventDefault();
+    showHelp(true);
+  }
+</script>
+
+<svelte:document onkeydown={handleKey} />
+
+{#snippet links(mobile: boolean)}
+  <nav aria-label="Hlavní navigace" class={mobile ? "grid gap-1" : "hidden gap-1 lg:flex"}>
+    {#each navigation as item (item.target)}
+      <a
+        href={viewHref(profileId, item.target)}
+        aria-current={item.current ? "page" : undefined}
+        onclick={() => (menu = false)}
+        class={[
+          "focus-visible:outline-ring aria-[current=page]:bg-secondary flex items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 aria-[current=page]:text-foreground",
+          mobile ? "min-h-12" : "h-9",
+        ]}
+      >
+        {item.label}
+      </a>
+    {/each}
+  </nav>
+{/snippet}
+
+<div
+  class={[
+    "flex min-h-dvh min-w-0 flex-col",
+    invoices ? "[--header-height:7rem]" : "[--header-height:4rem]",
+  ]}
+>
+  <a
+    href="#main"
+    class="fixed top-2 left-2 z-50 -translate-y-[150%] rounded-lg bg-background p-3 focus:translate-y-0"
+  >
+    Přejít na obsah
+  </a>
+  <header class="sticky top-0 z-10 shrink-0 bg-background shadow-[inset_0_-1px_0_0_var(--border)]">
+    <div class={[width, "relative flex h-16 items-center gap-1 lg:gap-3"]}>
+      <a
+        href={viewHref(profileId, "overview")}
+        class="shrink-0 rounded-sm py-1 lg:mr-5"
+        aria-label="Cinkbot, na přehled"
+      >
+        <img src={logo} alt="Cinkbot" width="112" class="max-[22rem]:hidden" />
+        <img src={symbol} alt="Cinkbot" width="26" class="min-[22rem]:hidden" />
+      </a>
+      {@render links(false)}
+
+      <div class="ml-auto flex items-center gap-1">
+        {#if mounted}
+          <QuickSearch {profileId} {view} {owner} />
+          <Separator
+            orientation="vertical"
+            class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block"
+          />
+        {/if}
+
+        {#key profileId}
+          <ProfileSwitcher {data} {submit} />
+        {/key}
+        {#if mounted}
+          <Button
+            variant="ghost"
+            size="icon"
+            class="hidden text-muted-foreground md:inline-flex"
+            aria-label="Nápověda"
+            title="Nápověda"
+            onclick={() => showHelp(false)}
+          >
+            <CircleHelp />
+          </Button>
+        {/if}
+        <form
+          method="POST"
+          action={"?/signOut&business=" + encodeURIComponent(profileId)}
+          use:enhance={submit}
+          bind:this={logoutForm}
+        >
+          {#if mounted && data.user}
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger aria-label="Účet a odhlášení" title={data.user.name}>
+                {#snippet child({ props })}
+                  <Button
+                    {...props}
+                    variant="ghost"
+                    size="icon"
+                    class="rounded-full max-lg:size-11"
+                  >
+                    <Avatar.Root>
+                      <Avatar.Fallback class="bg-border text-xs font-semibold text-foreground">
+                        {data.user?.name
+                          .trim()
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((part) => part[0])
+                          .join("")
+                          .toUpperCase()}
+                      </Avatar.Fallback>
+                    </Avatar.Root>
+                  </Button>
+                {/snippet}
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content align="end" class="w-60">
+                <DropdownMenu.Group>
+                  <DropdownMenu.Label class="grid gap-0.5">
+                    <span class="truncate text-sm font-semibold">{data.user.name}</span>
+                    <span class="truncate text-xs font-normal text-muted-foreground">
+                      {data.user.email}
+                    </span>
+                  </DropdownMenu.Label>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.Item class="max-md:min-h-11">
+                    {#snippet child({ props })}
+                      <a {...props} href={viewHref(profileId, "account")}>
+                        <UserRound />{labels.account}
+                      </a>
+                    {/snippet}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    class="max-md:min-h-11"
+                    onSelect={() => logoutForm.requestSubmit()}
+                  >
+                    <LogOut />Odhlásit se
+                  </DropdownMenu.Item>
+                </DropdownMenu.Group>
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          {:else}
+            <Button
+              type="submit"
+              variant="ghost"
+              aria-label="Odhlásit se"
+              class="max-sm:size-11 max-sm:px-0"
+            >
+              <LogOut /><span class="max-sm:sr-only">Odhlásit se</span>
+            </Button>
+          {/if}
+        </form>
+      </div>
+
+      <div class="lg:hidden">
+        {#if mounted}
+          <Sheet.Root bind:open={menu}>
+            <Sheet.Trigger class={mobileTrigger} aria-label="Otevřít nabídku">
+              <Menu class="size-5" />
+            </Sheet.Trigger>
+            <Sheet.Content
+              side="bottom"
+              showCloseButton={false}
+              class="mx-auto max-h-[85dvh] max-w-lg gap-0 rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+            >
+              <Sheet.Header class="border-b text-left">
+                <Sheet.Title>Nabídka</Sheet.Title>
+                <Sheet.Description class="truncate pr-12">{data.profile?.name}</Sheet.Description>
+              </Sheet.Header>
+              <div class="overflow-y-auto overscroll-contain px-3 pt-2">{@render links(true)}</div>
+              <Sheet.Close class={closeButton} aria-label="Zavřít nabídku"><X /></Sheet.Close>
+            </Sheet.Content>
+          </Sheet.Root>
+        {:else}
+          <details>
+            <summary class={mobileTrigger} aria-label="Otevřít nabídku">
+              <Menu class="size-5" />
+            </summary>
+            <div
+              class="bg-popover absolute inset-x-4 top-14 z-10 max-h-[75dvh] overflow-y-auto rounded-lg border p-2 shadow-md"
+            >
+              {@render links(true)}
+            </div>
+          </details>
+        {/if}
+      </div>
+    </div>
+
+    {#if invoices}
+      <nav class={[width, "flex h-12 items-stretch gap-6 overflow-x-auto"]} aria-label="Faktury">
+        {#each ["invoices", "recurring"] as page}
+          {@const link = page as "invoices" | "recurring"}
+          <a
+            href={viewHref(profileId, link)}
+            aria-current={link === view ? "page" : undefined}
+            class="focus-visible:outline-ring flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current aria-[current=page]:text-foreground"
+          >
+            {labels[link]}
+          </a>
+        {/each}
+      </nav>
+    {/if}
+  </header>
+
+  <main id="main" tabindex="-1" class={[width, "flex-1 scroll-mt-(--header-height) pt-8 pb-12"]}>
+    {@render children()}
+  </main>
+
+  <footer class={width}>
+    <div
+      class="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t py-3 text-[13px] text-muted-foreground"
+    >
+      <span class="inline-flex items-center gap-2">
+        <img src={symbol} alt="" width="15" />Cinkbot.cz · Fakturace pro OSVČ a malé firmy
+      </span>
+      {#if mounted}
+        <div class="flex gap-5">
+          <button
+            type="button"
+            class="min-h-9 hover:text-foreground hover:underline"
+            onclick={() => showHelp(false)}
+          >
+            Nápověda
+          </button>
+          <button
+            type="button"
+            class="flex min-h-9 items-center gap-1.5 hover:text-foreground hover:underline"
+            aria-label="Klávesové zkratky"
+            aria-keyshortcuts="?"
+            onclick={() => showHelp(true)}
+          >
+            Klávesové zkratky <Kbd class="border">?</Kbd>
+          </button>
+        </div>
+      {/if}
+    </div>
+  </footer>
+</div>
+
+<Dialog.Root bind:open={help}>
+  <Dialog.Content
+    showCloseButton={false}
+    class="max-h-[85dvh] overflow-y-auto"
+    onCloseAutoFocus={(event) => {
+      if (previousFocus?.isConnected) {
+        event.preventDefault();
+        previousFocus.focus({ preventScroll: true });
+      }
+    }}
+  >
+    <Dialog.Header>
+      <Dialog.Title>{shortcuts ? "Klávesové zkratky" : "Nápověda"}</Dialog.Title>
+      <Dialog.Description class="sr-only">Orientace v aplikaci Cinkbot</Dialog.Description>
+    </Dialog.Header>
+    {#if !shortcuts}
+      <div class="grid gap-2">
+        <p>
+          V horní liště otevřete název profilu. Můžete přepnout na jiný profil nebo přidat nový.
+        </p>
+        <p>V nastavení najdete svůj účet a přístupy k profilu.</p>
+        <Button href={viewHref(profileId, "team")} variant="outline" onclick={() => (help = false)}>
+          {labels.team}
+        </Button>
+      </div>
+    {/if}
+    <dl class="grid gap-3">
+      <div class="flex items-center justify-between gap-4">
+        <dt>Hledat stránku</dt>
+        <dd><Kbd>Ctrl K</Kbd> / <Kbd>⌘ K</Kbd></dd>
+      </div>
+      <div class="flex items-center justify-between gap-4">
+        <dt>Klávesové zkratky</dt>
+        <dd><Kbd>?</Kbd></dd>
+      </div>
+      <div class="flex items-center justify-between gap-4">
+        <dt>Zavřít okno</dt>
+        <dd><Kbd>Esc</Kbd></dd>
+      </div>
+    </dl>
+    <Dialog.Close class={closeButton} aria-label="Zavřít"><X /></Dialog.Close>
+  </Dialog.Content>
+</Dialog.Root>

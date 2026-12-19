@@ -1,3 +1,4 @@
+import { checkSupplier, checkNativeSettings } from "./settings.ts";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -11,7 +12,46 @@ async function register(page: Page, name: string, email: string) {
 async function createBusiness(page: Page, name: string) {
   await page.getByLabel("Jméno nebo název firmy").fill(name);
   await page.getByRole("button", { name: /^(Pokračovat|Vytvořit profil)$/ }).click();
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("banner").getByText(name, { exact: true }).first()).toBeVisible();
+}
+
+function profileButton(page: Page, name: string) {
+  return page.getByRole("button", { name: name + " · Přepnout fakturační profil" });
+}
+
+async function openTeam(page: Page) {
+  const settings = page.getByRole("navigation", { name: "Nastavení" });
+  await settings.getByRole("link", { name: "Tým a přístupy" }).click();
+  await expect(page.getByText("Pozvat uživatele", { exact: true })).toBeVisible();
+}
+
+async function checkNavigation(page: Page) {
+  const profile = new URL(page.url()).searchParams.get("business");
+  await expect(page.getByRole("button", { name: "Hledat v navigaci" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Hledat v navigaci" });
+  const search = dialog.getByRole("searchbox", { name: "Hledat stránku" });
+  await expect(search).toBeFocused();
+  await search.fill("prehled faktur");
+  await search.press("ArrowDown");
+  await expect(dialog.getByRole("link", { name: "Přehled faktur" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+
+  const invoices = page.getByRole("navigation", { name: "Faktury" });
+  await expect(invoices.getByRole("link", { name: "Přehled faktur" })).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  const recurring = invoices.getByRole("link", { name: "Pravidelné faktury" });
+  await recurring.click();
+  await expect(recurring).toHaveAttribute("aria-current", "page");
+  expect(new URL(page.url()).searchParams.get("business")).toBe(profile);
+
+  const main = page.getByRole("navigation", { name: "Hlavní navigace" });
+  await main.getByRole("link", { name: "Nastavení" }).click();
+  await expect(invoices).toBeHidden();
+  await openTeam(page);
 }
 
 test("membership is limited to the invited business and ends on the next request", async ({
@@ -27,17 +67,19 @@ test("membership is limited to the invited business and ends on the next request
   await register(owner, "Jana Majitelka", `owner-${id}@example.test`);
   await expect(owner.getByLabel("Jméno nebo název firmy")).toHaveValue("Jana Majitelka");
   await owner.getByRole("button", { name: "Pokračovat" }).click();
-  await owner.getByRole("button", { name: other }).click();
+  await profileButton(owner, other).click();
   await owner.getByRole("link", { name: "Přidat profil" }).click();
   await createBusiness(owner, shared);
-  await expect(owner.getByRole("heading", { name: shared })).toBeVisible();
+  await expect(profileButton(owner, shared)).toBeVisible();
   const secondTab = await owner.context().newPage();
   await secondTab.goto(owner.url());
-  await secondTab.getByRole("button", { name: shared }).click();
+  await profileButton(secondTab, shared).click();
   await secondTab.getByRole("button", { name: other + " Vlastník" }).click();
-  await expect(secondTab.getByRole("heading", { name: other, exact: true })).toBeVisible();
+  await expect(profileButton(secondTab, other)).toBeVisible();
   await owner.reload();
-  await expect(owner.getByRole("heading", { name: shared, exact: true })).toBeVisible();
+  await expect(profileButton(owner, shared)).toBeVisible();
+  await checkSupplier(owner, secondTab);
+  await checkNavigation(owner);
   await checkMobileSharing(secondTab);
   await secondTab.close();
   await owner.getByText("Pozvat uživatele", { exact: true }).click();
@@ -56,12 +98,18 @@ test("membership is limited to the invited business and ends on the next request
     await expect(member.getByText(shared, { exact: true })).toBeVisible();
     await expect(member.getByText("Účetní", { exact: true })).toBeVisible();
     await member.getByRole("button", { name: "Přijmout pozvánku" }).click();
-    await expect(member.getByRole("heading", { name: shared })).toBeVisible();
+    await expect(profileButton(member, shared)).toBeVisible();
     await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
     await expect(member.getByText(other, { exact: true })).toHaveCount(0);
     await expect(member.getByText("Pozvat uživatele", { exact: true })).toHaveCount(0);
+    const restricted = new URL(member.url());
+    restricted.searchParams.set("view", "bank");
+    const response = await member.goto(restricted.href);
+    expect(await response?.text()).not.toContain("123456789/0100");
+    await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
 
     await owner.reload();
+    await expect(profileButton(owner, shared)).toBeVisible();
     const teammate = owner.getByRole("listitem").filter({ hasText: memberEmail });
     await expect(teammate.getByRole("combobox")).toHaveValue("accountant");
     await teammate.getByRole("combobox").selectOption("clerk");
@@ -102,6 +150,7 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
     await page.getByLabel("Heslo").fill(password);
     await page.getByRole("button", { name: "Vytvořit účet" }).click();
     await createBusiness(page, "Zahradnictví Test");
+    await checkNativeSettings(page);
     await page.getByRole("button", { name: "Odhlásit se" }).click();
     await page.getByLabel("E-mail").fill(email);
     await page.getByLabel("Heslo").fill(randomUUID());
@@ -118,6 +167,7 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
     await anotherTab.getByRole("link", { name: "Přidat profil" }).click();
     await createBusiness(anotherTab, "Druhá firma");
     await anotherTab.close();
+    await openTeam(page);
     await page.getByText("Pozvat uživatele").click();
     await page.getByLabel("E-mail").fill("team@example.test");
     await page.getByRole("combobox").selectOption("accountant");
@@ -161,6 +211,22 @@ test("keyboard focus follows the input and password group, errors describe the r
 
 async function checkMobileSharing(page: Page) {
   await page.setViewportSize({ width: 360, height: 800 });
+  const trigger = page.getByRole("button", { name: "Otevřít nabídku" });
+  const menu = page.getByRole("dialog", { name: "Nabídka" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByLabel("Obec").fill("Olomouc");
+  await trigger.click();
+  await menu.getByRole("link", { name: "Klienti" }).click();
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/[?&]view=customers(&|$)/);
+  await trigger.click();
+  await menu.getByRole("link", { name: "Nastavení" }).click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByLabel("Obec")).toHaveValue("Olomouc");
+  const settings = page.getByRole("navigation", { name: "Nastavení" });
+  await settings.locator("summary").filter({ hasText: "Fakturační údaje" }).click();
+  await openTeam(page);
+  await expect(page.getByRole("table")).toContainText("Účetní");
   await page.getByText("Pozvat uživatele").click();
   await page.getByLabel("E-mail").fill("ucetni@example.test");
   await page.getByRole("combobox").selectOption("accountant");

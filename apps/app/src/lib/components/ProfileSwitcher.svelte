@@ -13,20 +13,40 @@
   onMount(() => {
     ready = true;
   });
+  const active = $derived(data.businesses.find((profile) => profile.id === data.profile?.id));
+  const title = $derived(
+    `${data.profile?.name}${active?.ico ? ", IČO " + active.ico : ""} · Přepnout fakturační profil`
+  );
   const trigger = buttonVariants({
     variant: "ghost",
-    class:
-      "-ml-2.5 h-auto max-w-full gap-2 py-1 text-left text-2xl font-semibold tracking-tight whitespace-normal",
+    class: "max-w-52 gap-1 px-1.5 sm:gap-2 max-lg:h-11",
   });
 </script>
 
-{#snippet title()}
-  <span class="min-w-0">{data.profile?.name}</span>
-  <ChevronsUpDown class="size-5 text-muted-foreground" />
+{#snippet currentProfile()}
+  <span
+    aria-hidden="true"
+    class="bg-primary text-primary-foreground grid size-6 shrink-0 place-items-center rounded-sm text-[11px] font-semibold"
+  >
+    {data.profile?.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("")
+      .toUpperCase()}
+  </span>
+  <span class="max-w-36 truncate font-semibold max-sm:sr-only">{data.profile?.name}</span>
+  <ChevronsUpDown class="size-3.5 text-muted-foreground" />
 {/snippet}
 
 {#snippet profiles()}
-  <form method="POST" action="?/switchBusiness" use:enhance={submit} class="grid min-w-0 gap-1">
+  <form
+    method="POST"
+    action={"?/switchBusiness&business=" + encodeURIComponent(data.profile?.id ?? "")}
+    use:enhance={submit}
+    class="grid min-w-0 gap-1"
+  >
     <p class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">Fakturační profily</p>
     <div class="grid max-h-[50dvh] gap-1 overflow-y-auto p-1">
       {#each data.businesses as profile (profile.id)}
@@ -42,7 +62,9 @@
         >
           <span class="grid min-w-0">
             {profile.name}
-            <span class="text-xs font-normal text-muted-foreground">{roles[profile.role]}</span>
+            <span class="text-xs font-normal text-muted-foreground">
+              {roles[profile.role]}{profile.ico ? " · IČO " + profile.ico : ""}
+            </span>
           </span>
           {#if current}<Check class="ml-auto" />{/if}
         </Button>
@@ -52,38 +74,33 @@
     <Button
       variant="ghost"
       href={"?new=1&business=" + encodeURIComponent(data.profile?.id ?? "")}
-      class="justify-start"
+      class="justify-start max-lg:h-11"
     >
       <Plus /> Přidat profil
     </Button>
   </form>
 {/snippet}
 
-<div class="min-w-0 flex-1">
-  <p class="text-sm text-muted-foreground">Fakturační profil</p>
-  {#if ready}
-    <Popover.Root>
-      <h1>
-        <Popover.Trigger class={trigger} title="Přepnout fakturační profil">
-          {@render title()}
-        </Popover.Trigger>
-      </h1>
-      <Popover.Content
-        align="start"
-        class="w-80 max-w-[calc(100vw-2rem)] p-1"
-        aria-label="Fakturační profily"
-      >
-        {@render profiles()}
-      </Popover.Content>
-    </Popover.Root>
-  {:else}
-    <details class="relative">
-      <summary class={trigger}>{@render title()}</summary>
-      <div
-        class="bg-popover absolute z-10 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-md border p-1 shadow-md"
-      >
-        {@render profiles()}
-      </div>
-    </details>
-  {/if}
-</div>
+{#if ready}
+  <Popover.Root>
+    <Popover.Trigger class={trigger} {title} aria-label={title}>
+      {@render currentProfile()}
+    </Popover.Trigger>
+    <Popover.Content
+      align="end"
+      class="w-80 max-w-[calc(100vw-2rem)] p-1"
+      aria-label="Fakturační profily"
+    >
+      {@render profiles()}
+    </Popover.Content>
+  </Popover.Root>
+{:else}
+  <details>
+    <summary class={trigger} {title} aria-label={title}>{@render currentProfile()}</summary>
+    <div
+      class="bg-popover absolute top-14 right-4 z-10 w-80 max-w-[calc(100vw-2rem)] rounded-md border p-1 shadow-md sm:right-6 lg:right-8"
+    >
+      {@render profiles()}
+    </div>
+  </details>
+{/if}

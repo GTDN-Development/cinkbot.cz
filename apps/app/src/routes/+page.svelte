@@ -10,8 +10,10 @@
   import logo from "@cinkbot/ui/brand/logo.svg";
   import symbol from "@cinkbot/ui/brand/symbol.svg";
   import SignIn from "../lib/components/SignIn.svelte";
-  import ProfileSwitcher from "../lib/components/ProfileSwitcher.svelte";
-  import Team from "../lib/components/Team.svelte";
+  import AppShell from "../lib/components/AppShell.svelte";
+  import WorkspacePage from "../lib/components/WorkspacePage.svelte";
+  import SettingsPage from "../lib/settings/SettingsPage.svelte";
+  import { labels } from "../lib/navigation.ts";
   import { roles } from "../lib/roles.ts";
   import type { PageProps } from "./$types";
   import "../app.css";
@@ -27,13 +29,18 @@
         ? "Pozvánka"
         : creating
           ? "Nový fakturační profil"
-          : data.profile?.name
+          : labels[data.view] + " · " + data.profile?.name
   );
 
+  let settingsPage = $state<SettingsPage>();
   let pending = $state(false);
-  const submit: SubmitFunction = ({ cancel }) => {
+  const submit: SubmitFunction = async ({ cancel }) => {
     if (pending) return cancel();
     pending = true;
+    if (settingsPage && !(await settingsPage.flush())) {
+      pending = false;
+      return cancel();
+    }
     return async ({ formElement, update }) => {
       try {
         if (formElement.isConnected) await update({ navigate: false });
@@ -66,6 +73,16 @@
 <div aria-busy={pending}>
   {#if !data.user}
     <SignIn {data} {form} {submit} />
+  {:else if data.profile && !creating && !data.invite}
+    <AppShell {data} {submit} view={data.view}>
+      {#key data.profile.id + ":" + data.view}
+        {#if ["supplier", "bank", "team", "account"].includes(data.view)}
+          <SettingsPage {data} {form} {submit} bind:this={settingsPage} />
+        {:else}
+          <WorkspacePage {data} />
+        {/if}
+      {/key}
+    </AppShell>
   {:else}
     <div class="flex min-h-dvh flex-col">
       <header class="border-b">
@@ -174,30 +191,6 @@
               </Field.Field>
             </Field.Group>
           </form>
-        </main>
-      {:else if data.profile}
-        <main class="mx-auto grid w-full max-w-3xl gap-6 px-4 py-8 sm:px-6 sm:py-12">
-          <div class="flex items-center justify-between gap-3">
-            {#key data.profile.id}
-              <ProfileSwitcher {data} {submit} />
-            {/key}
-            <Badge variant="secondary">{roles[data.profile.role]}</Badge>
-          </div>
-          {@render feedback()}
-          {#if data.profile.role === "owner"}
-            {#key data.profile.id}
-              <Team {data} {form} {submit} />
-            {/key}
-          {:else}
-            <Card.Root>
-              <Card.Header>
-                <Card.Title><h2>Váš přístup</h2></Card.Title>
-                <Card.Description>
-                  Přístup pro {data.user.email} může změnit vlastník profilu.
-                </Card.Description>
-              </Card.Header>
-            </Card.Root>
-          {/if}
         </main>
       {/if}
     </div>

@@ -2,9 +2,15 @@
 @import "@cinkbot/ui/styles/components.css";
 @source "./";
 
+@theme inline {
+  --font-weight-normal: 480;
+  --font-weight-medium: 560;
+  --font-weight-semibold: 650;
+}
+
 @layer base {
   body {
-    @apply text-sm antialiased;
+    @apply text-sm font-normal antialiased;
     overflow-wrap: anywhere;
   }
 

@@ -13,6 +13,9 @@ import {
 import { credentials } from "../lib/server/credentials.ts";
 import { identity, services } from "../lib/server/services.ts";
 import { getBusinessProfile } from "../lib/business.remote.ts";
+import { resolveView, viewHref } from "../lib/navigation.ts";
+import { getSupplierSettings } from "../lib/supplier.remote.ts";
+import { saveSettings } from "../lib/server/supplier-form.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 function invitationToken(value: unknown) {
@@ -24,7 +27,8 @@ function returnPath(invite: unknown) {
   return token ? "/?invite=" + encodeURIComponent(token) : "/";
 }
 
-export const load = (async ({ request, url }) => {
+export const load = (async ({ request, url, depends }) => {
+  depends("app:profiles");
   const current = await identity(request.headers);
   const basics = {
     user: current?.user ?? null,
@@ -44,15 +48,33 @@ export const load = (async ({ request, url }) => {
     businesses.find((item) => item.id === requested) ??
     businesses.find((item) => item.id === current?.active) ??
     businesses[0];
+  const view = resolveView(url.searchParams.get("view"), selected?.role === "owner");
   if (request.method === "GET" && !basics.adding && selected && requested !== selected.id) {
-    redirect(303, "/?business=" + encodeURIComponent(selected.id));
+    redirect(303, viewHref(selected.id, view));
   }
   const profile = selected ? await getBusinessProfile({ organizationId: selected.id }) : null;
   const team =
-    !basics.adding && profile?.role === "owner" && current
+    !basics.adding && view === "team" && profile?.role === "owner" && current
       ? await execute(db, current.actor, readTeam, { organizationId: profile.id })
       : { members: [], invitations: [] };
-  return { ...basics, businesses, profile, preview, ...team };
+  const settings =
+    !basics.adding && profile?.role === "owner" && ["supplier", "bank", "overview"].includes(view)
+      ? await getSupplierSettings({ organizationId: profile.id })
+      : null;
+  const year = Number(
+    new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Europe/Prague" }).format(new Date())
+  );
+  return {
+    ...basics,
+    businesses,
+    profile,
+    preview,
+    ...team,
+    view,
+    settings,
+    year,
+    saved: url.searchParams.get("saved") === "1",
+  };
 }) satisfies PageServerLoad;
 
 type OrganizationAction = z.output<typeof organizationCommand>["action"];
@@ -184,6 +206,7 @@ function organizationAction(action: OrganizationAction) {
 }
 
 export const actions = {
+  saveSettings,
   signUp: (event) => authenticate(event, "signUp"),
   signIn: (event) => authenticate(event, "signIn"),
   signOut: (event) => authenticate(event, "signOut"),

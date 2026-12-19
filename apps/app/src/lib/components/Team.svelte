@@ -5,7 +5,9 @@
   import * as Avatar from "@cinkbot/ui/avatar";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
-  import * as Card from "@cinkbot/ui/card";
+  import { Separator } from "@cinkbot/ui/separator";
+  import * as Table from "@cinkbot/ui/table";
+  import { roles } from "../roles.ts";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import * as InputGroup from "@cinkbot/ui/input-group";
@@ -20,6 +22,14 @@
     form?.action === "inviteMember" && form.field === "email" ? form.error : null
   );
   const organizationId = $derived(data.profile?.id);
+  const permissions = [
+    { label: "Spravovat přístupy", allowed: ["owner"] },
+    { label: "Upravovat profil a účet pro platby", allowed: ["owner"] },
+    { label: "Číst vystavené faktury", allowed: ["owner", "clerk", "accountant"] },
+    { label: "Vystavovat a odesílat faktury", allowed: ["owner", "clerk"] },
+    { label: "Exportovat pro účetnictví", allowed: ["owner", "accountant"] },
+  ];
+
   let copyState = $state<"idle" | "copied" | "manual">("idle");
   let link = $state<HTMLElement | null>(null);
 
@@ -66,16 +76,16 @@
 {/snippet}
 
 {#if organizationId}
-  <Card.Root class="@container/team min-w-0 gap-4 max-sm:[--card-spacing:--spacing(4)]">
-    <Card.Header class="relative">
-      <Card.Title class="@xl/team:pr-44"><h2>Tým a přístupy</h2></Card.Title>
-      <Card.Description class="@xl/team:pr-44">
+  <div class="@container/team grid min-w-0 gap-6">
+    <div class="relative">
+      <h2 class="text-lg font-semibold tracking-tight @xl/team:pr-44">Tým a přístupy</h2>
+      <p class="text-muted-foreground @xl/team:pr-44">
         {#if data.members.length === 1 && data.invitations.length === 0}
           K tomuto profilu máte přístup jen vy. Můžete pozvat kolegu nebo účetní.
         {:else}
           Každý má vlastní přihlášení. Změny přístupu platí jen pro tento profil.
         {/if}
-      </Card.Description>
+      </p>
       {#key form?.invitationUrl}
         <details
           class="group mt-3 @xl/team:mt-0"
@@ -83,8 +93,9 @@
         >
           <summary
             class={buttonVariants({
+              variant: "outline",
               class:
-                "group-open:hover:bg-secondary group-open:bg-muted group-open:text-foreground @xl/team:absolute @xl/team:top-0 @xl/team:right-6",
+                "group-open:hover:bg-secondary group-open:bg-muted group-open:text-foreground @xl/team:absolute @xl/team:top-0 @xl/team:right-0",
             })}
           >
             <Plus class="group-open:rotate-45" />
@@ -93,7 +104,7 @@
           </summary>
           <form
             method="POST"
-            action={"?/inviteMember&business=" + encodeURIComponent(organizationId)}
+            action={"?/inviteMember&view=team&business=" + encodeURIComponent(organizationId)}
             use:enhance={submit}
             class="mt-4 grid items-end gap-3 @xl/team:grid-cols-[minmax(0,1fr)_8rem_auto]"
           >
@@ -131,8 +142,8 @@
           </form>
         </details>
       {/key}
-    </Card.Header>
-    <Card.Content class="grid min-w-0 gap-4">
+    </div>
+    <section class="grid min-w-0 gap-4">
       {#if form?.invitationUrl}
         <Alert.Root role="status" class="min-w-0">
           <Mail />
@@ -166,12 +177,20 @@
         </Alert.Root>
       {/if}
 
-      <ul class="min-w-0 divide-y">
+      <div>
+        <h3 class="text-base font-semibold">Lidé s přístupem</h3>
+        <p class="text-muted-foreground">Každý používá svůj účet. Hesla nesdílejte.</p>
+      </div>
+      <ul class="min-w-0 divide-y rounded-xl border px-4">
         {#each data.members as member (member.id)}
           <li>
             <Item.Root class="px-0" size="sm">
               <Avatar.Root aria-hidden="true">
-                <Avatar.Fallback>{initials(member.name)}</Avatar.Fallback>
+                <Avatar.Fallback
+                  class={member.role === "owner" ? "bg-primary text-primary-foreground" : undefined}
+                >
+                  {initials(member.name)}
+                </Avatar.Fallback>
               </Avatar.Root>
               <Item.Content class="min-w-0 wrap-anywhere">
                 <Item.Title class="line-clamp-none">
@@ -189,7 +208,8 @@
                   {#key member.role}
                     <form
                       method="POST"
-                      action={"?/changeRole&business=" + encodeURIComponent(organizationId)}
+                      action={"?/changeRole&view=team&business=" +
+                        encodeURIComponent(organizationId)}
                       use:enhance={submit}
                       class="flex items-center gap-2"
                     >
@@ -238,6 +258,53 @@
           </li>
         {/each}
       </ul>
-    </Card.Content>
-  </Card.Root>
+    </section>
+    <Separator />
+    <section class="grid min-w-0 gap-4">
+      <div>
+        <h3 class="text-base font-semibold">Co která role smí</h3>
+        <p class="text-muted-foreground">
+          Oprávnění platí jen pro tento profil. Faktury a exporty připravujeme.
+        </p>
+      </div>
+      <div class="min-w-0 overflow-hidden rounded-xl border">
+        <Table.Root aria-label="Oprávnění podle role" class="max-sm:text-xs">
+          <Table.Header>
+            <Table.Row>
+              <Table.Head class="pl-4 max-sm:pl-2">
+                <span class="sr-only">Oprávnění</span>
+              </Table.Head>
+              {#each Object.values(roles) as title}
+                <Table.Head scope="col" class="text-center max-sm:px-1">{title}</Table.Head>
+              {/each}
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {#each permissions as row}
+              <Table.Row>
+                <Table.Cell class="py-3 pl-4 whitespace-normal max-sm:pl-2">{row.label}</Table.Cell>
+                {#each Object.keys(roles) as role}
+                  <Table.Cell class="text-center max-sm:px-1">
+                    {#if row.allowed.includes(role)}
+                      <span class="sr-only">Ano</span><Check
+                        class="mx-auto size-4"
+                        aria-hidden="true"
+                      />
+                    {:else}
+                      <span class="sr-only">Ne</span><span
+                        class="text-muted-foreground"
+                        aria-hidden="true"
+                      >
+                        –
+                      </span>
+                    {/if}
+                  </Table.Cell>
+                {/each}
+              </Table.Row>
+            {/each}
+          </Table.Body>
+        </Table.Root>
+      </div>
+    </section>
+  </div>
 {/if}
