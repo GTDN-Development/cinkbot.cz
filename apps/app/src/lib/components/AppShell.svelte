@@ -118,7 +118,7 @@
 
 <div
   class={[
-    "flex min-h-dvh min-w-0 flex-col",
+    "flex min-h-dvh min-w-0 flex-col max-lg:has-[[data-invoice-editor]]:pb-[calc(9rem+env(safe-area-inset-bottom))]",
     invoices ? "[--header-height:7rem]" : "[--header-height:4rem]",
   ]}
 >
@@ -348,6 +348,10 @@
       <div class="flex items-center justify-between gap-4">
         <dt>Hledat v aplikaci</dt>
         <dd><Kbd>Ctrl K</Kbd> / <Kbd>⌘ K</Kbd></dd>
+      </div>
+      <div class="flex items-center justify-between gap-4">
+        <dt>Uložit koncept v editoru faktury</dt>
+        <dd class="shrink-0"><Kbd>Ctrl S</Kbd> / <Kbd>⌘ S</Kbd></dd>
       </div>
       <div class="flex items-center justify-between gap-4">
         <dt>Klávesové zkratky</dt>

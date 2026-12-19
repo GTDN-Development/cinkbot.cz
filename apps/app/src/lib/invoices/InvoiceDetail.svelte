@@ -1,0 +1,301 @@
+<script lang="ts">
+  import {
+    ArrowLeft,
+    Copy,
+    Download,
+    Ellipsis,
+    Eye,
+    FileCheck,
+    FilePenLine,
+    Pencil,
+    Trash2,
+  } from "@lucide/svelte";
+  import { invoiceBankAccount, type InvoiceDetail as Detail } from "@cinkbot/core/invoice";
+  import { Button } from "@cinkbot/ui/button";
+  import * as Card from "@cinkbot/ui/card";
+  import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
+  import { invoiceHref, viewHref } from "../navigation.ts";
+  import type { WorkspaceData } from "../workspace.ts";
+  import { date, today } from "./format.ts";
+  import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
+  import InvoiceStatus from "./InvoiceStatus.svelte";
+
+  let {
+    profile,
+    detail,
+    onpreview,
+    ondownload,
+    ondelete,
+    busy = false,
+  }: {
+    profile: WorkspaceData["profile"];
+    detail: Detail;
+    onpreview: () => void;
+    ondownload: () => void;
+    ondelete: () => void;
+    busy?: boolean;
+  } = $props();
+
+  type Party = NonNullable<Detail["invoice"]["customer"]>["fields"];
+
+  const invoice = $derived(detail.invoice);
+  const draft = $derived(invoice.status === "draft");
+  const supplier = $derived(invoice.supplier.fields);
+  const customer = $derived(invoice.customer);
+  const editable = $derived(profile.role !== "accountant");
+  const timestamp = new Intl.DateTimeFormat("cs-CZ", {
+    timeZone: "Europe/Prague",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const labels = {
+    created: "Koncept vytvořen",
+    updated: "Koncept upraven",
+    issued: "Faktura vystavena",
+  };
+</script>
+
+{#snippet address(fields: Party)}
+  {#if fields.street || fields.city || fields.postalCode}
+    <p>
+      {[fields.street, [fields.postalCode, fields.city].filter(Boolean).join(" ")]
+        .filter(Boolean)
+        .join(", ")}
+    </p>
+  {/if}
+  {#if fields.ico || fields.dic}
+    <p class="text-[13px] text-muted-foreground">
+      {#if fields.ico}IČO {fields.ico}{/if}{#if fields.ico && fields.dic}
+        ·
+      {/if}{#if fields.dic}DIČ {fields.dic}{/if}
+    </p>
+  {/if}
+  {#if fields.email}<p class="text-[13px] text-muted-foreground">{fields.email}</p>{/if}
+  {#if fields.phone}<p class="text-[13px] text-muted-foreground">{fields.phone}</p>{/if}
+{/snippet}
+
+<header class="mb-5">
+  <Button
+    href={viewHref(profile.slug, "invoices")}
+    class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
+    size="sm"
+    variant="ghost"
+  >
+    <ArrowLeft />Faktury
+  </Button>
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">
+          {draft ? "Koncept faktury" : "Faktura " + invoice.number}
+        </h1>
+        <InvoiceStatus {invoice} />
+      </div>
+      <p class="mt-1 wrap-anywhere text-muted-foreground">
+        {#if customer}{customer.fields.name} ·
+        {/if}
+        {#if invoice.issuedAt}
+          vystaveno <time datetime={invoice.issuedAt}>
+            {timestamp.format(new Date(invoice.issuedAt))}
+          </time>
+        {:else}
+          uloženo <time datetime={invoice.updatedAt}>
+            {timestamp.format(new Date(invoice.updatedAt))}
+          </time>
+        {/if}
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 max-sm:w-full" aria-busy={busy}>
+      {#if !draft && editable}
+        <Button
+          href={invoiceHref(profile.slug, invoice.id, "copy")}
+          variant="outline"
+          class="max-md:h-11 max-sm:flex-1"
+        >
+          <Copy />Duplikovat
+        </Button>
+      {/if}
+      <Button
+        variant="outline"
+        class="max-md:h-11 max-sm:flex-1 noscript:hidden"
+        onclick={onpreview}
+        disabled={busy}
+      >
+        <Eye />Náhled PDF
+      </Button>
+      {#if draft && editable}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="outline"
+                size="icon"
+                class="max-md:size-11 noscript:hidden"
+                disabled={busy}
+              >
+                <Ellipsis /><span class="sr-only">Další akce</span>
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end">
+            <DropdownMenu.Item class="max-md:min-h-11">
+              {#snippet child({ props })}
+                <a {...props} href={invoiceHref(profile.slug, invoice.id, "copy")}>
+                  <Copy />Duplikovat
+                </a>
+              {/snippet}
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              variant="destructive"
+              class="max-md:min-h-11"
+              onSelect={() => ondelete()}
+            >
+              <Trash2 />Smazat koncept
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+        <Button
+          href={invoiceHref(profile.slug, invoice.id, "edit")}
+          class="max-md:h-11 max-sm:w-full"
+        >
+          <Pencil />Pokračovat v úpravách
+        </Button>
+      {:else if !draft}
+        <Button
+          class="max-md:h-11 max-sm:w-full noscript:hidden"
+          onclick={ondownload}
+          disabled={busy}
+        >
+          <Download />Stáhnout PDF
+        </Button>
+      {/if}
+    </div>
+  </div>
+  {#if busy}
+    <p role="status" class="mt-2 text-sm text-muted-foreground sm:text-right">Připravuji PDF…</p>
+  {/if}
+</header>
+
+<div
+  class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]"
+>
+  <div class="grid min-w-0 gap-4">
+    <Card.Root size="sm">
+      <Card.Content class="grid gap-4 wrap-anywhere sm:grid-cols-[1.25fr_1fr_1fr]">
+        <section class="space-y-1">
+          <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Odběratel</h2>
+          {#if customer}
+            <a
+              class="font-semibold underline underline-offset-2"
+              href={viewHref(profile.slug, "customers") + "?record=" + customer.sourceId}
+            >
+              {customer.fields.name}
+            </a>
+            {@render address(customer.fields)}
+          {:else}
+            <p>Odběratel není vybraný</p>
+          {/if}
+        </section>
+        <section>
+          <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Termíny</h2>
+          <dl
+            class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 tabular-nums [&>dd]:font-medium [&>dd]:max-sm:text-right [&>dt]:text-muted-foreground"
+          >
+            <dt>{draft ? "Vystavení" : "Vystaveno"}</dt>
+            <dd>{date(invoice.issueDate)}</dd>
+            <dt>Splatnost</dt>
+            <dd class={!draft && invoice.dueDate < today() ? "text-destructive" : ""}>
+              {date(invoice.dueDate)}
+            </dd>
+            {#if supplier.vatStatus === "payer"}
+              <dt><abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr></dt>
+              <dd>{date(invoice.taxDate)}</dd>
+            {/if}
+          </dl>
+        </section>
+        <section>
+          <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Platba</h2>
+          <dl
+            class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&>dd]:font-medium [&>dd]:max-sm:text-right [&>dt]:text-muted-foreground"
+          >
+            <dt>Úhrada</dt>
+            <dd>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
+            {#if invoice.paymentMethod === "bank"}
+              <dt>Účet</dt>
+              <dd>{invoiceBankAccount(invoice) || "—"}</dd>
+              {#if invoice.variableSymbol}
+                <dt><abbr title="Variabilní symbol">VS</abbr></dt>
+                <dd>{invoice.variableSymbol}</dd>
+              {/if}
+            {/if}
+            {#if invoice.orderNumber}
+              <dt>Objednávka</dt>
+              <dd>{invoice.orderNumber}</dd>
+            {/if}
+          </dl>
+        </section>
+      </Card.Content>
+    </Card.Root>
+
+    <InvoiceBreakdown {invoice} />
+
+    {#if invoice.note}
+      <Card.Root size="sm">
+        <Card.Header><Card.Title><h2>Poznámka na faktuře</h2></Card.Title></Card.Header>
+        <Card.Content class="wrap-anywhere whitespace-pre-line">{invoice.note}</Card.Content>
+      </Card.Root>
+    {/if}
+  </div>
+
+  <aside class="grid min-w-0 gap-4 wrap-anywhere sm:max-lg:grid-cols-2 sm:max-lg:items-start">
+    <Card.Root size="sm">
+      <Card.Header><Card.Title><h2>Dodavatel</h2></Card.Title></Card.Header>
+      <Card.Content class="space-y-1">
+        <p class="font-semibold">{supplier.name}</p>
+        {#if supplier.subtitle}<p>{supplier.subtitle}</p>{/if}
+        {@render address(supplier)}
+        <p class="text-[13px] text-muted-foreground">
+          {supplier.vatStatus === "payer"
+            ? "Plátce DPH"
+            : supplier.vatStatus === "identified"
+              ? "Identifikovaná osoba"
+              : "Neplátce DPH"}
+        </p>
+        {#if supplier.registry}<p class="text-[13px] whitespace-pre-line text-muted-foreground">
+            {supplier.registry}
+          </p>{/if}
+      </Card.Content>
+    </Card.Root>
+    {#if detail.events.length}
+      <Card.Root size="sm">
+        <Card.Header><Card.Title><h2>Události</h2></Card.Title></Card.Header>
+        <Card.Content>
+          <ol>
+            {#each detail.events as event}
+              <li
+                class="relative flex gap-3 pb-5 not-last:before:absolute not-last:before:inset-y-0 not-last:before:left-3 not-last:before:border-l last:pb-0"
+              >
+                <span
+                  class="ring-card relative flex size-6 shrink-0 items-center justify-center rounded-full bg-muted ring-4"
+                >
+                  {#if event.type === "issued"}<FileCheck class="size-3.5" />
+                  {:else if event.type === "created"}<FilePenLine class="size-3.5" />
+                  {:else}<Pencil class="size-3.5" />{/if}
+                </span>
+                <div>
+                  <p class="font-medium">{labels[event.type]}</p>
+                  <p class="text-[13px] text-muted-foreground">
+                    {event.actor} ·
+                    <time datetime={event.at}>{timestamp.format(new Date(event.at))}</time>
+                  </p>
+                </div>
+              </li>
+            {/each}
+          </ol>
+        </Card.Content>
+      </Card.Root>
+    {/if}
+  </aside>
+</div>

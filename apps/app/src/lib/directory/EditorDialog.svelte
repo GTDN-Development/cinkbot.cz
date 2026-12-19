@@ -6,6 +6,7 @@
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
+  import * as Sheet from "@cinkbot/ui/sheet";
   import type { Review } from "./changes.ts";
   import ReviewDialog from "./ReviewDialog.svelte";
 
@@ -23,6 +24,7 @@
     description,
     submitLabel,
     wide = false,
+    sheet = false,
     dirty,
     save,
     compare,
@@ -35,6 +37,7 @@
     description: string;
     submitLabel: string;
     wide?: boolean;
+    sheet?: boolean;
     dirty: boolean;
     save: () => PromiseLike<Result> | undefined;
     compare: () => Promise<Review | null>;
@@ -44,6 +47,7 @@
     children: Snippet;
   } = $props();
 
+  const Surface = $derived(sheet ? Sheet : Dialog);
   let open = $state(true);
   let confirmDiscard = $state(false);
   let saving = $state(false);
@@ -117,19 +121,21 @@
   }
 </script>
 
-<Dialog.Root bind:open onOpenChangeComplete={finish}>
-  <Dialog.Content
+<Surface.Root bind:open onOpenChangeComplete={finish}>
+  <Surface.Content
     showCloseButton={false}
-    class={[
-      "max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0",
-      wide && "max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl",
-    ]}
+    class={sheet
+      ? "gap-0 overflow-hidden data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
+      : [
+          "max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0",
+          wide && "max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl",
+        ]}
     onEscapeKeydown={dismiss}
     onInteractOutside={dismiss}
   >
     <form
       bind:this={form}
-      class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
+      class="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)_auto]"
       method="POST"
       novalidate
       aria-busy={saving}
@@ -139,10 +145,10 @@
         {@attach keepFieldVisible}
         class="relative min-w-0 scroll-py-4 overflow-y-auto p-4 sm:p-6"
       >
-        <Dialog.Header class="mb-5 pr-8">
-          <Dialog.Title class="text-lg font-semibold">{title}</Dialog.Title>
-          <Dialog.Description>{description}</Dialog.Description>
-        </Dialog.Header>
+        <Surface.Header class="mb-5 p-0 pr-8">
+          <Surface.Title class="text-lg font-semibold">{title}</Surface.Title>
+          <Surface.Description>{description}</Surface.Description>
+        </Surface.Header>
         <fieldset class="min-w-0" disabled={saving}>
           {@render children()}
         </fieldset>
@@ -163,8 +169,14 @@
             <CircleAlert /><Alert.Description>{errors[problem]}</Alert.Description>
           </Alert.Root>
         {/if}
-        <Dialog.Footer class={problem === "conflict" ? "sm:justify-end" : "flex-row justify-end"}>
-          <Dialog.Close
+        <Surface.Footer
+          class={sheet
+            ? "flex-row justify-end p-0"
+            : problem === "conflict"
+              ? "sm:justify-end"
+              : "flex-row justify-end"}
+        >
+          <Surface.Close
             onclick={(event) => {
               if (!stale) dismiss(event);
             }}
@@ -172,7 +184,7 @@
             class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
           >
             {stale ? "Zavřít a obnovit seznam" : "Zrušit"}
-          </Dialog.Close>
+          </Surface.Close>
           {#if problem === "conflict"}
             <Button type="button" class="max-md:h-11" onclick={() => (review = compare())}>
               Porovnat změny
@@ -183,10 +195,10 @@
               {:else}{submitLabel}{/if}
             </Button>
           {/if}
-        </Dialog.Footer>
+        </Surface.Footer>
       </div>
     </form>
-  </Dialog.Content>
+  </Surface.Content>
   {#if review}
     <ReviewDialog
       request={review}
@@ -228,4 +240,4 @@
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>
-</Dialog.Root>
+</Surface.Root>

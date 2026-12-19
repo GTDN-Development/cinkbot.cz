@@ -12,6 +12,7 @@
     openCustomer,
     saveCustomer,
   } from "../directory.remote.ts";
+  import { viewHref } from "../navigation.ts";
   import AresLookup from "../settings/AresLookup.svelte";
   import { compareFields } from "./changes.ts";
   import EditorDialog from "./EditorDialog.svelte";
@@ -19,12 +20,14 @@
   let {
     organizationId,
     record,
+    invoice = false,
     onclose,
     onsaved,
     onrefresh,
   }: {
     organizationId: string;
     record: Customer | null;
+    invoice?: boolean;
     onclose: () => void;
     onsaved: (record: Customer) => void;
     onrefresh?: () => void;
@@ -161,7 +164,7 @@
           ? "Toto IČO už má klient v archivu."
           : "Toto IČO už má klient v adresáři."}
         <a
-          href={page.url.pathname + "?" + query}
+          href={viewHref(page.params.slug!, "customers") + "?" + query}
           target="_blank"
           rel="noopener noreferrer"
           class="font-medium text-foreground underline underline-offset-4"
@@ -177,9 +180,12 @@
 
 <EditorDialog
   wide
-  title={customer ? "Upravit klienta" : "Nový klient"}
-  description="Stačí jméno nebo název firmy. Další údaje můžete doplnit později."
-  submitLabel={customer ? "Uložit změny" : "Uložit klienta"}
+  sheet={invoice}
+  title={invoice ? "Nový odběratel" : customer ? "Upravit klienta" : "Nový klient"}
+  description={invoice
+    ? "Klienta uložíme do adresáře a doplníme do faktury."
+    : "Stačí jméno nebo název firmy. Další údaje můžete doplnit později."}
+  submitLabel={invoice ? "Použít na faktuře" : customer ? "Uložit změny" : "Uložit klienta"}
   {dirty}
   {save}
   {compare}
@@ -204,20 +210,22 @@
       {@render field("email")}
       {@render field("phone")}
     </div>
-    <Field.Field class="gap-1.5" data-invalid={invalid.includes("note")}>
-      <Field.Label for="customer-note">Poznámka</Field.Label>
-      <Textarea
-        id="customer-note"
-        name="note"
-        maxlength={2000}
-        placeholder="Poznámku uvidí i aplikace s přístupem ke klientům."
-        bind:value={draft.note}
-        aria-invalid={invalid.includes("note")}
-        aria-describedby={invalid.includes("note") ? "customer-note-error" : undefined}
-      />
-      {#if invalid.includes("note")}
-        <Field.Error id="customer-note-error">Zkontrolujte text poznámky.</Field.Error>
-      {/if}
-    </Field.Field>
+    {#if !invoice}
+      <Field.Field class="gap-1.5" data-invalid={invalid.includes("note")}>
+        <Field.Label for="customer-note">Poznámka</Field.Label>
+        <Textarea
+          id="customer-note"
+          name="note"
+          maxlength={2000}
+          placeholder="Poznámku uvidí i aplikace s přístupem ke klientům."
+          bind:value={draft.note}
+          aria-invalid={invalid.includes("note")}
+          aria-describedby={invalid.includes("note") ? "customer-note-error" : undefined}
+        />
+        {#if invalid.includes("note")}
+          <Field.Error id="customer-note-error">Zkontrolujte text poznámky.</Field.Error>
+        {/if}
+      </Field.Field>
+    {/if}
   </Field.Group>
 </EditorDialog>

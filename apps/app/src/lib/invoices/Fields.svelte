@@ -1,0 +1,396 @@
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+  import { ChevronDown, Plus, UserPlus } from "@lucide/svelte";
+  import type { CatalogItem, Customer } from "@cinkbot/core/directory";
+  import {
+    copyCatalogItem,
+    copyCustomer,
+    invoiceInput,
+    invoiceBankAccount,
+    type InvoiceInput,
+  } from "@cinkbot/core/invoice";
+  import { Button } from "@cinkbot/ui/button";
+  import * as Field from "@cinkbot/ui/field";
+  import { Input } from "@cinkbot/ui/input";
+  import * as NativeSelect from "@cinkbot/ui/native-select";
+  import { Textarea } from "@cinkbot/ui/textarea";
+  import CustomerEditor from "../directory/CustomerEditor.svelte";
+  import DirectoryPicker from "./DirectoryPicker.svelte";
+  import LineRow from "./LineRow.svelte";
+  import type { getInvoiceBankAccounts } from "../invoices.remote.ts";
+  import type { WorkspaceData } from "../workspace.ts";
+  import DatePicker from "../components/DatePicker.svelte";
+  import DueTerm from "./DueTerm.svelte";
+  import BankAccount from "./BankAccount.svelte";
+  import { checkLine, emptyLine, isBlankLine, lineColumns } from "./line.ts";
+
+  let {
+    draft = $bindable(),
+    disabled,
+    profile,
+    accounts,
+    savedAccount,
+  }: {
+    draft: InvoiceInput;
+    disabled: boolean;
+    profile: WorkspaceData["profile"];
+    accounts: ReturnType<typeof getInvoiceBankAccounts>;
+    savedAccount?: string | null;
+  } = $props();
+
+  let root: HTMLFieldSetElement;
+  let newCustomer = $state(false);
+  let showOptions = $state(untrack(() => !!draft.orderNumber || !!draft.bankAccountOverride));
+  let submitted = $state(false);
+  let issuing = $state(false);
+  const account = $derived(invoiceBankAccount(draft));
+  const supplier = $derived(draft.supplier.fields);
+  const vat = $derived(supplier.vatStatus === "payer");
+  const customer = $derived(draft.customer?.fields);
+  const customerInfo = $derived(
+    customer
+      ? [
+          [customer.street, [customer.postalCode, customer.city].filter(Boolean).join(" ")]
+            .filter(Boolean)
+            .join(", "),
+          customer.dic && "DIČ " + customer.dic,
+          customer.email,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : ""
+  );
+
+  const blank = $derived(draft.items.findIndex(isBlankLine));
+  const noItems = $derived(draft.items.every(isBlankLine));
+  const limit = $derived(draft.items.length >= 100);
+  const checks = $derived(
+    draft.items.map((item, index) =>
+      checkLine(item, issuing && (!isBlankLine(item) || (noItems && index === 0)))
+    )
+  );
+
+  async function focus(id: string) {
+    await tick();
+    root.querySelector<HTMLElement>("#" + id)?.focus();
+  }
+
+  export function editAccount() {
+    showOptions = true;
+    void focus("invoice-account");
+  }
+
+  function select(record: Customer | CatalogItem | null) {
+    if (!record) {
+      draft.customer = null;
+    } else if ("ico" in record) {
+      // Selecting the same client must not refresh an existing invoice implicitly.
+      if (draft.customer?.sourceId !== record.id)
+        draft.customer = copyCustomer(draft.organizationId, record);
+    } else {
+      const { sourceId, sourceVersion, fields } = copyCatalogItem(draft.organizationId, record);
+      const item = { ...emptyLine(vat), ...fields, sourceId, sourceVersion };
+      if (blank >= 0) draft.items[blank] = item;
+      else if (!limit) draft.items.push(item);
+    }
+  }
+
+  function addItem() {
+    const item = emptyLine(vat);
+    draft.items.push(item);
+    void focus("line-" + item.id);
+  }
+
+  function removeItem(index: number) {
+    draft.items.splice(index, 1);
+    const next = draft.items[index] ?? draft.items.at(-1);
+    void focus(next ? "line-" + next.id : "invoice-add-item");
+  }
+
+  const day = 86_400_000;
+  let days = $state(
+    untrack(() => {
+      const term = (Date.parse(draft.dueDate) - Date.parse(draft.issueDate)) / day;
+      return Number.isFinite(term) ? term : undefined;
+    })
+  );
+  const validIssueDate = $derived(
+    !!draft.issueDate && invoiceInput.shape.issueDate.safeParse(draft.issueDate).success
+  );
+
+  function updateDueDate(term: number | undefined) {
+    days = term;
+    const time = Date.parse(draft.issueDate) + (term ?? NaN) * day;
+    draft.dueDate =
+      validIssueDate &&
+      term !== undefined &&
+      Number.isSafeInteger(term) &&
+      term >= 0 &&
+      time <= Date.parse("9999-12-31")
+        ? new Date(time).toISOString().slice(0, 10)
+        : "";
+  }
+
+  // Preserve the interval and a linked tax date through incomplete keyboard input.
+  let previousIssue = "";
+  function setIssueDate(value: string) {
+    if (validIssueDate) previousIssue = draft.issueDate;
+    draft.issueDate = value;
+    if (validIssueDate && vat && draft.taxDate === previousIssue) draft.taxDate = value;
+    updateDueDate(days);
+  }
+
+  const customerError = $derived(issuing && !customer);
+  const issueError = $derived(submitted && (!!draft.issueDate || issuing) && !validIssueDate);
+  const taxError = $derived(
+    submitted &&
+      vat &&
+      ((!draft.taxDate && issuing) || !invoiceInput.shape.taxDate.safeParse(draft.taxDate).success)
+  );
+  const dueError = $derived(
+    !submitted
+      ? ""
+      : days !== undefined && (!Number.isSafeInteger(days) || days < 0)
+        ? "Zadejte nezáporný celý počet dní."
+        : days !== undefined && validIssueDate && !draft.dueDate
+          ? "Zadejte kratší splatnost."
+          : issuing && !draft.dueDate && validIssueDate
+            ? "Vyplňte splatnost."
+            : ""
+  );
+
+  export function validate(issue = false) {
+    submitted = true;
+    issuing = issue;
+    if (
+      !customerError &&
+      !issueError &&
+      !taxError &&
+      !dueError &&
+      !(issue && noItems) &&
+      !checks.some((check) => check.message)
+    )
+      return true;
+
+    tick().then(() => {
+      const input = root.querySelector<HTMLElement>('[aria-invalid="true"]');
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
+    });
+    return false;
+  }
+</script>
+
+<fieldset
+  bind:this={root}
+  {disabled}
+  class="@container/editor grid min-w-0 gap-6 [&_:is(input,textarea,button,select)]:scroll-my-36"
+>
+  <Field.Field class="min-w-0 gap-2" data-invalid={customerError}>
+    <Field.Label for="invoice-customer">Odběratel</Field.Label>
+    <div class="grid min-w-0 items-center gap-2 @md/editor:grid-cols-[minmax(0,1fr)_auto]">
+      <DirectoryPicker
+        organizationId={draft.organizationId}
+        customer={draft.customer}
+        {disabled}
+        invalid={customerError}
+        onselect={select}
+      />
+      <Button variant="outline" class="max-md:h-11" onclick={() => (newCustomer = true)}>
+        <UserPlus />Nový odběratel
+      </Button>
+    </div>
+    {#if customerError}
+      <Field.Error id="invoice-customer-error">
+        Vyberte odběratele nebo přidejte nového.
+      </Field.Error>
+    {:else if customerInfo}
+      <Field.Description>{customerInfo}</Field.Description>
+    {/if}
+  </Field.Field>
+
+  <div
+    class={[
+      "grid min-w-0 gap-4 @min-[21rem]/editor:grid-cols-2",
+      vat ? "@3xl/editor:grid-cols-4" : "@xl/editor:grid-cols-3",
+    ]}
+  >
+    <Field.Field class="min-w-0 gap-2" data-invalid={issueError}>
+      <Field.Label for="invoice-issued">Datum vystavení</Field.Label>
+      <DatePicker
+        id="invoice-issued"
+        label="Datum vystavení"
+        {disabled}
+        bind:value={() => draft.issueDate, setIssueDate}
+        invalid={issueError}
+        describedBy={issueError ? "invoice-issued-error" : undefined}
+      />
+      {#if issueError}<Field.Error id="invoice-issued-error">
+          Zadejte platné datum vystavení.
+        </Field.Error>{/if}
+    </Field.Field>
+    <DueTerm {days} dueDate={draft.dueDate} error={dueError} onchange={updateDueDate} />
+    {#if vat}
+      <Field.Field class="min-w-0 gap-2" data-invalid={taxError}>
+        <Field.Label for="invoice-tax-date">
+          <abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr>
+        </Field.Label>
+        <DatePicker
+          id="invoice-tax-date"
+          label="Datum zdanitelného plnění"
+          {disabled}
+          bind:value={draft.taxDate}
+          invalid={taxError}
+          describedBy={taxError ? "invoice-tax-error" : undefined}
+        />
+        {#if taxError}<Field.Error id="invoice-tax-error">
+            Zadejte platné datum zdanitelného plnění.
+          </Field.Error>{/if}
+      </Field.Field>
+    {/if}
+    <Field.Field class="min-w-0 gap-2">
+      <Field.Label for="invoice-payment">Způsob úhrady</Field.Label>
+      <NativeSelect.Root
+        id="invoice-payment"
+        class="w-full max-md:[&_select]:h-11"
+        bind:value={
+          () => draft.paymentMethod,
+          (value) => {
+            draft.paymentMethod = value === "cash" ? "cash" : "bank";
+            if (value === "cash") draft.bankAccountOverride = null;
+          }
+        }
+      >
+        <NativeSelect.Option value="bank">Převodem na účet</NativeSelect.Option>
+        <NativeSelect.Option value="cash">Hotově</NativeSelect.Option>
+      </NativeSelect.Root>
+      {#if draft.paymentMethod === "bank"}
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+          {#if account}<span class="text-muted-foreground tabular-nums">{account}</span>{/if}
+          <Button
+            variant="link"
+            class="h-auto p-0 text-[13px] underline underline-offset-2"
+            title="Změnit bankovní účet pro tuto fakturu"
+            aria-expanded={showOptions}
+            aria-controls="invoice-options"
+            onclick={editAccount}
+          >
+            {account ? "Změnit" : "Vybrat účet"}
+          </Button>
+        </div>
+      {/if}
+    </Field.Field>
+  </div>
+
+  <details id="invoice-options" class="group -mt-2 min-w-0" bind:open={showOptions}>
+    <summary
+      class="focus-visible:ring-ring/50 flex min-h-11 w-fit items-center gap-2 rounded-sm font-medium focus-visible:ring-3 focus-visible:outline-none"
+    >
+      <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" />
+      Další možnosti
+    </summary>
+    <div class="mt-2 grid min-w-0 items-start gap-4 @lg/editor:grid-cols-2">
+      {#if showOptions && draft.paymentMethod === "bank"}
+        <BankAccount
+          {accounts}
+          {profile}
+          base={supplier.bankAccount}
+          saved={savedAccount}
+          bind:override={draft.bankAccountOverride}
+        />
+      {/if}
+      <Field.Field class="min-w-0 gap-2">
+        <Field.Label for="invoice-order">Číslo objednávky</Field.Label>
+        <Input
+          id="invoice-order"
+          maxlength={100}
+          class="max-md:h-11"
+          bind:value={draft.orderNumber}
+        />
+      </Field.Field>
+    </div>
+  </details>
+
+  <Field.Set class="@container/lines min-w-0 gap-3">
+    <Field.Legend variant="label" class="mb-2">Položky</Field.Legend>
+    {#if draft.items.length}
+      <div class="min-w-0 divide-y rounded-lg border">
+        <div
+          aria-hidden="true"
+          class={[
+            "hidden gap-2 rounded-t-lg bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground @2xl/lines:grid",
+            lineColumns(vat),
+          ]}
+        >
+          <span>Popis položky</span>
+          <span class="pr-2.5 text-right">Počet</span>
+          <span class="pl-2.5">Jednotka</span>
+          <span class="pr-2.5 text-right">Cena za j.</span>
+          {#if vat}<span>DPH</span>{/if}
+          <span class="text-right">{vat ? "Bez DPH" : "Celkem"}</span>
+        </div>
+        {#each draft.items as item, index (item.id)}
+          <LineRow
+            bind:item={draft.items[index]}
+            {index}
+            {vat}
+            {submitted}
+            check={checks[index]}
+            onremove={() => removeItem(index)}
+          />
+        {/each}
+      </div>
+    {:else if issuing}
+      <Field.Error id="invoice-items-error">Přidejte alespoň jednu položku.</Field.Error>
+    {/if}
+    <div class="flex flex-wrap gap-2">
+      <Button
+        id="invoice-add-item"
+        variant="outline"
+        class="max-md:h-11"
+        disabled={limit}
+        aria-invalid={issuing && !draft.items.length}
+        aria-describedby={issuing && !draft.items.length ? "invoice-items-error" : undefined}
+        onclick={addItem}
+      >
+        <Plus />Přidat položku
+      </Button>
+      <DirectoryPicker
+        organizationId={draft.organizationId}
+        disabled={disabled || (limit && blank < 0)}
+        onselect={select}
+      />
+    </div>
+    {#if limit}<Field.Description>
+        Faktura může obsahovat nejvýše 100 položek.
+      </Field.Description>{/if}
+  </Field.Set>
+
+  <Field.Field class="min-w-0 gap-2">
+    <Field.Label for="invoice-note">
+      Poznámka <span class="font-normal text-muted-foreground">(uvidí odběratel)</span>
+    </Field.Label>
+    <Textarea
+      id="invoice-note"
+      rows={3}
+      maxlength={2000}
+      class="min-h-20"
+      placeholder="Například poděkování nebo informace k platbě…"
+      bind:value={draft.note}
+    />
+  </Field.Field>
+</fieldset>
+
+{#if newCustomer}
+  <CustomerEditor
+    invoice
+    organizationId={draft.organizationId}
+    record={null}
+    onclose={() => (newCustomer = false)}
+    onsaved={(customer) => {
+      newCustomer = false;
+      select(customer);
+      void focus("invoice-customer");
+    }}
+  />
+{/if}

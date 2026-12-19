@@ -1,0 +1,188 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { TextAlignStart, X } from "@lucide/svelte";
+  import type { InvoiceLine } from "@cinkbot/core/invoice";
+  import { Button } from "@cinkbot/ui/button";
+  import * as Field from "@cinkbot/ui/field";
+  import { Input } from "@cinkbot/ui/input";
+  import * as InputGroup from "@cinkbot/ui/input-group";
+  import * as NativeSelect from "@cinkbot/ui/native-select";
+  import { Textarea } from "@cinkbot/ui/textarea";
+  import { parsePrice, priceText } from "../directory/price.ts";
+  import { money } from "./format.ts";
+  import { lineColumns, type checkLine } from "./line.ts";
+
+  let {
+    item = $bindable(),
+    index,
+    vat,
+    check,
+    submitted,
+    onremove,
+  }: {
+    item: InvoiceLine;
+    index: number;
+    vat: boolean;
+    check: ReturnType<typeof checkLine>;
+    submitted: boolean;
+    onremove: () => void;
+  } = $props();
+
+  const row = $derived(index + 1);
+  const id = $derived("line-" + item.id);
+  const errorId = $derived(id + "-error");
+  const rates = $derived([...new Set([21, 12, 0, item.vatRate])]);
+  let description = $state(false);
+  let blurred = $state(false);
+  const report = $derived((submitted || blurred) && !!check.message);
+  const label = "text-xs font-medium text-muted-foreground @2xl/lines:sr-only";
+
+  // Preserve partial decimal input such as "12," while editing. A replacement from
+  // the catalog always takes precedence over text for an older price.
+  let typed = $state<{ text: string; value: number }>();
+  const price = $derived(
+    typed && Object.is(typed.value, item.priceHalere)
+      ? typed.text
+      : item.priceHalere
+        ? priceText(item.priceHalere)
+        : ""
+  );
+
+  function setPrice(text: string) {
+    const value = text.trim() ? (parsePrice(text) ?? NaN) : 0;
+    typed = { text, value };
+    item.priceHalere = value;
+  }
+
+  async function addDescription() {
+    description = true;
+    await tick();
+    document.getElementById(id + "-description")?.focus();
+  }
+</script>
+
+<div
+  class={[
+    "grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,4fr)] items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
+    lineColumns(vat),
+  ]}
+>
+  <Field.Field class="col-span-full min-w-0 gap-1.5 @2xl/lines:col-span-1">
+    <Field.Label for={id} class={label}>Popis položky {row}</Field.Label>
+    <InputGroup.Root class="max-md:h-11">
+      <InputGroup.Input
+        {id}
+        aria-label={"Popis položky " + row}
+        aria-invalid={report && check.name}
+        aria-describedby={report && check.name ? errorId : undefined}
+        placeholder="Název služby nebo zboží"
+        maxlength={200}
+        bind:value={item.name}
+      />
+      {#if !item.description && !description}
+        <InputGroup.Addon align="inline-end">
+          <InputGroup.Button
+            size="icon-xs"
+            class="max-md:size-9"
+            aria-label={"Přidat podrobnosti k položce " + row}
+            title="Přidat podrobnosti"
+            onclick={addDescription}
+          >
+            <TextAlignStart />
+          </InputGroup.Button>
+        </InputGroup.Addon>
+      {/if}
+    </InputGroup.Root>
+  </Field.Field>
+  <Field.Field class="min-w-0 gap-1.5">
+    <Field.Label for={id + "-quantity"} class={label}>Počet</Field.Label>
+    <Input
+      id={id + "-quantity"}
+      inputmode="decimal"
+      aria-label={"Počet " + row}
+      aria-invalid={report && check.quantity}
+      aria-describedby={report && check.quantity ? errorId : undefined}
+      class="text-right tabular-nums max-md:h-11"
+      bind:value={item.quantity}
+      onblur={() => (blurred = true)}
+    />
+  </Field.Field>
+  <Field.Field class="min-w-0 gap-1.5">
+    <Field.Label for={id + "-unit"} class={label}>Jednotka</Field.Label>
+    <Input
+      id={id + "-unit"}
+      aria-label={"Jednotka " + row}
+      maxlength={40}
+      class="max-md:h-11"
+      bind:value={item.unit}
+    />
+  </Field.Field>
+  <Field.Field class="min-w-0 gap-1.5">
+    <Field.Label for={id + "-price"} class={label}>Cena za j.</Field.Label>
+    <InputGroup.Root class="max-md:h-11">
+      <InputGroup.Input
+        id={id + "-price"}
+        aria-label={"Cena za jednotku " + row}
+        aria-invalid={report && check.price}
+        aria-describedby={report && check.price ? errorId : undefined}
+        inputmode="decimal"
+        class="text-right tabular-nums"
+        placeholder="0"
+        bind:value={() => price, setPrice}
+        onblur={() => (blurred = true)}
+      />
+      <InputGroup.Addon align="inline-end"><InputGroup.Text>Kč</InputGroup.Text></InputGroup.Addon>
+    </InputGroup.Root>
+  </Field.Field>
+
+  <div class="col-span-full flex min-w-0 items-center gap-2 @2xl/lines:contents">
+    {#if vat}
+      <Field.Field class="w-24 shrink-0 gap-1.5 @2xl/lines:w-auto">
+        <Field.Label for={id + "-tax"} class={label}>DPH</Field.Label>
+        <NativeSelect.Root
+          id={id + "-tax"}
+          class="w-full max-md:[&_select]:h-11"
+          aria-label={"DPH " + row}
+          aria-invalid={report && check.rate}
+          aria-describedby={report && check.rate ? errorId : undefined}
+          bind:value={item.vatRate}
+        >
+          {#each rates as rate (rate)}
+            <NativeSelect.Option value={rate}>{rate} %</NativeSelect.Option>
+          {/each}
+        </NativeSelect.Root>
+      </Field.Field>
+    {/if}
+    <div class="ml-auto min-w-0 text-right">
+      <span class="block text-xs text-muted-foreground @2xl/lines:sr-only">
+        {vat ? "Bez DPH" : "Celkem"}
+      </span>
+      <span class="font-medium tabular-nums">{check.net !== null ? money(check.net) : "—"}</span>
+    </div>
+    <Button
+      variant="ghost"
+      size="icon"
+      class="hover:text-destructive shrink-0 text-muted-foreground max-md:size-11"
+      aria-label={"Odebrat položku " + row}
+      title="Odebrat položku"
+      onclick={onremove}
+    >
+      <X />
+    </Button>
+  </div>
+  {#if description || item.description}
+    <Textarea
+      id={id + "-description"}
+      maxlength={1000}
+      rows={2}
+      class="col-span-full min-h-14"
+      aria-label={"Podrobnosti položky " + row}
+      placeholder="Doplňující popis na faktuře"
+      bind:value={item.description}
+      onblur={() => (description = false)}
+    />
+  {/if}
+  {#if report}
+    <Field.Error id={errorId} class="col-span-full">{check.message}</Field.Error>
+  {/if}
+</div>
