@@ -1,6 +1,8 @@
 node_modules/
 .turbo/
 .astro/
+.svelte-kit/
+build/
 dist/
 .vercel/
 coverage/
@@ -10,5 +12,13 @@ coverage/
 .env
 .env.*
 !.env.example
+.envrc
+*.key
+*.p12
+*.pfx
+*.pem
+*.dump
+*.pgdump
+*.sql.gz
 .local/
 .DS_Store

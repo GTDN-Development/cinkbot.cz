@@ -1,12 +1,14 @@
-# Cinkbot – první verze
+# Planned features
 
-České OSVČ a malé firmy vystaví fakturu i z telefonu a hned vidí, kdo už zaplatil.
+The first release focuses on domestic invoices in Czech koruna (CZK) for freelancers and small businesses.
 
-- Více firem pod jedním účtem a sdílený přístup pro kolegy i účetní.
-- Neomezený adresář klientů s doplněním údajů z ARESu.
-- Faktury v Kč pro plátce i neplátce DPH, vlastní číslování a splatnost.
-- PDF s QR platbou, výběrem vzhledu a odesláním e-mailem.
-- Automatické párování plateb, přehled pohledávek a upomínky.
-- Export podkladů pro účetní a ovládání přes agenty.
+- Manage multiple businesses with one account and invite colleagues or accountants to each one.
+- Keep an unlimited customer directory. Enter details manually or look them up in ARES by IČO.
+- Create invoices for VAT payers and non-payers with custom numbering, due dates and reusable line items.
+- Preview, download and email PDFs with a payment QR code and the supplier's own branding.
+- Match payments, review discrepancies, track outstanding balances and send reminders.
+- Export records for accounting and delegate tasks through the API, MCP or WebMCP.
 
-Vše zdarma, s otevřeným kódem a možností provozu na vlastním serveru.
+Recurring invoices can follow the first release. Expense tracking and advance invoices are outside its scope.
+
+See the [roadmap](roadmap.md) for the order of implementation.

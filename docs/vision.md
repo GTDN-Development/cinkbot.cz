@@ -1,23 +1,17 @@
-# Vize Cinkbotu
+# Product vision
 
-**Vystavit. Poslat. Cink!**
+**Vystavit. Poslat. Cink!** — Issue an invoice, send it and hear when it gets paid.
 
-Chceme, aby český živnostník nebo malá firma mohli vystavit fakturu přímo u zákazníka. Po úhradě mají hned vědět, která faktura je zaplacená.
+Jana has just trained 18 people at a customer's office. On her phone, she enters the customer's Czech business ID (IČO), the headcount and a price of CZK 700 per person. She checks the total of CZK 12,600 and sends the invoice before she leaves. When the customer pays, she can see the amount and time in the invoice history.
 
-Představte si Janu, která právě proškolila osmnáct lidí. Na telefonu zadá IČO odběratele, počet účastníků a cenu za osobu. Zkontroluje celkových 12 600 Kč a odešle PDF. Jakmile dorazí platba, uvidí v historii částku a čas úhrady.
+## The first workflow
 
-## První verze
+1. **Issue an invoice.** Set up the supplier and numbering series once. Select a customer or look up their details in the Czech business register (ARES). Enter the items and review the total before issuing.
+2. **Send it.** Choose a template and color, add the supplier's logo and generate a PDF with a payment QR code. Download it or send it by email.
+3. **Recognize payment.** Match clear payments automatically. When amounts differ, show both figures and leave the decision to someone with permission to reconcile the payment. A repeated bank notification must never count twice. The payment sound is optional.
 
-1. **Vystavit.** Nastavit dodavatele a číselnou řadu, vybrat klienta nebo doplnit údaje z ARESu, zadat položky a před vystavením zkontrolovat výsledek.
-2. **Poslat.** Vybrat šablonu a barvu, vygenerovat PDF s QR platbou, stáhnout ho nebo poslat e-mailem. Na dokladu má prostor značka dodavatele.
-3. **Poznat úhradu.** Přijmout e-mailové avízo od banky. Automaticky přiřadit jen jednoznačnou platbu. Při rozdílu ukázat částky vedle sebe a počkat na rozhodnutí uživatele. Opakované avízo nesmí přidat druhou úhradu. Zvuk je volitelný.
+We prioritize completing this workflow on a phone. An authorized assistant can carry out the same tasks through the API or an agent integration.
 
-Přednost má pohodlná práce na telefonu. Přehledy a pravidelné faktury mohou následovat. Evidenci nákladů a zálohové faktury zatím vynecháme.
+## Availability
 
-## Proč zdarma
-
-Cinkbot chceme sami používat a ukázat na něm, jak v GTDN navrhujeme a vyvíjíme software. Všechny funkce mají být zdarma bez limitu klientů. Počítáme s veřejnou registrací na cinkbot.cz, otevřeným zdrojovým kódem a provozem na vlastním serveru.
-
-## Technický směr
-
-Web stavíme v Astro. Pro samotnou aplikaci plánujeme SvelteKit, Better Auth a Drizzle s PostgreSQL. PDF má generovat Gotenberg. Webové rozhraní, API, MCP server i WebMCP mají používat stejné operace, validaci a oprávnění. Způsob ovládání nesmí změnit, čí fakturu lze vystavit nebo odeslat.
+We plan to offer free invoicing at cinkbot.cz with no customer limit. The service will have its own terms. See the [planned features](features.md) and [implementation roadmap](roadmap.md).

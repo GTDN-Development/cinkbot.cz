@@ -1,0 +1,45 @@
+# Implementation roadmap
+
+The static website and shared visual identity are in place. The next milestone is a working account with an isolated business workspace. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+
+## 1. Accounts and businesses
+
+Create the SvelteKit app, shared core and database packages. Add PostgreSQL migrations, local setup, Better Auth sign-in, organizations, invitations and roles. Implement the first operation for reading a business profile.
+
+**Verify** that one person can switch between two businesses and that another member cannot access a business by guessing its ID. Revoking membership must take effect on the next request.
+
+## 2. App navigation and supplier settings
+
+Build the responsive top navigation, invoice submenu and settings sidebar. Add supplier details, VAT status, bank account, due dates and numbering preferences.
+
+**Verify** that a user can set up a business on a phone and navigate settings with a keyboard. A change to one business must leave the other untouched.
+
+## 3. Customers and catalog
+
+Add manual customer entry, ARES lookup, customer search and reusable invoice items. Expose the first customer operations through REST, MCP and WebMCP.
+
+**Verify** that manual entry works when ARES is unavailable. Test the same permitted and denied requests across interfaces, including a revoked integration grant.
+
+## 4. Shared invoice drafts
+
+Design the mobile editor and preview. Add draft saving, CZK totals, VAT calculations and explicit refresh of copied data.
+
+**Verify** that an agent can create a draft for 18 people at CZK 700 each and a person can review CZK 12,600 on the web. After the person edits it, a stale agent write must return a conflict. Directory updates must leave the draft unchanged until accepted.
+
+## 5. Issuing, PDF and email
+
+Implement numbering, immutable revisions, corrections, logo uploads, templates and payment QR codes. Add Gotenberg and a worker for email deliveries.
+
+**Verify** that concurrent requests cannot issue the same draft twice. An authorized agent can issue and send autonomously. A failed delivery can be retried with the original invoice number. Changing the supplier, logo or template leaves the issued revision intact. Generated PDFs never enter object storage.
+
+## 6. Payments and receivables
+
+Add manual settlement, bank email ingestion, matching, discrepancy review, outstanding balances, reminders and the dashboard.
+
+**Verify** exact matches, duplicates, partial payments and overpayments. A mismatch must stay visible for review without marking the invoice paid. Users who can see invoice status but lack bank access must receive no bank transaction details.
+
+## 7. Exports and standalone deployment
+
+Add accounting exports and finish the Docker Compose setup. Document configuration, migrations, backup and recovery.
+
+**Verify** a clean installation and restore from backups of PostgreSQL and uploaded assets. Issue, send, reconcile and export an invoice on the restored installation without relying on cinkbot.cz.

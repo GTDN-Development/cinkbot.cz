@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./brand/*.svg": "./src/brand/*.svg",
+    "./fonts/OFL.txt": "./src/fonts/OFL.txt",
     "./styles/*.css": "./src/styles/*.css"
   },
   "dependencies": {

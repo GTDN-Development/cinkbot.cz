@@ -1,44 +1,36 @@
 # Cinkbot
 
-Česká fakturace pro OSVČ a malé firmy od [GTDN](https://www.gtdn.online/).
-Cílem je bezplatná služba na cinkbot.cz s otevřeným kódem a možností vlastního provozu.
+[GTDN](https://www.gtdn.online/) is building Cinkbot for Czech freelancers and small businesses. The goal is to issue an invoice on a phone, send it as a PDF and see when the customer pays.
 
-Zatím je připravený statický web, vizuální identita a základ monorepa.
-Fakturační aplikace je ve fázi návrhu.
+**Project status** — This repository contains the [Astro website](apps/web) and [shared design assets](packages/ui). The invoicing app is in planning. We plan to offer free invoicing at [cinkbot.cz](https://cinkbot.cz).
 
-[Produktová vize](docs/vision.md) · [Značka a podklady](docs/brand/README.md) · [Manuál v PDF](docs/brand/Cinkbot-identita-02.pdf)
+[Product vision](docs/vision.md) · [Planned features](docs/features.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Brand guide](docs/brand/README.md)
 
-![Logo, symbol a návrh mobilního rozhraní Cinkbotu](docs/brand/Cinkbot-identita-02.png)
+![Cinkbot wordmark, bell symbol and mobile interface concept](docs/brand/Cinkbot-identita-02.png)
 
-## Lokální spuštění
+## Run the website
 
-Používáme Node.js 24, pnpm přes Corepack a Turborepo. Přesná verze Node.js je v souboru `.nvmrc`.
-S nainstalovaným nvm spusťte z kořene repozitáře následující příkazy.
+Use Node.js 24, Corepack and pnpm. The repository pins Node.js in [`.nvmrc`](.nvmrc) and pnpm in [`package.json`](package.json). With nvm installed, run these commands from the repository root.
 
 ```sh
 nvm install
 corepack enable
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm dev:web
 ```
 
-Web běží na [localhost:4321](http://localhost:4321). Pro vývoj stačí lokální soubory.
-Žádné klíče, databázi ani externí služby nepotřebujete.
+Open [localhost:4321](http://localhost:4321). The static site needs no credentials, database or external services.
 
-## Struktura
+| Command            | Purpose                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| `pnpm dev`         | Start all workspace development servers                      |
+| `pnpm check`       | Check formatting and types, then build the workspace         |
+| `pnpm format`      | Format source files with Prettier                            |
+| `pnpm build`       | Build all projects, including the website in `apps/web/dist` |
+| `pnpm preview:web` | Preview the built website locally                            |
 
-| Cesta                      | Obsah                                                                    |
-| -------------------------- | ------------------------------------------------------------------------ |
-| [apps/web](apps/web)       | Statický web v Astro 7, TypeScript ve striktním režimu, Tailwind CSS 4   |
-| [packages/ui](packages/ui) | Sdílená značka, písmo Instrument Sans a barvy pro web i budoucí aplikaci |
-| [docs](docs)               | Vize, pravidla značky a návrhy obrazovek                                 |
+Use English for code and project documentation. The website, app and invoice copy are in Czech.
 
-## Příkazy
+## Assets
 
-| Příkaz             | Co provede                                                 |
-| ------------------ | ---------------------------------------------------------- |
-| `pnpm dev:web`     | Spustí jen web                                             |
-| `pnpm check`       | Ověří formátování, zkontroluje typy a sestaví web          |
-| `pnpm format`      | Naformátuje zdrojové soubory přes Prettier                 |
-| `pnpm build`       | Sestaví projekty v monorepu, web najdete v `apps/web/dist` |
-| `pnpm preview:web` | Spustí lokální náhled sestaveného webu                     |
+The [brand guide](docs/brand/README.md#rights) covers rights to the Cinkbot and GTDN artwork. Instrument Sans ships under the [SIL Open Font License 1.1](packages/ui/src/fonts/OFL.txt).

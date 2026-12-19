@@ -1,28 +1,40 @@
-# Značka Cinkbot
+# Cinkbot brand
 
-[Manuál v PDF](Cinkbot-identita-02.pdf) · [Offline manuál v HTML](Cinkbot-identita-02.html) · [Náhled](Cinkbot-identita-02.png)
+[PDF guide](Cinkbot-identita-02.pdf) · [Offline HTML guide](Cinkbot-identita-02.html) · [Preview](Cinkbot-identita-02.png)
 
-HTML stáhněte a otevřete v prohlížeči. Obsahuje i balíček pro designéra se soubory SVG a PNG, ikonami aplikace, písmem a barvami v CSS a JSON. Ukázky webu a mobilní aplikace v manuálu jsou návrhy s fiktivními údaji.
+The original Czech design exports show early website and mobile concepts with fictional data. The example copy describes design ideas only. For project status, see the [README](../../README.md). The mockups do not define pricing or service terms.
 
-## Logo a symbol
+Download the HTML file and open it locally to access the design kit. It includes SVG and PNG artwork, app icons, fonts and color values in CSS and JSON.
 
-Píšeme **Cinkbot** jako jedno slovo. Zvonek připomíná přijatou platbu, dvě oči v kopuli z něj dělají pomocníka. Nápis má vlastní kresbu a širší mezeru mezi „k“ a „b“.
+## Logo and symbol
 
-- Od šířky 112 px používáme [celé logo](../../packages/ui/src/brand/logo.svg). Na švestkové ploše použijte [inverzní verzi](../../packages/ui/src/brand/logo-inverse.svg).
-- Kolem loga nechte volnou alespoň polovinu šířky symbolu. Na malé plochy patří [samotný zvonek](../../packages/ui/src/brand/symbol.svg). Pro 16 a 24 px jsou v balíčku samostatné kresby.
+Write **Cinkbot** as one word. The bell represents an incoming payment. The two eyes in the dome give it the look of a small assistant. The custom wordmark has extra space between the “k” and “b”.
 
-## Barvy a písmo
+- Use the [full logo](../../packages/ui/src/brand/logo.svg) at widths of 112 px or more. Use the [inverse version](../../packages/ui/src/brand/logo-inverse.svg) on plum.
+- Leave at least half the symbol's width around the logo. Use the [bell](../../packages/ui/src/brand/symbol.svg) alone in tight spaces. The kit includes dedicated 16 px and 24 px versions.
 
-| Barva   | Hodnota   | Použití                                                |
-| ------- | --------- | ------------------------------------------------------ |
-| Švestka | `#2A1832` | Inkoust pro čitelný text a částky, podklad hlavní akce |
-| Limetka | `#D9F849` | Potvrzení úhrady spolu s fajfkou a textem „Zaplaceno“  |
-| Bílá    | `#FFFFFF` | Podklad rozhraní a dokladů                             |
+## Color and type
 
-Švestka na limetce má kontrast 13,7 ku 1. Limetka na bílé jen 1,2 ku 1, proto ji na bílé nepoužíváme pro text. V rozhraní používáme Instrument Sans. Částky v tabulkách zarovnáváme doprava a používáme stejně široké číslice.
+| Color | Value     | Use                                                          |
+| ----- | --------- | ------------------------------------------------------------ |
+| Plum  | `#2A1832` | Text, amounts and primary actions                            |
+| Lime  | `#D9F849` | Confirmed payments, paired with a check mark and “Zaplaceno” |
+| White | `#FFFFFF` | App and document backgrounds                                 |
 
-Pro implementaci používejte [zdrojové barvy](../../packages/ui/src/styles/tokens.css) a [sdílené styly](../../packages/ui/src/styles/tailwind.css). Písmo má [vlastní licenci OFL](../../packages/ui/src/fonts/OFL.txt).
+Plum on lime has a contrast ratio of 13.7 to 1. Lime on white has a ratio of only 1.2 to 1, so avoid lime text on white. Use Instrument Sans and right-align amounts with tabular figures.
 
-## Jak mluvíme
+Use the shared [color tokens](../../packages/ui/src/styles/tokens.css) and [Tailwind theme](../../packages/ui/src/styles/tailwind.css).
 
-Vykáme. Při úspěchu stačí „Cink! Máte zaplaceno.“ Při chybě řekneme, co se stalo a co člověk může udělat dál. Například „Faktura je uložená. E-mail se nepodařilo odeslat. Zkuste to znovu.“
+## Czech product copy
+
+Address customers formally. Keep success messages short, such as “Cink! Máte zaplaceno.” When an action fails, say what happened and what the customer can do next. For example, “Faktura je uložená. E-mail se nepodařilo odeslat. Zkuste to znovu.”
+
+## Rights
+
+The respective owners reserve all rights to the following brand assets.
+
+- Cinkbot artwork in [`packages/ui/src/brand`](../../packages/ui/src/brand)
+- The GTDN wordmark, favicons and app icon in [`apps/web/public`](../../apps/web/public)
+- The original HTML, PDF and PNG visual identity guides in this directory and the artwork in the embedded design kit
+
+Use your own branding for an independent deployment unless you have permission to reuse these assets. Instrument Sans, including the copies in the design kit, retains its [SIL Open Font License](../../packages/ui/src/fonts/OFL.txt).
