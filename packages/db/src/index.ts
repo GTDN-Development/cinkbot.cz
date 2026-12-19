@@ -1,8 +1,10 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema.ts";
+import * as directory from "./directory.ts";
 
 export * from "./schema.ts";
+export * from "./directory.ts";
 
 export function createDatabase(databaseUrl: string) {
   if (!databaseUrl.trim()) throw new Error("DATABASE_URL is required");
@@ -11,7 +13,7 @@ export function createDatabase(databaseUrl: string) {
   pool.on("error", (error: NodeJS.ErrnoException) => {
     console.error("An idle PostgreSQL connection failed", error.code);
   });
-  return drizzle(pool, { schema });
+  return drizzle(pool, { schema: { ...schema, ...directory } });
 }
 
 export type Database = ReturnType<typeof createDatabase>;

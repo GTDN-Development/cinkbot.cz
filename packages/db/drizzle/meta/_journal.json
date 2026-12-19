@@ -15,6 +15,13 @@
       "when": 1797689597870,
       "tag": "0001_supplier_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797690890212,
+      "tag": "0002_directory",
+      "breakpoints": true
     }
   ]
 }
