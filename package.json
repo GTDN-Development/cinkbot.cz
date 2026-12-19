@@ -12,7 +12,10 @@
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm format:check && turbo run typecheck build"
+    "check": "pnpm format:check && pnpm typecheck && pnpm build",
+    "dev:web": "pnpm --filter @cinkbot/web dev",
+    "build:web": "pnpm --filter @cinkbot/web build",
+    "preview:web": "pnpm --filter @cinkbot/web preview"
   },
   "devDependencies": {
     "prettier": "3.10.2",
