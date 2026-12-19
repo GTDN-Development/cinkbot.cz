@@ -8,6 +8,13 @@
       "when": 1797687310977,
       "tag": "0000_accounts_and_organizations",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797689597870,
+      "tag": "0001_supplier_settings",
+      "breakpoints": true
     }
   ]
 }

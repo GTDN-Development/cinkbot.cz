@@ -1,6 +1,15 @@
 // Better Auth 1.7.30 with the organization plugin and a unique membership per user and company.
-import { relations } from "drizzle-orm";
-import { pgTable, text, timestamp, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  index,
+  uniqueIndex,
+  integer,
+  check,
+} from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -83,6 +92,41 @@ export const organization = pgTable("organization", {
   createdAt: timestamp("created_at").notNull(),
   metadata: text("metadata"),
 });
+
+// The organization owns the display name. Version zero represents a supplier without a row.
+export const supplierSettings = pgTable(
+  "supplier_settings",
+  {
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    ico: text("ico").notNull(),
+    dic: text("dic").notNull(),
+    subtitle: text("subtitle").notNull(),
+    street: text("street").notNull(),
+    postalCode: text("postal_code").notNull(),
+    city: text("city").notNull(),
+    registry: text("registry").notNull(),
+    email: text("email").notNull(),
+    phone: text("phone").notNull(),
+    vatStatus: text("vat_status", { enum: ["nonpayer", "payer", "identified"] }).notNull(),
+    numberFormat: text("number_format", { enum: ["year-dash", "year", "custom"] }).notNull(),
+    numberPrefix: text("number_prefix").notNull(),
+    nextNumber: integer("next_number").notNull(),
+    variableSymbol: boolean("variable_symbol").notNull(),
+    dueDays: integer("due_days").notNull(),
+    emailTemplate: text("email_template").notNull(),
+    bankAccount: text("bank_account").notNull(),
+  },
+  (table) => [
+    check("supplier_version", sql`${table.version} > 0`),
+    check("supplier_next_number", sql`${table.nextNumber} between 1 and 999999`),
+    check("supplier_due_days", sql`${table.dueDays} between 0 and 365`),
+    check("supplier_vat_status", sql`${table.vatStatus} in ('nonpayer', 'payer', 'identified')`),
+    check("supplier_number_format", sql`${table.numberFormat} in ('year-dash', 'year', 'custom')`),
+  ]
+);
 
 export const member = pgTable(
   "member",
