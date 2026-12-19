@@ -14,7 +14,7 @@
   import WorkspacePage from "../lib/components/WorkspacePage.svelte";
   import SettingsPage from "../lib/settings/SettingsPage.svelte";
   import { labels } from "../lib/navigation.ts";
-  import { roles } from "../lib/roles.ts";
+  import { directoryAccess, roles } from "../lib/roles.ts";
   import type { PageProps } from "./$types";
   import "../app.css";
 
@@ -79,6 +79,9 @@
         {#if ["supplier", "bank", "team", "account"].includes(data.view)}
           <SettingsPage {data} {form} {submit} bind:this={settingsPage} />
         {:else}
+          {#if form?.error && !form.field}
+            <div class="mb-5">{@render feedback()}</div>
+          {/if}
           <WorkspacePage {data} />
         {/if}
       {/key}
@@ -113,6 +116,9 @@
                   <strong class="font-medium">{data.preview.name}</strong>
                   <Badge variant="outline">{roles[data.preview.role]}</Badge>
                 </div>
+                <p class="text-sm text-muted-foreground">
+                  {directoryAccess[data.preview.role]} Pozvánka platí jen pro tento profil.
+                </p>
                 <form
                   method="POST"
                   action={"?/acceptInvitation&invite=" + encodeURIComponent(data.invite)}

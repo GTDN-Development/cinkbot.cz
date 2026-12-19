@@ -179,7 +179,8 @@
                     size="icon"
                     class="rounded-full max-lg:size-11"
                   >
-                    <Avatar.Root>
+                    <UserRound class="size-5 text-muted-foreground sm:hidden" />
+                    <Avatar.Root class="max-sm:hidden">
                       <Avatar.Fallback class="bg-border text-xs font-semibold text-foreground">
                         {data.user?.name
                           .trim()

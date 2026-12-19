@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
+  import { page } from "$app/state";
   import { onMount } from "svelte";
   import { Check, ChevronsUpDown, Plus } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
@@ -9,6 +10,7 @@
   import type { PageProps } from "../../routes/$types";
 
   let { data, submit }: Pick<PageProps, "data"> & { submit: SubmitFunction } = $props();
+  const formId = $props.id();
   let ready = $state(false);
   onMount(() => {
     ready = true;
@@ -41,12 +43,7 @@
 {/snippet}
 
 {#snippet profiles()}
-  <form
-    method="POST"
-    action={"?/switchBusiness&business=" + encodeURIComponent(data.profile?.id ?? "")}
-    use:enhance={submit}
-    class="grid min-w-0 gap-1"
-  >
+  <div class="grid min-w-0 gap-1">
     <p class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">Fakturační profily</p>
     <div class="grid max-h-[50dvh] gap-1 overflow-y-auto p-1">
       {#each data.businesses as profile (profile.id)}
@@ -54,6 +51,7 @@
         <Button
           variant="ghost"
           type="submit"
+          form={formId}
           name="organizationId"
           value={profile.id}
           aria-current={current ? "true" : undefined}
@@ -78,8 +76,20 @@
     >
       <Plus /> Přidat profil
     </Button>
-  </form>
+  </div>
 {/snippet}
+
+<!-- Closing the popover keeps a pending switch alive. Navigating away detaches the form. -->
+{#key page.url.href}
+  <form
+    hidden
+    id={formId}
+    method="POST"
+    action={"?/switchBusiness&" +
+      new URLSearchParams({ business: data.profile?.id ?? "", view: data.view })}
+    use:enhance={submit}
+  ></form>
+{/key}
 
 {#if ready}
   <Popover.Root>

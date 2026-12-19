@@ -52,12 +52,12 @@
         class={buttonVariants({
           variant: "ghost",
           size: removing ? "icon" : "sm",
-          class: "text-destructive",
+          class: removing ? "text-destructive max-md:size-11" : "text-destructive max-md:h-11",
         })}
       >
         {#if removing}<UserMinus />{:else}{label}{/if}
       </AlertDialog.Trigger>
-      <AlertDialog.Content>
+      <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
         <AlertDialog.Header>
           <AlertDialog.Media class="bg-destructive/10 text-destructive">
             {#if removing}<UserMinus />{:else}<MailX />{/if}
@@ -66,8 +66,8 @@
           <AlertDialog.Description class="wrap-anywhere">{description}</AlertDialog.Description>
         </AlertDialog.Header>
         <AlertDialog.Footer>
-          <AlertDialog.Cancel type="button">Zpět</AlertDialog.Cancel>
-          <AlertDialog.Action type="submit" form={formId} variant="destructive">
+          <AlertDialog.Cancel type="button" class="max-md:h-11">Zpět</AlertDialog.Cancel>
+          <AlertDialog.Action type="submit" form={formId} variant="destructive" class="max-md:h-11">
             {label}
           </AlertDialog.Action>
         </AlertDialog.Footer>
@@ -75,11 +75,17 @@
     </AlertDialog.Root>
   {:else}
     <details>
-      <summary class={buttonVariants({ variant: "ghost", size: "sm", class: "text-destructive" })}>
+      <summary
+        class={buttonVariants({
+          variant: "ghost",
+          size: "sm",
+          class: "text-destructive max-md:h-11",
+        })}
+      >
         {label}
       </summary>
       <p class="my-2 max-w-xs wrap-anywhere">{description}</p>
-      <Button type="submit" variant="destructive">{label}</Button>
+      <Button type="submit" variant="destructive" class="max-md:h-11">{label}</Button>
     </details>
   {/if}
 </form>

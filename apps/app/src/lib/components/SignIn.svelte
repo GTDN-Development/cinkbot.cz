@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
+  import { onMount } from "svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
@@ -14,6 +15,10 @@
   let { data, form, submit }: Pick<PageProps, "data" | "form"> & { submit: SubmitFunction } =
     $props();
   const id = $props.id();
+  let ready = $state(false);
+  onMount(() => {
+    ready = true;
+  });
   let reveal = $state(false);
   const invalid = $derived(form?.field);
   const inviteQuery = $derived(data.invite ? "&invite=" + encodeURIComponent(data.invite) : "");
@@ -170,6 +175,7 @@
                   <InputGroup.Button
                     type="button"
                     size="icon-sm"
+                    disabled={!ready}
                     class="text-muted-foreground hover:text-foreground max-md:size-10"
                     aria-controls="password-{id}"
                     aria-label={reveal ? "Skrýt znaky" : "Zobrazit znaky"}

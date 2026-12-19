@@ -142,7 +142,7 @@ async function authenticate(event: RequestEvent, action: "signUp" | "signIn" | "
 }
 
 function organizationAction(action: OrganizationAction) {
-  return async ({ request }: RequestEvent) => {
+  return async ({ request, url }: RequestEvent) => {
     const form = await request.formData();
     const { db, auth, origin } = services();
     try {
@@ -201,6 +201,17 @@ function organizationAction(action: OrganizationAction) {
     if (action === "changeRole") return { action, success: "Role byla změněna." };
     if (action === "removeMember") return { action, success: "Přístup byl odebrán." };
     if (action === "cancelInvitation") return { action, success: "Pozvánka byla zrušena." };
+    if (action === "switchBusiness") {
+      // Pin the chosen ID even when two tabs change the shared login's default at once.
+      // The loader will adjust the view if the new membership has fewer permissions.
+      redirect(
+        303,
+        viewHref(
+          String(form.get("organizationId")),
+          resolveView(url.searchParams.get("view"), true)
+        )
+      );
+    }
     redirect(303, "/");
   };
 }
