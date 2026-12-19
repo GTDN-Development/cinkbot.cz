@@ -2,7 +2,7 @@
 
 Cinkbot will use a modular monolith. One SvelteKit server will handle the app, HTTP API and agent connections. A separate worker will run background jobs. Both will use the same TypeScript business logic and PostgreSQL database.
 
-Today the repository contains the Astro website and shared UI assets. The [roadmap](roadmap.md) describes how we will add the rest.
+The [app](../apps/app) uses Better Auth for accounts and organization membership. The page loader calls a [remote query](../apps/app/src/lib/business.remote.ts) to read the current invoicing profile. Login, onboarding and membership changes currently use SvelteKit form actions. The [first operations](../packages/core/src/business.ts) read a business profile, list the owner's team and cancel an invitation. The [roadmap](roadmap.md) tracks the remaining features.
 
 ## Workspace and deployment
 
@@ -35,7 +35,11 @@ Derive tool schemas and API contracts from the same definitions. For example, th
 
 ## Access and delegation
 
-Each business is a Better Auth organization. A person can be an owner in one organization and an accountant or invoicing clerk in another. Scope every query and write to the selected organization, including related records. Apply permissions to the data returned as well. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
+A login identifies a person. An invoicing profile identifies one supplier, such as a sole trader or a company. The first profile starts with just its owner. A person joining by invitation can skip profile creation. Keep the login name and supplier name independent after setup.
+
+Each profile uses a Better Auth organization internally. Inviting an accountant to a sole trader's profile keeps its ID, invoice history and settings intact. A role applies only to the profile named in the invitation. Show the selected profile and role in the switcher. Pin the profile ID in each tab and check membership on every operation, even when the session has a different default profile.
+
+Owners manage invitations and access. When invoicing ships, clerks will issue invoices and accountants will read and export them. Both roles will see earlier invoices in that profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
 

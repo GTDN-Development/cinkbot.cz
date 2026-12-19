@@ -1,18 +1,18 @@
 # Implementation roadmap
 
-The static website and shared visual identity are in place. The next milestone is a working account with an isolated business workspace. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+Accounts and businesses are in place. Next up are app navigation and supplier settings. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
-Create the SvelteKit app, shared core and database packages. Add PostgreSQL migrations, local setup, Better Auth sign-in, organizations, invitations and roles. Implement the first operation for reading a business profile.
+The SvelteKit app includes Better Auth sign-in, organizations, invitation links and roles. The shared core and database packages provide the business profile operation and PostgreSQL migrations. See [local setup](../README.md#run-the-app). Email delivery and mailbox verification remain follow-up work before a public launch.
 
 **Verify** that one person can switch between two businesses and that another member cannot access a business by guessing its ID. Revoking membership must take effect on the next request.
 
 ## 2. App navigation and supplier settings
 
-Build the responsive top navigation, invoice submenu and settings sidebar. Add supplier details, VAT status, bank account, due dates and numbering preferences.
+Move the profile switcher into the responsive top navigation. Show the supplier name and registration number when available. Put team access in settings and build the invoice submenu. Add supplier details, VAT status, bank account, due dates and numbering preferences.
 
-**Verify** that a user can set up a business on a phone and navigate settings with a keyboard. A change to one business must leave the other untouched.
+**Verify** that a user can set up a business on a phone and navigate settings with a keyboard. One login should be able to manage a private sole trader profile and a shared company. Inviting a colleague to the company must leave the private profile untouched.
 
 ## 3. Customers and catalog
 

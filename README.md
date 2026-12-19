@@ -2,13 +2,13 @@
 
 [GTDN](https://www.gtdn.online/) is building Cinkbot for Czech freelancers and small businesses. The goal is to issue an invoice on a phone, send it as a PDF and see when the customer pays.
 
-**Project status** — This repository contains the [Astro website](apps/web) and [shared design assets](packages/ui). The invoicing app is in planning. We plan to offer free invoicing at [cinkbot.cz](https://cinkbot.cz).
+**Project status** — The [SvelteKit app](apps/app) supports sign-in, invoicing profiles and team access. Invoicing is still in development. The [Astro website](apps/web) and app share [design assets](packages/ui).
 
 [Product vision](docs/vision.md) · [Planned features](docs/features.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Brand guide](docs/brand/README.md)
 
 ![Cinkbot wordmark, bell symbol and mobile interface concept](docs/brand/Cinkbot-identita-02.png)
 
-## Run the website
+## Install
 
 Use Node.js 24, Corepack and pnpm. The repository pins Node.js in [`.nvmrc`](.nvmrc) and pnpm in [`package.json`](package.json). With nvm installed, run these commands from the repository root.
 
@@ -16,21 +16,45 @@ Use Node.js 24, Corepack and pnpm. The repository pins Node.js in [`.nvmrc`](.nv
 nvm install
 corepack enable
 pnpm install --frozen-lockfile
-pnpm dev:web
 ```
 
-Open [localhost:4321](http://localhost:4321). The static site needs no credentials, database or external services.
+## Run the app
 
-| Command            | Purpose                                                      |
-| ------------------ | ------------------------------------------------------------ |
-| `pnpm dev`         | Start all workspace development servers                      |
-| `pnpm check`       | Check formatting and types, then build the workspace         |
-| `pnpm format`      | Format source files with Prettier                            |
-| `pnpm build`       | Build all projects, including the website in `apps/web/dist` |
-| `pnpm preview:web` | Preview the built website locally                            |
+Start Docker with Compose support, then run these commands from the repository root.
+
+```sh
+pnpm setup:app
+pnpm dev:app
+```
+
+Open [127.0.0.1:5174](http://127.0.0.1:5174), register and confirm your name to invoice as a sole trader, or enter your company name. Use the profile switcher to add another supplier. The setup command creates a local `.env` if missing, starts PostgreSQL on loopback port 54329 and applies migrations. Keep the generated credentials with the local database. Use `docker compose stop` to stop it without deleting the data.
+
+To try invitations, create a private link for a colleague in the team view. Open it in another browser profile and register with the invited address. The owner shares the link directly. The app checks the address and invitation token but does not send email or verify mailbox ownership yet.
+
+## Run the website
+
+Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The static site needs no credentials, database or external services.
+
+## Workspace commands
+
+| Command             | Purpose                                                        |
+| ------------------- | -------------------------------------------------------------- |
+| `pnpm dev`          | Start all workspace development servers                        |
+| `pnpm check`        | Check formatting and types, then build the workspace           |
+| `pnpm db:generate`  | Generate a Drizzle migration after a schema change             |
+| `pnpm db:migrate`   | Apply pending migrations to the configured PostgreSQL database |
+| `pnpm test`         | Run Vitest against a disposable PostgreSQL container           |
+| `pnpm test:browser` | Run Playwright against an isolated app and database            |
+| `pnpm format`       | Format source files with Prettier                              |
+| `pnpm build`        | Build all projects, including the website in `apps/web/dist`   |
+| `pnpm preview:web`  | Preview the built website locally                              |
+
+Both test suites require Docker. Install Chromium once with `pnpm --filter @cinkbot/app exec playwright install chromium`.
 
 Use English for code and project documentation. The website, app and invoice copy are in Czech.
 
-## Assets
+## Interface and assets
+
+The app uses the [shadcn-svelte Vega registry](https://github.com/huntabyte/shadcn-svelte/tree/7da90a37/docs/static/registry/styles/vega) in [packages/ui](packages/ui/src) under the [upstream MIT license](packages/ui/LICENSE.shadcn-svelte). The sign-in and sign-up forms follow the `login-02` and `signup-02` examples. Keep the shared control styles in the registry components and customize the [theme](packages/ui/src/styles/components.css) for Cinkbot.
 
 The [brand guide](docs/brand/README.md#rights) covers rights to the Cinkbot and GTDN artwork. Instrument Sans ships under the [SIL Open Font License 1.1](packages/ui/src/fonts/OFL.txt).
