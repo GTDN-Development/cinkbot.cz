@@ -1,6 +1,9 @@
 import { checkSupplier, checkNativeSettings } from "./settings.ts";
+import { installToolManager, expectTools, invoke } from "./webmcp.ts";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+
+test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.2" } });
 
 async function register(page: Page, name: string, email: string) {
   await page.getByLabel("Jméno a příjmení").fill(name);
@@ -27,9 +30,9 @@ async function openTeam(page: Page) {
 
 async function checkNavigation(page: Page) {
   const profile = new URL(page.url()).searchParams.get("business");
-  await expect(page.getByRole("button", { name: "Hledat v navigaci" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hledat v aplikaci" })).toBeVisible();
   await page.keyboard.press("Control+k");
-  const dialog = page.getByRole("dialog", { name: "Hledat v navigaci" });
+  const dialog = page.getByRole("dialog", { name: "Hledat v aplikaci" });
   const search = dialog.getByRole("searchbox", { name: "Hledat stránku" });
   await expect(search).toBeFocused();
   await search.fill("prehled faktur");
@@ -62,15 +65,32 @@ test("membership is limited to the invited business and ends on the next request
   const memberEmail = `member-${id}@example.test`;
   const shared = `Tiskárna ${id}`;
   const other = "Jana Majitelka";
+  const sharedCustomer = "Klient tiskárny";
+  const privateCustomer = "Osobní klient";
 
+  await installToolManager(owner);
   await owner.goto("/?register=1");
   await register(owner, "Jana Majitelka", `owner-${id}@example.test`);
   await expect(owner.getByLabel("Jméno nebo název firmy")).toHaveValue("Jana Majitelka");
   await owner.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(profileButton(owner, other)).toBeVisible();
+  await expectTools(owner, true);
+  expect(
+    await invoke(owner, "create_customer", { name: privateCustomer, ico: "00123456" })
+  ).toMatchObject({ version: 1 });
   await profileButton(owner, other).click();
   await owner.getByRole("link", { name: "Přidat profil" }).click();
   await createBusiness(owner, shared);
   await expect(profileButton(owner, shared)).toBeVisible();
+  await expectTools(owner, true);
+  expect(
+    await invoke(owner, "create_customer", {
+      name: sharedCustomer,
+      ico: "00123456",
+      email: "billing@example.test",
+      note: "Čtvrtletní vyúčtování",
+    })
+  ).toMatchObject({ version: 1 });
   const secondTab = await owner.context().newPage();
   await secondTab.goto(owner.url());
   await profileButton(secondTab, shared).click();
@@ -91,15 +111,44 @@ test("membership is limited to the invited business and ends on the next request
 
   const member = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
+    await installToolManager(member);
     await member.goto(link);
     await member.getByRole("link", { name: "Vytvořit účet" }).click();
     await register(member, "Eva Účetní", memberEmail);
     await expect(member.getByRole("heading", { name: "Pozvánka k fakturaci" })).toBeVisible();
     await expect(member.getByText(shared, { exact: true })).toBeVisible();
     await expect(member.getByText("Účetní", { exact: true })).toBeVisible();
+    await expect(member.getByText(/Klienty a ceník můžete prohlížet a exportovat/)).toBeVisible();
     await member.getByRole("button", { name: "Přijmout pozvánku" }).click();
     await expect(profileButton(member, shared)).toBeVisible();
     await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
+    await expectTools(member, false);
+    expect(await invoke(member, "list_customers")).toMatchObject({
+      total: 1,
+      items: [{ name: sharedCustomer }],
+    });
+    await member.getByRole("main").getByRole("link", { name: "Klienti", exact: true }).click();
+    await expect(member.getByRole("heading", { name: "Klienti" })).toBeVisible();
+    await expect(member.getByRole("button", { name: "Nový klient" })).toHaveCount(0);
+    await member.getByRole("button", { name: sharedCustomer, exact: true }).click();
+    const details = member.getByRole("dialog", { name: sharedCustomer });
+    await expect(details).toContainText("Jen pro čtení");
+    await expect(details).toContainText("Čtvrtletní vyúčtování");
+    await expect(details.getByRole("link", { name: "billing@example.test" })).toHaveAttribute(
+      "href",
+      "mailto:billing@example.test"
+    );
+    await expect(details.getByRole("textbox")).toHaveCount(0);
+    await details.getByRole("button", { name: "Zavřít" }).click();
+    await expect(details).toBeHidden();
+    const directory = new URL(member.url());
+    const csv = await member.request.get(
+      "/directory.csv?view=customers&business=" + directory.searchParams.get("business")
+    );
+    expect(csv.ok()).toBe(true);
+    expect(await csv.text()).toContain(sharedCustomer);
+    expect(await csv.text()).not.toContain(privateCustomer);
+    expect(await csv.text()).not.toContain("Čtvrtletní vyúčtování");
     await expect(member.getByText(other, { exact: true })).toHaveCount(0);
     await expect(member.getByText("Pozvat uživatele", { exact: true })).toHaveCount(0);
     const restricted = new URL(member.url());
@@ -119,11 +168,18 @@ test("membership is limited to the invited business and ends on the next request
     await expect(teammate.getByRole("combobox")).toHaveValue("clerk");
     await member.reload();
     await expect(member.getByText("Fakturant", { exact: true }).first()).toBeVisible();
+    await expectTools(member, true);
+    expect(await invoke(member, "create_customer", { name: "Klient fakturanta" })).toMatchObject({
+      version: 1,
+    });
     await teammate.getByRole("button", { name: "Odebrat přístup" }).click();
     const confirmation = owner.getByRole("alertdialog");
     await expect(confirmation).toContainText(memberEmail);
     await confirmation.getByRole("button", { name: "Odebrat přístup" }).click();
     await expect(teammate).toHaveCount(0);
+    expect(await invoke(member, "create_customer", { name: "Bez přístupu" })).toEqual({
+      code: "access_denied",
+    });
 
     await member.reload();
     await expect(
@@ -226,7 +282,7 @@ async function checkMobileSharing(page: Page) {
   const settings = page.getByRole("navigation", { name: "Nastavení" });
   await settings.locator("summary").filter({ hasText: "Fakturační údaje" }).click();
   await openTeam(page);
-  await expect(page.getByRole("table")).toContainText("Účetní");
+  await expect(page.getByRole("term").filter({ hasText: "Účetní" })).toBeVisible();
   await page.getByText("Pozvat uživatele").click();
   await page.getByLabel("E-mail").fill("ucetni@example.test");
   await page.getByRole("combobox").selectOption("accountant");

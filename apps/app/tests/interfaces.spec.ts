@@ -1,0 +1,160 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { expectTools, installToolManager, invoke } from "./webmcp.ts";
+
+test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.4" } });
+
+async function registerProfile(page: Page) {
+  await page.goto("/?register=1");
+  await page.getByLabel("Jméno a příjmení").fill("Test připojení");
+  await page.getByLabel("E-mail").fill("tools-" + randomUUID() + "@example.test");
+  await page.getByLabel("Heslo").fill(randomUUID());
+  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(page.getByRole("button", { name: "Hledat v aplikaci" })).toBeVisible();
+}
+
+test("the browser agent is bound to the displayed profile, and updates the same directory as the UI", async ({
+  page,
+}) => {
+  await installToolManager(page);
+  await registerProfile(page);
+  const nav = page.getByRole("navigation", { name: "Hlavní navigace" });
+  await nav.getByRole("link", { name: "Klienti" }).click();
+  await expect(page.getByRole("heading", { name: "Klienti" })).toBeVisible();
+  await expectTools(page, true);
+  const business = new URL(page.url()).searchParams.get("business");
+  const name = "Brusírna Říčany";
+  await expect(page.getByText("Zatím tu nejsou žádní klienti")).toBeVisible();
+  expect(
+    await invoke(page, "create_customer", { name, note: "Neexportovat", ico: "87654321" })
+  ).toMatchObject({ name, version: 1 });
+  await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  expect(await invoke(page, "list_customers", { search: "ricany" })).toMatchObject({ total: 1 });
+  expect(await invoke(page, "create_customer", { name, ico: "87654321" })).toEqual({
+    code: "duplicate",
+  });
+  expect(await invoke(page, "create_customer", { name: "" })).toEqual({ code: "invalid_input" });
+  const customers = await page.request.get("/directory.csv?view=customers&business=" + business);
+  expect(customers.status()).toBe(200);
+  expect(await customers.text()).toContain(name);
+  expect(await customers.text()).not.toContain("Neexportovat");
+  await nav.getByRole("link", { name: "Ceník" }).click();
+  await expect(page.getByRole("heading", { name: "Ceník" })).toBeVisible();
+  expect(
+    await invoke(page, "create_catalog_item", { name: "=test", priceHalere: 70050, unit: "osoba" })
+  ).toMatchObject({ priceHalere: 70050 });
+  await page.getByRole("button", { name: "Export ceníku" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Stáhnout pro Excel" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("cinkbot-cenik.csv");
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString();
+  expect(text.startsWith("\uFEFF")).toBe(true);
+  expect(text).toContain(`"'=test";"";"osoba";"700,50"`);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Hledat v aplikaci" }).getByRole("searchbox");
+  await search.fill("ricany");
+  const hit = page.getByRole("link", { name: /Brusírna Říčany/ });
+  await expect(hit).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(hit).toBeFocused();
+  await hit.press("Enter");
+  await expect(page.getByLabel("Jméno nebo název firmy")).toHaveValue(name);
+  await expect(page).not.toHaveURL(/record=/);
+  await page.getByRole("button", { name: "Zrušit" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: /Přepnout fakturační profil/ }).click();
+  await page.getByRole("link", { name: "Přidat profil" }).click();
+  await expect.poll(() => page.evaluate(() => window.testTools.size)).toBe(0);
+  await page.getByLabel("Jméno nebo název firmy").fill("Druhý profil");
+  await page.getByRole("button", { name: "Vytvořit profil" }).click();
+  await expect(page.getByRole("button", { name: /Druhý profil.*Přepnout/ })).toBeVisible();
+  await expectTools(page, true);
+  expect(await invoke(page, "list_customers")).toMatchObject({ total: 0 });
+  expect(await invoke(page, "list_customers", { organizationId: business })).toEqual({
+    code: "access_denied",
+  });
+  await nav.getByRole("link", { name: "Klienti" }).click();
+  await expect(page.getByRole("heading", { name: "Klienti" })).toBeVisible();
+  await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /Přepnout fakturační profil/ }).click();
+  // Hold the response until the popover and its submit button have unmounted.
+  const dismissed = Promise.withResolvers<void>();
+  const switchAction = (url: URL) => url.searchParams.has("/switchBusiness");
+  await page.route(
+    switchAction,
+    async (route) => {
+      const response = await route.fetch();
+      await dismissed.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 }
+  );
+  try {
+    await Promise.all([
+      page.waitForRequest((request) => switchAction(new URL(request.url()))),
+      page.getByRole("button", { name: "Test připojení Vlastník" }).click(),
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Fakturační profily", { exact: true })).toHaveCount(0);
+  } finally {
+    dismissed.resolve();
+  }
+  await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("business")).toBe(business);
+  await expectTools(page, true);
+});
+
+test("connection addresses fit on a phone and stay selectable when clipboard permission is denied", async ({
+  page,
+  baseURL,
+}) => {
+  await registerProfile(page);
+  await page.setViewportSize({ width: 320, height: 680 });
+  const url = new URL(page.url());
+  url.searchParams.set("view", "integrations");
+  await page.goto(url.href);
+  await expect(page.getByText("Žádné propojené aplikace")).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        async writeText(text: string) {
+          if (text.endsWith("/api/v1"))
+            throw new DOMException("Permission denied", "NotAllowedError");
+          document.body.dataset.copied = text;
+        },
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Kopírovat adresu MCP serveru" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", baseURL + "/mcp");
+  await page.getByRole("button", { name: "Kopírovat adresu REST API" }).click();
+  await expect(page.getByText("Zkopírujte označený odkaz ručně.")).toBeVisible();
+  const field = page.getByLabel("Adresa REST API");
+  await expect(field).toBeFocused();
+  expect(
+    await field.evaluate((input: HTMLInputElement) =>
+      input.value.slice(input.selectionStart!, input.selectionEnd!)
+    )
+  ).toBe(baseURL + "/api/v1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("REST advertises the same directory contract, and rejects cookies without OAuth", async ({
+  request,
+}) => {
+  const response = await request.get("/api/v1/openapi.json");
+  expect(response.status()).toBe(200);
+  const api = await response.json();
+  const create = api.paths["/customers"].post;
+  expect(create.operationId).toBe("create_customer");
+  const schema = create.requestBody.content["application/json"].schema;
+  expect(schema.required).toEqual(["name"]);
+  expect(schema.properties).not.toHaveProperty("organizationId");
+  expect((await request.get("/api/v1/customers")).status()).toBe(401);
+  expect((await request.get("/api/webmcp?business=unknown")).status()).toBe(401);
+  expect((await request.get("/directory.csv?business=unknown&view=catalog")).status()).toBe(401);
+});
