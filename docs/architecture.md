@@ -65,13 +65,17 @@ An agent can perform any action the person can perform, including issuing, sendi
 
 ## Supplier settings
 
-Every profile starts with its organization name and version zero. The first save creates the settings row. Subsequent writes require the exact version the owner edited. Updating the name and the settings is atomic. The editor serializes saves and protects unsaved changes on navigation. A stale browser must reload the current version before making further changes.
+Every profile starts with its organization name and version zero. The first save creates the settings row. Subsequent writes require the exact version the owner edited. Updating the name and the settings is atomic. A stale browser must reload the current version before making further changes.
+
+The supplier and bank forms validate edits locally. Only an explicit submission writes settings. Edits made while a save is in progress stay in the form until the next submission. Leaving the page or switching profiles prompts the user to keep editing or discard unsaved changes.
 
 An owner can request a [public ARES lookup](../packages/core/src/ares.ts) by registration number. The response is a preview. Applying it leaves the VAT choice and missing fields intact. Invoice numbers shown in settings are examples. Issuance will allocate them within the profile and year.
 
 ## Invoice lifecycle
 
 Keep the number, dates, currency, totals and organization and customer IDs in relational columns. Store supplier, customer, payment and appearance snapshots as validated JSONB on the invoice revision. Each line item has its own description, quantity, unit, price and VAT rate, even when linked to the catalog.
+
+Calculate totals locally as the user edits. Keep saving a draft, previewing a PDF and issuing an invoice separate. A preview uses the current form values, including unsaved edits, without creating a draft, changing its version or reserving an invoice number.
 
 1. **Draft.** Keep references to the customer and catalog items for navigation and reporting. Copy supplier, customer, bank, tax and line item details into the draft. Changing the directory leaves existing drafts intact. Show a diff before explicitly refreshing selected details. Require the expected draft version on edits.
 2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice. Reusing the key with different input fails. Preserve prior revisions when correcting an invoice.

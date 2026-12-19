@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Landmark } from "@lucide/svelte";
+  import { Check, Landmark } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
@@ -92,7 +92,13 @@
         ?.focus();
       return;
     }
-    void editor.flush();
+    editor.save();
+  }
+
+  function discard() {
+    editor.discard();
+    customDays = !duePresets.includes(editor.draft.dueDays);
+    editingNumber = false;
   }
 </script>
 
@@ -210,7 +216,7 @@
   method="POST"
   action={"?/saveSettings&business=" + encodeURIComponent(draft.organizationId) + "&view=" + view}
   onsubmit={submit}
-  class="grid min-w-0 gap-6"
+  class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-my-24"
   novalidate
 >
   <input type="hidden" name="organizationId" value={draft.organizationId} />
@@ -413,14 +419,50 @@
       </Field.Group>
     </Field.Set>
   {/if}
-  {#if !ready || editor.dirty || editor.saving}
-    <div class="flex flex-wrap items-center gap-2">
-      <Button type="submit" disabled={editor.saving || !!editor.problem}>
-        {editor.saving ? "Ukládám…" : "Uložit změny"}
-      </Button>
-      {#if ready && !editor.saving}
-        <Button variant="ghost" onclick={() => editor.discard()}>Zrušit změny</Button>
+  {#if !ready || editor.dirty || editor.pending || editor.savedAt}
+    <div
+      class="sticky bottom-0 z-5 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]"
+    >
+      {#if ready}
+        <span
+          role="status"
+          class={[
+            "mr-auto flex items-center gap-1.5 text-sm text-muted-foreground",
+            editor.dirty && "@max-[28rem]/panel:sr-only",
+          ]}
+        >
+          {#if editor.pending}
+            Ukládám změny…
+          {:else if editor.dirty}
+            Neuložené změny
+          {:else if editor.savedAt}
+            <Check class="size-4" /> Uloženo v {editor.savedAt}
+          {/if}
+        </span>
+        {#if editor.dirty}
+          <Button
+            type="button"
+            class="max-md:h-11"
+            variant="ghost"
+            disabled={!!editor.pending}
+            onclick={discard}
+          >
+            Zrušit změny
+          </Button>
+        {/if}
       {/if}
+      <Button
+        type="submit"
+        class="max-md:h-11"
+        disabled={ready &&
+          (!editor.dirty || !!editor.pending || (!!editor.problem && editor.problem !== "network"))}
+      >
+        {editor.pending
+          ? "Ukládám…"
+          : editor.problem === "network"
+            ? "Zkusit znovu"
+            : "Uložit změny"}
+      </Button>
     </div>
   {/if}
 </form>

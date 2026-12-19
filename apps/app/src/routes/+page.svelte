@@ -47,7 +47,7 @@
   const submit: SubmitFunction = async ({ cancel }) => {
     if (pending) return cancel();
     pending = true;
-    if (settingsPage && !(await settingsPage.flush())) {
+    if (settingsPage && !(await settingsPage.canLeave())) {
       pending = false;
       return cancel();
     }

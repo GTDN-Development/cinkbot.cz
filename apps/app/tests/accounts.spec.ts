@@ -57,6 +57,57 @@ async function checkNavigation(page: Page) {
   await openTeam(page);
 }
 
+test("manual edits and ARES imports stay local until the user saves", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.6" });
+  await page.clock.install();
+  await page.goto("/?register=1");
+  await register(page, "Eva Testová", `settings-${randomUUID()}@example.test`);
+  await createBusiness(page, "Původní firma");
+  let saves = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("saveSupplierSettings")) saves++;
+  });
+  const city = page.getByLabel("Obec");
+  const status = page.getByRole("status");
+  await page.getByLabel("IČO", { exact: true }).fill("00123456");
+  await page.getByRole("button", { name: "Načíst z ARESu" }).click();
+  await page.getByRole("button", { name: "Použít údaje" }).click();
+  await expect(city).toHaveValue("Brno");
+  await page.clock.fastForward(5000);
+  await expect(status).toContainText(/neuložené změny/i);
+  await page.getByRole("button", { name: "Zrušit změny" }).click();
+  await expect(city).toHaveValue("");
+  await city.fill("Olomouc");
+  await page.clock.fastForward(5000);
+  await expect(status).toContainText(/neuložené změny/i);
+  expect(saves).toBe(0);
+
+  // Hold the first save open while the user continues editing.
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    /saveSupplierSettings/,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(status).toContainText("Ukládám");
+  await city.fill("Praha");
+  release.resolve();
+  await expect(status).toContainText(/neuložené změny/i);
+  await page.clock.fastForward(5000);
+  await expect(city).toHaveValue("Praha");
+  await page.getByRole("button", { name: "Zrušit změny" }).click();
+  await expect(status).toContainText("Uloženo v");
+  await expect(city).toHaveValue("Olomouc");
+  expect(saves).toBe(1);
+  await page.reload();
+  await expect(city).toHaveValue("Olomouc");
+  await expect(page.getByLabel("IČO", { exact: true })).toHaveValue("");
+});
+
 test("membership is limited to the invited business and ends on the next request", async ({
   page: owner,
   browser,
@@ -93,11 +144,15 @@ test("membership is limited to the invited business and ends on the next request
   ).toMatchObject({ version: 1 });
   const secondTab = await owner.context().newPage();
   await secondTab.goto(owner.url());
+  await expect(profileButton(secondTab, shared)).toBeVisible();
+  await secondTab.getByLabel("Obec").fill("Neuložená obec");
   await profileButton(secondTab, shared).click();
   await secondTab.getByRole("button", { name: other + " Vlastník" }).click();
+  await secondTab.getByRole("alertdialog").getByRole("button", { name: "Zahodit změny" }).click();
   await expect(profileButton(secondTab, other)).toBeVisible();
   await owner.reload();
   await expect(profileButton(owner, shared)).toBeVisible();
+  await expect(owner.getByLabel("Obec")).toHaveValue("");
   await checkSupplier(owner, secondTab);
   await checkNavigation(owner);
   await checkMobileSharing(secondTab);
@@ -271,6 +326,8 @@ async function checkMobileSharing(page: Page) {
   const menu = page.getByRole("dialog", { name: "Nabídka" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.getByLabel("Obec").fill("Olomouc");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
   await trigger.click();
   await menu.getByRole("link", { name: "Klienti" }).click();
   await expect(menu).toBeHidden();

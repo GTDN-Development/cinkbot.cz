@@ -10,7 +10,6 @@
     Plug,
     ChevronsUpDown,
     CloudCheck,
-    CloudUpload,
     CircleAlert,
   } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
@@ -42,8 +41,9 @@
   let confirmLeave = $state<((discard: boolean) => void) | null>(null);
 
   // The same guard protects link navigation and form-based profile switches or sign-out.
-  export async function flush() {
-    if (!editor || (await editor.flush())) return true;
+  export async function canLeave() {
+    if (editor?.pending) await editor.pending;
+    if (!editor?.dirty) return true;
     if (confirmLeave) return false;
     return new Promise<boolean>((resolve) => {
       confirmLeave = (discard) => {
@@ -55,11 +55,11 @@
   }
 
   beforeNavigate((navigation) => {
-    if (!editor || (!editor.dirty && !editor.saving)) return;
+    if (!editor || (!editor.dirty && !editor.pending)) return;
     navigation.cancel();
     const url = navigation.to?.url;
     if (navigation.willUnload || !url) return;
-    void flush().then((proceed) => {
+    void canLeave().then((proceed) => {
       if (proceed) void goto(url);
     });
   });
@@ -112,21 +112,6 @@
       </span>
     </p>
   </div>
-  {#if editor}
-    <span
-      role="status"
-      class="flex items-center gap-1.5 text-[13px] text-muted-foreground [@media(scripting:none)]:hidden"
-    >
-      {#if editor.problem || !editor.validation.value}
-        <CircleAlert class="text-destructive size-4" /> Změny nejsou uložené
-      {:else if editor.saving || editor.dirty}
-        <CloudUpload class="size-4" /> Ukládám změny…
-      {:else}
-        <CloudCheck class="size-4" />
-        {editor.savedAt ? "Uloženo v " + editor.savedAt : "Změny ukládáme automaticky"}
-      {/if}
-    </span>
-  {/if}
 </div>
 
 <div class="@container/section w-full min-w-0 wrap-anywhere">
@@ -170,9 +155,6 @@
             <Alert.Description>
               {saveErrors[editor.problem]}
               <div class="mt-2 flex gap-2">
-                {#if editor.problem === "network"}
-                  <Button size="sm" onclick={() => editor.retry()}>Zkusit znovu</Button>
-                {/if}
                 <Button
                   size="sm"
                   variant="outline"
@@ -242,7 +224,7 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Odejít bez uložení?</AlertDialog.Title>
       <AlertDialog.Description>
-        Některé změny se nepodařilo uložit. Při odchodu o ně přijdete.
+        Máte neuložené změny. Pokud odejdete, přijdete o ně.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
