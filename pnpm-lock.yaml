@@ -221,6 +221,9 @@ importers:
       '@cinkbot/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@internationalized/date':
+        specifier: 3.12.4
+        version: 3.12.4
       '@lucide/svelte':
         specifier: 1.82.0
         version: 1.82.0(svelte@5.60.2)
@@ -348,9 +351,15 @@ importers:
 
   packages/ui:
     dependencies:
+      '@internationalized/date':
+        specifier: 3.12.4
+        version: 3.12.4
       '@lucide/svelte':
         specifier: 1.82.0
         version: 1.82.0(svelte@5.60.2)
+      '@shadcn-svelte/primitives':
+        specifier: 0.0.1
+        version: 0.0.1(svelte@5.60.2)(zod@4.6.7)
       bits-ui:
         specifier: 2.22.0
         version: 2.22.0(@internationalized/date@3.12.4)(svelte@5.60.2)
@@ -1708,6 +1717,11 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
+  '@shadcn-svelte/primitives@0.0.1':
+    resolution: {integrity: sha512-H5tu//yIA2icetFzS5gWGV91QzAsW1bTVjxKUHO+tZVFeFbTlVjESkfwYcfkPf6u0nuPJjAqC8kByiAVM2a8eA==}
+    peerDependencies:
+      svelte: ^5.33.0
+
   '@shikijs/core@4.6.1':
     resolution: {integrity: sha512-uYEPnOiM5pR40dS6J1GpG3iL36M3VW884FTArGwI9rDqo9rYcEVyHhNHxiXVh/z0K3kcUC/m3cBVlQtzGCO/Ig==}
     engines: {node: '>=20'}
@@ -1879,6 +1893,9 @@ packages:
     resolution: {integrity: sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ==}
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
+
+  '@tanstack/virtual-core@3.22.2':
+    resolution: {integrity: sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg==}
 
   '@turbo/darwin-64@2.11.14':
     resolution: {integrity: sha512-ti7YYdhZf2RemBVwDAl1fp3GfpnmSX/mT6tfMzAroFhg6r/b4fB+bTUGLCH8sHDe4Bg2uy91mM4ASsrc84NDRg==}
@@ -2983,6 +3000,18 @@ packages:
       svelte: ^5.7.0
     peerDependenciesMeta:
       '@sveltejs/kit':
+        optional: true
+
+  runed@0.37.1:
+    resolution: {integrity: sha512-MeFY73xBW8IueWBm012nNFIGy19WUGPLtknavyUPMpnyt350M47PhGSGrGoSLbidwn+Zlt/O0cp8/OZE3LASWA==}
+    peerDependencies:
+      '@sveltejs/kit': ^2.21.0
+      svelte: ^5.7.0
+      zod: ^4.1.0
+    peerDependenciesMeta:
+      '@sveltejs/kit':
+        optional: true
+      zod:
         optional: true
 
   s.color@0.0.15:
@@ -4580,6 +4609,17 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
+  '@shadcn-svelte/primitives@0.0.1(svelte@5.60.2)(zod@4.6.7)':
+    dependencies:
+      '@tanstack/virtual-core': 3.22.2
+      esm-env: 1.2.2
+      runed: 0.37.1(svelte@5.60.2)(zod@4.6.7)
+      svelte: 5.60.2
+      svelte-toolbelt: 0.10.7(svelte@5.60.2)
+    transitivePeerDependencies:
+      - '@sveltejs/kit'
+      - zod
+
   '@shikijs/core@4.6.1':
     dependencies:
       '@shikijs/primitive': 4.6.1
@@ -4765,6 +4805,8 @@ snapshots:
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
       vite: 8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+
+  '@tanstack/virtual-core@3.22.2': {}
 
   '@turbo/darwin-64@2.11.14':
     optional: true
@@ -5811,6 +5853,15 @@ snapshots:
       esm-env: 1.2.2
       lz-string: 1.5.0
       svelte: 5.60.2
+
+  runed@0.37.1(svelte@5.60.2)(zod@4.6.7):
+    dependencies:
+      dequal: 2.0.3
+      esm-env: 1.2.2
+      lz-string: 1.5.0
+      svelte: 5.60.2
+    optionalDependencies:
+      zod: 4.6.7
 
   s.color@0.0.15: {}
 

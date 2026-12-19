@@ -18,6 +18,7 @@
     "@cinkbot/core": "workspace:*",
     "@cinkbot/db": "workspace:*",
     "@cinkbot/ui": "workspace:*",
+    "@internationalized/date": "3.12.4",
     "@lucide/svelte": "1.82.0",
     "@modelcontextprotocol/server": "2.4.0",
     "better-auth": "1.7.30",

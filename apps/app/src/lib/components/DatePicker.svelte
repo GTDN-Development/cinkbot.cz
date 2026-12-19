@@ -1,0 +1,129 @@
+<script lang="ts">
+  import { CalendarIcon } from "@lucide/svelte";
+  import { CalendarDate, parseDate, type DateValue } from "@internationalized/date";
+  import { Calendar } from "@cinkbot/ui/calendar";
+  import * as InputGroup from "@cinkbot/ui/input-group";
+  import * as Popover from "@cinkbot/ui/popover";
+
+  let {
+    id,
+    label,
+    value = $bindable(""),
+    invalid = false,
+    describedBy,
+    disabled = false,
+  }: {
+    id: string;
+    label: string;
+    value: string;
+    invalid?: boolean;
+    describedBy?: string;
+    disabled?: boolean;
+  } = $props();
+
+  let open = $state(false);
+  let popup = $state<HTMLDivElement | null>(null);
+  let typing = $state<{ text: string; value: string }>();
+  const selected = $derived.by(() => {
+    if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return undefined;
+    try {
+      return parseDate(value);
+    } catch {
+      return undefined;
+    }
+  });
+  const display = $derived(
+    typing?.value === value
+      ? typing.text
+      : selected
+        ? selected.day + ". " + selected.month + ". " + selected.year
+        : value
+  );
+
+  // Keep the text under the cursor while typing. Incomplete dates stay invalid
+  // in the parent form so an earlier valid date cannot accidentally be saved.
+  function edit(text: string) {
+    const raw = text.trim();
+    const parts = /^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})$/.exec(raw);
+    const next = parts
+      ? [parts[3], parts[2].padStart(2, "0"), parts[1].padStart(2, "0")].join("-")
+      : raw;
+    typing = { text, value: next };
+    value = next;
+  }
+
+  function pick(day: DateValue | undefined) {
+    typing = undefined;
+    if (day) value = day.toString();
+    open = false;
+  }
+</script>
+
+<InputGroup.Root class="max-md:h-11">
+  <InputGroup.Input
+    {id}
+    {disabled}
+    aria-label={label}
+    aria-invalid={invalid}
+    aria-describedby={describedBy}
+    placeholder="D. M. RRRR"
+    autocomplete="off"
+    maxlength={16}
+    bind:value={() => display, edit}
+    onblur={() => {
+      if (selected || !value) typing = undefined;
+    }}
+    onkeydown={(event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        open = true;
+      }
+    }}
+  />
+  <InputGroup.Addon align="inline-end">
+    <Popover.Root bind:open>
+      <Popover.Trigger {disabled}>
+        {#snippet child({ props })}
+          <InputGroup.Button
+            {...props}
+            variant="ghost"
+            size="icon-xs"
+            class="max-md:size-9"
+            aria-label={"Vybrat " + label.toLowerCase()}
+          >
+            <CalendarIcon />
+          </InputGroup.Button>
+        {/snippet}
+      </Popover.Trigger>
+      <Popover.Content
+        bind:ref={popup}
+        aria-label={label}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          requestAnimationFrame(() => {
+            if (open)
+              popup
+                ?.querySelector<HTMLElement>('[data-bits-day][tabindex="0"]')
+                ?.focus({ preventScroll: true });
+          });
+        }}
+        class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto p-0"
+        align="end"
+        alignOffset={-8}
+        sideOffset={10}
+        collisionPadding={8}
+      >
+        <Calendar
+          type="single"
+          locale="cs-CZ"
+          weekStartsOn={1}
+          calendarLabel={label}
+          value={selected}
+          onValueChange={pick}
+          minValue={new CalendarDate(1000, 1, 1)}
+          class="max-md:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))]"
+        />
+      </Popover.Content>
+    </Popover.Root>
+  </InputGroup.Addon>
+</InputGroup.Root>
