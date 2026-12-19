@@ -1,5 +1,12 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
-import { invitation, member, organization, user, type Database } from "@cinkbot/db";
+import {
+  invitation,
+  member,
+  organization,
+  supplierSettings,
+  user,
+  type Database,
+} from "@cinkbot/db";
 import { z } from "zod";
 import { businessInput, defineOperation, id, OperationError, profile, role } from "./operations.ts";
 
@@ -77,10 +84,16 @@ export const cancelInvitation = defineOperation({
 
 export async function listBusinesses(db: Database, userId: string) {
   const businesses = await db
-    .select({ id: organization.id, name: organization.name, role: member.role })
+    .select({
+      id: organization.id,
+      name: organization.name,
+      role: member.role,
+      ico: sql<string>`coalesce(${supplierSettings.ico}, '')`,
+    })
     .from(member)
     .innerJoin(organization, eq(member.organizationId, organization.id))
+    .leftJoin(supplierSettings, eq(supplierSettings.organizationId, organization.id))
     .where(eq(member.userId, userId))
     .orderBy(asc(organization.name), asc(organization.id));
-  return profile.array().parse(businesses);
+  return profile.extend({ ico: z.string() }).array().parse(businesses);
 }

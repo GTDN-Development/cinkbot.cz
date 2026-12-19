@@ -11,7 +11,7 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Context = { tx: Transaction; actor: Actor; business: z.output<typeof profile> };
 
 export class OperationError extends Error {
-  readonly code: "invalid_input" | "access_denied";
+  readonly code: "invalid_input" | "access_denied" | "conflict";
   constructor(code: OperationError["code"]) {
     super(code);
     this.code = code;
@@ -21,7 +21,7 @@ export class OperationError extends Error {
 type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = {
   name: string;
   description: string;
-  permission: "business:read" | "team:manage";
+  permission: "business:read" | "team:manage" | "supplier:manage";
   kind: "read" | "write";
   input: I;
   output: O;
@@ -59,11 +59,12 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
           eq(member.organizationId, input.data.organizationId)
         )
       )
-      .for("share");
+      // Take write locks up front. Concurrent renames must not both upgrade a shared lock.
+      .for(operation.kind === "write" ? "no key update" : "share");
     const business = profile.safeParse(row);
     if (
       !business.success ||
-      (operation.permission === "team:manage" && business.data.role !== "owner")
+      (operation.permission !== "business:read" && business.data.role !== "owner")
     ) {
       throw new OperationError("access_denied");
     }

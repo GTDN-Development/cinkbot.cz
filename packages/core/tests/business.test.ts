@@ -9,8 +9,11 @@ import {
   manageOrganization,
   readBusinessProfile,
   readInvitationPreview,
+  readSupplierSettings,
   readTeam,
+  updateSupplierSettings,
 } from "../src/index.ts";
+import { defaultSupplierSettings } from "@cinkbot/core/supplier";
 
 if (process.env.CINKBOT_TEST_DB !== "1")
   throw new Error("Run pnpm test from the workspace root with Docker running.");
@@ -61,8 +64,8 @@ it("switches businesses without trusting the selected ID or a forged actor", asy
   expect((await owner.current()).session.activeOrganizationId).toBe(first);
   expect(await owner.profile(first)).toEqual({ id: first, name: "First Company", role: "owner" });
   expect(await listBusinesses(db, owner.actor.userId)).toEqual([
-    { id: first, name: "First Company", role: "owner" },
-    { id: second, name: "Second Company", role: "owner" },
+    { id: first, name: "First Company", role: "owner", ico: "" },
+    { id: second, name: "Second Company", role: "owner", ico: "" },
   ]);
   expect(await listBusinesses(db, outsider.actor.userId)).toEqual([]);
   await expect(outsider.profile(first)).rejects.toMatchObject({ code: "access_denied" });
@@ -121,11 +124,105 @@ it("limits invitations, role changes and removal to the owner and the intended b
   await owner.command(change);
   expect((await colleague.profile(organizationId)).role).toBe("accountant");
   expect(await listBusinesses(db, colleague.actor.userId)).toEqual([
-    { id: organizationId, name: "Company", role: "accountant" },
+    { id: organizationId, name: "Company", role: "accountant", ico: "" },
   ]);
   await owner.command({ action: "removeMember", memberId, organizationId });
   await expect(colleague.profile(organizationId)).rejects.toMatchObject({ code: "access_denied" });
   expect(await listBusinesses(db, colleague.actor.userId)).toEqual([]);
+});
+
+it("keeps the supplier name in sync and billing details private to each owner", async () => {
+  const owner = await register();
+  const colleague = await register();
+  const organizationId = await owner.create("Company");
+  const other = await owner.create("Sole trader");
+  const read = () => execute(db, owner.actor, readSupplierSettings, { organizationId });
+  const save = (input: unknown) => execute(db, owner.actor, updateSupplierSettings, input);
+
+  const initial = await read();
+  expect(initial).toEqual(defaultSupplierSettings(organizationId, "Company"));
+  const changes = {
+    ...initial,
+    name: "New Company",
+    ico: "01234567",
+    dic: "CZ01234567",
+    vatStatus: "payer",
+    bankAccount: "19-1234567890/0800",
+    numberFormat: "custom",
+    numberPrefix: "FV-",
+    nextNumber: 42,
+    dueDays: 0,
+    emailTemplate: "Hello,\n\n{number}",
+  };
+  const saved = await save(changes);
+  expect(saved).toEqual({ ...changes, version: 1 });
+  expect(await read()).toEqual(saved);
+  expect(await owner.profile(organizationId)).toEqual({
+    id: organizationId,
+    name: saved.name,
+    role: "owner",
+  });
+  expect(await execute(db, owner.actor, readSupplierSettings, { organizationId: other })).toEqual(
+    defaultSupplierSettings(other, "Sole trader")
+  );
+
+  await expect(save({ organizationId, version: 1, name: "Partial" })).rejects.toMatchObject({
+    code: "invalid_input",
+  });
+  await expect(save({ ...saved, dic: "" })).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(save({ ...initial, name: "Stale" })).rejects.toMatchObject({ code: "conflict" });
+  expect(await read()).toEqual(saved);
+
+  const { invite } = await owner.command({
+    action: "inviteMember",
+    email: colleague.email,
+    organizationId,
+    role: "clerk",
+  });
+  await colleague.command({ action: "acceptInvitation", invite });
+  const { members } = await owner.team(organizationId);
+  const memberId = members.find((m) => m.email === colleague.email)!.id;
+  for (const role of ["clerk", "accountant"]) {
+    if (role === "accountant") {
+      await owner.command({ action: "changeRole", memberId, organizationId, role });
+    }
+    expect(await listBusinesses(db, colleague.actor.userId)).toEqual([
+      { id: organizationId, name: saved.name, role, ico: saved.ico },
+    ]);
+    await expect(
+      execute(db, colleague.actor, readSupplierSettings, { organizationId })
+    ).rejects.toMatchObject({ code: "access_denied" });
+    await expect(execute(db, colleague.actor, updateSupplierSettings, saved)).rejects.toMatchObject(
+      { code: "access_denied" }
+    );
+  }
+  expect(await read()).toEqual(saved);
+});
+
+it("only commits one concurrent supplier edit per version, including the first save", async () => {
+  const owner = await register();
+  const organizationId = await owner.create("Company");
+  const read = () => execute(db, owner.actor, readSupplierSettings, { organizationId });
+  for (const version of [0, 1]) {
+    const current = await read();
+    expect(current.version).toBe(version);
+    const results = await Promise.allSettled(
+      ["A", "B"].map((suffix) =>
+        execute(db, owner.actor, updateSupplierSettings, {
+          ...current,
+          name: "Company " + version + suffix,
+          subtitle: suffix,
+        })
+      )
+    );
+    const winner = results.find((result) => result.status === "fulfilled");
+    const loser = results.find((result) => result.status === "rejected");
+    expect(loser?.reason).toMatchObject({ code: "conflict" });
+    const saved = await read();
+    expect(saved).toEqual(winner?.value);
+    expect(saved.version).toBe(version + 1);
+    expect(saved.name).toBe("Company " + version + saved.subtitle);
+  }
 });
 
 it("invalidates cancelled invitations and rejects cross-business cancellation", async () => {
