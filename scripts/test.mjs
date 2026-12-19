@@ -18,6 +18,7 @@ const container = docker(
   "POSTGRES_PASSWORD=" + password,
   "postgres:18-alpine"
 );
+let renderer;
 try {
   const port = docker("port", container, "5432/tcp").split(":").at(-1);
   const env = {
@@ -38,11 +39,33 @@ try {
     await sleep(500);
   }
   const browser = process.argv.includes("--browser");
+  if (browser) {
+    renderer = docker(
+      "run",
+      "--rm",
+      "-d",
+      "-p",
+      "127.0.0.1::3000",
+      "gotenberg/gotenberg:9.13.1-chromium",
+      "gotenberg",
+      "--chromium-disable-javascript"
+    );
+    env.GOTENBERG_URL =
+      "http://127.0.0.1:" + docker("port", renderer, "3000/tcp").split(":").at(-1);
+    for (let attempt = 0; ; attempt++) {
+      const health = await fetch(env.GOTENBERG_URL + "/health", {
+        signal: AbortSignal.timeout(2000),
+      }).catch(() => null);
+      if (health?.ok) break;
+      if (attempt === 30) throw new Error("Gotenberg did not start.");
+      await sleep(500);
+    }
+  }
   const task = browser ? ["@cinkbot/app", "test:browser"] : ["@cinkbot/core", "test"];
   execFileSync(process.execPath, ["packages/db/scripts/migrate.ts"], { env, stdio: "inherit" });
   const result = spawnSync("pnpm", ["--filter", ...task], { env, stdio: "inherit" });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 } finally {
-  docker("rm", "-f", container);
+  docker("rm", "-f", container, ...(renderer ? [renderer] : []));
 }

@@ -1,0 +1,150 @@
+@page {
+  size: A4;
+  margin: 16mm 15mm;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  font:
+    480 10pt/1.45 Instrument,
+    sans-serif;
+  color: #2b1936;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+aside {
+  position: fixed;
+  top: 43%;
+  width: 100%;
+  text-align: center;
+  font-size: 84pt;
+  color: #2b19360b;
+  transform: rotate(-30deg);
+  font-weight: 730;
+}
+header,
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 13mm;
+  margin-bottom: 9mm;
+  break-inside: avoid;
+}
+header div,
+small,
+footer,
+.data span {
+  color: #716678;
+}
+header div {
+  align-self: center;
+  font-size: 9pt;
+}
+h1 {
+  border-top: 3px solid;
+  margin: 0;
+  padding-top: 2mm;
+  font-size: 20pt;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+h1 span {
+  font-weight: 540;
+}
+h2,
+th {
+  font-size: 8pt;
+  color: #65596c;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 580;
+}
+h2 {
+  margin: 0 0 3mm;
+}
+h2:before {
+  display: block;
+  width: 4mm;
+  border-top: 2px solid #2b1936;
+  content: "";
+  margin-bottom: 2mm;
+}
+strong {
+  font-weight: 690;
+}
+p {
+  margin: 1mm 0 2mm;
+}
+.data div,
+.summary div,
+footer {
+  display: flex;
+  gap: 3mm;
+  justify-content: space-between;
+}
+.data span {
+  flex-shrink: 0;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 9.5pt;
+}
+tr {
+  break-inside: avoid;
+}
+th,
+td {
+  text-align: right;
+  vertical-align: top;
+  border-bottom: 1px solid #ddd7df;
+  padding: 2.6mm 0 2.6mm 3mm;
+  max-width: 42mm;
+}
+th:first-child,
+td:first-child {
+  text-align: left;
+  padding-left: 0;
+  width: 38%;
+}
+td:last-child {
+  font-weight: 630;
+}
+small {
+  display: block;
+  white-space: pre-wrap;
+  font-size: 8.5pt;
+}
+.summary {
+  break-inside: avoid;
+  margin: 9mm 0 0 auto;
+  width: 52%;
+  border-top: 3px solid;
+  padding: 3mm 0;
+}
+.total {
+  align-items: baseline;
+  margin-top: 1mm;
+}
+.total strong {
+  font-size: 15pt;
+  line-height: 1.2;
+  text-align: right;
+}
+.note {
+  white-space: pre-wrap;
+  margin: 12mm 0 0;
+}
+footer {
+  margin-top: 20mm;
+  align-items: end;
+  border-top: 1px solid #ddd7df;
+  padding-top: 3mm;
+  font-size: 8pt;
+  break-inside: avoid;
+}
+footer div {
+  flex-shrink: 0;
+}

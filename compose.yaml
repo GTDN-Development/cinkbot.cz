@@ -1,4 +1,9 @@
 services:
+  gotenberg:
+    image: gotenberg/gotenberg:9.13.1-chromium
+    command: ["gotenberg", "--chromium-disable-javascript"]
+    ports:
+      - "127.0.0.1:3017:3000"
   db:
     image: postgres:18-alpine
     environment:

@@ -32,7 +32,14 @@ export function viewHref(slug: string, view: View) {
   return "/p/" + encodeURIComponent(slug) + paths[view];
 }
 
+export function invoiceHref(slug: string, id: string, mode?: "edit" | "copy") {
+  const suffix = mode === "edit" ? "/upravit" : mode === "copy" ? "/kopie" : "";
+  return viewHref(slug, "invoices") + "/" + encodeURIComponent(id) + suffix;
+}
+
 export function routeView(routeId: string | null) {
+  if (routeId?.startsWith("/p/[slug]/faktury/") && routeId !== "/p/[slug]/faktury/pravidelne")
+    return "invoices";
   return (Object.keys(paths) as View[]).find((view) => routeId === "/p/[slug]" + paths[view]);
 }
 
