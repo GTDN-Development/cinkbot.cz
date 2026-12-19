@@ -128,8 +128,8 @@ test("manual edits and ARES imports stay local until the user saves", async ({ p
   const status = page.getByRole("status");
   await page.getByLabel("IČO", { exact: true }).fill("00123456");
   await page.getByRole("button", { name: "Načíst z ARESu" }).click();
-  await page.getByRole("button", { name: "Použít údaje" }).click();
   await expect(city).toHaveValue("Brno");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.clock.fastForward(5000);
   await expect(status).toContainText(/neuložené změny/i);
   await page.getByRole("button", { name: "Zrušit změny" }).click();

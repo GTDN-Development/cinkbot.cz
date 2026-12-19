@@ -1,146 +1,100 @@
 <script lang="ts">
-  import { ArrowRight, LoaderCircle, Search } from "@lucide/svelte";
-  import { Button, buttonVariants } from "@cinkbot/ui/button";
-  import * as Dialog from "@cinkbot/ui/dialog";
+  import { onDestroy } from "svelte";
+  import { Check, LoaderCircle, Search } from "@lucide/svelte";
+  import { Button } from "@cinkbot/ui/button";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
   import { lookupSupplier } from "../ares.remote.ts";
 
   type Result = Awaited<ReturnType<typeof lookupSupplier>>;
-  const fields = [
-    ["name", "Jméno nebo název"],
-    ["street", "Ulice a číslo"],
-    ["postalCode", "PSČ"],
-    ["city", "Obec"],
-    ["dic", "DIČ"],
-  ] as const;
-
-  type BillingDetails = Pick<SupplierSettings, (typeof fields)[number][0]>;
+  const fields = ["name", "street", "postalCode", "city", "dic"] as const;
+  type BillingDetails = Pick<SupplierSettings, (typeof fields)[number]>;
   let {
     draft,
     organizationId,
     lookup = lookupSupplier,
     onapply,
+    onloadingchange,
   }: {
     draft: BillingDetails & { ico: string };
     organizationId: string;
     lookup?: typeof lookupSupplier;
     onapply: (details: Partial<BillingDetails>) => void;
+    onloadingchange?: (pending: boolean) => void;
   } = $props();
 
   const ico = $derived(draft.ico.trim());
-  // A new IČO or profile invalidates even a request that later resolves out of order.
-  const target = $derived({ organizationId, ico });
-  let attempt = $state.raw<{ target: typeof target; result?: Result }>();
-  const current = $derived(attempt?.target === target ? attempt : undefined);
-  const pending = $derived(current !== undefined && !current.result);
+  // Changing the IČO, switching profiles or discarding the form invalidates a late response.
+  const target = $derived({ organizationId, ico, draft });
+  let attempt = $state.raw<{ target: typeof target; status: Result["status"] | "pending" }>();
+  const status = $derived(attempt?.target === target ? attempt.status : undefined);
+  const pending = $derived(status === "pending");
   const enabled = $derived(/^\d{8}$/.test(ico) && !pending);
-  const subject = $derived(current?.result?.status === "found" ? current.result : null);
-  const changes = $derived.by(() => {
-    if (!subject) return [];
-    return fields.flatMap(([key, label]) => {
-      const before = draft[key];
-      const after = subject[key];
-      return after && after !== before ? [{ key, label, before, after }] : [];
-    });
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
+  $effect(() => {
+    if (!pending || !onloadingchange) return;
+    const notify = onloadingchange;
+    notify(true);
+    return () => notify(false);
   });
   const message = $derived(
-    current?.result?.status === "not_found"
+    status === "not_found"
       ? "V ARESu jsme toto IČO nenašli. Zkontrolujte ho nebo vyplňte údaje ručně."
-      : current?.result?.status === "unavailable"
+      : status === "unavailable"
         ? "Údaje z ARESu se nepodařilo načíst. Zkuste to znovu nebo je vyplňte ručně."
         : ""
   );
-  let open = $state(false);
-  let trigger = $state<HTMLElement | null>(null);
 
   async function search() {
     if (!enabled) return;
-    const input = target;
-    attempt = { target: input };
+    const requested = target;
+    const before = { ...draft };
+    attempt = { target: requested, status: "pending" };
     let result: Result;
     try {
-      const query = lookup(input);
+      const query = lookup({ organizationId, ico });
       await query.refresh();
       result = await query;
     } catch {
       result = { status: "unavailable" };
     }
-    if (input !== target) return;
+    if (destroyed || requested !== target) return;
     if (result.status === "found" && result.ico !== ico) result = { status: "unavailable" };
-    attempt = { target: input, result };
-    open = result.status === "found";
-  }
+    attempt = { target: requested, status: result.status };
+    if (result.status !== "found") return;
 
-  function apply() {
-    if (!subject || subject.ico !== ico) return;
-    onapply(Object.fromEntries(changes.map(({ key, after }) => [key, after])));
-    open = false;
+    // Keep values absent from ARES and anything typed while the lookup was running.
+    const details: Partial<BillingDetails> = {};
+    for (const key of fields) {
+      if (result[key] && draft[key] === before[key]) details[key] = result[key];
+    }
+    onapply(details);
   }
 </script>
 
 <Button
-  bind:ref={trigger}
   type="button"
   variant="outline"
   class="max-md:h-11 noscript:hidden"
-  aria-haspopup="dialog"
   aria-busy={pending}
   disabled={!enabled}
   onclick={search}
 >
   {#if pending}
     <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />
+  {:else if status === "found"}
+    <Check aria-hidden="true" />
   {:else}
     <Search aria-hidden="true" />
   {/if}
   Načíst z ARESu
 </Button>
 <p aria-live="polite" class={message ? "text-destructive basis-full text-sm" : "sr-only"}>
-  {pending ? "Vyhledávám údaje v ARESu…" : message}
+  {pending
+    ? "Vyhledávám údaje v ARESu…"
+    : status === "found"
+      ? "Údaje z ARESu jsou načtené."
+      : message}
 </p>
-
-{#if subject}
-  <Dialog.Root bind:open>
-    <Dialog.Content
-      showCloseButton={false}
-      class="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        trigger?.focus();
-      }}
-    >
-      <Dialog.Header>
-        <Dialog.Title>Údaje z ARESu</Dialog.Title>
-        <Dialog.Description>{subject.name} · IČO {subject.ico}</Dialog.Description>
-      </Dialog.Header>
-      {#if changes.length}
-        <dl class="grid gap-3">
-          {#each changes as change (change.key)}
-            <div>
-              <dt class="text-xs text-muted-foreground">{change.label}</dt>
-              <dd class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                {#if change.before}
-                  <span class="sr-only">Původně</span>
-                  <s class="text-muted-foreground">{change.before}</s>
-                  <ArrowRight class="size-4 text-muted-foreground" aria-hidden="true" />
-                {/if}
-                <span class="sr-only">Nově</span>
-                <span class="font-medium">{change.after}</span>
-              </dd>
-            </div>
-          {/each}
-        </dl>
-      {:else}
-        <p>Zadané údaje se shodují s údaji z ARESu.</p>
-      {/if}
-      <Dialog.Footer>
-        <Dialog.Close class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}>
-          {changes.length ? "Zrušit" : "Zavřít"}
-        </Dialog.Close>
-        {#if changes.length}
-          <Button type="button" class="max-md:h-11" onclick={apply}>Použít údaje</Button>
-        {/if}
-      </Dialog.Footer>
-    </Dialog.Content>
-  </Dialog.Root>
-{/if}

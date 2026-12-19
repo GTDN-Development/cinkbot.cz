@@ -225,28 +225,31 @@ test("a delayed quick search result cannot replace a new form, and the directory
 test.describe("phone directory", () => {
   test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.6" } });
 
-  test("ARES preview preserves manual fields and requires explicit acceptance", async ({
+  test("ARES fills the customer form directly and keeps fields missing from the registry", async ({
     page,
   }) => {
     await openDirectory(page, "Klienti");
     await page.setViewportSize({ width: 320, height: 680 });
     await button(page, "Nový klient").click();
     const name = page.getByLabel("Jméno nebo název firmy");
-    const preview = page.getByRole("dialog", { name: "Údaje z ARESu" });
     const lookup = button(page, "Načíst z ARESu");
     await page.getByLabel("IČO", { exact: true }).fill("00123456");
     await name.fill("Ručně zadáno");
     await page.getByLabel("DIČ", { exact: true }).fill("CZ00123456");
     await page.getByLabel("E-mail").fill("test@example.test");
+    const release = Promise.withResolvers<void>();
+    await page.route(/lookupCustomer/, async (route) => {
+      await release.promise;
+      await route.continue();
+    });
     await lookup.click();
-    await expect(preview).toContainText("Zkušební dílna");
-    await expect(preview).toContainText("Ručně zadáno");
-    await preview.getByRole("button", { name: "Zrušit" }).click();
-    await expect(name).toHaveValue("Ručně zadáno");
-    await expect(lookup).toBeFocused();
-    await lookup.click();
-    await preview.getByRole("button", { name: "Použít údaje" }).click();
+    await expect(lookup).toHaveAttribute("aria-busy", "true");
+    const city = page.getByLabel("Obec");
+    await city.fill("Plzeň");
+    release.resolve();
     await expect(name).toHaveValue("Zkušební dílna");
+    await expect(city).toHaveValue("Plzeň");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
     await expect(page.getByLabel("Ulice a číslo")).toHaveValue("Jarní 12");
     await expect(page.getByLabel("DIČ", { exact: true })).toHaveValue("CZ00123456");
     await expect(page.getByLabel("E-mail")).toHaveValue("test@example.test");
