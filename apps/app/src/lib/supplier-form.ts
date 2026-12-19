@@ -26,6 +26,8 @@ export function validateSupplier(input: SupplierSettings) {
 }
 
 export const saveErrors = {
+  duplicate: "Tento záznam už existuje.",
+  not_found: "Záznam už není dostupný.",
   conflict: "Údaje mezitím někdo změnil. Před další úpravou načtěte aktuální verzi.",
   access_denied: "Nemáte oprávnění k úpravě tohoto profilu.",
   invalid_input: "Zkontrolujte zadané údaje.",

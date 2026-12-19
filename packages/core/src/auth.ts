@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth/minimal";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins/organization";
 import { memberAc, ownerAc } from "better-auth/plugins/organization/access";
+import { jwt } from "better-auth/plugins/jwt";
+import { oauthProvider } from "./oauth.ts";
 import type { Database } from "@cinkbot/db";
 
 export function createAuth(db: Database, origin: string, secret: string) {
@@ -16,7 +18,10 @@ export function createAuth(db: Database, origin: string, secret: string) {
     session: { disableSessionRefresh: true },
     advanced: { ipAddress: { ipAddressHeaders: ["x-cinkbot-client-ip"] } },
     rateLimit: { enabled: true },
+    disabledPaths: ["/token", "/oauth2/update-consent", "/oauth2/delete-consent"],
     plugins: [
+      jwt({ disableSettingJwtHeader: true }),
+      oauthProvider(db, new URL(origin).origin),
       organization({
         roles: { owner: ownerAc, clerk: memberAc, accountant: memberAc },
         creatorRole: "owner",

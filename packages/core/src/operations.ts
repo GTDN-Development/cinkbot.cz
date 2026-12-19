@@ -1,27 +1,59 @@
-import { and, eq, gt, sql } from "drizzle-orm";
-import { member, organization, session, type Database } from "@cinkbot/db";
+import { randomUUID } from "node:crypto";
+import { and, eq, gt, ne, or, isNull, sql } from "drizzle-orm";
+import {
+  member,
+  organization,
+  session,
+  oauthClient,
+  oauthConsent,
+  integrationGrant,
+  operationEvent,
+  type Database,
+} from "@cinkbot/db";
 import { z } from "zod";
 
 export const role = z.enum(["owner", "clerk", "accountant"]);
 export const id = z.string().min(1).max(128);
 export const businessInput = z.strictObject({ organizationId: id });
 export const profile = z.object({ id, name: z.string(), role });
-export type Actor = { userId: string; sessionId: string };
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type OAuthActor = {
+  userId: string;
+  surface: "mcp" | "rest";
+  oauth: {
+    organizationId: string;
+    clientId: string;
+    grantId: string;
+    scopes: string[];
+    expiresAt: number;
+  };
+};
+export type Actor = OAuthActor | { userId: string; sessionId: string; surface?: "ui" | "webmcp" };
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Context = { tx: Transaction; actor: Actor; business: z.output<typeof profile> };
 
 export class OperationError extends Error {
-  readonly code: "invalid_input" | "access_denied" | "conflict";
+  readonly code: "invalid_input" | "access_denied" | "conflict" | "duplicate" | "not_found";
   constructor(code: OperationError["code"]) {
     super(code);
     this.code = code;
   }
 }
 
+export type Permission =
+  | "business:read"
+  | "team:manage"
+  | "supplier:manage"
+  | "integration:manage"
+  | "directory:read"
+  | "directory:write";
+export function directoryPermissions(current: z.output<typeof role>): Permission[] {
+  return current === "accountant" ? ["directory:read"] : ["directory:read", "directory:write"];
+}
+
 type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = {
   name: string;
   description: string;
-  permission: "business:read" | "team:manage" | "supplier:manage";
+  permission: Permission;
   kind: "read" | "write";
   input: I;
   output: O;
@@ -35,9 +67,94 @@ export function defineOperation<
   return operation;
 }
 
+// Check the same grant during token issuance, discovery and execution. Reconnecting
+// always creates a fresh reference, so it cannot re-enable an earlier code or token.
+export async function activeGrant(
+  db: Database | Transaction,
+  userId: string,
+  clientId: string,
+  grantId: string
+) {
+  const [row] = await db
+    .select({
+      organizationId: member.organizationId,
+      scopes: oauthConsent.scopes,
+      role: member.role,
+    })
+    .from(integrationGrant)
+    .innerJoin(member, eq(member.id, integrationGrant.memberId))
+    .innerJoin(oauthConsent, eq(oauthConsent.referenceId, integrationGrant.id))
+    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .where(
+      and(
+        eq(integrationGrant.id, grantId),
+        eq(member.userId, userId),
+        eq(oauthConsent.userId, userId),
+        eq(oauthClient.clientId, clientId),
+        or(isNull(oauthClient.disabled), ne(oauthClient.disabled, true))
+      )
+    )
+    .for("share");
+  return row;
+}
+
+async function authorize(tx: Transaction, actor: Actor, organizationId: string, write: boolean) {
+  const fields = { id: organization.id, name: organization.name, role: member.role };
+  const lookup = tx
+    .select(fields)
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId));
+  const membership = and(
+    eq(member.userId, actor.userId),
+    eq(member.organizationId, organizationId)
+  );
+  // Take write locks up front. Concurrent renames must not both upgrade a shared lock.
+  const lock = write ? "no key update" : "share";
+  const [row] =
+    "oauth" in actor
+      ? await lookup.where(membership).for(lock)
+      : await lookup
+          .innerJoin(session, eq(session.userId, member.userId))
+          .where(
+            and(
+              membership,
+              eq(session.id, actor.sessionId),
+              gt(session.expiresAt, sql`now() at time zone 'UTC'`)
+            )
+          )
+          .for(lock);
+
+  const business = profile.safeParse(row);
+  if (!business.success) throw new OperationError("access_denied");
+  let permissions = directoryPermissions(business.data.role);
+  if ("oauth" in actor) {
+    const { oauth } = actor;
+    const grant = await activeGrant(tx, actor.userId, oauth.clientId, oauth.grantId);
+    if (
+      !grant ||
+      grant.organizationId !== organizationId ||
+      oauth.organizationId !== organizationId ||
+      oauth.expiresAt <= Date.now() / 1000
+    )
+      throw new OperationError("access_denied");
+    permissions = permissions.filter((p) => grant.scopes.includes(p) && oauth.scopes.includes(p));
+    if (!permissions.length) throw new OperationError("access_denied");
+  } else if (actor.surface !== "webmcp") {
+    permissions.push("business:read", "integration:manage");
+    if (business.data.role === "owner") permissions.push("team:manage", "supplier:manage");
+  }
+  return { business: business.data, permissions };
+}
+
+export async function listPermissions(db: Database, actor: Actor, organizationId: string) {
+  return db.transaction(
+    async (tx) => (await authorize(tx, actor, organizationId, false)).permissions
+  );
+}
+
 // Only the authentication adapter supplies the actor. A selected company is never proof of access.
 export async function execute<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(
-  db: Database,
+  db: Database | Transaction,
   actor: Actor,
   operation: Operation<I, O>,
   raw: unknown
@@ -46,29 +163,33 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
   if (!input.success) throw new OperationError("invalid_input");
 
   return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ id: organization.id, name: organization.name, role: member.role })
-      .from(member)
-      .innerJoin(organization, eq(organization.id, member.organizationId))
-      .innerJoin(session, eq(session.userId, member.userId))
-      .where(
-        and(
-          eq(session.id, actor.sessionId),
-          eq(session.userId, actor.userId),
-          gt(session.expiresAt, sql`now() at time zone 'UTC'`),
-          eq(member.organizationId, input.data.organizationId)
-        )
-      )
-      // Take write locks up front. Concurrent renames must not both upgrade a shared lock.
-      .for(operation.kind === "write" ? "no key update" : "share");
-    const business = profile.safeParse(row);
-    if (
-      !business.success ||
-      (operation.permission !== "business:read" && business.data.role !== "owner")
-    ) {
-      throw new OperationError("access_denied");
+    const { business, permissions } = await authorize(
+      tx,
+      actor,
+      input.data.organizationId,
+      operation.kind === "write"
+    );
+    if (!permissions.includes(operation.permission)) throw new OperationError("access_denied");
+    const result = operation.output.parse(await operation.run({ tx, actor, business }, input.data));
+    const surface = actor.surface ?? "ui";
+    if (operation.kind === "write" || surface !== "ui") {
+      const record = z.object({ id }).safeParse(result);
+      const grant = "oauth" in actor ? actor.oauth : null;
+      const connection =
+        operation.permission === "integration:manage"
+          ? (record.data?.id ?? z.object({ grantId: id }).safeParse(input.data).data?.grantId)
+          : undefined;
+      await tx.insert(operationEvent).values({
+        id: randomUUID(),
+        userId: actor.userId,
+        organizationId: business.id,
+        surface,
+        clientId: grant?.clientId,
+        grantId: grant?.grantId ?? connection,
+        operation: operation.name,
+        recordId: record.data?.id ?? connection,
+      });
     }
-    const result = await operation.run({ tx, actor, business: business.data }, input.data);
-    return operation.output.parse(result);
+    return result;
   });
 }
