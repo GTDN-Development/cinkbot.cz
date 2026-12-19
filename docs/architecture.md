@@ -2,7 +2,7 @@
 
 Cinkbot will use a modular monolith. One SvelteKit server will handle the app, HTTP API and agent connections. A separate worker will run background jobs. Both will use the same TypeScript business logic and PostgreSQL database.
 
-The [app](../apps/app) uses Better Auth for accounts and organization membership. The page loader calls a [remote query](../apps/app/src/lib/business.remote.ts) to read the current invoicing profile. Login, onboarding and membership changes currently use SvelteKit form actions. The [first operations](../packages/core/src/business.ts) read a business profile, list the owner's team and cancel an invitation. The [roadmap](roadmap.md) tracks the remaining features.
+The [app](../apps/app) uses Better Auth for accounts and organization membership. The page loader reads the current [invoicing profile](../apps/app/src/lib/business.remote.ts). Login, onboarding and membership changes use SvelteKit form actions. Supplier settings use a [remote query and command](../apps/app/src/lib/supplier.remote.ts). The native form fallback calls the same operations. The [roadmap](roadmap.md) tracks the remaining features.
 
 ## Workspace and deployment
 
@@ -42,6 +42,12 @@ Each profile uses a Better Auth organization internally. Inviting an accountant 
 Owners manage invitations and access. When invoicing ships, clerks will issue invoices and accountants will read and export them. Both roles will see earlier invoices in that profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
+
+## Supplier settings
+
+Every profile starts with its organization name and version zero. The first save creates the settings row. Subsequent writes require the exact version the owner edited. Updating the name and the settings is atomic. The editor serializes saves and protects unsaved changes on navigation. A stale browser must reload the current version before making further changes.
+
+An owner can request a [public ARES lookup](../packages/core/src/ares.ts) by registration number. The response is a preview. Applying it leaves the VAT choice and missing fields intact. Invoice numbers shown in settings are examples. Issuance will allocate them within the profile and year.
 
 ## Invoice lifecycle
 

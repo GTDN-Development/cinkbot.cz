@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Accounts and businesses are in place. Next up are app navigation and supplier settings. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+Accounts, app navigation and supplier settings are in place. Customers and the catalog are next. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
@@ -10,7 +10,7 @@ The SvelteKit app includes Better Auth sign-in, organizations, invitation links 
 
 ## 2. App navigation and supplier settings
 
-Move the profile switcher into the responsive top navigation. Show the supplier name and registration number when available. Put team access in settings and build the invoice submenu. Add supplier details, VAT status, bank account, due dates and numbering preferences.
+The responsive navigation includes a profile switcher, page search and the invoice submenu. Settings cover team access, supplier and VAT details, one domestic bank account, due dates, numbering and the default email text. Owners can preview public ARES details before applying them or enter their data manually. The number preview does not reserve a number. Invoice allocation and bank synchronization belong to later stages.
 
 **Verify** that a user can set up a business on a phone and navigate settings with a keyboard. One login should be able to manage a private sole trader profile and a shared company. Inviting a colleague to the company must leave the private profile untouched.
 

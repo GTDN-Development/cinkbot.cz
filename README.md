@@ -2,7 +2,7 @@
 
 [GTDN](https://www.gtdn.online/) is building Cinkbot for Czech freelancers and small businesses. The goal is to issue an invoice on a phone, send it as a PDF and see when the customer pays.
 
-**Project status** — The [SvelteKit app](apps/app) supports sign-in, invoicing profiles and team access. Invoicing is still in development. The [Astro website](apps/web) and app share [design assets](packages/ui).
+**Project status** — The [SvelteKit app](apps/app) supports sign-in, multiple invoicing profiles, supplier settings and team access. Invoicing is still in development. The [Astro website](apps/web) and app share [design assets](packages/ui).
 
 [Product vision](docs/vision.md) · [Planned features](docs/features.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Brand guide](docs/brand/README.md)
 
@@ -27,7 +27,7 @@ pnpm setup:app
 pnpm dev:app
 ```
 
-Open [127.0.0.1:5174](http://127.0.0.1:5174), register and confirm your name to invoice as a sole trader, or enter your company name. Use the profile switcher to add another supplier. The setup command creates a local `.env` if missing, starts PostgreSQL on loopback port 54329 and applies migrations. Keep the generated credentials with the local database. Use `docker compose stop` to stop it without deleting the data.
+Open [127.0.0.1:5174](http://127.0.0.1:5174), register and confirm your name to invoice as a sole trader, or enter your company name. Use the profile switcher to add another supplier. Owners can edit each profile independently in Settings. Only an explicit lookup sends the business registration number to ARES. The setup command creates a local `.env` if missing, starts PostgreSQL on loopback port 54329 and applies migrations. Keep the generated credentials with the local database. Use `docker compose stop` to stop it without deleting the data.
 
 To try invitations, create a private link for a colleague in the team view. Open it in another browser profile and register with the invited address. The owner shares the link directly. The app checks the address and invitation token but does not send email or verify mailbox ownership yet.
 
