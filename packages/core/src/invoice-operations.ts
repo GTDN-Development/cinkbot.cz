@@ -1,0 +1,492 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { z } from "zod";
+import { catalogItem, customer, invoice, invoiceChange, supplierSettings, user } from "@cinkbot/db";
+import {
+  calculateDraftTotals,
+  copyCatalogItem,
+  copyCustomer,
+  copySupplier,
+  invoiceBankAccounts,
+  invoiceDetail,
+  invoiceInput,
+  invoiceIssues,
+  invoiceList,
+  invoiceListInput,
+  invoicePreviewInput,
+  invoiceRecord,
+  invoiceSources,
+  invoiceSourcesInput,
+  invoiceWrite,
+  type Invoice,
+  type InvoiceInput,
+} from "./invoice.ts";
+import {
+  businessInput,
+  defineOperation,
+  OperationError,
+  type Actor,
+  type Transaction,
+} from "./operations.ts";
+import { formatInvoiceNumber } from "./supplier.ts";
+import { pragueToday, supplierForYear } from "./supplier-operations.ts";
+
+const recordKey = businessInput.extend({ id: z.uuid() });
+type Key = z.output<typeof recordKey>;
+type Context = { tx: Transaction; actor: Actor; business: { id: string; name: string } };
+
+function key({ organizationId, id }: Key) {
+  return and(eq(invoice.organizationId, organizationId), eq(invoice.id, id));
+}
+
+// Only return public invoice values. Search tokens and sequence internals stay in the database.
+function toRecord(row: typeof invoice.$inferSelect) {
+  const {
+    customerId: _,
+    currency: _currency,
+    seriesYear: _seriesYear,
+    sequence: _sequence,
+    searchText: _search,
+    netHalere,
+    vatHalere,
+    grossHalere,
+    ...fields
+  } = row;
+  return invoiceRecord.parse({
+    ...fields,
+    status: row.number === null ? "draft" : "issued",
+    issueDate: row.issueDate ?? "",
+    dueDate: row.dueDate ?? "",
+    taxDate: row.taxDate ?? "",
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    issuedAt: row.issuedAt?.toISOString() ?? null,
+    totals: { netHalere, vatHalere, grossHalere },
+  });
+}
+
+function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function searchText(
+  input: InvoiceInput,
+  number: string | null,
+  symbol: string | null,
+  grossHalere: number
+) {
+  const digits = String(grossHalere).padStart(3, "0");
+  const price = digits.slice(0, -2) + "." + digits.slice(-2);
+  return fold(
+    [
+      number,
+      symbol,
+      input.customer?.fields.name,
+      input.customer?.fields.ico,
+      input.orderNumber,
+      ...input.items.map((item) => item.name),
+      price,
+      price.replace(".", ","),
+      price.replace(/\B(?=(\d{3})+\.)/g, " ").replace(".", ","),
+    ].join(" ")
+  );
+}
+
+export const listInvoices = defineOperation({
+  name: "list_invoices",
+  description: "Search and filter invoices and drafts in one billing profile.",
+  permission: "invoice:read",
+  kind: "read",
+  input: invoiceListInput,
+  output: invoiceList,
+  async run({ tx }, input) {
+    const matches = and(
+      eq(invoice.organizationId, input.organizationId),
+      input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
+    );
+    const issued = isNotNull(invoice.number);
+    const draft = isNull(invoice.number);
+    const overdue = and(issued, lt(invoice.dueDate, pragueToday()));
+    const filter = { all: undefined, issued, draft, overdue }[input.status];
+    const [counts] = await tx
+      .select({
+        total: sql`count(*) filter (where ${filter ?? sql`true`})`.mapWith(Number),
+        issuedCount: sql`count(*) filter (where ${issued})`.mapWith(Number),
+        draftCount: sql`count(*) filter (where ${draft})`.mapWith(Number),
+        overdueCount: sql`count(*) filter (where ${overdue})`.mapWith(Number),
+      })
+      .from(invoice)
+      .where(matches);
+    const rows = await tx
+      .select()
+      .from(invoice)
+      .where(and(matches, filter))
+      .orderBy(desc(invoice.updatedAt), desc(invoice.id))
+      .limit(input.limit)
+      .offset(input.offset);
+    return { ...counts, items: rows.map(toRecord) };
+  },
+});
+
+export const readInvoice = defineOperation({
+  name: "read_invoice",
+  description: "Read a draft or issued invoice with its history and version.",
+  permission: "invoice:read",
+  kind: "read",
+  input: recordKey,
+  output: invoiceDetail,
+  async run({ tx }, input) {
+    const [row] = await tx.select().from(invoice).where(key(input));
+    if (!row) throw new OperationError("not_found");
+    const rows = await tx
+      .select({
+        type: invoiceChange.type,
+        at: invoiceChange.at,
+        name: user.name,
+        surface: invoiceChange.surface,
+      })
+      .from(invoiceChange)
+      .leftJoin(user, eq(invoiceChange.userId, user.id))
+      .where(
+        and(
+          eq(invoiceChange.organizationId, input.organizationId),
+          eq(invoiceChange.invoiceId, input.id)
+        )
+      )
+      .orderBy(desc(invoiceChange.version));
+    return {
+      invoice: toRecord(row),
+      events: rows.map(({ type, at, name, surface }) => ({
+        type,
+        at: at.toISOString(),
+        actor: [
+          name || "Uživatel",
+          surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase(),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    };
+  },
+});
+
+export const prepareInvoice = defineOperation({
+  name: "prepare_invoice",
+  description:
+    "Get supplier billing fields and default dates for a new invoice, without saving it.",
+  permission: "invoice:write",
+  kind: "read",
+  input: businessInput,
+  output: invoiceInput,
+  async run({ tx, business }) {
+    const issueDate = pragueToday();
+    const { supplier } = await supplierForYear(tx, business, Number(issueDate.slice(0, 4)));
+    const date = new Date(issueDate);
+    date.setUTCDate(date.getUTCDate() + supplier.dueDays);
+    return {
+      organizationId: business.id,
+      supplier: copySupplier(business.id, supplier),
+      customer: null,
+      issueDate,
+      dueDate: date.toISOString().slice(0, 10),
+      taxDate: supplier.vatStatus === "payer" ? issueDate : "",
+      paymentMethod: "bank" as const,
+      bankAccountOverride: null,
+      items: [],
+      note: "",
+      orderNumber: "",
+    };
+  },
+});
+
+// Keep the full set of payment destinations outside individual invoice snapshots.
+export const listInvoiceBankAccounts = defineOperation({
+  name: "list_invoice_bank_accounts",
+  description: "List the profile's default and additional CZK accounts for bank transfers.",
+  permission: "invoice:write",
+  kind: "read",
+  input: businessInput,
+  output: invoiceBankAccounts,
+  async run({ tx, business }) {
+    const [accounts] = await tx
+      .select({
+        bankAccount: supplierSettings.bankAccount,
+        additionalBankAccounts: supplierSettings.additionalBankAccounts,
+      })
+      .from(supplierSettings)
+      .where(eq(supplierSettings.organizationId, business.id));
+    return accounts ?? { bankAccount: "", additionalBankAccounts: [] };
+  },
+});
+
+async function activeSources(
+  tx: Transaction,
+  { organizationId, customerId, catalogIds }: z.output<typeof invoiceSourcesInput>
+) {
+  const [buyer] = customerId
+    ? await tx
+        .select()
+        .from(customer)
+        .where(
+          and(
+            eq(customer.organizationId, organizationId),
+            eq(customer.archived, false),
+            eq(customer.id, customerId)
+          )
+        )
+    : [];
+  const rows = catalogIds.length
+    ? await tx
+        .select()
+        .from(catalogItem)
+        .where(
+          and(
+            eq(catalogItem.organizationId, organizationId),
+            eq(catalogItem.archived, false),
+            inArray(catalogItem.id, catalogIds)
+          )
+        )
+    : [];
+  const { searchText: _, ...record } = buyer ?? {};
+  return {
+    customer: buyer ? copyCustomer(organizationId, record) : null,
+    catalog: rows.map(({ searchText: _, ...item }) => copyCatalogItem(organizationId, item)),
+  };
+}
+
+export const readInvoiceSources = defineOperation({
+  name: "read_invoice_sources",
+  description:
+    "Fetch current customer and catalog billing fields for review. Archived or missing sources are omitted.",
+  permission: "directory:read",
+  kind: "read",
+  input: invoiceSourcesInput,
+  output: invoiceSources,
+  run: ({ tx }, input) => activeSources(tx, input),
+});
+
+type Copy = InvoiceInput["supplier"] | NonNullable<InvoiceInput["customer"]>;
+
+// Trust persisted values and the actual profile-scoped source only. A partial refresh
+// may replace selected fields with current source values while retaining the rest.
+function validateCopy(input: Copy, saved: Copy | undefined, latest: Copy) {
+  if (isDeepStrictEqual(saved, input)) return;
+  if (
+    input.sourceVersion > latest.sourceVersion ||
+    input.sourceVersion < (saved?.sourceVersion ?? 0)
+  )
+    throw new OperationError("conflict");
+  // An unrelated setting (e.g. a due-date default) can change the supplier's version.
+  if (isDeepStrictEqual(input.fields, latest.fields)) return;
+  if (!saved || input.sourceVersion !== latest.sourceVersion) throw new OperationError("conflict");
+  const before: Record<string, string> = saved.fields;
+  const current: Record<string, string> = latest.fields;
+  for (const [field, value] of Object.entries(input.fields)) {
+    if (value !== before[field] && value !== current[field]) throw new OperationError("conflict");
+  }
+}
+
+async function validateSources(
+  tx: Transaction,
+  input: InvoiceInput,
+  previous: Invoice | undefined,
+  latest: InvoiceInput["supplier"]
+) {
+  const { organizationId, supplier, customer: buyer } = input;
+  if (
+    supplier.organizationId !== organizationId ||
+    (buyer && buyer.organizationId !== organizationId)
+  ) {
+    throw new OperationError("invalid_input");
+  }
+  validateCopy(supplier, previous?.supplier, latest);
+  const savedBuyer =
+    buyer && previous?.customer?.sourceId === buyer.sourceId ? previous.customer : undefined;
+  const customerId = buyer && !isDeepStrictEqual(savedBuyer, buyer) ? buyer.sourceId : null;
+  // Existing lines are independent of later catalog edits and archiving. Newly
+  // selected items must belong to this profile and match the version the caller saw.
+  const before = new Map(previous?.items.map((item) => [item.id, item]));
+  const sources = new Map<string, number>();
+  for (const item of input.items) {
+    if (!item.sourceId || !item.sourceVersion) continue;
+    const saved = before.get(item.id);
+    if (saved?.sourceId === item.sourceId && saved.sourceVersion === item.sourceVersion) continue;
+    if (sources.has(item.sourceId) && sources.get(item.sourceId) !== item.sourceVersion)
+      throw new OperationError("conflict");
+    sources.set(item.sourceId, item.sourceVersion);
+  }
+  const active = await activeSources(tx, {
+    organizationId,
+    customerId,
+    catalogIds: [...sources.keys()],
+  });
+  if (buyer && customerId) {
+    if (!active.customer) throw new OperationError("not_found");
+    validateCopy(buyer, savedBuyer, active.customer);
+  }
+  if (active.catalog.length !== sources.size) throw new OperationError("not_found");
+  if (active.catalog.some((item) => sources.get(item.sourceId) !== item.sourceVersion))
+    throw new OperationError("conflict");
+}
+
+async function checkForm({ tx, business }: Context, input: z.output<typeof invoicePreviewInput>) {
+  const { invoice: values, organizationId, version } = input;
+  if (values.organizationId !== organizationId) throw new OperationError("invalid_input");
+  const [stored] = await tx.select().from(invoice).where(key(input));
+  if (version && !stored) throw new OperationError("not_found");
+  if ((stored?.version ?? 0) !== version || stored?.number) throw new OperationError("conflict");
+  if (!version) {
+    const [deleted] = await tx
+      .select({ id: invoiceChange.invoiceId })
+      .from(invoiceChange)
+      .where(
+        and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.invoiceId, input.id))
+      )
+      .limit(1);
+    if (deleted) throw new OperationError("conflict");
+  }
+  const year = Number((values.issueDate || pragueToday()).slice(0, 4));
+  const { supplier, nextNumber } = await supplierForYear(tx, business, year);
+  // Removal from settings must not invalidate a previously saved choice.
+  const account = values.bankAccountOverride;
+  if (
+    account !== null &&
+    account !== stored?.bankAccountOverride &&
+    account !== supplier.bankAccount &&
+    !supplier.additionalBankAccounts.includes(account)
+  )
+    throw new OperationError("conflict");
+  await validateSources(
+    tx,
+    values,
+    stored ? toRecord(stored) : undefined,
+    copySupplier(organizationId, supplier)
+  );
+  return { supplier, nextNumber, year, totals: calculateDraftTotals(values.items) };
+}
+
+export const previewInvoice = defineOperation({
+  name: "preview_invoice",
+  description: "Validate a draft and calculate totals without saving or assigning a number.",
+  permission: "invoice:write",
+  kind: "read",
+  input: invoicePreviewInput,
+  output: z.strictObject({ invoice: invoiceInput, totals: invoiceRecord.shape.totals }),
+  async run(context, input) {
+    const { totals } = await checkForm(context, input);
+    return { invoice: input.invoice, totals };
+  },
+});
+
+async function persist(context: Context, input: z.output<typeof invoiceWrite>, issue: boolean) {
+  const { tx, actor } = context;
+  const { organizationId, id, version, invoice: values, requestId } = input;
+  const type = issue ? "issued" : version ? "updated" : "created";
+  // Omit the null default so retries keep matching receipts from before account selection.
+  const payload =
+    values.bankAccountOverride === null ? { ...values, bankAccountOverride: undefined } : values;
+  const requestHash = createHash("sha256")
+    .update(JSON.stringify([type, { ...input, invoice: payload }]))
+    .digest("hex");
+  const [receipt] = await tx
+    .select()
+    .from(invoiceChange)
+    .where(
+      and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.requestId, requestId))
+    );
+  if (receipt) {
+    if (receipt.requestHash !== requestHash) throw new OperationError("conflict");
+    const [existing] = await tx.select().from(invoice).where(key(input));
+    if (!existing || receipt.version !== existing.version) throw new OperationError("conflict");
+    return toRecord(existing);
+  }
+  if (issue && invoiceIssues(values).length) throw new OperationError("invalid_input");
+  const { supplier, nextNumber, year, totals } = await checkForm(context, input);
+  if (issue && nextNumber > 999999) throw new OperationError("conflict");
+  const now = new Date();
+  const number = issue ? formatInvoiceNumber({ ...supplier, nextNumber }, year) : null;
+  const variableSymbol =
+    issue && supplier.variableSymbol ? String(year) + String(nextNumber).padStart(3, "0") : null;
+  const changes = {
+    ...values,
+    ...totals,
+    id,
+    version: version + 1,
+    issueDate: values.issueDate || null,
+    dueDate: values.dueDate || null,
+    taxDate: values.taxDate || null,
+    customerId: values.customer?.sourceId ?? null,
+    updatedAt: now,
+    number,
+    issuedAt: issue ? now : null,
+    sequence: issue ? nextNumber : null,
+    seriesYear: issue ? year : null,
+    variableSymbol,
+    searchText: searchText(values, number, variableSymbol, totals.grossHalere),
+  };
+  const [saved] = version
+    ? await tx
+        .update(invoice)
+        .set(changes)
+        .where(and(key(input), eq(invoice.version, version), isNull(invoice.number)))
+        .returning()
+    : await tx
+        .insert(invoice)
+        .values({ ...changes, createdAt: now })
+        .onConflictDoNothing()
+        .returning();
+  if (!saved) throw new OperationError("conflict");
+  await tx.insert(invoiceChange).values({
+    organizationId,
+    requestId,
+    requestHash,
+    invoiceId: id,
+    version: saved.version,
+    type,
+    at: now,
+    userId: actor.userId,
+    surface: actor.surface ?? "ui",
+  });
+  return toRecord(saved);
+}
+
+export const saveInvoiceDraft = defineOperation({
+  name: "save_invoice_draft",
+  description:
+    "Save a draft without assigning a number. Supply a UUID and version 0 for a new invoice. Retry the identical request with the same requestId.",
+  permission: "invoice:write",
+  kind: "write",
+  input: invoiceWrite,
+  output: invoiceRecord,
+  run: (context, input) => persist(context, input, false),
+});
+
+export const issueInvoice = defineOperation({
+  name: "issue_invoice",
+  description:
+    "Issue a new invoice or a draft at its current version. Assign a permanent number without sending email. Keep the requestId for retries.",
+  permission: "invoice:write",
+  kind: "write",
+  input: invoiceWrite,
+  output: invoiceRecord,
+  run: (context, input) => persist(context, input, true),
+});
+
+export const deleteInvoiceDraft = defineOperation({
+  name: "delete_invoice_draft",
+  description: "Delete a draft at its current version. Issued invoices cannot be deleted.",
+  permission: "invoice:write",
+  kind: "write",
+  input: recordKey.extend({ version: invoiceRecord.shape.version }),
+  output: z.strictObject({ id: z.uuid() }),
+  async run({ tx }, input) {
+    const [removed] = await tx
+      .delete(invoice)
+      .where(and(key(input), eq(invoice.version, input.version), isNull(invoice.number)))
+      .returning({ id: invoice.id });
+    if (removed) return removed;
+    const [found] = await tx.select({ id: invoice.id }).from(invoice).where(key(input));
+    throw new OperationError(found ? "conflict" : "not_found");
+  },
+});

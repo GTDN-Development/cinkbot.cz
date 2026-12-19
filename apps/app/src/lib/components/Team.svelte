@@ -27,6 +27,8 @@
     { label: "Upravovat profil a účet pro platby", allowed: ["owner"] },
     { label: "Prohlížet a exportovat klienty a ceník", allowed: ["owner", "clerk", "accountant"] },
     { label: "Upravovat klienty a ceník", allowed: ["owner", "clerk"] },
+    { label: "Prohlížet faktury a stahovat PDF", allowed: ["owner", "clerk", "accountant"] },
+    { label: "Spravovat koncepty a vystavovat faktury", allowed: ["owner", "clerk"] },
   ];
 
   function initials(name: string) {
@@ -122,8 +124,8 @@
             <Field.Description id="roles-hint" class="col-span-full">
               Obě role uvidí kontakty a poznámky u klientů profilu <strong>
                 {data.profile?.name}
-              </strong>. Mohou exportovat klienty a ceník. Fakturant je může i upravovat. Po
-              spuštění fakturace obě role uvidí i starší faktury.
+              </strong>. Uvidí i starší faktury a mohou exportovat klienty a ceník. Fakturant může
+              upravovat klienty a ceník, spravovat koncepty a vystavovat faktury.
             </Field.Description>
             <Button type="submit" class="max-md:h-11 @xl/team:col-start-3 @xl/team:row-start-1">
               Vytvořit pozvánku
@@ -297,11 +299,6 @@
           </Table.Body>
         </Table.Root>
       </div>
-      <p class="text-muted-foreground">
-        <strong class="font-medium text-foreground">Fakturaci připravujeme.</strong>
-        Všechny role uvidí i starší faktury. Vlastník a fakturant budou moci faktury vystavovat a odesílat,
-        vlastník a účetní je budou moci exportovat pro účetnictví.
-      </p>
     </section>
   </div>
 {/if}

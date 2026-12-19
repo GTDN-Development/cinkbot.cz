@@ -18,20 +18,24 @@
   const labels = {
     "directory:read": "Číst klienty a ceník",
     "directory:write": "Přidávat, upravovat a archivovat klienty a položky",
+    "invoice:read": "Číst faktury a koncepty",
+    "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     offline_access: "Obnovovat přístup bez dalšího přihlášení",
   };
   const enabled = $state({
     "directory:read": true,
     "directory:write": false,
+    "invoice:read": false,
+    "invoice:write": false,
     offline_access: false,
   });
-  const canRead = $derived(data.scopes.includes("directory:read"));
-  const canWrite = $derived(
-    data.scopes.includes("directory:write") && profile?.role !== "accountant"
+  const available = $derived(
+    data.scopes.filter(
+      (scope) =>
+        scope !== "offline_access" && !(scope.endsWith(":write") && profile?.role === "accountant")
+    )
   );
-  const allowed = $derived(
-    (canRead && enabled["directory:read"]) || (canWrite && enabled["directory:write"])
-  );
+  const allowed = $derived(available.some((scope) => enabled[scope]));
   let mounted = $state(false);
   onMount(() => {
     mounted = true;
@@ -69,13 +73,21 @@
         <Field.Legend>Co může aplikace dělat?</Field.Legend>
         <Field.Group class="gap-4">
           {#each data.scopes as scope}
-            {@const blocked = scope === "directory:write" && !canWrite}
+            {@const blocked = scope.endsWith(":write") && profile?.role === "accountant"}
             <Field.Field orientation="horizontal" class="justify-between">
               <Field.Content>
                 <Field.Label for={scope}>{labels[scope]}</Field.Label>
                 {#if scope === "directory:read"}
                   <Field.Description id="read-details">
                     Aplikace uvidí také kontaktní údaje a poznámky u klientů.
+                  </Field.Description>
+                {:else if scope === "invoice:read"}
+                  <Field.Description>
+                    Aplikace uvidí i fakturační údaje a částky na dokladech v tomto profilu.
+                  </Field.Description>
+                {:else if scope === "invoice:write" && !blocked}
+                  <Field.Description>
+                    Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.
                   </Field.Description>
                 {:else if blocked}<Field.Description>
                     Vaše role umožňuje jen čtení.
@@ -106,7 +118,7 @@
           {/each}
         </Field.Group>
       </Field.Set>
-      {#if !canRead && !canWrite}
+      {#if !available.length}
         <p role="status" class="text-sm text-muted-foreground">
           Pro tento profil nemůžete povolit žádnou z požadovaných činností.
           {data.businesses.length > 1
@@ -139,7 +151,7 @@
           type="submit"
           name="decision"
           value="allow"
-          disabled={(!canRead && !canWrite) || (mounted && (!profile || !allowed))}
+          disabled={!available.length || (mounted && (!profile || !allowed))}
         >
           Povolit přístup
         </Button>{/if}

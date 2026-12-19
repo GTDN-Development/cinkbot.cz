@@ -1,18 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, expect, it, vi } from "vitest";
-import {
-  createDatabase,
-  member,
-  organization,
-  session,
-  user,
-  integrationGrant,
-  oauthClient,
-  oauthConsent,
-  operationEvent,
-} from "@cinkbot/db";
-import { execute, listPermissions, type OAuthActor } from "../src/operations.ts";
+import { afterEach, expect, it, vi } from "vitest";
+import { member, operationEvent } from "@cinkbot/db";
+import { fixture, db, delegateGrant } from "./profile-fixture.ts";
+import { execute, listPermissions } from "../src/operations.ts";
 import { listGrants, revokeGrant } from "../src/oauth.ts";
 import {
   createCatalogItem,
@@ -29,48 +20,9 @@ import {
   updateCustomer,
 } from "../src/directory-operations.ts";
 
-if (process.env.CINKBOT_TEST_DB !== "1")
-  throw new Error("Run pnpm test from the workspace root with Docker running.");
-const db = createDatabase(process.env.DATABASE_URL!);
-afterAll(() => db.$client.end());
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-// Give one user access to two profiles so a wrong ID cannot be hidden by a membership failure.
-async function fixture(role = "owner") {
-  const actor = { userId: randomUUID(), sessionId: randomUUID() };
-  const organizationId = randomUUID();
-  const other = randomUUID();
-  const memberId = randomUUID();
-  await db.insert(user).values({
-    id: actor.userId,
-    name: "Test",
-    email: actor.userId + "@example.test",
-  });
-  await db.insert(session).values({
-    id: actor.sessionId,
-    userId: actor.userId,
-    token: randomUUID(),
-    expiresAt: new Date(Date.now() + 3600000),
-  });
-  await db
-    .insert(organization)
-    .values(
-      [organizationId, other].map((id) => ({ id, slug: id, name: id, createdAt: new Date() }))
-    );
-  await db.insert(member).values([
-    { id: memberId, organizationId, userId: actor.userId, role, createdAt: new Date() },
-    {
-      id: randomUUID(),
-      organizationId: other,
-      userId: actor.userId,
-      role: "owner",
-      createdAt: new Date(),
-    },
-  ]);
-  return { actor, organizationId, other, memberId };
-}
 
 it("allows manual entry when ARES fails and applies membership changes immediately", async () => {
   const { actor, organizationId, memberId } = await fixture("clerk");
@@ -273,36 +225,14 @@ it("retains exact haléře, supports free items and rejects stale archive change
 });
 
 it("checks a grant against current roles and the original membership on every call", async () => {
-  const { actor, organizationId, other, memberId } = await fixture("clerk");
-  const userId = actor.userId;
-  const grantId = randomUUID();
-  const clientId = randomUUID();
+  const profile = await fixture("clerk");
+  const { actor, organizationId, other, memberId } = profile;
   const scopes = ["directory:read", "directory:write"];
-  const delegate: OAuthActor = {
+  const delegate = await delegateGrant(profile, scopes);
+  const {
     userId,
-    surface: "mcp",
-    oauth: {
-      organizationId,
-      grantId,
-      clientId,
-      scopes,
-      expiresAt: Math.floor(Date.now() / 1000) + 3600,
-    },
-  };
-  await db
-    .insert(oauthClient)
-    .values({ id: randomUUID(), clientId, redirectUris: ["https://example.test/"] });
-  await db.insert(integrationGrant).values({ id: grantId, memberId });
-  await db.insert(oauthConsent).values({
-    id: randomUUID(),
-    referenceId: grantId,
-    clientId,
-    userId,
-    scopes,
-    resources: ["https://example.test/mcp"],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
+    oauth: { grantId, clientId },
+  } = delegate;
   const denied = { code: "access_denied" };
   expect(await listPermissions(db, delegate, organizationId)).toEqual(scopes);
   expect((await execute(db, actor, listGrants, { organizationId })).canWrite).toBe(true);

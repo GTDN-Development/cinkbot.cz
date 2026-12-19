@@ -45,9 +45,19 @@ export type Permission =
   | "supplier:manage"
   | "integration:manage"
   | "directory:read"
-  | "directory:write";
+  | "directory:write"
+  | "invoice:read"
+  | "invoice:write";
 export function directoryPermissions(current: z.output<typeof role>): Permission[] {
   return current === "accountant" ? ["directory:read"] : ["directory:read", "directory:write"];
+}
+
+export function delegatedPermissions(current: z.output<typeof role>): Permission[] {
+  return [
+    ...directoryPermissions(current),
+    "invoice:read",
+    ...(current === "accountant" ? [] : ["invoice:write" as const]),
+  ];
 }
 
 type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = {
@@ -126,7 +136,7 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
 
   const business = profile.safeParse(row);
   if (!business.success) throw new OperationError("access_denied");
-  let permissions = directoryPermissions(business.data.role);
+  let permissions = delegatedPermissions(business.data.role);
   if ("oauth" in actor) {
     const { oauth } = actor;
     const grant = await activeGrant(tx, actor.userId, oauth.clientId, oauth.grantId);

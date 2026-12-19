@@ -1,0 +1,198 @@
+import { z } from "zod";
+import { draftSnapshot } from "./draft-snapshots.ts";
+import { calculateDraftTotals } from "./draft-totals.ts";
+import { catalogRecord } from "./directory.ts";
+import { missingSupplierFields, supplierSettings } from "./supplier.ts";
+
+export * from "./draft-snapshots.ts";
+export * from "./draft-totals.ts";
+
+const organizationId = supplierSettings.shape.organizationId;
+const version = supplierSettings.shape.version;
+const date = z.union([z.iso.date().regex(/^[1-9]/), z.literal("")]);
+const text = (limit: number) =>
+  z
+    .string()
+    .trim()
+    .max(limit)
+    .regex(/^[^\0]*$/);
+const line = (limit: number) => text(limit).regex(/^[^\r\n]*$/);
+
+export const invoiceLine = z.strictObject({
+  id: z.uuid().describe("Stable line UUID. Generate a new UUID for each added line."),
+  sourceId: z.uuid().nullable().describe("Catalog item ID, or null for a manual line."),
+  sourceVersion: catalogRecord.shape.version
+    .nullable()
+    .describe("Catalog version copied, or null for a manual line."),
+  name: line(200),
+  description: text(1000),
+  quantity: z
+    .string()
+    .trim()
+    .regex(/^\d{1,16}(?:[.,]\d{1,3})?$/)
+    .describe("Positive decimal quantity with up to three fractional digits."),
+  unit: line(40),
+  priceHalere: catalogRecord.shape.priceHalere.describe(
+    "Unit price excluding VAT in whole haléře (100 = 1 CZK)."
+  ),
+  vatRate: z
+    .int()
+    .min(0)
+    .max(100)
+    .describe("Whole percentage. Use zero unless the supplier is a VAT payer."),
+});
+
+export type InvoiceLine = z.output<typeof invoiceLine>;
+
+const [supplier, customer, catalog] = draftSnapshot.options;
+export const invoiceSourcesInput = z.strictObject({
+  organizationId,
+  customerId: z.uuid().nullable(),
+  catalogIds: z.array(z.uuid()).max(100),
+});
+export const invoiceSources = z.strictObject({
+  customer: customer.nullable(),
+  catalog: z.array(catalog),
+});
+export type InvoiceSources = z.output<typeof invoiceSources>;
+
+export const invoiceBankAccounts = z.strictObject({
+  bankAccount: supplierSettings.shape.bankAccount,
+  additionalBankAccounts: supplierSettings.shape.additionalBankAccounts,
+});
+export type InvoiceBankAccounts = z.output<typeof invoiceBankAccounts>;
+
+const fields = {
+  organizationId,
+  supplier: supplier.describe("Copy from prepare_invoice or keep the saved supplier snapshot."),
+  customer: customer
+    .nullable()
+    .describe(
+      "Copy billing fields, ID and version from get_customer. Preserve the saved snapshot until explicitly refreshed. Required to issue."
+    ),
+  issueDate: date,
+  dueDate: date,
+  taxDate: date,
+  paymentMethod: z.enum(["bank", "cash"]),
+  bankAccountOverride: supplierSettings.shape.bankAccount
+    .min(1)
+    .nullable()
+    .default(null)
+    .describe(
+      "Choose a saved account from list_invoice_bank_accounts. Null uses the bank account in the supplier snapshot."
+    ),
+  items: z.array(invoiceLine).max(100),
+  note: text(2000),
+  orderNumber: line(100),
+};
+
+export const invoiceInput = z.strictObject(fields).superRefine((input, ctx) => {
+  const ids = new Set<string>();
+  for (const [index, item] of input.items.entries()) {
+    if (ids.has(item.id) || (item.sourceId === null) !== (item.sourceVersion === null)) {
+      ctx.addIssue({ code: "custom", path: ["items", index], message: "Invalid line reference." });
+    }
+    ids.add(item.id);
+    if (item.vatRate !== 0 && input.supplier.fields.vatStatus !== "payer") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["items", index, "vatRate"],
+        message: "Unexpected VAT.",
+      });
+    }
+  }
+  try {
+    calculateDraftTotals(input.items);
+  } catch {
+    ctx.addIssue({ code: "custom", path: ["items"], message: "Invalid quantity or amount." });
+  }
+});
+export type InvoiceInput = z.input<typeof invoiceInput>;
+
+export const invoiceWrite = z.strictObject({
+  organizationId,
+  invoice: invoiceInput,
+  id: z.uuid().describe("Generate once for a new invoice. Use the same ID for subsequent changes."),
+  version: version.describe(
+    "Zero for a new invoice, otherwise the version returned by the last read or save."
+  ),
+  requestId: z
+    .uuid()
+    .describe("New UUID for each action. Reuse only to retry the identical request."),
+});
+export type InvoiceWrite = z.input<typeof invoiceWrite>;
+export const invoicePreviewInput = invoiceWrite.omit({ requestId: true });
+export type InvoicePreviewInput = z.input<typeof invoicePreviewInput>;
+
+const money = z.int().nonnegative();
+export const invoiceRecord = z.strictObject({
+  ...fields,
+  id: z.uuid(),
+  version: version.positive(),
+  status: z.enum(["draft", "issued"]),
+  number: z.string().nullable(),
+  variableSymbol: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  issuedAt: z.iso.datetime().nullable(),
+  totals: z.strictObject({ netHalere: money, vatHalere: money, grossHalere: money }),
+});
+export type Invoice = z.output<typeof invoiceRecord>;
+
+export const invoiceDetail = z.strictObject({
+  invoice: invoiceRecord,
+  events: z.array(
+    z.strictObject({
+      type: z.enum(["created", "updated", "issued"]),
+      at: z.iso.datetime(),
+      actor: z.string(),
+    })
+  ),
+});
+export type InvoiceDetail = z.output<typeof invoiceDetail>;
+
+export const invoiceListInput = z.strictObject({
+  organizationId,
+  search: line(200).default(""),
+  status: z.enum(["all", "draft", "issued", "overdue"]).default("all"),
+  offset: z.int().min(0).max(2147483647).default(0),
+  limit: z.int().min(1).max(100).default(25),
+});
+export type InvoiceListInput = z.input<typeof invoiceListInput>;
+
+export const invoiceList = z.strictObject({
+  items: z.array(invoiceRecord),
+  total: z.int().nonnegative(),
+  issuedCount: z.int().nonnegative(),
+  draftCount: z.int().nonnegative(),
+  overdueCount: z.int().nonnegative(),
+});
+export type InvoiceList = z.output<typeof invoiceList>;
+
+export function invoiceBankAccount(invoice: InvoiceInput): string {
+  return invoice.bankAccountOverride ?? invoice.supplier.fields.bankAccount;
+}
+
+// Drafts may be incomplete. Both the editor and final issuance check the same fields.
+export function invoiceIssues(input: InvoiceInput): string[] {
+  const result: string[] = [];
+  const supplier = input.supplier.fields;
+  const missing = missingSupplierFields(supplier);
+  if (missing.some((field) => field !== "name" && field !== "dic")) {
+    result.push("Doplňte IČO a celou adresu dodavatele.");
+  }
+  if (missing.includes("name")) result.push("Doplňte jméno nebo název dodavatele.");
+  if (missing.includes("dic")) result.push("Doplňte DIČ dodavatele.");
+  if (!input.customer) result.push("Vyberte odběratele.");
+  if (!input.issueDate) result.push("Vyplňte datum vystavení.");
+  if (!input.dueDate) result.push("Vyplňte datum splatnosti.");
+  else if (input.dueDate < input.issueDate) result.push("Splatnost nemůže předcházet vystavení.");
+  if (supplier.vatStatus === "payer" && !input.taxDate)
+    result.push("Vyplňte datum zdanitelného plnění.");
+  if (input.paymentMethod === "bank" && !invoiceBankAccount(input))
+    result.push("Doplňte bankovní účet dodavatele.");
+  if (!input.items.length) result.push("Přidejte alespoň jednu položku.");
+  else if (input.items.some((item) => !item.name.trim()))
+    result.push("U každé položky vyplňte popis.");
+  return result;
+}

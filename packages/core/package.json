@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./directory": "./src/directory.ts",
+    "./invoice": "./src/invoice.ts",
     "./supplier": "./src/supplier.ts"
   },
   "scripts": {

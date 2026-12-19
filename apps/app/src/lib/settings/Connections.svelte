@@ -79,8 +79,10 @@
       {#each connections.current.grants as grant (grant.id)}
         {@const read = grant.scopes.includes("directory:read")}
         {@const restricted =
-          !connections.current.canWrite && grant.scopes.includes("directory:write")}
+          !connections.current.canWrite && grant.scopes.some((scope) => scope.endsWith(":write"))}
         {@const write = grant.scopes.includes("directory:write") && !restricted}
+        {@const invoices = grant.scopes.includes("invoice:read")}
+        {@const issue = grant.scopes.includes("invoice:write") && !restricted}
         {@const channel = grant.resource.endsWith("/mcp") ? "MCP" : "REST API"}
         {@const detail =
           channel +
@@ -97,6 +99,14 @@
                 {detail}<br />
                 {#if read || write}
                   {read && write ? "Čtení a úpravy" : read ? "Čtení" : "Úpravy"} klientů a ceníku
+                {/if}
+                {#if invoices || issue}
+                  {#if read || write}<br />{/if}
+                  {invoices ? "Čtení faktur a konceptů" : ""}{issue && invoices ? " · " : ""}{issue
+                    ? "Správa konceptů a vystavování faktur"
+                    : ""}
+                {/if}
+                {#if read || write || invoices || issue}
                   {grant.scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
                 {:else}
                   Aktuálně bez přístupu

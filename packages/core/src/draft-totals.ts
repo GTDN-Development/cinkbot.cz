@@ -51,3 +51,15 @@ export function calculateDraftTotals(lines: readonly DraftAmountInput[]): DraftT
 export function calculateLineTotals(line: DraftAmountInput): DraftTotals {
   return calculateDraftTotals([line]);
 }
+
+export function totalsByVatRate(lines: readonly DraftAmountInput[]) {
+  const groups = new Map<number, DraftAmountInput[]>();
+  for (const line of lines) {
+    const group = groups.get(line.vatRate);
+    if (group) group.push(line);
+    else groups.set(line.vatRate, [line]);
+  }
+  return [...groups]
+    .sort(([a], [b]) => a - b)
+    .map(([rate, group]) => ({ rate, ...calculateDraftTotals(group) }));
+}

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calculateDraftTotals, calculateLineTotals } from "../src/draft-totals.ts";
+import { totalsByVatRate, calculateDraftTotals, calculateLineTotals } from "../src/draft-totals.ts";
 
 const one = { quantity: "1", priceHalere: 1, vatRate: 0 };
 const zero = { netHalere: 0, vatHalere: 0, grossHalere: 0 };
@@ -22,6 +22,10 @@ it("rounds each line net first, then its VAT, before adding across rates", () =>
   const other = { quantity: "1.005", priceHalere: 100, vatRate: 25 };
   expect(calculateLineTotals(half)).toEqual({ netHalere: 1, vatHalere: 1, grossHalere: 2 });
   expect(calculateLineTotals({ ...one, quantity: "0.499" })).toEqual(zero);
+  expect(totalsByVatRate([half, other, half])).toEqual([
+    { rate: 25, netHalere: 101, vatHalere: 25, grossHalere: 126 },
+    { rate: 50, netHalere: 2, vatHalere: 2, grossHalere: 4 },
+  ]);
   expect(calculateDraftTotals([half, half, other])).toEqual({
     netHalere: 103,
     vatHalere: 27,

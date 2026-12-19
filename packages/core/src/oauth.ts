@@ -10,7 +10,7 @@ import {
   activeGrant,
   businessInput,
   defineOperation,
-  directoryPermissions,
+  delegatedPermissions,
   execute,
   id,
   OperationError,
@@ -18,7 +18,13 @@ import {
   type Actor,
 } from "./operations.ts";
 
-export const oauthScopes = ["directory:read", "directory:write", "offline_access"] as const;
+export const oauthScopes = [
+  "directory:read",
+  "directory:write",
+  "invoice:read",
+  "invoice:write",
+  "offline_access",
+] as const;
 export function isLocalOrigin(origin: string) {
   return ["127.0.0.1", "[::1]", "localhost"].includes(new URL(origin).hostname);
 }
@@ -36,7 +42,7 @@ export function oauthProvider(db: Database, origin: string) {
     const grant = await activeGrant(db, userId, clientId, grantId);
     const current = role.safeParse(grant?.role);
     if (!grant || !current.success) invalidGrant();
-    const available: string[] = [...directoryPermissions(current.data), "offline_access"];
+    const available: string[] = [...delegatedPermissions(current.data), "offline_access"];
     if (
       !scopes.some((scope) => scope !== "offline_access") ||
       !scopes.every((scope) => grant.scopes.includes(scope) && available.includes(scope))
@@ -99,7 +105,7 @@ const prepareGrant = defineOperation({
   input: businessInput.extend({ scopes: z.array(z.enum(oauthScopes)).min(1) }),
   output: z.object({ id }),
   async run({ tx, actor, business }, { scopes }) {
-    const allowed: string[] = [...directoryPermissions(business.role), "offline_access"];
+    const allowed: string[] = [...delegatedPermissions(business.role), "offline_access"];
     if (!scopes.some((s) => s !== "offline_access") || !scopes.every((s) => allowed.includes(s))) {
       throw new OperationError("access_denied");
     }
@@ -179,7 +185,7 @@ export const listGrants = defineOperation({
       )
       .orderBy(desc(oauthConsent.createdAt));
     return {
-      canWrite: directoryPermissions(business.role).includes("directory:write"),
+      canWrite: delegatedPermissions(business.role).includes("directory:write"),
       grants: rows.map((row) => ({
         id: row.id,
         name: row.name || row.clientId,
