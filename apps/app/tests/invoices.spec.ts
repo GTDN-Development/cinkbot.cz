@@ -1,0 +1,342 @@
+import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
+import { expectTools, installToolManager, invoke } from "./webmcp.ts";
+
+test.use({ actionTimeout: 8000, extraHTTPHeaders: { "x-test-client": "127.0.0.8" } });
+
+async function begin(page: Page) {
+  await installToolManager(page);
+  await page.goto("/registrace");
+  await page.getByLabel("Jméno a příjmení").fill("Lenka Příkladová");
+  await page.getByLabel("E-mail").fill("invoices-" + randomUUID() + "@example.test");
+  await page.getByLabel("Heslo").fill(randomUUID());
+  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await page.getByLabel("IČO", { exact: true }).fill("12345678");
+  await page.getByLabel("Ulice a číslo").fill("Testovací 7");
+  await page.getByLabel("PSČ").fill("301 00");
+  await page.getByLabel("Obec").fill("Plzeň");
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await page.getByRole("button", { name: "Uložit bez účtu" }).click();
+  await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
+  const { path } = await currentProfile(page);
+  await page.goto(path + "/faktury");
+  await page.getByRole("link", { name: "Nová faktura" }).click();
+  await expect(page).toHaveURL(path + "/faktury/nova");
+  await expectTools(page, true);
+  return path + "/faktury";
+}
+
+test("preview, explicitly save, issue, download, duplicate and delete without changing the original", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const list = await begin(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const modal = page.getByRole("alertdialog");
+  await button("Vystavit fakturu").click();
+  await expect(page.getByRole("combobox", { name: "Odběratel" })).toHaveAttribute(
+    "aria-invalid",
+    "true"
+  );
+  await button("Nový odběratel").click();
+  const sheet = page.getByRole("dialog", { name: "Nový odběratel" });
+  const name = sheet.getByLabel("Jméno nebo název firmy");
+  await sheet.getByLabel("IČO", { exact: true }).fill("00123456");
+  await sheet.getByRole("button", { name: "Načíst z ARESu" }).click();
+  await expect(name).toHaveValue("Zkušební dílna");
+  await expect(sheet.getByLabel("Ulice a číslo")).toHaveValue("Jarní 12");
+  await expect(sheet.getByLabel("PSČ")).toHaveValue("60200");
+  await expect(sheet.getByLabel("Obec")).toHaveValue("Brno");
+  await expect(page.getByRole("dialog", { name: "Údaje z ARESu" })).toHaveCount(0);
+  await name.fill("Dílna Žluťoučký kůň");
+  await sheet.getByLabel("Obec").fill("Kladno");
+  await sheet.getByRole("button", { name: "Použít na faktuře" }).click();
+  await expect(page.getByRole("combobox", { name: "Odběratel" })).toContainText("Dílna");
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Popis položky 1").fill("Přednáška");
+  await page.getByLabel("Počet 1").fill("1,5");
+  await page.getByLabel("Cena za jednotku 1").fill("200,50");
+  await expect(page.getByRole("complementary", { name: "Souhrn faktury" })).toContainText(
+    "300,75 Kč"
+  );
+  await page.getByRole("main").getByRole("link", { name: "Faktury", exact: true }).click();
+  await modal.getByRole("button", { name: "Zůstat" }).click();
+  const response = page.waitForResponse((r) => r.url().endsWith("/nahled"));
+  const preview = page.waitForEvent("popup");
+  await button("Náhled").click();
+  const result = await response;
+  expect(result.status()).toBe(200);
+  expect((await result.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await (await preview).close();
+  expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
+  await button("Uložit koncept").click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+\/upravit$/);
+  await expect(button("Uložit koncept")).toBeDisabled();
+  const url = page.url().replace(/\/upravit$/, "");
+  const id = url.split("/").at(-1)!;
+  await page.reload();
+  await expectTools(page, true);
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Přednáška");
+  await page.getByLabel("Poznámka").fill("Děkuji za spolupráci.");
+  await page.keyboard.press("Control+s");
+  await expect(button("Uložit koncept")).toBeDisabled();
+  await button("Vystavit fakturu").click();
+  await modal.getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByRole("heading", { name: /^Faktura \d{4}-001$/ })).toBeVisible();
+  await expect(page.getByText("Koncept upraven")).toBeVisible();
+  await expect(page.getByText("Děkuji za spolupráci.")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await button("Stáhnout PDF").click();
+  expect((await download).suggestedFilename()).toMatch(/^faktura-\d{4}-001\.pdf$/);
+  await page.getByRole("link", { name: "Duplikovat" }).click();
+  await expect(page).toHaveURL(url + "/kopie");
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Přednáška");
+  await button("Uložit koncept").click();
+  await expect(page).toHaveURL(/\/upravit$/);
+  await button("Další akce").click();
+  await page.getByRole("menuitem", { name: "Smazat koncept" }).click();
+  await modal.getByRole("button", { name: "Smazat koncept" }).click();
+  await expect(page).toHaveURL(list);
+  await page.getByRole("searchbox", { name: "Hledat fakturu" }).fill("zlutoucky");
+  await expect(page).toHaveURL(list + "?search=zlutoucky");
+  expect(await invoke(page, "list_invoices")).toMatchObject({
+    total: 1,
+    items: [{ id, status: "issued", version: 3 }],
+  });
+  await expect(page.getByRole("link", { name: /\d{4}-001/ }).first()).toBeVisible();
+});
+
+test("mobile directory and catalog selection, draft guard and stale writes", async ({ page }) => {
+  test.setTimeout(60_000);
+  const list = await begin(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await invoke(page, "create_customer", { name: "Dřevěné hračky" });
+  const { archived: _, ...item } = catalogRecord.parse(
+    await invoke(page, "create_catalog_item", { name: "Montáž", unit: "hod", priceHalere: 60000 })
+  );
+  const issued = page.getByRole("textbox", { name: "Datum vystavení" });
+  const term = page.getByRole("combobox", { name: "Splatnost", exact: true });
+  const due = page.locator("#invoice-due-date");
+  await issued.fill("");
+  await issued.fill("29. 1. 2027");
+  await page.getByRole("button", { name: "Vybrat datum vystavení" }).click();
+  await expect(page.getByRole("button", { name: "Další měsíc" })).toBeVisible();
+  await expect(page.locator('[data-bits-day][data-value="2027-01-29"]')).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(issued).toHaveValue("30. 1. 2027");
+  await expect(term).toHaveValue("14");
+  await expect(term.locator("option")).toHaveText([
+    "Dnes",
+    "Týden",
+    "10 dní",
+    "14 dní",
+    "Měsíc",
+    "Jiná…",
+  ]);
+  await expect(due).toHaveText("Vychází na 13. 2. 2027");
+  await term.selectOption("0");
+  await expect(due).toHaveText("Vychází na 30. 1. 2027");
+  await term.selectOption("30");
+  await expect(due).toHaveText("Vychází na 1. 3. 2027");
+  await term.selectOption("custom");
+  const days = page.getByRole("spinbutton", { name: "Splatnost ve dnech" });
+  await expect(days).toBeFocused();
+  await days.fill("9");
+  await expect(due).toHaveText("Vychází na 8. 2. 2027");
+  await issued.fill("2027-02-01");
+  await expect(due).toHaveText("Vychází na 10. 2. 2027");
+  await issued.fill("2027-01-30");
+  await page.getByRole("button", { name: "Vybrat splatnost z nabídky" }).click();
+  await page.getByRole("menuitem", { name: "14 dní" }).click();
+  await expect(term).toHaveValue("14");
+  await page.getByRole("combobox", { name: "Odběratel" }).click();
+  await page.getByRole("combobox", { name: "Hledat odběratele" }).fill("drevene");
+  await page.getByRole("option", { name: /Dřevěné/ }).click();
+  await page.getByRole("button", { name: "Vybrat z ceníku" }).click();
+  await page.getByRole("option", { name: /Montáž/ }).click();
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Montáž");
+  await expect(page.getByLabel("Jednotka 1")).toHaveValue("hod");
+  await page.getByLabel("Cena za jednotku 1").fill("450");
+  expect(
+    await invoke(page, "update_catalog_item", {
+      ...item,
+      name: "Odborná montáž",
+      priceHalere: 80000,
+    })
+  ).toMatchObject({ version: 2 });
+  await page.getByRole("button", { name: "Porovnat změny" }).click();
+  const review = page.getByRole("dialog", { name: "Porovnat změny" });
+  await review.getByRole("checkbox", { name: /Název/ }).click();
+  await review.getByRole("button", { name: "Použít na faktuře" }).click();
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Odborná montáž");
+  await expect(page.getByLabel("Cena za jednotku 1")).toHaveValue("450");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const save = page.getByRole("button", { name: "Uložit koncept" });
+  await save.click();
+  await expect(page).toHaveURL(/\/upravit$/);
+  expect(await invoke(page, "list_invoices")).toMatchObject({
+    items: [
+      {
+        dueDate: "2027-02-13",
+        items: [{ name: "Odborná montáž", sourceVersion: 2, priceHalere: 45000 }],
+      },
+    ],
+  });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await page.getByLabel("Poznámka").fill("První verze");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await other.getByLabel("Poznámka").fill("Moje změna");
+  await other.getByRole("button", { name: "Uložit koncept" }).click();
+  await expect(other.getByText(/mezitím změnily/)).toBeVisible();
+  await expect(other.getByLabel("Poznámka")).toHaveValue("Moje změna");
+  await other.close();
+  await page.getByRole("main").getByRole("link", { name: "Faktury", exact: true }).click();
+  await expect(page).toHaveURL(list);
+  await page.getByRole("tab", { name: "Koncepty" }).click();
+  await expect(page).toHaveURL(list + "?status=draft");
+  await page
+    .getByRole("link", { name: /Dřevěné/ })
+    .first()
+    .click();
+  await expect(page.getByLabel("Poznámka")).toHaveValue("První verze");
+});
+
+test("updating the directory only changes selected fields after review and save", async ({
+  page,
+}) => {
+  const list = await begin(page);
+  const { archived: _, ...customer } = customerRecord.parse(
+    await invoke(page, "create_customer", {
+      name: "Jan Novák",
+      city: "Rakovník",
+      email: "stary@example.test",
+    })
+  );
+  const buyer = page.getByRole("combobox", { name: "Odběratel", exact: true });
+  await buyer.click();
+  await page.getByRole("option", { name: /Jan Novák/ }).click();
+  const save = page.getByRole("button", { name: "Uložit koncept" });
+  await save.click();
+  await expect(page).toHaveURL(/\/upravit$/);
+  await expectTools(page, true);
+  const id = page.url().split("/").at(-2);
+  expect(
+    await invoke(page, "update_customer", {
+      ...customer,
+      city: "Kladno",
+      email: "novy@example.test",
+    })
+  ).toMatchObject({ version: 2 });
+  const compare = page.getByRole("button", { name: "Porovnat změny" });
+  await page.getByRole("button", { name: "Ponechat původní" }).click();
+  await expect(compare).toBeHidden();
+  await page.getByRole("button", { name: "Další akce" }).click();
+  await page.getByRole("menuitem", { name: "Zkontrolovat údaje" }).click();
+  await compare.click();
+  const review = page.getByRole("dialog", { name: "Porovnat změny" });
+  await review.getByRole("checkbox", { name: /Obec/ }).click();
+  await review.getByRole("button", { name: "Použít na faktuře" }).click();
+  await expect(page.getByText("Kladno · stary@example.test")).toBeVisible();
+  expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+    invoice: { version: 1, customer: { fields: { city: "Rakovník" } } },
+  });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.goto(list + "/" + id);
+  await expect(page.getByText("Kladno", { exact: true })).toBeVisible();
+  await expect(page.getByText("stary@example.test", { exact: true })).toBeVisible();
+  await expect(page.getByText("novy@example.test")).toHaveCount(0);
+});
+
+test("choosing a saved account stays with the draft and issued invoice without changing new invoices or copies", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.11" });
+  const list = await begin(page);
+  const { path } = await currentProfile(page);
+  const primary = "123456789/0100";
+  const selected = "19-7654321/0300";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto(path + "/nastaveni/banka");
+  await expectTools(page, true);
+  await page.getByLabel("Číslo účtu a kód banky").fill(primary);
+  await button("Přidat účet").click();
+  await page.getByLabel("Další účet 1", { exact: true }).fill(selected);
+  await button("Uložit změny").click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  expect(await invoke(page, "list_invoice_bank_accounts")).toEqual({
+    bankAccount: primary,
+    additionalBankAccounts: [selected],
+  });
+  await invoke(page, "create_customer", { name: "Knihkupectví" });
+
+  await page.goto(list + "/nova");
+  await expectTools(page, true);
+  await expect(page.getByText(primary, { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Odběratel", exact: true }).click();
+  await page.getByRole("option", { name: /Knihkupectví/ }).click();
+  await page.getByLabel("Popis položky 1").fill("Korektura");
+  await page.getByLabel("Cena za jednotku 1").fill("950");
+  await button("Změnit").click();
+  const account = page.getByLabel("Bankovní účet", { exact: true });
+  await account.selectOption(selected);
+  await button("Uložit koncept").click();
+  await expect(page).toHaveURL(/\/upravit$/);
+  const detail = page.url().replace(/\/upravit$/, "");
+  await page.reload();
+  await expectTools(page, true);
+  await expect(account).toHaveValue(selected);
+  expect(await invoke(page, "read_invoice", { id: detail.split("/").at(-1) })).toMatchObject({
+    invoice: {
+      status: "draft",
+      bankAccountOverride: selected,
+      supplier: { fields: { bankAccount: primary } },
+    },
+  });
+  await button("Vystavit fakturu").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByText(selected, { exact: true })).toBeVisible();
+  await expect(page.getByText(primary, { exact: true })).toHaveCount(0);
+
+  await page.goto(list + "/nova");
+  await expect(page.getByText(primary, { exact: true })).toBeVisible();
+  await page.goto(detail);
+  await page.getByRole("link", { name: "Duplikovat" }).click();
+  await expect(page).toHaveURL(detail + "/kopie");
+  await expect(page.getByText(primary, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Korektura");
+
+  await test.step("a removed account cannot silently carry over into a new transfer", async () => {
+    await button("Změnit").click();
+    await account.selectOption(selected);
+    const opened = page.waitForEvent("popup");
+    await page.getByRole("link", { name: "Spravovat účty" }).click();
+    const settings = await opened;
+    await settings.getByRole("button", { name: "Odebrat účet 1" }).click();
+    await settings.getByRole("button", { name: "Uložit změny" }).click();
+    await expect(settings.getByRole("status")).toContainText("Uloženo v");
+    await settings.close();
+    await page.bringToFront();
+    await expect(page.getByText("Účet " + selected + " už v profilu není")).toBeVisible();
+    await button("Uložit koncept").click();
+    await expect(account).toBeFocused();
+    await page.getByLabel("Způsob úhrady").selectOption("cash");
+    await expect(account).toHaveCount(0);
+    await button("Uložit koncept").click();
+    await expect(page).toHaveURL(/\/upravit$/);
+    const id = page.url().split("/").at(-2);
+    expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+      invoice: { paymentMethod: "cash", bankAccountOverride: null },
+    });
+    await page.goto(detail);
+    await expect(page.getByText(selected, { exact: true })).toBeVisible();
+  });
+});
