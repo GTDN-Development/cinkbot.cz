@@ -2,7 +2,7 @@
 
 [GTDN](https://www.gtdn.online/) is building Cinkbot for Czech freelancers and small businesses. The goal is to issue an invoice on a phone, send it as a PDF and see when the customer pays.
 
-The [SvelteKit app](apps/app) supports sign-in, multiple invoicing profiles, supplier settings, team access, customers and a price list. The [directory interfaces](docs/architecture.md#directory-interfaces) share the same operations across the app, REST, MCP and WebMCP. Saving and issuing invoices is still in development. The [Astro website](apps/web) and app share [design assets](packages/ui).
+The [SvelteKit app](apps/app) supports sign-in, multiple invoicing profiles, supplier settings, team access, customers, a price list and CZK invoices. The app, REST, MCP and WebMCP share [directory](docs/architecture.md#directory-interfaces) and [invoice operations](docs/architecture.md#invoice-interfaces). The [Astro website](apps/web) and app share [design assets](packages/ui).
 
 [Product vision](docs/vision.md) · [Planned features](docs/features.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Brand guide](docs/brand/README.md)
 
@@ -27,13 +27,15 @@ pnpm setup:app
 pnpm dev:app
 ```
 
-Open [127.0.0.1:5174](http://127.0.0.1:5174), register and confirm your name to invoice as a sole trader, or enter your company name. Use the profile switcher to add another supplier. Owners can edit each profile independently in Settings. Only an explicit lookup sends the business registration number to ARES. The setup command creates a local `.env` if missing, starts PostgreSQL on loopback port 54329 and applies migrations. Keep the generated credentials with the local database. Use `docker compose stop` to stop it without deleting the data.
+Open [127.0.0.1:5174](http://127.0.0.1:5174), register and confirm your name to invoice as a sole trader, or enter your company name. Complete the billing details and optionally add a bank account for transfers. You can defer setup and resume from **Přehled**. Use the profile switcher to add another supplier. Owners can edit each profile independently in Settings. Only an explicit lookup sends the business registration number to ARES. The setup command creates a local `.env` if missing, starts PostgreSQL and Gotenberg on loopback ports 54329 and 3017, and applies migrations. Keep the generated credentials with the local database. Use `docker compose stop` to stop it without deleting the data.
 
 To try invitations, create a private link for a colleague in the team view. Open it in another browser profile and register with the invited address. The owner shares the link directly. The app checks the address and invitation token but does not send email or verify mailbox ownership yet.
 
-Open **Klienti** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to find a page, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.
+Open **Klienti** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to find a page, invoice, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.
 
-To run a built app, set `DATABASE_URL`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` in the process environment. Set `ORIGIN` to the same origin as `BETTER_AUTH_URL`. Run `pnpm --filter @cinkbot/app build` and `pnpm --filter @cinkbot/app start` with the workspace sources and dependencies available. The [server entry point](apps/app/scripts/server.mjs) handles native OAuth clients alongside SvelteKit. It listens on `127.0.0.1:3000` unless `HOST` and `PORT` override the defaults.
+Open **Faktury → Nová faktura**. Choose a customer or add one in the side panel. Saving the customer writes to the directory immediately. Use **Banka a platby** to manage saved accounts and **Další možnosti** to select a different account on one invoice. **Uložit koncept** (Ctrl+S or ⌘S) saves even an incomplete draft. **Náhled** renders the current form as a watermarked PDF without saving. **Vystavit fakturu** assigns a number and locks the contents. You can download the PDF or duplicate the invoice from its detail page. Email delivery and payment tracking are still planned.
+
+To run a built app, set `DATABASE_URL`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` in the process environment. Set `ORIGIN` to the same origin as `BETTER_AUTH_URL`. Set `GOTENBERG_URL` to the internal renderer URL if it differs from `http://127.0.0.1:3017`. Run `pnpm --filter @cinkbot/app build` and `pnpm --filter @cinkbot/app start` with the workspace sources and dependencies available. The [server entry point](apps/app/scripts/server.mjs) handles native OAuth clients alongside SvelteKit. It listens on `127.0.0.1:3000` unless `HOST` and `PORT` override the defaults.
 
 ## Run the website
 
@@ -41,17 +43,17 @@ Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The static 
 
 ## Workspace commands
 
-| Command             | Purpose                                                        |
-| ------------------- | -------------------------------------------------------------- |
-| `pnpm dev`          | Start all workspace development servers                        |
-| `pnpm check`        | Check formatting and types, then build the workspace           |
-| `pnpm db:generate`  | Generate a Drizzle migration after a schema change             |
-| `pnpm db:migrate`   | Apply pending migrations to the configured PostgreSQL database |
-| `pnpm test`         | Run Vitest against a disposable PostgreSQL container           |
-| `pnpm test:browser` | Run Playwright against an isolated app and database            |
-| `pnpm format`       | Format source files with Prettier                              |
-| `pnpm build`        | Build all projects, including the website in `apps/web/dist`   |
-| `pnpm preview:web`  | Preview the built website locally                              |
+| Command             | Purpose                                                          |
+| ------------------- | ---------------------------------------------------------------- |
+| `pnpm dev`          | Start all workspace development servers                          |
+| `pnpm check`        | Check formatting and types, then build the workspace             |
+| `pnpm db:generate`  | Generate a Drizzle migration after a schema change               |
+| `pnpm db:migrate`   | Apply pending migrations to the configured PostgreSQL database   |
+| `pnpm test`         | Run Vitest against a disposable PostgreSQL container             |
+| `pnpm test:browser` | Run Playwright with isolated PostgreSQL and Gotenberg containers |
+| `pnpm format`       | Format source files with Prettier                                |
+| `pnpm build`        | Build all projects, including the website in `apps/web/dist`     |
+| `pnpm preview:web`  | Preview the built website locally                                |
 
 Both test suites require Docker. Install Chromium once with `pnpm --filter @cinkbot/app exec playwright install chromium`.
 

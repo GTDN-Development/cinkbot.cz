@@ -35,13 +35,13 @@ The [web forms](../apps/app/src/lib/directory.remote.ts) and [interface registry
 
 ## Directory interfaces
 
-The public contract at `GET /api/v1/openapi.json` describes customers and catalog items. REST derives the profile from the OAuth grant. MCP and WebMCP advertise it as a constant `organizationId` and the server checks it on every call.
+The public contract at `GET /api/v1/openapi.json` describes customers, catalog items and invoices. REST derives the profile from the OAuth grant. MCP and WebMCP advertise it as a constant `organizationId` and the server checks it on every call.
 
 | Action                                                   | REST path under `/api/v1`                                                          |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Search active or archived records                        | `GET /customers` or `GET /catalog` with `search`, `archived`, `limit` and `offset` |
 | Find an exact IČO in either list without contacting ARES | `GET /customers/by-ico?ico=…`                                                      |
-| Preview public billing details                           | `POST /customers/ares` with `ico`                                                  |
+| Look up public billing details                           | `POST /customers/ares` with `ico`                                                  |
 | Create a record                                          | `POST /customers` or `POST /catalog`                                               |
 | Read, replace or change archive status                   | `GET`, `PUT` or `PATCH` on `/customers/{id}` or `/catalog/{id}`                    |
 
@@ -53,6 +53,26 @@ REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE 
 
 [WebMCP](../apps/app/src/lib/webmcp.ts) uses the browser session and the profile displayed in the tab. Changing profiles removes the previous tool registrations. The app remains usable when the browser lacks a tool registration API.
 
+## Invoice interfaces
+
+The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](../apps/app/src/lib/invoices.remote.ts) use the same [invoice operations](../packages/core/src/invoice-operations.ts) as the API and tools. The invoice permissions are independent of directory access. An application with only directory permissions cannot see drafts or issue invoices.
+
+| Action                                     | REST path under `/api/v1`                                     | Required scope   |
+| ------------------------------------------ | ------------------------------------------------------------- | ---------------- |
+| Search by number, party, amount or line    | `GET /invoices` with `search`, `status`, `limit` and `offset` | `invoice:read`   |
+| Read an invoice and its events             | `GET /invoices/{id}`                                          | `invoice:read`   |
+| List saved bank accounts                   | `GET /invoices/bank-accounts`                                 | `invoice:write`  |
+| Start with supplier details and dates      | `GET /invoices/prepare`                                       | `invoice:write`  |
+| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`   | `directory:read` |
+| Preview a complete or partial form         | `POST /invoices/{id}/preview`                                 | `invoice:write`  |
+| Save a draft                               | `PUT /invoices/{id}`                                          | `invoice:write`  |
+| Delete a draft                             | `DELETE /invoices/{id}` with `version`                        | `invoice:write`  |
+| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                   | `invoice:write`  |
+
+Choose a UUID for a new invoice and use version zero. For previews, saves and issuance, pass the editable `invoice` object and the expected `version`. The invoice includes its profile ID. REST binds the outer profile ID to the grant and the document ID to the path. For each save or issuance, generate a fresh UUID as `requestId`. Reuse it only to retry the same input after a lost response. If another edit has advanced the version, read the current document before retrying.
+
+Read and preview return JSON by default. REST clients can request `Accept: application/pdf` for the same document. Browser PDF routes use the session, profile slug and the same checks. Previews never allocate a number.
+
 ## Access and delegation
 
 A login identifies a person. An invoicing profile identifies one supplier, such as a sole trader or a company. The first profile starts with just its owner. A person joining by invitation can skip profile creation. Keep the login name and supplier name independent after setup.
@@ -63,7 +83,7 @@ The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) reso
 
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
-Owners manage invitations and access. When invoicing ships, clerks will issue invoices and accountants will read and export them. Both roles will see earlier invoices in that profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
+Owners manage invitations and access. Owners and clerks can manage drafts and issue invoices. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
 
@@ -71,24 +91,28 @@ An agent can perform any action the person can perform, including issuing, sendi
 
 Every profile starts with its organization name and version zero. The first save creates the settings row. Subsequent writes require the exact version the owner edited. Updating the name and the settings is atomic. A stale browser must reload the current version before making further changes.
 
+New profile owners can complete a two-step [setup](../apps/app/src/lib/settings/ProfileSetup.svelte) at `/p/[slug]/zacit`. Invitees skip it. The form uses the same validation, explicit save and version checks as supplier settings. Derive readiness from the stored billing fields. Allow partial drafts and previews, then require supplier details at issuance. A bank account is required only for transfers.
+
+Owners manage the default and additional CZK accounts in bank settings. A new invoice copies the default account into the supplier snapshot. An editor can choose a different saved account for that invoice alone. The server verifies each new choice against the profile and preserves previously saved choices even after removal. A null `bankAccountOverride` uses the embedded default. Copies start with the current profile default.
+
 The supplier and bank forms validate edits locally. Only an explicit submission writes settings. Edits made while a save is in progress stay in the form until the next submission. Leaving the page or switching profiles prompts the user to keep editing or discard unsaved changes.
 
-An owner can request a [public ARES lookup](../packages/core/src/ares.ts) by registration number. The response is a preview. Applying it leaves the VAT choice and missing fields intact. Invoice numbers shown in settings are examples. Issuance will allocate them within the profile and year.
+The supplier and customer forms use a [public ARES lookup](../packages/core/src/ares.ts) by registration number. Clicking **Načíst z ARESu** fills the form immediately. The VAT choice, fields missing from the response and edits made while waiting stay intact. Saving remains a separate action. Invoice numbers shown in settings are examples. Issuance allocates them within the profile and year.
 
 ## Invoice lifecycle
 
-Keep the number, dates, currency, totals and organization and customer IDs in relational columns. Store supplier, customer, payment and appearance snapshots as validated JSONB on the invoice revision. Each line item has its own description, quantity, unit, price and VAT rate, even when linked to the catalog.
+Keep the number, dates, currency, totals and organization and customer IDs in relational columns. The [invoice schema](../packages/db/src/invoices.ts) stores copies of the supplier, customer and line items as JSONB. Each line item has its own description, quantity, unit, price and VAT rate, even when linked to the catalog.
 
 Calculate totals locally as the user edits. Keep saving a draft, previewing a PDF and issuing an invoice separate. A preview uses the current form values, including unsaved edits, without creating a draft, changing its version or reserving an invoice number.
 
 1. **Draft.** Keep references to the customer and catalog items for navigation and reporting. Copy supplier, customer, bank, tax and line item details into the draft. Changing the directory leaves existing drafts intact. Show a diff before explicitly refreshing selected details. Require the expected draft version on edits.
-2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice. Reusing the key with different input fails. Preserve prior revisions when correcting an invoice.
-3. **Render.** Save the template version, display options and immutable logo reference with the revision. Keep referenced templates and assets available. Render PDFs on demand with Gotenberg for download, email and export. Stream the result or attach it in memory. S3 stores uploads such as logos. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
-4. **Send.** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice.
+2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails. Preserve prior revisions when correcting an invoice.
+3. **Render.** The [renderer](../apps/app/src/lib/server/invoice-pdf.ts) streams PDFs from Gotenberg using one built-in template. Before introducing template edits, store the template version, display options and immutable logo reference with the revision. S3 will store uploads such as logos. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
+4. **Send (planned).** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice.
 
-Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Derive overdue status from the due date and outstanding balance.
+Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Until payment tracking is available, the overdue filter compares the due date to the current date in Prague. Once payments are tracked, include the outstanding balance in that check.
 
-The [draft calculations](../packages/core/src/draft-totals.ts) currently assume net prices, a caller-supplied whole VAT percentage and quantities with up to three decimal places. They round the net amount half up per line, then round that line's VAT to one haléř. Confirm these assumptions before issuance. The [snapshot helpers](../packages/core/src/draft-snapshots.ts) copy allowlisted fields, compare source versions and apply only reviewed changes. The editor and persistence layer are still pending.
+The [draft calculations](../packages/core/src/draft-totals.ts) currently assume net prices, a caller-supplied whole VAT percentage and quantities with up to three decimal places. They round the net amount half up per line, then round that line's VAT to one haléř. Review these assumptions before production use. The [snapshot helpers](../packages/core/src/draft-snapshots.ts) copy allowlisted fields, compare source versions and apply only reviewed changes.
 
 ## Payments
 
