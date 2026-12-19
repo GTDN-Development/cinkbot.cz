@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./directory": "./src/directory.ts",
     "./supplier": "./src/supplier.ts"
   },
   "scripts": {
