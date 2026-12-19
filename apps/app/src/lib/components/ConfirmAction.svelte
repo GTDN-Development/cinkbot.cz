@@ -1,0 +1,85 @@
+<script lang="ts">
+  import { enhance, type SubmitFunction } from "$app/forms";
+  import { MailX, UserMinus } from "@lucide/svelte";
+  import { onMount } from "svelte";
+  import * as AlertDialog from "@cinkbot/ui/alert-dialog";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
+
+  let {
+    action,
+    organizationId,
+    targetId,
+    email,
+    submit,
+  }: {
+    action: "removeMember" | "cancelInvitation";
+    organizationId: string;
+    targetId: string;
+    email: string;
+    submit: SubmitFunction;
+  } = $props();
+
+  const formId = $props.id();
+  const removing = $derived(action === "removeMember");
+  const label = $derived(removing ? "Odebrat přístup" : "Zrušit pozvánku");
+  const description = $derived(
+    removing
+      ? `Uživatel s e-mailem ${email} ztratí přístup k tomuto profilu. Později ho můžete pozvat znovu.`
+      : `Odkaz na pozvánku pro ${email} přestane fungovat.`
+  );
+  let mounted = $state(false);
+  let open = $state(false);
+  onMount(() => {
+    mounted = true;
+  });
+</script>
+
+<form
+  id={formId}
+  method="POST"
+  action={"?/" + action + "&business=" + encodeURIComponent(organizationId)}
+  use:enhance={submit}
+  onsubmit={() => (open = false)}
+>
+  <input type="hidden" name="organizationId" value={organizationId} />
+  <input type="hidden" name={removing ? "memberId" : "invitationId"} value={targetId} />
+  {#if mounted}
+    <AlertDialog.Root bind:open>
+      <AlertDialog.Trigger
+        type="button"
+        aria-label={label}
+        title={label}
+        class={buttonVariants({
+          variant: "ghost",
+          size: removing ? "icon" : "sm",
+          class: "text-destructive",
+        })}
+      >
+        {#if removing}<UserMinus />{:else}{label}{/if}
+      </AlertDialog.Trigger>
+      <AlertDialog.Content>
+        <AlertDialog.Header>
+          <AlertDialog.Media class="bg-destructive/10 text-destructive">
+            {#if removing}<UserMinus />{:else}<MailX />{/if}
+          </AlertDialog.Media>
+          <AlertDialog.Title>{label}?</AlertDialog.Title>
+          <AlertDialog.Description class="wrap-anywhere">{description}</AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer>
+          <AlertDialog.Cancel type="button">Zpět</AlertDialog.Cancel>
+          <AlertDialog.Action type="submit" form={formId} variant="destructive">
+            {label}
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      </AlertDialog.Content>
+    </AlertDialog.Root>
+  {:else}
+    <details>
+      <summary class={buttonVariants({ variant: "ghost", size: "sm", class: "text-destructive" })}>
+        {label}
+      </summary>
+      <p class="my-2 max-w-xs wrap-anywhere">{description}</p>
+      <Button type="submit" variant="destructive">{label}</Button>
+    </details>
+  {/if}
+</form>

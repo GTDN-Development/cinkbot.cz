@@ -1,0 +1,24 @@
+@import "@cinkbot/ui/styles/tailwind.css";
+@import "@cinkbot/ui/styles/components.css";
+@source "./";
+
+@layer base {
+  body {
+    @apply text-sm antialiased;
+    overflow-wrap: anywhere;
+  }
+
+  summary {
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  button:enabled,
+  summary,
+  select:enabled {
+    cursor: pointer;
+  }
+}

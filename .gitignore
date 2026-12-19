@@ -22,3 +22,5 @@ coverage/
 *.sql.gz
 .local/
 .DS_Store
+test-results/
+playwright-report/

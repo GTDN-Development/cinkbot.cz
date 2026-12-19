@@ -1,4 +1,8 @@
 pnpm-lock.yaml
 docs/brand/*.html
+**/.svelte-kit/
+**/build/
 **/dist/
+**/test-results/
+**/playwright-report/
 packages/db/drizzle/

@@ -37,11 +37,10 @@ try {
     if (attempt === 60) throw new Error("PostgreSQL did not start.");
     await sleep(500);
   }
+  const browser = process.argv.includes("--browser");
+  const task = browser ? ["@cinkbot/app", "test:browser"] : ["@cinkbot/core", "test"];
   execFileSync(process.execPath, ["packages/db/scripts/migrate.ts"], { env, stdio: "inherit" });
-  const result = spawnSync("pnpm", ["--filter", "@cinkbot/core", "test"], {
-    env,
-    stdio: "inherit",
-  });
+  const result = spawnSync("pnpm", ["--filter", ...task], { env, stdio: "inherit" });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 } finally {

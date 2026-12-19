@@ -16,10 +16,12 @@
     "dev:web": "pnpm --filter @cinkbot/web dev",
     "build:web": "pnpm --filter @cinkbot/web build",
     "preview:web": "pnpm --filter @cinkbot/web preview",
+    "dev:app": "pnpm --filter @cinkbot/app dev",
     "setup:app": "node scripts/local-env.mjs && docker compose up -d --wait db && pnpm db:migrate",
     "db:generate": "pnpm --filter @cinkbot/db db:generate",
     "db:migrate": "node --env-file-if-exists=.env packages/db/scripts/migrate.ts",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs",
+    "test:browser": "node scripts/test.mjs --browser"
   },
   "devDependencies": {
     "prettier": "3.10.2",
