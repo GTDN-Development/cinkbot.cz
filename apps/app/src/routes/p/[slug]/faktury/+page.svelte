@@ -1,7 +1,7 @@
 <script lang="ts">
-  import WorkspacePage from "#lib/components/WorkspacePage.svelte";
+  import InvoiceList from "#lib/invoices/InvoiceList.svelte";
   import type { PageProps } from "./$types";
   let { data }: PageProps = $props();
 </script>
 
-<WorkspacePage {data} />
+<InvoiceList profile={data.profile} />

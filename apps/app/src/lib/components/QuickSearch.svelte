@@ -1,12 +1,12 @@
 <script lang="ts">
   import { page as currentPage } from "$app/state";
-  import { ArrowRight, ContactRound, Tags, Search, X } from "@lucide/svelte";
+  import { ArrowRight, ContactRound, FileText, Tags, Search, X } from "@lucide/svelte";
   import { searchDirectory } from "../directory.remote.ts";
   import { buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import { Kbd } from "@cinkbot/ui/kbd";
-  import { labels, viewHref, type View } from "../navigation.ts";
+  import { invoiceHref, labels, viewHref, type View } from "../navigation.ts";
 
   let {
     profileId,
@@ -16,6 +16,7 @@
   }: { profileId: string; slug: string; owner: boolean; view: View } = $props();
 
   function recordHref(target: View, id: string) {
+    if (target === "invoices") return invoiceHref(slug, id);
     const current = currentPage.shallow?.url ?? currentPage.url;
     const params = new URLSearchParams(target === view ? current.search : "");
     params.set("record", id);
@@ -135,8 +136,8 @@
         bind:ref={input}
         bind:value={query}
         type="search"
-        placeholder="Stránka, klient, IČO nebo položka"
-        aria-label="Hledat stránku, klienta nebo položku"
+        placeholder="Stránka, klient, faktura, IČO nebo položka"
+        aria-label="Hledat stránku, fakturu, klienta nebo položku"
         maxlength={200}
         autocomplete="off"
         onkeydown={move}
@@ -160,16 +161,18 @@
           {#if page === matches[0]}<ArrowRight class="ml-auto size-4 text-muted-foreground" />{/if}
         </a>
       {/each}
-      {#each hits as hit (hit.id)}
+      {#each hits as hit (hit.view + hit.id)}
         <a
           class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
           href={recordHref(hit.view, hit.id)}
           onkeydown={move}
           onclick={() => (open = false)}
         >
-          {#if hit.view === "customers"}<ContactRound class="size-4 shrink-0" />{:else}<Tags
+          {#if hit.view === "invoices"}<FileText
               class="size-4 shrink-0"
-            />{/if}
+            />{:else if hit.view === "customers"}<ContactRound
+              class="size-4 shrink-0"
+            />{:else}<Tags class="size-4 shrink-0" />{/if}
           <span class="grid min-w-0">
             <span class="truncate">{hit.name}</span>
             <span class="truncate text-xs text-muted-foreground">
@@ -183,9 +186,9 @@
           {loading
             ? "Hledám…"
             : failed
-              ? "Klienty a položky se nepodařilo načíst."
+              ? "Výsledky se nepodařilo načíst."
               : query.trim().length < 2
-                ? "Pro hledání v adresáři a ceníku zadejte alespoň dva znaky."
+                ? "Pro hledání v záznamech zadejte alespoň dva znaky."
                 : "Nic jsme nenašli."}
         </p>
       {/if}

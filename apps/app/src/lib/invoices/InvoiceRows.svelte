@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { Copy, Ellipsis, Eye, Pencil } from "@lucide/svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import type { Invoice } from "@cinkbot/core/invoice";
+  import { Button } from "@cinkbot/ui/button";
+  import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
+  import * as Item from "@cinkbot/ui/item";
+  import * as Table from "@cinkbot/ui/table";
+  import { invoiceHref } from "../navigation.ts";
+  import type { WorkspaceData } from "../workspace.ts";
+  import { date, money, today } from "./format.ts";
+  import InvoiceStatus from "./InvoiceStatus.svelte";
+
+  let {
+    rows,
+    profile,
+    drafts,
+  }: {
+    rows: Invoice[];
+    profile: WorkspaceData["profile"];
+    drafts: boolean;
+  } = $props();
+
+  const editable = $derived(profile.role !== "accountant");
+  const compact = new MediaQuery("(width < 48rem)", true);
+  const saved = new Intl.DateTimeFormat("cs-CZ", {
+    timeZone: "Europe/Prague",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+  function destination(invoice: Invoice) {
+    return invoiceHref(
+      profile.slug,
+      invoice.id,
+      editable && invoice.status === "draft" ? "edit" : undefined
+    );
+  }
+
+  function customer(invoice: Invoice) {
+    return invoice.customer?.fields.name || "Bez odběratele";
+  }
+</script>
+
+{#snippet actions(invoice: Invoice)}
+  {#if editable}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon-sm"
+            class="data-open:bg-muted max-md:size-11 noscript:hidden"
+          >
+            <Ellipsis /><span class="sr-only">Akce pro {invoice.number ?? customer(invoice)}</span>
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" class="w-44">
+        <DropdownMenu.Item class="max-md:min-h-11">
+          {#snippet child({ props })}
+            <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
+          {/snippet}
+        </DropdownMenu.Item>
+        {#if invoice.status === "draft"}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={destination(invoice)}><Pencil />Upravit koncept</a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
+        <DropdownMenu.Item class="max-md:min-h-11">
+          {#snippet child({ props })}
+            <a {...props} href={invoiceHref(profile.slug, invoice.id, "copy")}>
+              <Copy />Duplikovat
+            </a>
+          {/snippet}
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  {/if}
+{/snippet}
+
+{#snippet title(invoice: Invoice, mobile = false)}
+  <a
+    href={destination(invoice)}
+    class="focus-visible:ring-ring/50 block w-fit max-w-full rounded-sm font-semibold wrap-anywhere hover:underline focus-visible:ring-[3px] focus-visible:outline-none"
+  >
+    {invoice.number && mobile ? invoice.number + " · " + customer(invoice) : customer(invoice)}
+  </a>
+  {#if invoice.items[0]?.name}
+    <p class="truncate text-[13px] text-muted-foreground">
+      {invoice.items[0].name}
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet due(invoice: Invoice)}
+  {#if invoice.status === "issued"}
+    <time datetime={invoice.dueDate} class={invoice.dueDate < today() ? "text-destructive" : ""}>
+      {date(invoice.dueDate)}
+    </time>
+  {:else}
+    <span class="text-muted-foreground">—</span>
+  {/if}
+{/snippet}
+
+{#if compact.current}
+  <Item.Group aria-label="Faktury" class="gap-0 divide-y overflow-hidden rounded-xl border">
+    {#each rows as row (row.id)}
+      <Item.Root
+        role="listitem"
+        class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 py-3"
+      >
+        <Item.Content class="min-w-0 pt-1 text-[15px] [&_a]:after:absolute [&_a]:after:inset-0">
+          {@render title(row, true)}
+        </Item.Content>
+        {#if editable}
+          <Item.Actions class="relative -mt-1 -mr-2">{@render actions(row)}</Item.Actions>
+        {/if}
+        <dl
+          class="grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-[13px] tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
+        >
+          {#if row.status === "draft"}
+            <dt>Uloženo</dt>
+            <dd><time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time></dd>
+          {:else}
+            <dt>Vystaveno</dt>
+            <dd>{date(row.issueDate)}</dd>
+            <dt>Splatnost</dt>
+            <dd>{@render due(row)}</dd>
+          {/if}
+          <dt class="sr-only">Stav</dt>
+          <dd class="col-start-1 row-start-3 mt-1 justify-self-start">
+            <InvoiceStatus invoice={row} />
+          </dd>
+          <dt class="sr-only">Částka</dt>
+          <dd class="col-start-2 row-start-3 mt-1 text-right text-base font-semibold wrap-anywhere">
+            {money(row.totals.grossHalere)}
+          </dd>
+        </dl>
+      </Item.Root>
+    {/each}
+  </Item.Group>
+{:else}
+  <div class="min-w-0 overflow-hidden rounded-xl border">
+    <Table.Root aria-label="Faktury" class="table-fixed">
+      <Table.Header>
+        <Table.Row class="hover:bg-transparent">
+          {#if !drafts}<Table.Head scope="col" class="w-[15%] pl-4">Číslo</Table.Head>{/if}
+          <Table.Head scope="col" class={drafts ? "pl-4" : ""}>Odběratel</Table.Head>
+          {#if drafts}
+            <Table.Head scope="col" class="w-[12%] text-right">Položky</Table.Head>
+            <Table.Head scope="col" class="w-[23%]">Naposledy uloženo</Table.Head>
+          {:else}
+            <Table.Head scope="col" class="w-[13%]">Vystaveno</Table.Head>
+            <Table.Head scope="col" class="w-[13%]">Splatnost</Table.Head>
+          {/if}
+          <Table.Head scope="col" class="w-[15%] text-right">Částka</Table.Head>
+          {#if !drafts}<Table.Head scope="col" class="w-32 lg:w-40">Stav</Table.Head>
+          {:else if editable}<Table.Head scope="col" class="w-32">
+              <span class="sr-only">Úpravy</span>
+            </Table.Head>{/if}
+          {#if editable}<Table.Head scope="col" class="w-12 lg:w-14">
+              <span class="sr-only">Akce</span>
+            </Table.Head>{/if}
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {#each rows as row (row.id)}
+          <Table.Row>
+            {#if !drafts}
+              <Table.Cell class="pl-4 wrap-anywhere whitespace-normal">
+                {#if row.number}
+                  <a class="font-semibold hover:underline" href={destination(row)}>{row.number}</a>
+                {:else}
+                  <span class="text-[13px] text-muted-foreground">Bez čísla</span>
+                {/if}
+              </Table.Cell>
+            {/if}
+            <Table.Cell class={["py-3 whitespace-normal", drafts && "pl-4"]}>
+              {@render title(row)}
+            </Table.Cell>
+            {#if drafts}
+              <Table.Cell class="text-right tabular-nums">{row.items.length}</Table.Cell>
+              <Table.Cell class="whitespace-normal">
+                <time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time>
+              </Table.Cell>
+            {:else}
+              <Table.Cell class="whitespace-normal">
+                {row.status === "issued" ? date(row.issueDate) : "—"}
+              </Table.Cell>
+              <Table.Cell class="whitespace-normal">{@render due(row)}</Table.Cell>
+            {/if}
+            <Table.Cell
+              class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
+            >
+              {money(row.totals.grossHalere)}
+            </Table.Cell>
+            {#if !drafts}
+              <Table.Cell><InvoiceStatus invoice={row} /></Table.Cell>
+            {:else if editable}
+              <Table.Cell class="text-right">
+                <Button size="sm" variant="outline" href={destination(row)}>
+                  <Pencil />Pokračovat
+                </Button>
+              </Table.Cell>
+            {/if}
+            {#if editable}<Table.Cell class="p-0 text-center">
+                {@render actions(row)}
+              </Table.Cell>{/if}
+          </Table.Row>
+        {/each}
+      </Table.Body>
+    </Table.Root>
+  </div>
+{/if}

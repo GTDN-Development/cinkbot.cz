@@ -5,7 +5,7 @@
     CalendarClock,
     ChevronRight,
     CircleCheck,
-    FileText,
+    Plus,
     Landmark,
     Users,
   } from "@lucide/svelte";
@@ -19,7 +19,7 @@
   import * as Empty from "@cinkbot/ui/empty";
   import * as Item from "@cinkbot/ui/item";
   import type { WorkspaceData } from "../workspace.ts";
-  import { labels, viewHref } from "../navigation.ts";
+  import { invoiceHref, labels, viewHref } from "../navigation.ts";
   import { roles } from "../roles.ts";
 
   let { data }: { data: WorkspaceData & { settings?: SupplierSettings | null; year?: number } } =
@@ -40,12 +40,6 @@
   }).format(new Date());
 
   const upcoming = {
-    invoices: {
-      icon: FileText,
-      title: "Vystavování faktur připravujeme",
-      description:
-        "Tady najdete své koncepty i vystavené faktury a uvidíte, které čekají na úhradu.",
-    },
     recurring: {
       icon: CalendarClock,
       title: "Pravidelnou fakturaci připravujeme",
@@ -80,18 +74,27 @@
   }
 </script>
 
-<header class="mb-6">
-  <h1 class="text-2xl font-semibold tracking-tight">
-    {view === "invoices" ? "Faktury" : labels[view]}
-  </h1>
-  <p class="mt-1 text-muted-foreground">
-    {#if view === "overview"}
-      <span class="inline-block first-letter:uppercase">{today}</span> ·
-    {:else if view === "invoices"}
-      Vydané doklady ·
-    {/if}
-    {profile.name}
-  </p>
+<header class="mb-6 flex items-center justify-between gap-2">
+  <div>
+    <h1 class="text-2xl font-semibold tracking-tight">
+      {labels[view]}
+    </h1>
+    <p class="mt-1 text-muted-foreground">
+      {#if view === "overview"}
+        <span class="inline-block first-letter:uppercase">{today}</span> ·
+      {/if}
+      {profile.name}
+    </p>
+  </div>
+  {#if view === "overview" && profile.role !== "accountant"}
+    <Button
+      variant={needsSetup ? "outline" : "default"}
+      class="max-md:h-11"
+      href={invoiceHref(profile.slug, "nova")}
+    >
+      <Plus />Nová faktura
+    </Button>
+  {/if}
 </header>
 
 {#if view === "overview"}
@@ -181,7 +184,7 @@
       </Item.Actions>
     </Item.Root>
   {/if}
-{:else if view === "invoices" || view === "recurring"}
+{:else if view === "recurring"}
   {@const page = upcoming[view]}
   <Empty.Root class="min-h-72 border px-5 py-12 sm:min-h-80">
     <Empty.Header>
@@ -190,7 +193,7 @@
       <Empty.Description>{page.description}</Empty.Description>
     </Empty.Header>
     <Empty.Content>
-      {#if owner && (view === "invoices" || view === "recurring")}
+      {#if owner}
         <Button variant="outline" class="max-md:h-11" href={numbering}>Nastavit číslování</Button>
       {:else}
         <Button variant="outline" class="max-md:h-11" href={viewHref(profile.slug, "overview")}>

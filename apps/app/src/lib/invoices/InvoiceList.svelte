@@ -1,0 +1,272 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import { goto } from "$app/navigation";
+  import { navigating, page } from "$app/state";
+  import {
+    ChevronLeft,
+    ChevronRight,
+    FileText,
+    LoaderCircle,
+    Plus,
+    Search,
+    SearchX,
+  } from "@lucide/svelte";
+  import type { InvoiceList as Results, InvoiceListInput } from "@cinkbot/core/invoice";
+  import { Button } from "@cinkbot/ui/button";
+  import * as Empty from "@cinkbot/ui/empty";
+  import * as InputGroup from "@cinkbot/ui/input-group";
+  import * as Tabs from "@cinkbot/ui/tabs";
+  import { getInvoices } from "../invoices.remote.ts";
+  import { invoiceHref } from "../navigation.ts";
+  import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import InvoiceRows from "./InvoiceRows.svelte";
+
+  let { profile }: { profile: WorkspaceData["profile"] } = $props();
+  const workspace = getWorkspace();
+  const editable = $derived(profile.role !== "accountant");
+  const groups = {
+    all: "Vše",
+    issued: "Vystavené",
+    overdue: "Po splatnosti",
+    draft: "Koncepty",
+  } satisfies Record<NonNullable<InvoiceListInput["status"]>, string>;
+  type Group = keyof typeof groups;
+  const tabs = Object.keys(groups) as Group[];
+  const limit = 25;
+
+  const url = $derived(page.shallow?.url ?? page.url);
+  const status = $derived(tabs.find((tab) => tab === url.searchParams.get("status")) ?? "all");
+  const start = $derived(Number(url.searchParams.get("offset")));
+  const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
+  const search = $derived((url.searchParams.get("search") ?? "").slice(0, 200).trim());
+  let text = $derived(search);
+  const listing = $derived(
+    getInvoices({ organizationId: profile.id, status, search, offset, limit })
+  );
+  const result = $derived(listing.error ? undefined : listing.current);
+  const loading = $derived(listing.loading || text.trim() !== search);
+  const counts = $derived(
+    result && {
+      all: result.issuedCount + result.draftCount,
+      draft: result.draftCount,
+      issued: result.issuedCount,
+      overdue: result.overdueCount,
+    }
+  );
+
+  function href(tab: Group, term: string, start = 0) {
+    const params = new URLSearchParams();
+    if (tab !== "all") params.set("status", tab);
+    if (term.trim()) params.set("search", term.trim());
+    if (start > 0) params.set("offset", String(start));
+    return params.size ? url.pathname + "?" + params : url.pathname;
+  }
+
+  function show(tab: Group, term: string, start = 0, replace = false) {
+    const target = href(tab, term, start);
+    if (target !== url.pathname + url.search) {
+      void goto(target, { shallow: true, replace, state: page.state });
+    }
+  }
+
+  $effect(() => {
+    const term = text;
+    if (term.trim() === search || navigating.to) return;
+    const timer = setTimeout(() => show(status, term, 0, true), 230);
+    return () => clearTimeout(timer);
+  });
+
+  // Refresh previously loaded lists on return from editing or issuing an invoice.
+  $effect(() => {
+    const request = listing;
+    if (untrack(() => request.ready)) untrack(() => refresh());
+  });
+
+  function refresh() {
+    void listing.refresh().catch(() => {
+      // The query exposes its error and the list offers an explicit retry.
+    });
+  }
+
+  onMount(() => {
+    workspace.refresh = refresh;
+    const resume = () => {
+      if (!listing.loading) refresh();
+    };
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", resume);
+    return () => {
+      delete workspace.refresh;
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("online", resume);
+    };
+  });
+
+  // The last draft on this page may have been deleted in another tab.
+  $effect(() => {
+    if (!result || loading || !offset || result.total > offset || navigating.to) return;
+    show(status, search, Math.floor(Math.max(0, result.total - 1) / limit) * limit, true);
+  });
+</script>
+
+{#snippet rows(data: Results)}
+  {#if data.items.length}
+    <InvoiceRows rows={data.items} {profile} drafts={status === "draft"} />
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+      <p class="text-[13px] text-muted-foreground" aria-live="polite">
+        {offset + 1}–{offset + data.items.length} z {data.total}
+      </p>
+      {#if data.total > limit || offset > 0}
+        <nav class="flex gap-2" aria-label="Stránky faktur">
+          <Button
+            size="sm"
+            class="aria-disabled:opacity-50 max-md:h-11"
+            variant="outline"
+            href={href(status, search, offset - limit)}
+            disabled={!offset || loading}
+          >
+            <ChevronLeft />Předchozí
+          </Button>
+          <Button
+            size="sm"
+            class="aria-disabled:opacity-50 max-md:h-11"
+            variant="outline"
+            href={href(status, search, offset + limit)}
+            disabled={offset + limit >= data.total || loading}
+          >
+            Další<ChevronRight />
+          </Button>
+        </nav>
+      {/if}
+    </div>
+  {:else}
+    <Empty.Root class="min-h-72 border">
+      <Empty.Header>
+        <Empty.Media variant="icon">
+          {#if search}<SearchX />{:else}<FileText />{/if}
+        </Empty.Media>
+        <Empty.Title>
+          {#if search}Nic jsme nenašli
+          {:else if status === "overdue"}Žádné faktury po splatnosti
+          {:else if status === "draft"}Zatím tu nejsou žádné koncepty
+          {:else if status === "issued"}Zatím tu nejsou žádné vystavené faktury
+          {:else}Zatím tu nejsou žádné faktury{/if}
+        </Empty.Title>
+        {#if search || status === "all" || status === "draft"}
+          <Empty.Description>
+            {#if search}Zkuste jiný výraz nebo vymažte hledání.
+            {:else if !editable}Máte přístup ke čtení. Faktury může vystavovat vlastník nebo
+              fakturant.
+            {:else if status === "draft"}U nové faktury zvolte Uložit koncept. K rozpracované
+              faktuře se pak můžete vrátit tady.
+            {:else}Začněte novou fakturou. Pokud ještě nemáte všechny údaje, můžete ji uložit jako
+              koncept.
+            {/if}
+          </Empty.Description>
+        {/if}
+      </Empty.Header>
+      {#if search || status !== "all" || offset}
+        <Empty.Content>
+          <Button href={href(search ? status : "all", "")} variant="outline" class="max-md:h-11">
+            {search ? "Vymazat hledání" : "Všechny faktury"}
+          </Button>
+        </Empty.Content>
+      {/if}
+    </Empty.Root>
+  {/if}
+{/snippet}
+
+<header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+  <div class="contents sm:block sm:min-w-0 sm:flex-1">
+    <h1 class="text-2xl font-semibold tracking-tight">Faktury</h1>
+    <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
+      Doklady profilu {profile.name}
+    </p>
+  </div>
+  {#if editable}
+    <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
+      <Plus />Nová faktura
+    </Button>
+  {/if}
+</header>
+
+{#snippet fallback(data: Results | undefined)}
+  {#if data}{@render rows(data)}{:else}<p role="alert">
+      Faktury se nepodařilo načíst. Obnovte stránku.
+    </p>{/if}
+{/snippet}
+
+<noscript>
+  <div class="mb-3 flex flex-wrap gap-2">
+    {#each tabs as tab}
+      <Button href={href(tab, search)} variant={tab === status ? "default" : "outline"}>
+        {groups[tab]}
+      </Button>
+    {/each}
+  </div>
+  <form method="get" class="mb-3 flex gap-2">
+    <input type="hidden" name="status" value={status} />
+    <InputGroup.Root>
+      <InputGroup.Input
+        type="search"
+        name="search"
+        maxlength={200}
+        aria-label="Hledat fakturu"
+        value={search}
+      />
+      <InputGroup.Addon><Search /></InputGroup.Addon>
+    </InputGroup.Root>
+    <Button type="submit" variant="outline">Hledat</Button>
+  </form>
+  {@render fallback(await listing.catch(() => undefined))}
+</noscript>
+
+<Tabs.Root
+  value={status}
+  onValueChange={(tab) => show(tab as Group, text)}
+  class="min-w-0 gap-3 noscript:hidden"
+>
+  <div class="flex min-w-0 flex-col justify-between gap-3 md:flex-row md:items-center">
+    <Tabs.List
+      aria-label="Stav faktur"
+      class="max-md:w-full max-sm:grid max-sm:h-auto! max-sm:grid-cols-2 sm:max-md:h-11!"
+    >
+      {#each tabs as tab}
+        <Tabs.Trigger value={tab} class="min-w-0 max-sm:min-h-10 sm:flex-auto sm:px-3">
+          {groups[tab]}
+          <span class="truncate text-muted-foreground tabular-nums">{counts?.[tab] ?? ""}</span>
+        </Tabs.Trigger>
+      {/each}
+    </Tabs.List>
+    <InputGroup.Root class="min-w-0 max-md:h-11 md:w-72">
+      <InputGroup.Input
+        type="search"
+        bind:value={text}
+        maxlength={200}
+        autocomplete="off"
+        placeholder="Číslo, klient nebo částka"
+        aria-label="Hledat fakturu"
+      />
+      <InputGroup.Addon>
+        {#if loading}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Search
+          />{/if}
+      </InputGroup.Addon>
+    </InputGroup.Root>
+  </div>
+  {#each tabs as tab}
+    <Tabs.Content value={tab} class="min-w-0" aria-busy={loading}>
+      {#if status === tab}
+        {#if listing.error}
+          <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
+            Seznam faktur se nepodařilo načíst.
+            <Button size="sm" variant="outline" onclick={refresh}>Obnovit seznam</Button>
+          </div>
+        {:else if result && (result.items.length || !loading)}
+          {@render rows(result)}
+        {:else}
+          <p class="py-12 text-center text-muted-foreground" role="status">Načítám seznam…</p>
+        {/if}
+      {/if}
+    </Tabs.Content>
+  {/each}
+</Tabs.Root>

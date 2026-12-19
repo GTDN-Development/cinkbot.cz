@@ -8,6 +8,7 @@ import {
   getCatalogItem,
   listCatalogItems,
   listCustomers,
+  listInvoices,
   lookupCustomerInAres,
   setCatalogItemArchived,
   setCustomerArchived,
@@ -34,11 +35,18 @@ export const searchDirectory = query(
   listCustomers.input.pick({ organizationId: true, search: true }),
   async ({ organizationId, search }) => {
     const filter = { organizationId, search, limit: 4 };
-    const [customers, catalog] = await Promise.all([
+    const [customers, catalog, invoices] = await Promise.all([
       read(listCustomers, filter),
       read(listCatalogItems, filter),
+      read(listInvoices, filter),
     ]);
     return [
+      ...invoices.items.map(({ id, number, customer }) => ({
+        id,
+        name: number ? "Faktura " + number : "Koncept faktury",
+        detail: customer?.fields.name || "Bez odběratele",
+        view: "invoices" as const,
+      })),
       ...customers.items.map(({ id, name, ico, city }) => ({
         id,
         name,
