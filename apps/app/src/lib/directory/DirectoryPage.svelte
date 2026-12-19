@@ -1,0 +1,474 @@
+<script lang="ts">
+  import { onMount, tick, untrack } from "svelte";
+  import { page } from "$app/state";
+  import { goto } from "$app/navigation";
+  import {
+    Archive,
+    ChevronLeft,
+    ChevronRight,
+    ContactRound,
+    LoaderCircle,
+    Plus,
+    Search,
+    SearchX,
+    Tags,
+    X,
+  } from "@lucide/svelte";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
+  import * as InputGroup from "@cinkbot/ui/input-group";
+  import ExportMenu from "./ExportMenu.svelte";
+  import * as Dialog from "@cinkbot/ui/dialog";
+  import * as Empty from "@cinkbot/ui/empty";
+  import * as Tabs from "@cinkbot/ui/tabs";
+  import type { CatalogItem, Customer } from "@cinkbot/core/directory";
+  import {
+    findCatalogItems,
+    findCustomers,
+    archiveCatalogItem,
+    archiveCustomer,
+    openCustomer,
+    openCatalogItem,
+  } from "../directory.remote.ts";
+  import { labels } from "../navigation.ts";
+  import DirectoryDetails from "./DirectoryDetails.svelte";
+  import DirectoryFallback from "./DirectoryFallback.svelte";
+  import DirectoryList from "./DirectoryList.svelte";
+  import CustomerEditor from "./CustomerEditor.svelte";
+  import CatalogEditor from "./CatalogEditor.svelte";
+
+  type Row = Customer | CatalogItem;
+  let {
+    view,
+    profile,
+  }: { view: "customers" | "catalog"; profile: { id: string; name: string; role: string } } =
+    $props();
+  const organizationId = $derived(profile.id);
+  const editable = $derived(profile.role !== "accountant");
+  const customers = $derived(view === "customers");
+  const createLabel = $derived(customers ? "Nový klient" : "Přidat položku");
+  const limit = 25;
+  const initial = untrack(() => page.url.searchParams);
+  const start = Number(initial.get("offset"));
+  const term = (initial.get("search") ?? "").trim().slice(0, 200);
+  let tab = $state(initial.get("archived") === "true" ? "archived" : "active");
+  let text = $state(term);
+  let search = $state(term);
+  let offset = $state(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
+  let pending = $state(false);
+  let problem = $state("");
+  let notice = $state.raw<{ row: Row; change: "archived" | "restored" | "saved" } | null>(null);
+  let selected = $state.raw<Row | null | undefined>();
+  let heading: HTMLElement;
+  let returnTo: HTMLElement | null = null;
+  const archived = $derived(tab === "archived");
+  const params = $derived({ organizationId, search, archived, offset, limit });
+  const listing = $derived(customers ? findCustomers(params) : findCatalogItems(params));
+  const result = $derived(listing.error ? undefined : listing.current);
+  const searching = $derived(search !== text.trim() || listing.loading);
+
+  let cancelLink: (() => void) | undefined;
+
+  // Quick search links contain the record ID only. Load the current version in this tab's profile.
+  $effect(() => {
+    const id = page.url.searchParams.get("record");
+    if (!id) return;
+    let active = true;
+    cancelLink = () => {
+      active = false;
+      cancelLink = undefined;
+      const clean = new URL(page.url.href);
+      clean.searchParams.delete("record");
+      void goto(clean, { shallow: true, replace: true, state: page.state });
+    };
+    const target = { organizationId, id };
+    const request = customers ? openCustomer(target) : openCatalogItem(target);
+    async function showRecord() {
+      try {
+        if (request.ready) await request.refresh();
+        const row = await request;
+        if (active) {
+          if (row.archived !== archived) selectTab(row.archived ? "archived" : "active");
+          open(row);
+          returnTo = heading;
+        }
+      } catch {
+        if (active) problem = "Záznam nelze otevřít. Zkontrolujte vybraný profil.";
+      } finally {
+        if (active) cancelLink?.();
+      }
+    }
+    untrack(() => void showRecord());
+    return () => {
+      active = false;
+      cancelLink = undefined;
+    };
+  });
+
+  // SvelteKit may retain an earlier tab or search result after a write to another page.
+  $effect(() => {
+    const request = listing;
+    if (untrack(() => request.ready)) untrack(() => void refresh());
+  });
+
+  // Another tab, a colleague or an integration may have changed the list. An
+  // open editor retains its original copy and version until the user closes it.
+  onMount(() => {
+    const resume = () => {
+      if (!pending && !listing.loading) void refresh();
+    };
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", resume);
+    return () => {
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("online", resume);
+    };
+  });
+
+  $effect(() => {
+    // Concurrent archiving can remove several pages, including the one being viewed.
+    if (!result || searching || !offset || result.total > offset) return;
+    offset = Math.floor(Math.max(0, result.total - 1) / limit) * limit;
+  });
+
+  $effect(() => {
+    const next = text.trim();
+    if (next === search) return;
+    const timer = setTimeout(() => {
+      search = next;
+      offset = 0;
+      notice = null;
+    }, 230);
+    return () => clearTimeout(timer);
+  });
+
+  function selectTab(value: string) {
+    cancelLink?.();
+    tab = value;
+    offset = 0;
+    notice = null;
+    problem = "";
+  }
+
+  function open(row: Row | null) {
+    cancelLink?.();
+    notice = null;
+    problem = "";
+    const focused = document.activeElement;
+    const menu = focused?.closest('[role="menu"]');
+    returnTo = menu
+      ? document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')
+      : focused instanceof HTMLElement
+        ? focused
+        : null;
+    selected = row;
+  }
+
+  function close() {
+    selected = undefined;
+    if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+  }
+
+  export async function refresh() {
+    try {
+      await listing.refresh();
+    } catch {
+      // The query exposes its error next to the retry action until a refresh succeeds.
+    }
+  }
+
+  async function saved(row: Row) {
+    const adding = selected === null;
+    close();
+    if (adding) {
+      selectTab("active");
+      text = "";
+      search = "";
+    }
+    notice = { row, change: "saved" };
+    await refresh();
+  }
+
+  async function archive(row: Row, undo = false) {
+    cancelLink?.();
+    if (pending) return;
+    pending = true;
+    notice = null;
+    problem = "";
+    const input = { organizationId, id: row.id, version: row.version, archived: !row.archived };
+    try {
+      const result = await (customers ? archiveCustomer(input) : archiveCatalogItem(input));
+      if (result.ok)
+        notice = {
+          row: result.record,
+          change: undo ? "saved" : row.archived ? "restored" : "archived",
+        };
+      else
+        problem =
+          result.reason === "conflict"
+            ? "Záznam se mezitím změnil. Zkontrolujte aktuální údaje."
+            : "Záznam se nepodařilo upravit. Zkontrolujte přístup k profilu.";
+      await refresh();
+    } catch {
+      problem = "Výsledek změny se nepodařilo ověřit. Obnovte seznam.";
+    } finally {
+      pending = false;
+    }
+  }
+
+  async function navigatePage(step: number) {
+    cancelLink?.();
+    notice = null;
+    offset += step * limit;
+    await tick();
+    heading.focus();
+    heading.scrollIntoView({ block: "start" });
+  }
+</script>
+
+<header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:items-end">
+  <div class="contents sm:block sm:min-w-0 sm:flex-1">
+    <h1
+      class="scroll-mt-24 text-2xl font-semibold tracking-tight focus:outline-none"
+      tabindex="-1"
+      bind:this={heading}
+    >
+      {labels[view]}
+    </h1>
+    <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
+      {#if customers}
+        Odběratelé profilu {profile.name}
+      {:else}
+        <span class="sm:hidden">Položky profilu {profile.name}</span>
+        <span class="max-sm:hidden">
+          Položky, které vám nabídneme při psaní faktury. Cenu na faktuře můžete upravit.
+        </span>
+      {/if}
+    </p>
+  </div>
+  <div class="flex gap-2 noscript:hidden">
+    {#if result?.total}
+      <ExportMenu
+        {view}
+        {organizationId}
+        {archived}
+        {search}
+        {searching}
+        total={result.total}
+        bind:problem
+      />
+    {/if}
+    {#if editable}
+      <Button class="max-md:h-11 max-sm:px-2.5" onclick={() => open(null)}>
+        <Plus />{createLabel}
+      </Button>
+    {/if}
+  </div>
+</header>
+
+<noscript>
+  <DirectoryFallback {view} {params} result={await listing.catch(() => undefined)} />
+</noscript>
+
+<Tabs.Root value={tab} onValueChange={selectTab} class="min-w-0 gap-3 noscript:hidden">
+  <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <Tabs.List
+      aria-label={customers ? "Stav klientů" : "Stav položek"}
+      class="max-md:h-11 max-sm:w-full"
+    >
+      <Tabs.Trigger value="active" class="px-3">
+        Aktivní <span class="text-muted-foreground tabular-nums">{result?.activeCount ?? ""}</span>
+      </Tabs.Trigger>
+      <Tabs.Trigger value="archived" class="px-3">
+        Archiv <span class="text-muted-foreground tabular-nums">{result?.archivedCount ?? ""}</span>
+      </Tabs.Trigger>
+    </Tabs.List>
+    <InputGroup.Root class="max-md:h-11 sm:w-80">
+      <InputGroup.Input
+        type="search"
+        bind:value={text}
+        oninput={() => cancelLink?.()}
+        maxlength={200}
+        autocomplete="off"
+        placeholder={customers ? "Název, IČO nebo e-mail" : "Hledat položku"}
+        aria-label={customers ? "Hledat klienta" : "Hledat položku"}
+      />
+      <InputGroup.Addon>
+        {#if searching}<LoaderCircle class="animate-spin" />{:else}<Search />{/if}
+      </InputGroup.Addon>
+    </InputGroup.Root>
+  </div>
+  {#if problem || listing.error}
+    <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
+      {problem || "Seznam se nepodařilo načíst."}
+      <Button
+        size="sm"
+        variant="outline"
+        onclick={() => {
+          problem = "";
+          void refresh();
+        }}
+      >
+        Obnovit seznam
+      </Button>
+    </div>
+  {/if}
+  {#if notice && !problem && !listing.error}
+    {@const record = notice.row}
+    {@const changedStatus = notice.change !== "saved"}
+    {@const outside = !searching && !result?.items.some((item) => item.id === record.id)}
+    <div
+      role="status"
+      class={changedStatus || outside
+        ? "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-1.5"
+        : "sr-only"}
+    >
+      <span class="min-w-0 flex-1 basis-36 wrap-anywhere">
+        <strong class="font-medium">{record.name}</strong> · {notice.change === "archived"
+          ? "Přesunuto do archivu"
+          : notice.change === "restored"
+            ? "Obnoveno"
+            : "Uloženo"}
+      </span>
+      {#if changedStatus}
+        <Button
+          size="sm"
+          variant="outline"
+          class="max-md:h-11"
+          disabled={pending}
+          onclick={() => archive(record, true)}
+        >
+          Vrátit zpět
+        </Button>
+      {:else if outside}
+        <Button size="sm" variant="outline" class="max-md:h-11" onclick={() => open(record)}>
+          Zobrazit
+        </Button>
+      {/if}
+    </div>
+  {/if}
+  {#each ["active", "archived"] as group}
+    <Tabs.Content value={group} class="min-w-0" aria-busy={searching}>
+      {#if group === tab}
+        {#if result?.items.length}
+          <DirectoryList rows={result.items} {customers} {editable} {pending} {open} {archive} />
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-[13px] text-muted-foreground" aria-live="polite">
+              {offset + 1}–{offset + result.items.length} z {result.total} · seřazeno podle názvu
+            </p>
+            {#if result.total > limit || offset > 0}
+              <div class="flex gap-2">
+                <Button
+                  size="sm"
+                  class="max-md:h-11"
+                  variant="outline"
+                  disabled={!offset || searching}
+                  onclick={() => navigatePage(-1)}
+                >
+                  <ChevronLeft />Předchozí
+                </Button>
+                <Button
+                  size="sm"
+                  class="max-md:h-11"
+                  variant="outline"
+                  disabled={offset + limit >= result.total || searching}
+                  onclick={() => navigatePage(1)}
+                >
+                  Další<ChevronRight />
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {:else if result && !searching}
+          <Empty.Root class="min-h-72 border">
+            <Empty.Header>
+              <Empty.Media variant="icon">
+                {#if search}<SearchX />{:else if archived}<Archive
+                  />{:else if customers}<ContactRound />{:else}<Tags />{/if}
+              </Empty.Media>
+              <Empty.Title>
+                {search
+                  ? "Nic jsme nenašli"
+                  : archived
+                    ? "Archiv je prázdný"
+                    : customers
+                      ? "Zatím tu nejsou žádní klienti"
+                      : "Ceník je zatím prázdný"}
+              </Empty.Title>
+              <Empty.Description>
+                {#if search}Zkuste jiný výraz nebo vymažte hledání.
+                {:else if archived}Tady najdete archivované {customers ? "klienty" : "položky"}.
+                  Kdykoli je můžete obnovit.
+                {:else if !editable}Máte přístup ke čtení. Nové záznamy může přidat vlastník nebo
+                  fakturant.
+                {:else if customers}Zadejte údaje ručně nebo vyhledejte klienta podle IČO v ARESu.
+                {:else}Uložte si služby a zboží, které fakturujete opakovaně.
+                {/if}
+              </Empty.Description>
+            </Empty.Header>
+            {#if search}<Empty.Content>
+                <Button
+                  variant="outline"
+                  onclick={() => {
+                    text = "";
+                    search = "";
+                    offset = 0;
+                  }}
+                >
+                  Vymazat hledání
+                </Button>
+              </Empty.Content>{/if}
+          </Empty.Root>
+        {:else if !listing.error}
+          <p class="py-12 text-center text-muted-foreground" role="status">Načítám seznam…</p>
+        {/if}
+      {/if}
+    </Tabs.Content>
+  {/each}
+</Tabs.Root>
+
+{#if selected !== undefined}
+  {#if !editable && selected}
+    <Dialog.Root
+      open
+      onOpenChangeComplete={(visible) => {
+        if (!visible) close();
+      }}
+    >
+      <Dialog.Content showCloseButton={false} class="max-h-[85dvh] overflow-y-auto wrap-anywhere">
+        <Dialog.Header>
+          <Dialog.Title class="pr-6">{selected.name}</Dialog.Title>
+          <Dialog.Description>
+            {customers ? "Údaje klienta" : "Údaje položky"} · {profile.name} · Jen pro čtení
+          </Dialog.Description>
+        </Dialog.Header>
+        <DirectoryDetails row={selected} />
+        <Dialog.Close
+          aria-label="Zavřít"
+          class={buttonVariants({
+            variant: "ghost",
+            size: "icon-sm",
+            class: "absolute top-3 right-3 max-md:size-11",
+          })}
+        >
+          <X />
+        </Dialog.Close>
+      </Dialog.Content>
+    </Dialog.Root>
+  {:else if customers}
+    <CustomerEditor
+      {organizationId}
+      record={selected && "ico" in selected ? selected : null}
+      onsaved={saved}
+      onclose={close}
+      onrefresh={refresh}
+    />
+  {:else}
+    <CatalogEditor
+      {organizationId}
+      record={selected && "unit" in selected ? selected : null}
+      onsaved={saved}
+      onclose={close}
+      onrefresh={refresh}
+    />
+  {/if}
+{/if}

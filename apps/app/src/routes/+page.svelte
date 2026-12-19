@@ -11,7 +11,9 @@
   import symbol from "@cinkbot/ui/brand/symbol.svg";
   import SignIn from "../lib/components/SignIn.svelte";
   import AppShell from "../lib/components/AppShell.svelte";
+  import DirectoryPage from "../lib/directory/DirectoryPage.svelte";
   import WorkspacePage from "../lib/components/WorkspacePage.svelte";
+  import { connectWebMcp } from "../lib/webmcp.ts";
   import SettingsPage from "../lib/settings/SettingsPage.svelte";
   import { labels } from "../lib/navigation.ts";
   import { directoryAccess, roles } from "../lib/roles.ts";
@@ -33,6 +35,14 @@
   );
 
   let settingsPage = $state<SettingsPage>();
+  let directory = $state<DirectoryPage>();
+  const currentUser = $derived(data.user?.id);
+  const currentProfile = $derived(!creating && !data.invite ? data.profile?.id : null);
+  $effect(() => {
+    if (currentUser && currentProfile) {
+      return connectWebMcp(currentUser, currentProfile, () => void directory?.refresh());
+    }
+  });
   let pending = $state(false);
   const submit: SubmitFunction = async ({ cancel }) => {
     if (pending) return cancel();
@@ -82,7 +92,11 @@
           {#if form?.error && !form.field}
             <div class="mb-5">{@render feedback()}</div>
           {/if}
-          <WorkspacePage {data} />
+          {#if data.view === "customers" || data.view === "catalog"}
+            <DirectoryPage view={data.view} profile={data.profile} bind:this={directory} />
+          {:else}
+            <WorkspacePage {data} />
+          {/if}
         {/if}
       {/key}
     </AppShell>

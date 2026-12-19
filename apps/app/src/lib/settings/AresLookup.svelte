@@ -2,10 +2,8 @@
   import { ArrowRight, LoaderCircle, Search } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
+  import type { SupplierSettings } from "@cinkbot/core/supplier";
   import { lookupSupplier } from "../ares.remote.ts";
-  import type { SupplierEditor } from "./editor.svelte.ts";
-
-  let { editor }: { editor: SupplierEditor } = $props();
 
   type Result = Awaited<ReturnType<typeof lookupSupplier>>;
   const fields = [
@@ -16,20 +14,32 @@
     ["dic", "DIČ"],
   ] as const;
 
-  const organizationId = $derived(editor.draft.organizationId);
-  const ico = $derived(editor.draft.ico);
+  type BillingDetails = Pick<SupplierSettings, (typeof fields)[number][0]>;
+  let {
+    draft,
+    organizationId,
+    lookup = lookupSupplier,
+    onapply,
+  }: {
+    draft: BillingDetails & { ico: string };
+    organizationId: string;
+    lookup?: typeof lookupSupplier;
+    onapply: (details: Partial<BillingDetails>) => void;
+  } = $props();
+
+  const ico = $derived(draft.ico.trim());
   // A new IČO or profile invalidates even a request that later resolves out of order.
   const target = $derived({ organizationId, ico });
   let attempt = $state.raw<{ target: typeof target; result?: Result }>();
   const current = $derived(attempt?.target === target ? attempt : undefined);
   const pending = $derived(current !== undefined && !current.result);
   const enabled = $derived(/^\d{8}$/.test(ico) && !pending);
-  const supplier = $derived(current?.result?.status === "found" ? current.result : null);
+  const subject = $derived(current?.result?.status === "found" ? current.result : null);
   const changes = $derived.by(() => {
-    if (!supplier) return [];
+    if (!subject) return [];
     return fields.flatMap(([key, label]) => {
-      const before = editor.draft[key];
-      const after = supplier[key];
+      const before = draft[key];
+      const after = subject[key];
       return after && after !== before ? [{ key, label, before, after }] : [];
     });
   });
@@ -43,13 +53,13 @@
   let open = $state(false);
   let trigger = $state<HTMLElement | null>(null);
 
-  async function lookup() {
+  async function search() {
     if (!enabled) return;
     const input = target;
     attempt = { target: input };
     let result: Result;
     try {
-      const query = lookupSupplier(input);
+      const query = lookup(input);
       await query.refresh();
       result = await query;
     } catch {
@@ -62,8 +72,8 @@
   }
 
   function apply() {
-    if (!supplier || supplier.ico !== editor.draft.ico) return;
-    for (const { key, after } of changes) editor.draft[key] = after;
+    if (!subject || subject.ico !== ico) return;
+    onapply(Object.fromEntries(changes.map(({ key, after }) => [key, after])));
     open = false;
   }
 </script>
@@ -76,7 +86,7 @@
   aria-haspopup="dialog"
   aria-busy={pending}
   disabled={!enabled}
-  onclick={lookup}
+  onclick={search}
 >
   {#if pending}
     <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />
@@ -89,7 +99,7 @@
   {pending ? "Vyhledávám údaje v ARESu…" : message}
 </p>
 
-{#if supplier}
+{#if subject}
   <Dialog.Root bind:open>
     <Dialog.Content
       showCloseButton={false}
@@ -101,7 +111,7 @@
     >
       <Dialog.Header>
         <Dialog.Title>Údaje z ARESu</Dialog.Title>
-        <Dialog.Description>{supplier.name} · IČO {supplier.ico}</Dialog.Description>
+        <Dialog.Description>{subject.name} · IČO {subject.ico}</Dialog.Description>
       </Dialog.Header>
       {#if changes.length}
         <dl class="grid gap-3">
@@ -121,14 +131,14 @@
           {/each}
         </dl>
       {:else}
-        <p>Údaje v profilu se shodují s údaji z ARESu.</p>
+        <p>Zadané údaje se shodují s údaji z ARESu.</p>
       {/if}
       <Dialog.Footer>
-        <Dialog.Close class={buttonVariants({ variant: "outline" })}>
+        <Dialog.Close class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}>
           {changes.length ? "Zrušit" : "Zavřít"}
         </Dialog.Close>
         {#if changes.length}
-          <Button type="button" onclick={apply}>Použít údaje</Button>
+          <Button type="button" class="max-md:h-11" onclick={apply}>Použít údaje</Button>
         {/if}
       </Dialog.Footer>
     </Dialog.Content>

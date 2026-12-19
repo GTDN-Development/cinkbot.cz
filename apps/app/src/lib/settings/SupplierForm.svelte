@@ -122,7 +122,13 @@
         aria-describedby={errors[field] ? field + "-error" : hint ? field + "-hint" : undefined}
         bind:value={draft[field]}
       />
-      {#if field === "ico" && ready}<AresLookup {editor} />{/if}
+      {#if field === "ico" && ready}
+        <AresLookup
+          {draft}
+          organizationId={draft.organizationId}
+          onapply={(fields) => Object.assign(draft, fields)}
+        />
+      {/if}
     </div>
     {@render issue(field)}
     {#if hint}<Field.Description class="text-[13px]" id={field + "-hint"}>

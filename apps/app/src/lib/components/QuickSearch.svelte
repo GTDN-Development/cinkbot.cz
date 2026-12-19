@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ArrowRight, Search, X } from "@lucide/svelte";
+  import { ArrowRight, ContactRound, Tags, Search, X } from "@lucide/svelte";
+  import { searchDirectory } from "../directory.remote.ts";
   import { buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as InputGroup from "@cinkbot/ui/input-group";
@@ -12,6 +13,34 @@
   let query = $state("");
   let results: HTMLElement;
   let input: HTMLInputElement | null = $state(null);
+  let hits = $state.raw<Awaited<ReturnType<typeof searchDirectory>>>([]);
+  let loading = $state(false);
+  let failed = $state(false);
+  $effect(() => {
+    const search = query.trim();
+    const organizationId = profileId;
+    hits = [];
+    failed = false;
+    loading = open && search.length >= 2;
+    if (!open || search.length < 2) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const request = searchDirectory({ organizationId, search });
+        if (request.ready) await request.refresh();
+        const records = await request;
+        if (active) hits = records;
+      } catch {
+        if (active) failed = true;
+      } finally {
+        if (active) loading = false;
+      }
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  });
 
   function normalize(value: string) {
     return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -20,7 +49,9 @@
   const matches = $derived(
     (Object.keys(labels) as View[]).filter((page) => {
       if (!owner && (page === "supplier" || page === "bank")) return false;
-      const section = ["supplier", "bank", "team", "account"].includes(page) ? "Nastavení" : "";
+      const section = ["supplier", "bank", "team", "account", "integrations"].includes(page)
+        ? "Nastavení"
+        : "";
       return normalize(section + " " + labels[page]).includes(normalize(query));
     })
   );
@@ -60,9 +91,9 @@
   }}
 >
   <Dialog.Trigger
-    aria-label="Hledat v navigaci"
+    aria-label="Hledat v aplikaci"
     aria-keyshortcuts="Control+k Meta+k"
-    title="Hledat v navigaci (Ctrl / ⌘ K)"
+    title="Hledat v aplikaci (Ctrl / ⌘ K)"
     class={buttonVariants({
       variant: "outline",
       class:
@@ -71,7 +102,7 @@
   >
     <Search class="max-lg:size-5" />
     <span class="hidden flex-1 text-left font-normal lg:block lg:max-xl:hidden">
-      Hledat v navigaci
+      Hledat v aplikaci
     </span>
     <Kbd class="hidden lg:inline-flex lg:max-xl:hidden">⌘ K</Kbd>
   </Dialog.Trigger>
@@ -80,9 +111,9 @@
     showCloseButton={false}
   >
     <Dialog.Header>
-      <Dialog.Title>Hledat v navigaci</Dialog.Title>
+      <Dialog.Title>Hledat v aplikaci</Dialog.Title>
       <Dialog.Description class="sr-only">
-        Šipkami vyberte stránku. Klávesou Enter ji otevřete.
+        Šipkami vyberte výsledek. Klávesou Enter ho otevřete.
       </Dialog.Description>
     </Dialog.Header>
     <InputGroup.Root class="max-md:h-11">
@@ -90,8 +121,9 @@
         bind:ref={input}
         bind:value={query}
         type="search"
-        placeholder="Hledat stránku"
-        aria-label="Hledat stránku"
+        placeholder="Stránka, klient, IČO nebo položka"
+        aria-label="Hledat stránku, klienta nebo položku"
+        maxlength={200}
         autocomplete="off"
         onkeydown={move}
       />
@@ -113,11 +145,36 @@
           {labels[page]}
           {#if page === matches[0]}<ArrowRight class="ml-auto size-4 text-muted-foreground" />{/if}
         </a>
-      {:else}
-        <p role="status" class="p-3 text-center text-muted-foreground">
-          Žádná stránka neodpovídá hledání.
-        </p>
       {/each}
+      {#each hits as hit (hit.id)}
+        <a
+          class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
+          href={viewHref(profileId, hit.view) + "&record=" + hit.id}
+          onkeydown={move}
+          onclick={() => (open = false)}
+        >
+          {#if hit.view === "customers"}<ContactRound class="size-4 shrink-0" />{:else}<Tags
+              class="size-4 shrink-0"
+            />{/if}
+          <span class="grid min-w-0">
+            <span class="truncate">{hit.name}</span>
+            <span class="truncate text-xs text-muted-foreground">
+              {labels[hit.view]}{hit.detail ? " · " + hit.detail : ""}
+            </span>
+          </span>
+        </a>
+      {/each}
+      {#if loading || failed || (!matches.length && !hits.length)}
+        <p role="status" class="p-3 text-center text-muted-foreground">
+          {loading
+            ? "Hledám…"
+            : failed
+              ? "Klienty a položky se nepodařilo načíst."
+              : query.trim().length < 2
+                ? "Pro hledání v adresáři a ceníku zadejte alespoň dva znaky."
+                : "Nic jsme nenašli."}
+        </p>
+      {/if}
     </nav>
     <Dialog.Close
       aria-label="Zavřít"

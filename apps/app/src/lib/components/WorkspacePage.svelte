@@ -5,10 +5,8 @@
     CalendarClock,
     ChevronRight,
     CircleCheck,
-    ContactRound,
     FileText,
     Landmark,
-    Tags,
     Users,
   } from "@lucide/svelte";
   import { formatInvoiceNumber, type SupplierSettings } from "@cinkbot/core/supplier";
@@ -44,17 +42,6 @@
       icon: CalendarClock,
       title: "Pravidelnou fakturaci připravujeme",
       description: "Pro opakované zakázky si tu nastavíte, komu a jak často vystavit fakturu.",
-    },
-    customers: {
-      icon: ContactRound,
-      title: "Adresář klientů připravujeme",
-      description: "Údaje odběratelů si tu uložíte pro příští fakturu. Firmu dohledáte podle IČO.",
-    },
-    catalog: {
-      icon: Tags,
-      title: "Ceník připravujeme",
-      description:
-        "Uložíte si sem služby a zboží včetně cen. Při vystavení faktury pak jen vyberete položku.",
     },
   };
 
@@ -176,7 +163,7 @@
       </Item.Actions>
     </Item.Root>
   {/if}
-{:else if view === "invoices" || view === "recurring" || view === "customers" || view === "catalog"}
+{:else if view === "invoices" || view === "recurring"}
   {@const page = upcoming[view]}
   <Empty.Root class="min-h-72 border px-5 py-12 sm:min-h-80">
     <Empty.Header>

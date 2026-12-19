@@ -345,7 +345,7 @@
     {/if}
     <dl class="grid gap-3">
       <div class="flex items-center justify-between gap-4">
-        <dt>Hledat stránku</dt>
+        <dt>Hledat v aplikaci</dt>
         <dd><Kbd>Ctrl K</Kbd> / <Kbd>⌘ K</Kbd></dd>
       </div>
       <div class="flex items-center justify-between gap-4">
