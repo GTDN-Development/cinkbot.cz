@@ -1,7 +1,7 @@
 import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
 import type { SupplierSettings } from "@cinkbot/core/supplier";
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
-import { saveErrors, validateSupplier } from "../supplier-form.ts";
+import { saveErrors, setDefaultBankAccount, validateSupplier } from "../supplier-form.ts";
 import { routeView, viewHref } from "../navigation.ts";
 import { profileForAction } from "./profiles.ts";
 
@@ -21,7 +21,15 @@ export async function saveSettings(event: RequestEvent) {
   const number = (key: string) => (value(key).trim() ? Number(value(key)) : NaN);
   const draft = { ...settings, version: number("version") };
   if (view === "bank") {
-    draft.bankAccount = value("bankAccount");
+    if (form.has("bankAccount")) draft.bankAccount = value("bankAccount");
+    // Older forms only submit the default. Preserve all other accounts in that case.
+    draft.additionalBankAccounts = form.has("additionalBankAccounts")
+      ? form.getAll("additionalBankAccounts").map(String)
+      : [...settings.additionalBankAccounts];
+    if (value("newBankAccount").trim()) draft.additionalBankAccounts.push(value("newBankAccount"));
+    const selected = value("defaultBankAccount");
+    if (/^\d+$/.test(selected)) setDefaultBankAccount(draft, Number(selected));
+    draft.additionalBankAccounts = draft.additionalBankAccounts.filter((account) => account.trim());
   } else {
     for (const key of [
       "name",

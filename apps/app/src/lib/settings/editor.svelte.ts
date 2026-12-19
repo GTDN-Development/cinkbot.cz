@@ -1,7 +1,12 @@
+import { notifySupplierChange } from "./supplier-events.ts";
 import { invalidate } from "$app/navigation";
 import type { SupplierSettings } from "@cinkbot/core/supplier";
 import { validateSupplier, type saveErrors } from "../supplier-form.ts";
 import { saveSupplierSettings } from "../supplier.remote.ts";
+
+function copyDraft(settings: SupplierSettings) {
+  return { ...settings, additionalBankAccounts: [...settings.additionalBankAccounts] };
+}
 
 // One editor per profile and panel. Never retarget an outstanding save when a tab switches profile.
 export class SupplierEditor {
@@ -15,9 +20,9 @@ export class SupplierEditor {
 
   constructor(initial: SupplierSettings, submitted?: SupplierSettings) {
     this.saved = initial;
-    this.draft = {
-      ...(submitted?.organizationId === initial.organizationId ? submitted : initial),
-    };
+    this.draft = copyDraft(
+      submitted?.organizationId === initial.organizationId ? submitted : initial
+    );
   }
 
   save() {
@@ -42,12 +47,13 @@ export class SupplierEditor {
       const renamed = this.saved.name !== settings.name || this.saved.ico !== settings.ico;
       this.saved = settings;
       // Edits made after submission belong to the next explicit save.
-      if (JSON.stringify(this.draft) === submitted) this.draft = { ...settings };
+      if (JSON.stringify(this.draft) === submitted) this.draft = copyDraft(settings);
       else this.draft.version = settings.version;
       this.savedAt = new Date().toLocaleTimeString("cs-CZ", {
         hour: "2-digit",
         minute: "2-digit",
       });
+      notifySupplierChange(settings.organizationId);
       if (renamed) await invalidate("app:profiles", true);
     } catch {
       this.problem = "network";
@@ -55,7 +61,7 @@ export class SupplierEditor {
   }
 
   discard() {
-    this.draft = { ...this.saved };
+    this.draft = copyDraft(this.saved);
     this.problem = null;
   }
 }

@@ -59,6 +59,37 @@ export async function checkSupplier(page: Page, personal: Page) {
     await settingsLink(page, "Fakturační údaje").click();
     await expect(email).toHaveValue("");
   });
+  await test.step("swap the default account and explicitly save or discard removals", async () => {
+    await settingsLink(page, "Banka a platby").click();
+    const primary = page.getByLabel("Číslo účtu a kód banky");
+    const secondary = page.getByLabel("Další účet 1", { exact: true });
+    const save = page.getByRole("button", { name: "Uložit změny" });
+    const remove = page.getByRole("button", { name: "Odebrat účet 1" });
+    await page.getByRole("button", { name: "Přidat účet" }).click();
+    await secondary.fill("123456789/0100");
+    await expect(secondary).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByText("Tento účet už máte zadaný.")).toBeVisible();
+    await secondary.fill("19-1234567/0800");
+    await page.getByRole("button", { name: "Nastavit jako výchozí" }).click();
+    await expect(primary).toHaveValue("19-1234567/0800");
+    await expect(secondary).toHaveValue("123456789/0100");
+    await expect(page.getByRole("status")).toContainText("Neuložené změny");
+    await save.click();
+    await expect(page.getByRole("status")).toContainText("Uloženo v");
+    await page.reload();
+    await expect(primary).toHaveValue("19-1234567/0800");
+    await expect(secondary).toHaveValue("123456789/0100");
+    await remove.click();
+    await page.getByRole("button", { name: "Zrušit změny" }).click();
+    await expect(secondary).toHaveValue("123456789/0100");
+    await remove.click();
+    await save.click();
+    await expect(page.getByRole("status")).toContainText("Uloženo v");
+    await page.reload();
+    await expect(primary).toHaveValue("19-1234567/0800");
+    await expect(secondary).toHaveCount(0);
+    await settingsLink(page, "Fakturační údaje").click();
+  });
 }
 
 export async function checkNativeSettings(page: Page) {
@@ -68,9 +99,19 @@ export async function checkNativeSettings(page: Page) {
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
   await settingsLink(page, "Banka a platby").click();
   await page.getByLabel("Číslo účtu a kód banky").fill("1234567/0100");
+  await page.getByLabel("Přidat účet (nepovinné)").fill("7654321/0800");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+  await expect(page.getByLabel("Další účet 1")).toHaveValue("7654321/0800");
   await settingsLink(page, "Fakturační údaje").click();
   await expect(page.getByLabel("Obec")).toHaveValue("Brno");
   await expect(page.getByLabel("Splatnost ve dnech")).toHaveValue("21");
+  await page.getByLabel("Splatnost ve dnech").fill("14");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await settingsLink(page, "Banka a platby").click();
+  await expect(page.getByLabel("Další účet 1")).toHaveValue("7654321/0800");
+  await page.getByLabel("Výchozí účet po uložení").selectOption("0");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByLabel("Číslo účtu a kód banky")).toHaveValue("7654321/0800");
+  await expect(page.getByLabel("Další účet 1")).toHaveValue("1234567/0100");
 }

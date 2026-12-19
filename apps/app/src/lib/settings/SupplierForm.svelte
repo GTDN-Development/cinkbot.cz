@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { Check, Landmark } from "@lucide/svelte";
+  import { onMount, tick } from "svelte";
+  import { Check, Landmark, Plus, Star, Trash2 } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
@@ -11,8 +11,9 @@
   import { Input } from "@cinkbot/ui/input";
   import { Textarea } from "@cinkbot/ui/textarea";
   import { formatInvoiceNumber, type SupplierSettings } from "@cinkbot/core/supplier";
+  import { setDefaultBankAccount } from "../supplier-form.ts";
   import type { SupplierEditor } from "./editor.svelte.ts";
-  import AresLookup from "./AresLookup.svelte";
+  import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
   let { editor, view, year }: { editor: SupplierEditor; view: "supplier" | "bank"; year: number } =
     $props();
@@ -51,52 +52,54 @@
   let ready = $state(false);
   let customDays = $state(false);
   let editingNumber = $state(false);
+  let submitted = $state(false);
+  let aresPending = $state(false);
   onMount(() => {
     customDays = !duePresets.includes(draft.dueDays);
     ready = true;
   });
 
-  type TextField =
-    | "ico"
-    | "dic"
-    | "name"
-    | "subtitle"
-    | "street"
-    | "city"
-    | "postalCode"
-    | "registry"
-    | "email"
-    | "phone"
-    | "numberPrefix"
-    | "bankAccount";
-  const max: Record<TextField, number> = {
-    ico: 8,
-    dic: 12,
-    name: 100,
-    subtitle: 200,
-    street: 200,
-    city: 100,
-    postalCode: 6,
-    registry: 500,
-    email: 254,
-    phone: 30,
-    numberPrefix: 20,
-    bankAccount: 22,
-  };
-
-  function submit(event: SubmitEvent) {
+  async function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (aresPending) return;
     if (!editor.validation.value) {
-      (event.currentTarget as HTMLFormElement)
-        .querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
+      const form = event.currentTarget as HTMLFormElement;
+      submitted = true;
+      await tick();
+      form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
+    submitted = false;
     editor.save();
+  }
+
+  async function addAccount() {
+    let index = draft.additionalBankAccounts.findIndex((account) => !account.trim());
+    if (index === -1) {
+      submitted = false;
+      index = draft.additionalBankAccounts.push("") - 1;
+    }
+    await tick();
+    document.getElementById("account-" + index)?.focus();
+  }
+
+  async function removeAccount(index: number) {
+    draft.additionalBankAccounts.splice(index, 1);
+    await tick();
+    (
+      document.getElementById("account-" + index) ?? document.getElementById("add-account")
+    )?.focus();
+  }
+
+  async function changeDefault(index: number) {
+    setDefaultBankAccount(draft, index);
+    await tick();
+    document.getElementById("bankAccount")?.focus();
   }
 
   function discard() {
     editor.discard();
+    submitted = false;
     customDays = !duePresets.includes(editor.draft.dueDays);
     editingNumber = false;
   }
@@ -109,38 +112,15 @@
 {/snippet}
 
 {#snippet textField(field: TextField, label: string, placeholder?: string, hint?: string)}
-  <Field.Field class="min-w-0 gap-1.5" data-invalid={!!errors[field]}>
-    <Field.Label for={field}>{label}</Field.Label>
-    <div class="flex flex-wrap gap-2">
-      <Input
-        id={field}
-        name={field}
-        type={field === "email" ? "email" : field === "phone" ? "tel" : "text"}
-        inputmode={field === "ico" || field === "postalCode" ? "numeric" : undefined}
-        required={field === "name" ||
-          (field === "dic" && draft.vatStatus !== "nonpayer") ||
-          (field === "numberPrefix" && draft.numberFormat === "custom")}
-        maxlength={max[field]}
-        {placeholder}
-        autocomplete="off"
-        class={field === "ico" ? "min-w-28 flex-1 max-md:h-11" : "max-md:h-11"}
-        aria-invalid={!!errors[field]}
-        aria-describedby={errors[field] ? field + "-error" : hint ? field + "-hint" : undefined}
-        bind:value={draft[field]}
-      />
-      {#if field === "ico" && ready}
-        <AresLookup
-          {draft}
-          organizationId={draft.organizationId}
-          onapply={(fields) => Object.assign(draft, fields)}
-        />
-      {/if}
-    </div>
-    {@render issue(field)}
-    {#if hint}<Field.Description class="text-[13px]" id={field + "-hint"}>
-        {hint}
-      </Field.Description>{/if}
-  </Field.Field>
+  <SupplierField
+    bind:draft={editor.draft}
+    {field}
+    {label}
+    {placeholder}
+    {hint}
+    error={errors[field]}
+    onloadingchange={(pending) => (aresPending = pending)}
+  />
 {/snippet}
 
 {#snippet choices(
@@ -226,16 +206,18 @@
       <h2 class="text-lg font-semibold tracking-tight">Banka a platby</h2>
       <p class="text-sm text-muted-foreground">Kam vám mají klienti posílat platby.</p>
     </div>
-    <Field.Set class="gap-0">
-      {@render legend("Bankovní účet", "Hlavní účet pro platby v českých korunách.")}
-      <div class="grid gap-4 rounded-xl border p-4">
+    <Field.Set class="min-w-0 gap-4">
+      <Field.Legend class="sr-only">Bankovní účty v českých korunách</Field.Legend>
+      <div class="grid min-w-0 gap-4 rounded-xl border p-4">
         <div class="flex items-center gap-3">
           <div class="bg-secondary grid size-10 shrink-0 place-items-center rounded-lg">
             <Landmark class="size-5" />
           </div>
           <div>
-            <h3 class="font-medium">Účet na fakturách</h3>
-            <p class="text-[13px] text-muted-foreground">Změna se projeví na nových dokladech.</p>
+            <h3 class="font-medium">Výchozí účet v Kč</h3>
+            <p class="text-[13px] text-muted-foreground">
+              Předvyplní se na nových fakturách. U každé můžete vybrat jiný účet.
+            </p>
           </div>
         </div>
         {@render textField(
@@ -245,6 +227,91 @@
           "Máte-li předčíslí, oddělte ho pomlčkou."
         )}
       </div>
+      {#each draft.additionalBankAccounts as account, index (index)}
+        {@const id = "account-" + index}
+        {@const error =
+          submitted || account.trim() || !ready
+            ? editor.validation.accountErrors[index]
+            : undefined}
+        <Field.Field class="min-w-0 gap-1.5" data-invalid={!!error}>
+          <Field.Label for={id}>Další účet {index + 1}</Field.Label>
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <Input
+              {id}
+              name="additionalBankAccounts"
+              maxlength={fieldLengths.bankAccount}
+              autocomplete="off"
+              placeholder="123456789/0100"
+              class="min-w-40 flex-1 tabular-nums max-md:h-11"
+              bind:value={draft.additionalBankAccounts[index]}
+              aria-invalid={!!error}
+              aria-describedby={error ? id + "-error" : undefined}
+            />
+            {#if ready}
+              <Button
+                type="button"
+                variant="outline"
+                class="text-foreground max-md:h-11 @max-[32rem]/panel:order-last @max-[32rem]/panel:w-full"
+                disabled={!account.trim() || !!error}
+                onclick={() => changeDefault(index)}
+              >
+                <Star />Nastavit jako výchozí
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="hover:text-destructive text-muted-foreground max-md:size-11"
+                aria-label={"Odebrat účet " + (index + 1)}
+                title="Odebrat účet"
+                onclick={() => removeAccount(index)}
+              >
+                <Trash2 />
+              </Button>
+            {/if}
+          </div>
+          {#if error}<Field.Error id={id + "-error"}>{error}</Field.Error>{/if}
+        </Field.Field>
+      {/each}
+      {#if ready}
+        <Button
+          id="add-account"
+          variant="outline"
+          type="button"
+          class="w-fit max-md:h-11"
+          onclick={addAccount}
+        >
+          <Plus /> Přidat účet
+        </Button>
+      {:else}
+        <Field.Field class="gap-1.5">
+          <Field.Label for="newBankAccount">Přidat účet (nepovinné)</Field.Label>
+          <Input
+            id="newBankAccount"
+            name="newBankAccount"
+            maxlength={fieldLengths.bankAccount}
+            placeholder="123456789/0100"
+            autocomplete="off"
+          />
+          <Field.Description>
+            Další účet odeberete vymazáním jeho čísla a uložením změn.
+          </Field.Description>
+        </Field.Field>
+        <Field.Field class="gap-1.5">
+          <Field.Label for="defaultBankAccount">Výchozí účet po uložení</Field.Label>
+          <NativeSelect.Root id="defaultBankAccount" name="defaultBankAccount" class="w-full">
+            <NativeSelect.Option value="">Ponechat výchozí účet</NativeSelect.Option>
+            {#each draft.additionalBankAccounts as _, index (index)}
+              <NativeSelect.Option value={String(index)}>
+                Další účet {index + 1}
+              </NativeSelect.Option>
+            {/each}
+            <NativeSelect.Option value={String(draft.additionalBankAccounts.length)}>
+              Nově přidaný účet
+            </NativeSelect.Option>
+          </NativeSelect.Root>
+        </Field.Field>
+      {/if}
     </Field.Set>
   {:else}
     <div>
@@ -455,7 +522,10 @@
         type="submit"
         class="max-md:h-11"
         disabled={ready &&
-          (!editor.dirty || !!editor.pending || (!!editor.problem && editor.problem !== "network"))}
+          (!editor.dirty ||
+            !!editor.pending ||
+            aresPending ||
+            (!!editor.problem && editor.problem !== "network"))}
       >
         {editor.pending
           ? "Ukládám…"
