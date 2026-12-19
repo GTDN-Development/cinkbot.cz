@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page as currentPage } from "$app/state";
   import { ArrowRight, ContactRound, Tags, Search, X } from "@lucide/svelte";
   import { searchDirectory } from "../directory.remote.ts";
   import { buttonVariants } from "@cinkbot/ui/button";
@@ -7,7 +8,19 @@
   import { Kbd } from "@cinkbot/ui/kbd";
   import { labels, viewHref, type View } from "../navigation.ts";
 
-  let { profileId, owner, view }: { profileId: string; owner: boolean; view: View } = $props();
+  let {
+    profileId,
+    slug,
+    owner,
+    view,
+  }: { profileId: string; slug: string; owner: boolean; view: View } = $props();
+
+  function recordHref(target: View, id: string) {
+    const current = currentPage.shallow?.url ?? currentPage.url;
+    const params = new URLSearchParams(target === view ? current.search : "");
+    params.set("record", id);
+    return viewHref(slug, target) + "?" + params;
+  }
 
   let open = $state(false);
   let query = $state("");
@@ -138,7 +151,7 @@
         <a
           class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
           aria-current={view === page ? "page" : undefined}
-          href={viewHref(profileId, page)}
+          href={viewHref(slug, page)}
           onkeydown={move}
           onclick={() => (open = false)}
         >
@@ -149,7 +162,7 @@
       {#each hits as hit (hit.id)}
         <a
           class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
-          href={viewHref(profileId, hit.view) + "&record=" + hit.id}
+          href={recordHref(hit.view, hit.id)}
           onkeydown={move}
           onclick={() => (open = false)}
         >

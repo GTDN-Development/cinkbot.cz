@@ -7,17 +7,17 @@
   import * as Popover from "@cinkbot/ui/popover";
   import { Separator } from "@cinkbot/ui/separator";
   import { roles } from "../roles.ts";
-  import type { PageProps } from "../../routes/$types";
+  import type { WorkspaceData } from "../workspace.ts";
 
-  let { data, submit }: Pick<PageProps, "data"> & { submit: SubmitFunction } = $props();
+  let { data, submit }: { data: WorkspaceData; submit: SubmitFunction } = $props();
   const formId = $props.id();
   let ready = $state(false);
   onMount(() => {
     ready = true;
   });
-  const active = $derived(data.businesses.find((profile) => profile.id === data.profile?.id));
+  const active = $derived(data.businesses.find((profile) => profile.id === data.profile.id));
   const title = $derived(
-    `${data.profile?.name}${active?.ico ? ", IČO " + active.ico : ""} · Přepnout fakturační profil`
+    `${data.profile.name}${active?.ico ? ", IČO " + active.ico : ""} · Přepnout fakturační profil`
   );
   const trigger = buttonVariants({
     variant: "ghost",
@@ -30,7 +30,7 @@
     aria-hidden="true"
     class="bg-primary text-primary-foreground grid size-6 shrink-0 place-items-center rounded-sm text-[11px] font-semibold"
   >
-    {data.profile?.name
+    {data.profile.name
       .trim()
       .split(/\s+/)
       .slice(0, 2)
@@ -38,7 +38,7 @@
       .join("")
       .toUpperCase()}
   </span>
-  <span class="max-w-36 truncate font-semibold max-sm:sr-only">{data.profile?.name}</span>
+  <span class="max-w-36 truncate font-semibold max-sm:sr-only">{data.profile.name}</span>
   <ChevronsUpDown class="size-3.5 text-muted-foreground" />
 {/snippet}
 
@@ -47,7 +47,7 @@
     <p class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">Fakturační profily</p>
     <div class="grid max-h-[50dvh] gap-1 overflow-y-auto p-1">
       {#each data.businesses as profile (profile.id)}
-        {@const current = profile.id === data.profile?.id}
+        {@const current = profile.id === data.profile.id}
         <Button
           variant="ghost"
           type="submit"
@@ -71,7 +71,7 @@
     <Separator />
     <Button
       variant="ghost"
-      href={"?new=1&business=" + encodeURIComponent(data.profile?.id ?? "")}
+      href={"/novy-profil/" + encodeURIComponent(data.profile.slug)}
       class="justify-start max-lg:h-11"
     >
       <Plus /> Přidat profil
@@ -81,14 +81,7 @@
 
 <!-- Closing the popover keeps a pending switch alive. Navigating away detaches the form. -->
 {#key page.url.href}
-  <form
-    hidden
-    id={formId}
-    method="POST"
-    action={"?/switchBusiness&" +
-      new URLSearchParams({ business: data.profile?.id ?? "", view: data.view })}
-    use:enhance={submit}
-  ></form>
+  <form hidden id={formId} method="POST" action="?/switchBusiness" use:enhance={submit}></form>
 {/key}
 
 {#if ready}

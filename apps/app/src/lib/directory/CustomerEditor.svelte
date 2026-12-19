@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { page } from "$app/state";
   import { ExternalLink } from "@lucide/svelte";
   import { customerFields, type Customer, type CustomerFields } from "@cinkbot/core/directory";
   import * as Field from "@cinkbot/ui/field";
@@ -11,7 +12,6 @@
     openCustomer,
     saveCustomer,
   } from "../directory.remote.ts";
-  import { viewHref } from "../navigation.ts";
   import AresLookup from "../settings/AresLookup.svelte";
   import { compareFields } from "./changes.ts";
   import EditorDialog from "./EditorDialog.svelte";
@@ -161,7 +161,7 @@
           ? "Toto IČO už má klient v archivu."
           : "Toto IČO už má klient v adresáři."}
         <a
-          href={viewHref(profile, "customers") + "&" + query}
+          href={page.url.pathname + "?" + query}
           target="_blank"
           rel="noopener noreferrer"
           class="font-medium text-foreground underline underline-offset-4"

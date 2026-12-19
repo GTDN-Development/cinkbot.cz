@@ -1,0 +1,49 @@
+<script lang="ts">
+  import { enhance } from "$app/forms";
+  import { MailOpen } from "@lucide/svelte";
+  import { Badge } from "@cinkbot/ui/badge";
+  import { Button } from "@cinkbot/ui/button";
+  import * as Card from "@cinkbot/ui/card";
+  import AccountPage from "#lib/components/AccountPage.svelte";
+  import { directoryAccess, roles } from "#lib/roles.ts";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+</script>
+
+<AccountPage {data} {form}>
+  {#snippet children(submit, pending, feedback)}
+    <main class="mx-auto my-auto w-full max-w-md px-5 py-12">
+      <Card.Root>
+        <Card.Header>
+          <MailOpen class="mb-2 size-6" />
+          <Card.Title><h1 class="text-xl font-semibold">Pozvánka k fakturaci</h1></Card.Title>
+          <Card.Description>Váš účet · {data.user?.email}</Card.Description>
+        </Card.Header>
+        <Card.Content class="grid gap-5">
+          {@render feedback()}
+          {#if data.preview}
+            <div class="flex items-center justify-between gap-3 rounded-lg bg-muted p-4">
+              <strong class="font-medium">{data.preview.name}</strong>
+              <Badge variant="outline">{roles[data.preview.role]}</Badge>
+            </div>
+            <p class="text-sm text-muted-foreground">
+              {directoryAccess[data.preview.role]} Pozvánka platí jen pro tento profil.
+            </p>
+            <form method="POST" action="?/acceptInvitation" use:enhance={submit}>
+              <input type="hidden" name="invite" value={data.invite} />
+              <Button type="submit" class="w-full" disabled={pending}>Přijmout pozvánku</Button>
+            </form>
+          {:else if !form?.error}
+            <p>Pozvánka už neplatí nebo je určená pro jiný e-mail.</p>
+          {/if}
+          <form method="POST" action="?/signOut" use:enhance={submit} class="grid gap-1">
+            <input type="hidden" name="invite" value={data.invite} />
+            <Button type="submit" variant="outline" disabled={pending}>Použít jiný účet</Button>
+            <Button href="/" variant="link">Pokračovat bez pozvánky</Button>
+          </form>
+        </Card.Content>
+      </Card.Root>
+    </main>
+  {/snippet}
+</AccountPage>

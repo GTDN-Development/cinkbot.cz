@@ -1,0 +1,125 @@
+import { error, redirect, type RequestEvent } from "@sveltejs/kit";
+import { listBusinesses, readInvitationPreview } from "@cinkbot/core";
+import { resolveView, viewHref } from "../navigation.ts";
+import { identity, services } from "./services.ts";
+
+export function invitationPath(value: unknown) {
+  return typeof value === "string" && /^[\w-]{16,128}$/.test(value) ? "/pozvanka/" + value : "/";
+}
+
+const filterKeys = ["search", "archived", "offset", "record"];
+
+function pick(query: URLSearchParams, keys: string[]) {
+  const result = new URLSearchParams();
+  for (const key of keys) {
+    const value = query.get(key);
+    if (value) result.set(key, value);
+  }
+  return result;
+}
+
+function legacyBookmark(query: URLSearchParams) {
+  if (!query.get("business") && !query.get("view") && query.get("new") !== "1") return null;
+  return "/?" + pick(query, ["business", "view", "new", ...filterKeys]);
+}
+
+// Only resume a local application page after sign-in.
+export function returnPath(value: unknown) {
+  if (typeof value !== "string" || !value.startsWith("/")) return null;
+  try {
+    const target = new URL(value, "https://app.invalid");
+    if (target.origin !== "https://app.invalid") return null;
+    if (target.pathname === "/") return legacyBookmark(target.searchParams);
+    if (!/^\/(p\/|novy-profil(?:\/|$))/.test(target.pathname)) return null;
+    return target.pathname + target.search;
+  } catch {
+    return null;
+  }
+}
+
+export function requireSignIn(url: URL): never {
+  const next = new URLSearchParams({ next: url.pathname + url.search });
+  redirect(303, "/?" + next);
+}
+
+type Business = Awaited<ReturnType<typeof listBusinesses>>[number];
+
+export function requireBusiness(business: Business | undefined) {
+  if (!business) error(404, "Fakturační profil nebyl nalezen nebo k němu nemáte přístup.");
+  return business;
+}
+
+export async function profileForAction(event: RequestEvent, id: FormDataEntryValue | null) {
+  const current = await identity(event.request.headers);
+  if (!current) error(401, "Přihlaste se prosím znovu.");
+  const businesses = await listBusinesses(services().db, current.user.id);
+  return requireBusiness(businesses.find((b) => b.id === id && b.slug === event.params.slug));
+}
+
+export async function goToBusiness(headers: Headers, id: string, view?: string) {
+  const current = await identity(headers);
+  if (!current) redirect(303, "/");
+  const businesses = await listBusinesses(services().db, current.user.id);
+  const business = requireBusiness(businesses.find((item) => item.id === id));
+  redirect(303, viewHref(business.slug, resolveView(view ?? null, business.role === "owner")));
+}
+
+// Retain list state on old bookmarks, without carrying form actions or routing parameters forward.
+function legacyTarget(profile: Business, query: URLSearchParams) {
+  if (query.get("new") === "1") return "/novy-profil/" + encodeURIComponent(profile.slug);
+  const view = resolveView(query.get("view"), profile.role === "owner");
+  const path = viewHref(profile.slug, view);
+  if (view !== "customers" && view !== "catalog") return path;
+  const filters = pick(query, filterKeys);
+  return filters.size ? path + "?" + filters : path;
+}
+
+export function accountLoad(mode: "login" | "register" | "invite" | "create") {
+  return async ({ request, url, params }: RequestEvent) => {
+    const query = url.searchParams;
+    if (mode === "login") {
+      const token = query.get("invite");
+      if (query.get("register") === "1") {
+        redirect(
+          303,
+          token && invitationPath(token) !== "/" ? "/registrace/" + token : "/registrace"
+        );
+      }
+      if (token) redirect(303, invitationPath(token));
+    }
+    const invite = params.invite ?? null;
+    if (invite && invitationPath(invite) === "/") error(404, "Pozvánka nebyla nalezena.");
+    const current = await identity(request.headers);
+    const next =
+      returnPath(query.get("next")) ??
+      (!current && mode === "login" ? legacyBookmark(query) : null);
+    let profile = null;
+    if (current && mode === "register")
+      redirect(303, invite ? invitationPath(invite) : (next ?? "/"));
+    if (mode === "create" && !current) requireSignIn(url);
+    if (current && !invite) {
+      if (mode === "login" && next) redirect(303, next);
+      const businesses = await listBusinesses(services().db, current.user.id);
+      const id = mode === "login" ? query.get("business") : null;
+      const selected = params.slug
+        ? requireBusiness(businesses.find((item) => item.slug === params.slug))
+        : id
+          ? requireBusiness(businesses.find((item) => item.id === id))
+          : (businesses.find((item) => item.id === current.active) ?? businesses[0]);
+      if (mode === "login")
+        redirect(303, selected ? legacyTarget(selected, query) : "/novy-profil");
+      if (selected) profile = { slug: selected.slug };
+    }
+    return {
+      user: current?.user ?? null,
+      register: mode === "register",
+      invite,
+      preview:
+        current && invite
+          ? await readInvitationPreview(services().auth, request.headers, invite)
+          : null,
+      profile,
+      next,
+    };
+  };
+}

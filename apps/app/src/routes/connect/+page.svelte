@@ -121,7 +121,7 @@
         <p>
           Nejprve si vytvořte fakturační profil. Potom se vraťte na tuto kartu a obnovte stránku.
         </p>
-        <Button href="/?new=1" target="_blank" rel="noopener noreferrer">
+        <Button href="/novy-profil" target="_blank" rel="noopener noreferrer">
           Vytvořit profil v nové kartě
         </Button>
       </div>

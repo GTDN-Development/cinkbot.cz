@@ -29,6 +29,7 @@
     openCustomer,
     openCatalogItem,
   } from "../directory.remote.ts";
+  import { getWorkspace } from "../workspace.ts";
   import { labels } from "../navigation.ts";
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import DirectoryFallback from "./DirectoryFallback.svelte";
@@ -42,6 +43,7 @@
     profile,
   }: { view: "customers" | "catalog"; profile: { id: string; name: string; role: string } } =
     $props();
+  const workspace = getWorkspace();
   const organizationId = $derived(profile.id);
   const editable = $derived(profile.role !== "accountant");
   const customers = $derived(view === "customers");
@@ -113,12 +115,14 @@
   // Another tab, a colleague or an integration may have changed the list. An
   // open editor retains its original copy and version until the user closes it.
   onMount(() => {
+    workspace.refresh = () => void refresh();
     const resume = () => {
       if (!pending && !listing.loading) void refresh();
     };
     window.addEventListener("focus", resume);
     window.addEventListener("online", resume);
     return () => {
+      delete workspace.refresh;
       window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
     };
@@ -168,7 +172,7 @@
     if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
   }
 
-  export async function refresh() {
+  async function refresh() {
     try {
       await listing.refresh();
     } catch {
@@ -266,7 +270,7 @@
 </header>
 
 <noscript>
-  <DirectoryFallback {view} {params} result={await listing.catch(() => undefined)} />
+  <DirectoryFallback {params} result={await listing.catch(() => undefined)} />
 </noscript>
 
 <Tabs.Root value={tab} onValueChange={selectTab} class="min-w-0 gap-3 noscript:hidden">

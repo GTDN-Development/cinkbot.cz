@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.4" } });
 
 async function registerProfile(page: Page) {
-  await page.goto("/?register=1");
+  await page.goto("/registrace");
   await page.getByLabel("Jméno a příjmení").fill("Test připojení");
   await page.getByLabel("E-mail").fill("tools-" + randomUUID() + "@example.test");
   await page.getByLabel("Heslo").fill(randomUUID());
@@ -23,7 +24,7 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   await nav.getByRole("link", { name: "Klienti" }).click();
   await expect(page.getByRole("heading", { name: "Klienti" })).toBeVisible();
   await expectTools(page, true);
-  const business = new URL(page.url()).searchParams.get("business");
+  const { id: business, path } = await currentProfile(page);
   const name = "Brusírna Říčany";
   await expect(page.getByText("Zatím tu nejsou žádní klienti")).toBeVisible();
   expect(
@@ -104,7 +105,8 @@ test("the browser agent is bound to the displayed profile, and updates the same 
     dismissed.resolve();
   }
   await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
-  expect(new URL(page.url()).searchParams.get("business")).toBe(business);
+  await expect(page).toHaveURL(path + "/klienti");
+  expect((await currentProfile(page)).id).toBe(business);
   await expectTools(page, true);
 });
 
@@ -114,9 +116,8 @@ test("connection addresses fit on a phone and stay selectable when clipboard per
 }) => {
   await registerProfile(page);
   await page.setViewportSize({ width: 320, height: 680 });
-  const url = new URL(page.url());
-  url.searchParams.set("view", "integrations");
-  await page.goto(url.href);
+  const { path } = await currentProfile(page);
+  await page.goto(path + "/nastaveni/propojene-aplikace");
   await expect(page.getByText("Žádné propojené aplikace")).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", {

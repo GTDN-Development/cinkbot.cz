@@ -10,10 +10,19 @@
   import logo from "@cinkbot/ui/brand/logo.svg";
   import inverse from "@cinkbot/ui/brand/logo-inverse.svg";
   import symbol from "@cinkbot/ui/brand/symbol.svg";
-  import type { PageProps } from "../../routes/$types";
+  import type { Feedback } from "#lib/feedback.ts";
 
-  let { data, form, submit }: Pick<PageProps, "data" | "form"> & { submit: SubmitFunction } =
-    $props();
+  let {
+    data,
+    form,
+    submit,
+    pending,
+  }: {
+    data: { register: boolean; invite: string | null; next: string | null };
+    form?: Feedback | null;
+    submit: SubmitFunction;
+    pending: boolean;
+  } = $props();
   const id = $props.id();
   let ready = $state(false);
   onMount(() => {
@@ -21,8 +30,13 @@
   });
   let reveal = $state(false);
   const invalid = $derived(form?.field);
-  const inviteQuery = $derived(data.invite ? "&invite=" + encodeURIComponent(data.invite) : "");
-  const action = $derived((data.register ? "?/signUp&register=1" : "?/signIn") + inviteQuery);
+  const invite = $derived(data.invite ? "/" + encodeURIComponent(data.invite) : "");
+  const signIn = $derived(invite ? "/pozvanka" + invite : "/");
+  const next = $derived(data.next ? "next=" + encodeURIComponent(data.next) : "");
+  const action = $derived((data.register ? "?/signUp" : "?/signIn") + (next ? "&" + next : ""));
+  const alternate = $derived(
+    (data.register ? signIn : "/registrace" + invite) + (next ? "?" + next : "")
+  );
 </script>
 
 <main class="grid min-h-dvh md:grid-cols-2">
@@ -97,6 +111,9 @@
               {/if}
             </div>
 
+            {#if data.next}
+              <input type="hidden" name="next" value={data.next} />
+            {/if}
             {#if data.invite}
               <input type="hidden" name="invite" value={data.invite} />
               <Alert.Root role="note">
@@ -194,7 +211,7 @@
             </Field.Field>
 
             <Field.Field>
-              <Button type="submit" class="max-md:h-11">
+              <Button type="submit" class="max-md:h-11" disabled={pending}>
                 {data.register ? "Vytvořit účet" : "Přihlásit se"}
                 <ArrowRight />
               </Button>
@@ -203,11 +220,7 @@
               {data.register ? "Už máte účet?" : "Ještě nemáte účet?"}
               <a
                 class="ml-1 font-semibold text-foreground"
-                href={data.register
-                  ? inviteQuery
-                    ? "?" + inviteQuery.slice(1)
-                    : "/"
-                  : "?register=1" + inviteQuery}
+                href={alternate}
                 onclick={() => (reveal = false)}
               >
                 {data.register ? "Přihlásit se" : "Vytvořit účet"}

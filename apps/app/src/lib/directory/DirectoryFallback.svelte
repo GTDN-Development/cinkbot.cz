@@ -1,36 +1,21 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import { Button } from "@cinkbot/ui/button";
   import { Input } from "@cinkbot/ui/input";
   import DirectoryDetails from "./DirectoryDetails.svelte";
+  import { directoryHref, type DirectoryFilters } from "./filters.ts";
 
   let {
-    view,
     params,
     result,
   }: {
-    view: "customers" | "catalog";
-    params: {
-      organizationId: string;
-      archived: boolean;
-      search: string;
-      offset: number;
-      limit: number;
-    };
+    params: DirectoryFilters & { limit: number };
     result?: { items: (Customer | CatalogItem)[]; total: number };
   } = $props();
 
   function href(offset: number, archived = params.archived) {
-    return (
-      "/?" +
-      new URLSearchParams({
-        business: params.organizationId,
-        view,
-        search: params.search,
-        archived: String(archived),
-        offset: String(offset),
-      })
-    );
+    return directoryHref(page.url.pathname, { search: params.search, archived, offset });
   }
 </script>
 
@@ -41,9 +26,7 @@
     <Button href={href(0, true)} variant={params.archived ? "default" : "outline"}>Archiv</Button>
   </div>
   <form method="get" class="flex gap-2">
-    <input type="hidden" name="business" value={params.organizationId} />
-    <input type="hidden" name="view" value={view} />
-    <input type="hidden" name="archived" value={String(params.archived)} />
+    {#if params.archived}<input type="hidden" name="archived" value="true" />{/if}
     <Input
       type="search"
       name="search"

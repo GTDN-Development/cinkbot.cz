@@ -13,8 +13,25 @@ export const labels = {
 
 export type View = keyof typeof labels;
 
-export function viewHref(id: string, view: View) {
-  return "/?" + new URLSearchParams({ business: id, view });
+const paths = {
+  overview: "",
+  invoices: "/faktury",
+  recurring: "/faktury/pravidelne",
+  customers: "/klienti",
+  catalog: "/cenik",
+  supplier: "/nastaveni/fakturacni-udaje",
+  bank: "/nastaveni/banka",
+  team: "/nastaveni/tym",
+  account: "/nastaveni/ucet",
+  integrations: "/nastaveni/propojene-aplikace",
+} satisfies Record<View, string>;
+
+export function viewHref(slug: string, view: View) {
+  return "/p/" + encodeURIComponent(slug) + paths[view];
+}
+
+export function routeView(routeId: string | null) {
+  return (Object.keys(paths) as View[]).find((view) => routeId === "/p/[slug]" + paths[view]);
 }
 
 export function resolveView(value: string | null, owner: boolean): View {

@@ -14,15 +14,16 @@
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
   import * as Item from "@cinkbot/ui/item";
-  import type { PageProps } from "../../routes/$types";
+  import type { WorkspaceData } from "../workspace.ts";
   import { labels, viewHref } from "../navigation.ts";
   import { roles } from "../roles.ts";
 
-  let { data }: Pick<PageProps, "data"> = $props();
+  let { data }: { data: WorkspaceData & { settings?: SupplierSettings | null; year?: number } } =
+    $props();
   const view = $derived(data.view);
-  const profile = $derived(data.profile!);
+  const profile = $derived(data.profile);
   const owner = $derived(profile.role === "owner");
-  const numbering = $derived(viewHref(profile.id, "supplier") + "#numbering");
+  const numbering = $derived(viewHref(profile.slug, "supplier") + "#numbering");
   const today = new Intl.DateTimeFormat("cs-CZ", {
     weekday: "long",
     year: "numeric",
@@ -87,7 +88,7 @@
 </header>
 
 {#if view === "overview"}
-  {#if owner && data.settings}
+  {#if owner && data.settings && data.year}
     {@const settings = data.settings}
     {@const days = settings.dueDays}
     <div class="grid items-start gap-5 lg:grid-cols-[2fr_1fr]">
@@ -101,7 +102,7 @@
               <div role="listitem">
                 <Item.Root class="-mx-3 w-auto px-3">
                   {#snippet child({ props })}
-                    <a {...props} href={viewHref(profile.id, step.target)}>
+                    <a {...props} href={viewHref(profile.slug, step.target)}>
                       <Item.Media variant="icon"><step.icon /></Item.Media>
                       <Item.Content class="min-w-0">
                         <Item.Title>{labels[step.target]}</Item.Title>
@@ -157,7 +158,7 @@
         </Item.Description>
       </Item.Content>
       <Item.Actions>
-        <Button href={viewHref(profile.id, "team")} variant="outline" class="max-md:h-11">
+        <Button href={viewHref(profile.slug, "team")} variant="outline" class="max-md:h-11">
           Váš přístup
         </Button>
       </Item.Actions>
@@ -175,7 +176,7 @@
       {#if owner && (view === "invoices" || view === "recurring")}
         <Button variant="outline" class="max-md:h-11" href={numbering}>Nastavit číslování</Button>
       {:else}
-        <Button variant="outline" class="max-md:h-11" href={viewHref(profile.id, "overview")}>
+        <Button variant="outline" class="max-md:h-11" href={viewHref(profile.slug, "overview")}>
           <ArrowLeft />Na přehled
         </Button>
       {/if}

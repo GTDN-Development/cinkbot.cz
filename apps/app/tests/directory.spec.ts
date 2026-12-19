@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.3" } });
@@ -7,7 +8,7 @@ test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.3" } });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 async function openDirectory(page: Page, section: "Klienti" | "Ceník") {
-  await page.goto("/?register=1");
+  await page.goto("/registrace");
   await page.getByLabel("Jméno a příjmení").fill("Eva Testová");
   await page.getByLabel("E-mail").fill(`directory-${randomUUID()}@example.test`);
   await page.getByLabel("Heslo").fill(randomUUID());
@@ -19,6 +20,8 @@ async function openDirectory(page: Page, section: "Klienti" | "Ceník") {
     .getByRole("link", { name: section })
     .click();
   await expect(page.getByRole("tab", { name: /Aktivní\s*0/ })).toBeVisible();
+  const { path } = await currentProfile(page);
+  await expect(page).toHaveURL(path + (section === "Klienti" ? "/klienti" : "/cenik"));
 }
 
 async function archiveAndRestore(page: Page, name: string) {
@@ -92,7 +95,7 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await dialog.getByLabel("Jméno nebo název firmy").fill("Tentýž klient");
   await expect(dialog.getByRole("link", { name: /Železářství U Klíče/ })).toHaveAttribute(
     "href",
-    /search=12345678&archived=false/
+    /\/klienti\?search=12345678&archived=false/
   );
   await button(page, "Uložit klienta").click();
   await expect(dialog.getByRole("alert")).toContainText("Klient s tímto IČO už v adresáři je");
@@ -167,7 +170,7 @@ test("a delayed quick search result cannot replace a new form, and the directory
     await delayed.promise;
     await route.fulfill({ response });
   });
-  const link = page.url() + "&record=" + id;
+  const link = page.url() + "?record=" + id;
   await page.goto(link);
   await ready.promise;
   await button(page, "Nový klient").click();
@@ -191,6 +194,10 @@ test("a delayed quick search result cannot replace a new form, and the directory
     await native.getByRole("searchbox").fill("pujcovna");
     await button(native, "Hledat").click();
     await expect(native.getByRole("link", { name: "+420 123 456 789" })).toBeVisible();
+    const url = new URL(native.url());
+    expect(url.pathname).toBe(new URL(page.url()).pathname);
+    expect(url.searchParams.get("search")).toBe("pujcovna");
+    expect(url.searchParams.has("view") || url.searchParams.has("business")).toBe(false);
     await native.getByRole("link", { name: "Archiv", exact: true }).click();
     await expect(native).toHaveURL(/archived=true/);
     await expect(native.locator("main")).toContainText("Žádné záznamy.", { useInnerText: true });

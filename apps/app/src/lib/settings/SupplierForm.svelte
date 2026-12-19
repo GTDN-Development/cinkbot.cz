@@ -214,7 +214,7 @@
 
 <form
   method="POST"
-  action={"?/saveSettings&business=" + encodeURIComponent(draft.organizationId) + "&view=" + view}
+  action="?/saveSettings"
   onsubmit={submit}
   class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-my-24"
   novalidate

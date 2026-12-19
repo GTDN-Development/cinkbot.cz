@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
 
 type Tool = {
   name: string;
@@ -35,7 +36,7 @@ export async function installToolManager(page: Page) {
 }
 
 export async function expectTools(page: Page, writer: boolean) {
-  const organizationId = new URL(page.url()).searchParams.get("business");
+  const { id: organizationId } = await currentProfile(page);
   await expect
     .poll(() =>
       page.evaluate(() => {

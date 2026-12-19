@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
 
 const clientAddress = { "x-test-client": "127.0.0.5" };
 test.use({ extraHTTPHeaders: clientAddress });
@@ -61,21 +62,20 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
 
   const email = randomUUID() + "@example.test";
   const password = randomUUID();
-  await page.goto("/?register=1");
+  await page.goto("/registrace");
   await page.getByLabel("Jméno a příjmení").fill("Test OAuth");
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Heslo").fill(password);
   await page.getByRole("button", { name: "Vytvořit účet" }).click();
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await expect(page.getByLabel("Obec")).toBeVisible();
-  const business = new URL(page.url()).searchParams.get("business")!;
-  expect(business).toBeTruthy();
-  const settings = "/?business=" + business + "&view=integrations";
-  await page.goto("/?business=" + business + "&new=1");
+  const { id: business, path, slug } = await currentProfile(page);
+  const settings = path + "/nastaveni/propojene-aplikace";
+  await page.goto("/novy-profil/" + slug);
   await page.getByLabel("Jméno nebo název firmy").fill("Other profile");
   await page.getByRole("button", { name: "Vytvořit profil" }).click();
   await expect(page.getByLabel("Obec")).toBeVisible();
-  const other = new URL(page.url()).searchParams.get("business")!;
+  const { id: other } = await currentProfile(page);
   expect(other).not.toBe(business);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.context().clearCookies();

@@ -57,7 +57,11 @@ REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE 
 
 A login identifies a person. An invoicing profile identifies one supplier, such as a sole trader or a company. The first profile starts with just its owner. A person joining by invitation can skip profile creation. Keep the login name and supplier name independent after setup.
 
-Each profile uses a Better Auth organization internally. Inviting an accountant to a sole trader's profile keeps its ID, invoice history and settings intact. A role applies only to the profile named in the invitation. Show the selected profile and role in the switcher. Pin the profile ID in each tab and check membership on every operation, even when the session has a different default profile.
+Each profile uses a Better Auth organization internally. Inviting an accountant to a sole trader's profile keeps its ID, invoice history and settings intact. A role applies only to the profile named in the invitation. Show the selected profile and role in the switcher.
+
+The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) resolves `/p/[slug]` against the signed-in user's memberships. Each section has its own SvelteKit route. Directory filters and pagination live in the query string. New profiles use a name and a random suffix in their slug. Existing slugs and bookmarks survive renames. Legacy links with `business` and `view` redirect after the same membership check.
+
+Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
 Owners manage invitations and access. When invoicing ships, clerks will issue invoices and accountants will read and export them. Both roles will see earlier invoices in that profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 

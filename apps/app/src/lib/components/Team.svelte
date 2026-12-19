@@ -14,7 +14,7 @@
   import * as Item from "@cinkbot/ui/item";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import ConfirmAction from "./ConfirmAction.svelte";
-  import type { PageProps } from "../../routes/$types";
+  import type { PageProps } from "../../routes/p/[slug]/nastaveni/tym/$types";
 
   let { data, form, submit }: Pick<PageProps, "data" | "form"> & { submit: SubmitFunction } =
     $props();
@@ -88,7 +88,7 @@
           </summary>
           <form
             method="POST"
-            action={"?/inviteMember&view=team&business=" + encodeURIComponent(organizationId)}
+            action="?/inviteMember"
             use:enhance={submit}
             class="mt-4 grid items-end gap-3 @xl/team:grid-cols-[minmax(0,1fr)_8rem_auto]"
           >
@@ -182,8 +182,7 @@
                   {#key member.role}
                     <form
                       method="POST"
-                      action={"?/changeRole&view=team&business=" +
-                        encodeURIComponent(organizationId)}
+                      action="?/changeRole"
                       use:enhance={submit}
                       class="flex min-w-0 items-center gap-2 @max-xl/team:flex-1"
                     >

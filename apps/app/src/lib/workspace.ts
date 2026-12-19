@@ -1,0 +1,12 @@
+import { createContext } from "svelte";
+import type { SubmitFunction } from "$app/forms";
+export type { LayoutData as WorkspaceData } from "../routes/p/[slug]/$types";
+
+// A profile layout owns the shell. Only its mounted page can guard navigation or refresh a list.
+type Workspace = {
+  submit: SubmitFunction;
+  canLeave?: () => Promise<boolean>;
+  refresh?: () => void;
+};
+
+export const [getWorkspace, setWorkspace] = createContext<Workspace>();

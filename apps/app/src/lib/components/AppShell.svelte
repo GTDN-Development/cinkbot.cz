@@ -12,7 +12,7 @@
   import logo from "@cinkbot/ui/brand/logo.svg";
   import symbol from "@cinkbot/ui/brand/symbol.svg";
   import { labels, viewHref, type View } from "../navigation.ts";
-  import type { PageProps } from "../../routes/$types";
+  import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
   import QuickSearch from "./QuickSearch.svelte";
 
@@ -22,15 +22,16 @@
     view,
     children,
   }: {
-    data: PageProps["data"];
+    data: WorkspaceData;
     submit: SubmitFunction;
     view: View;
     children: Snippet;
   } = $props();
 
   const width = "mx-auto w-full max-w-7xl min-w-0 px-4 sm:px-6 lg:px-8";
-  const profileId = $derived(data.profile?.id ?? "");
-  const owner = $derived(data.profile?.role === "owner");
+  const profileId = $derived(data.profile.id);
+  const slug = $derived(data.profile.slug);
+  const owner = $derived(data.profile.role === "owner");
   const invoices = $derived(view === "invoices" || view === "recurring");
   const navigation = $derived([
     { target: "overview", label: labels.overview, current: view === "overview" },
@@ -101,7 +102,7 @@
   <nav aria-label="Hlavní navigace" class={mobile ? "grid gap-1" : "hidden gap-1 lg:flex"}>
     {#each navigation as item (item.target)}
       <a
-        href={viewHref(profileId, item.target)}
+        href={viewHref(slug, item.target)}
         aria-current={item.current ? "page" : undefined}
         onclick={() => (menu = false)}
         class={[
@@ -130,7 +131,7 @@
   <header class="sticky top-0 z-10 shrink-0 bg-background shadow-[inset_0_-1px_0_0_var(--border)]">
     <div class={[width, "relative flex h-16 items-center gap-1 lg:gap-3"]}>
       <a
-        href={viewHref(profileId, "overview")}
+        href={viewHref(slug, "overview")}
         class="shrink-0 rounded-sm py-1 lg:mr-5"
         aria-label="Cinkbot, na přehled"
       >
@@ -141,7 +142,7 @@
 
       <div class="ml-auto flex items-center gap-1">
         {#if mounted}
-          <QuickSearch {profileId} {view} {owner} />
+          <QuickSearch {profileId} {slug} {view} {owner} />
           <Separator
             orientation="vertical"
             class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block"
@@ -163,12 +164,7 @@
             <CircleHelp />
           </Button>
         {/if}
-        <form
-          method="POST"
-          action={"?/signOut&business=" + encodeURIComponent(profileId)}
-          use:enhance={submit}
-          bind:this={logoutForm}
-        >
+        <form method="POST" action="?/signOut" use:enhance={submit} bind:this={logoutForm}>
           {#if mounted && data.user}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger aria-label="Účet a odhlášení" title={data.user.name}>
@@ -205,7 +201,7 @@
                   <DropdownMenu.Separator />
                   <DropdownMenu.Item class="max-md:min-h-11">
                     {#snippet child({ props })}
-                      <a {...props} href={viewHref(profileId, "account")}>
+                      <a {...props} href={viewHref(slug, "account")}>
                         <UserRound />{labels.account}
                       </a>
                     {/snippet}
@@ -245,7 +241,7 @@
             >
               <Sheet.Header class="border-b text-left">
                 <Sheet.Title>Nabídka</Sheet.Title>
-                <Sheet.Description class="truncate pr-12">{data.profile?.name}</Sheet.Description>
+                <Sheet.Description class="truncate pr-12">{data.profile.name}</Sheet.Description>
               </Sheet.Header>
               <div class="overflow-y-auto overscroll-contain px-3 pt-2">{@render links(true)}</div>
               <Sheet.Close class={closeButton} aria-label="Zavřít nabídku"><X /></Sheet.Close>
@@ -271,7 +267,7 @@
         {#each ["invoices", "recurring"] as page}
           {@const link = page as "invoices" | "recurring"}
           <a
-            href={viewHref(profileId, link)}
+            href={viewHref(slug, link)}
             aria-current={link === view ? "page" : undefined}
             class="focus-visible:outline-ring flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current aria-[current=page]:text-foreground"
           >
@@ -282,7 +278,12 @@
     {/if}
   </header>
 
-  <main id="main" tabindex="-1" class={[width, "flex-1 scroll-mt-(--header-height) pt-8 pb-12"]}>
+  <main
+    id="main"
+    data-profile-id={profileId}
+    tabindex="-1"
+    class={[width, "flex-1 scroll-mt-(--header-height) pt-8 pb-12"]}
+  >
     {@render children()}
   </main>
 
@@ -338,7 +339,7 @@
           V horní liště otevřete název profilu. Můžete přepnout na jiný profil nebo přidat nový.
         </p>
         <p>V nastavení najdete svůj účet a přístupy k profilu.</p>
-        <Button href={viewHref(profileId, "team")} variant="outline" onclick={() => (help = false)}>
+        <Button href={viewHref(slug, "team")} variant="outline" onclick={() => (help = false)}>
           {labels.team}
         </Button>
       </div>
