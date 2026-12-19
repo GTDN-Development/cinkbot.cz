@@ -19,6 +19,13 @@ async function createBusiness(page: Page, name: string) {
   await page.getByLabel("Jméno nebo název firmy").fill(name);
   await page.getByRole("button", { name: /^(Pokračovat|Vytvořit profil)$/ }).click();
   await expect(page.getByRole("banner").getByText(name, { exact: true }).first()).toBeVisible();
+  const { path } = await currentProfile(page);
+  await expect(page).toHaveURL(path + "/zacit");
+  await page
+    .getByRole("navigation", { name: "Hlavní navigace" })
+    .getByRole("link", { name: "Nastavení", exact: true })
+    .click();
+  await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
 }
 
 function profileButton(page: Page, name: string) {
@@ -240,6 +247,9 @@ test("membership is limited to the invited business and ends on the next request
     await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
     await expect(member).toHaveURL(company.path + "/nastaveni/tym");
     expect(await currentProfile(member)).toEqual(company);
+    await member.goto(company.path + "/zacit");
+    await expect(member).toHaveURL(company.path + "/nastaveni/tym");
+    await expect(member.getByRole("progressbar")).toHaveCount(0);
     for (const url of [
       personal.path + "/klienti",
       "/?business=" + personal.id + "&view=customers",

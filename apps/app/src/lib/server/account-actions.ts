@@ -83,7 +83,9 @@ function organizationAction(action: OrganizationAction) {
         action,
       });
       if (result.organizationId) {
-        const view = action === "switchBusiness" ? routeView(event.route.id) : undefined;
+        const previous = action === "switchBusiness" ? routeView(event.route.id) : undefined;
+        const view =
+          action === "createBusiness" ? "setup" : previous === "setup" ? "overview" : previous;
         return goToBusiness(request.headers, result.organizationId, view);
       }
       if (result.invite) {

@@ -9,6 +9,7 @@
   import { saveErrors } from "../supplier-form.ts";
   import { getWorkspace } from "../workspace.ts";
   import { SupplierEditor } from "./editor.svelte.ts";
+  import ProfileSetup from "./ProfileSetup.svelte";
   import SupplierForm from "./SupplierForm.svelte";
 
   let {
@@ -16,9 +17,9 @@
     form,
     view,
   }: {
-    data: { settings: SupplierSettings; year: number; saved: boolean };
+    data: { settings: SupplierSettings; year: number; saved: boolean; profile: { slug: string } };
     form: { draft?: SupplierSettings } | null;
-    view: "supplier" | "bank";
+    view: "supplier" | "bank" | "setup";
   } = $props();
   const workspace = getWorkspace();
   const editor = untrack(() => new SupplierEditor(data.settings, form?.draft));
@@ -83,7 +84,11 @@
 {#if data.saved}<p role="status" class="hidden [@media(scripting:none)]:block">
     Změny byly uloženy.
   </p>{/if}
-<SupplierForm {editor} {view} year={data.year} />
+{#if view === "setup"}
+  <ProfileSetup {editor} slug={data.profile.slug} />
+{:else}
+  <SupplierForm {editor} {view} year={data.year} />
+{/if}
 
 <AlertDialog.Root
   open={!!confirmLeave}

@@ -9,7 +9,11 @@
     Landmark,
     Users,
   } from "@lucide/svelte";
-  import { formatInvoiceNumber, type SupplierSettings } from "@cinkbot/core/supplier";
+  import {
+    missingSupplierFields,
+    formatInvoiceNumber,
+    type SupplierSettings,
+  } from "@cinkbot/core/supplier";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
@@ -23,6 +27,9 @@
   const view = $derived(data.view);
   const profile = $derived(data.profile);
   const owner = $derived(profile.role === "owner");
+  const needsSetup = $derived(
+    owner && data.settings && missingSupplierFields(data.settings).length > 0
+  );
   const numbering = $derived(viewHref(profile.slug, "supplier") + "#numbering");
   const today = new Intl.DateTimeFormat("cs-CZ", {
     weekday: "long",
@@ -95,6 +102,16 @@
       <Card.Root>
         <Card.Header>
           <Card.Title><h2>Nastavení fakturace</h2></Card.Title>
+          {#if needsSetup}
+            <Card.Description>
+              Pro vystavení první faktury doplňte údaje dodavatele.
+            </Card.Description>
+            <div class="mt-2">
+              <Button class="max-md:h-11" href={viewHref(profile.slug, "setup")}>
+                Dokončit nastavení <ChevronRight />
+              </Button>
+            </div>
+          {/if}
         </Card.Header>
         <Card.Content>
           <Item.Group class="gap-0 divide-y">

@@ -61,6 +61,7 @@
 
   const matches = $derived(
     (Object.keys(labels) as View[]).filter((page) => {
+      if (page === "setup") return false;
       if (!owner && (page === "supplier" || page === "bank")) return false;
       const section = ["supplier", "bank", "team", "account", "integrations"].includes(page)
         ? "Nastavení"
