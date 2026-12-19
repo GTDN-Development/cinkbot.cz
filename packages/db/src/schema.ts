@@ -115,10 +115,14 @@ export const supplierSettings = pgTable(
     numberFormat: text("number_format", { enum: ["year-dash", "year", "custom"] }).notNull(),
     numberPrefix: text("number_prefix").notNull(),
     nextNumber: integer("next_number").notNull(),
+    seriesYear: integer("series_year")
+      .notNull()
+      .default(sql`extract(year from now() at time zone 'Europe/Prague')::integer`),
     variableSymbol: boolean("variable_symbol").notNull(),
     dueDays: integer("due_days").notNull(),
     emailTemplate: text("email_template").notNull(),
     bankAccount: text("bank_account").notNull(),
+    additionalBankAccounts: text("additional_bank_accounts").array().notNull().default([]),
   },
   (table) => [
     check("supplier_version", sql`${table.version} > 0`),

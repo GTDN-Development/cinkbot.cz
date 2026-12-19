@@ -29,6 +29,20 @@
       "when": 1797690915277,
       "tag": "0003_integration_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797714633899,
+      "tag": "0004_invoices",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797716324127,
+      "tag": "0005_invoice_bank_accounts",
+      "breakpoints": true
     }
   ]
 }

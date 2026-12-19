@@ -2,10 +2,40 @@ import { expect, it } from "vitest";
 import {
   defaultSupplierSettings,
   formatInvoiceNumber,
+  missingSupplierFields,
   supplierSettings,
 } from "@cinkbot/core/supplier";
 
 const initial = defaultSupplierSettings("supplier", "Supplier");
+
+it("reports missing billing details in a stable order and treats whitespace as empty", () => {
+  expect(missingSupplierFields({ ...initial, name: "  ", street: " ", city: "\t" })).toEqual([
+    "ico",
+    "street",
+    "city",
+    "postalCode",
+    "name",
+  ]);
+  expect(missingSupplierFields({ ...initial, ico: "01234567", city: "Písek" })).toEqual([
+    "street",
+    "postalCode",
+  ]);
+});
+
+it("requires a VAT ID only for VAT payers and identified persons", () => {
+  const complete = {
+    ...initial,
+    ico: "01234567",
+    street: "Polní 1",
+    city: "Písek",
+    postalCode: "397 01",
+  };
+  expect(missingSupplierFields(complete)).toEqual([]);
+  for (const vatStatus of ["payer", "identified"] as const) {
+    expect(missingSupplierFields({ ...complete, vatStatus, dic: "  " })).toEqual(["dic"]);
+    expect(missingSupplierFields({ ...complete, vatStatus, dic: "CZ01234567" })).toEqual([]);
+  }
+});
 
 it("allows gradual entry, keeps leading zeroes and previews numbers without reserving them", () => {
   expect(supplierSettings.parse(initial)).toEqual(initial);
@@ -57,4 +87,26 @@ it("attaches conditional errors to the field the owner needs to fill in", () => 
     numberFormat: "custom",
   });
   expect(result.error?.issues.map((issue) => issue.path)).toEqual([["dic"], ["numberPrefix"]]);
+});
+
+it("accepts older settings and requires distinct, nonempty domestic accounts", () => {
+  const { additionalBankAccounts: _, ...legacy } = initial;
+  expect(supplierSettings.parse(legacy).additionalBankAccounts).toEqual([]);
+  const primary = { ...initial, bankAccount: "12345/0100" };
+  const secondary = "12-34567/0300";
+  expect(
+    supplierSettings.parse({ ...primary, additionalBankAccounts: [" " + secondary] })
+      .additionalBankAccounts
+  ).toEqual([secondary]);
+  for (const accounts of [
+    [""],
+    [" "],
+    ["123/42"],
+    ["1234567-12345/0100"],
+    [primary.bankAccount],
+    [secondary, secondary + " "],
+  ]) {
+    const result = supplierSettings.safeParse({ ...primary, additionalBankAccounts: accounts });
+    expect(result.error?.issues[0]?.path[0]).toBe("additionalBankAccounts");
+  }
 });

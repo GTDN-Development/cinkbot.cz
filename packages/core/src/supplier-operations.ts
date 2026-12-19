@@ -1,7 +1,50 @@
-import { and, eq } from "drizzle-orm";
-import { organization, supplierSettings as settings } from "@cinkbot/db";
-import { businessInput, defineOperation, OperationError } from "./operations.ts";
+import { and, desc, eq } from "drizzle-orm";
+import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
+import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { defaultSupplierSettings, supplierSettings } from "./supplier.ts";
+
+export function pragueToday() {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Prague",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function currentYear() {
+  return Number(pragueToday().slice(0, 4));
+}
+
+// The operation's organization lock serializes issuance and changes to the starting number.
+// Reading a preview reserves nothing, and a new year starts with its own sequence.
+async function nextSequence(tx: Transaction, organizationId: string, year: number) {
+  const [last] = await tx
+    .select({ sequence: invoice.sequence })
+    .from(invoice)
+    .where(and(eq(invoice.organizationId, organizationId), eq(invoice.seriesYear, year)))
+    .orderBy(desc(invoice.sequence))
+    .limit(1);
+  return (last?.sequence ?? 0) + 1;
+}
+
+export async function supplierForYear(
+  tx: Transaction,
+  business: { id: string; name: string },
+  year: number
+) {
+  const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+  const start = row?.seriesYear === year ? row.nextNumber : 1;
+  const nextNumber = Math.max(start, await nextSequence(tx, business.id, year));
+  const { seriesYear: _, ...stored } = row ?? {};
+  const supplier = supplierSettings.parse({
+    ...(row ? stored : defaultSupplierSettings(business.id, business.name)),
+    name: business.name,
+    nextNumber: Math.min(nextNumber, 999999),
+    organizationId: business.id,
+  });
+  return { supplier, nextNumber };
+}
 
 export const readSupplierSettings = defineOperation({
   name: "read_supplier_settings",
@@ -11,10 +54,7 @@ export const readSupplierSettings = defineOperation({
   input: businessInput,
   output: supplierSettings,
   async run({ tx, business }) {
-    const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
-    return row
-      ? { ...row, name: business.name }
-      : defaultSupplierSettings(business.id, business.name);
+    return (await supplierForYear(tx, business, currentYear())).supplier;
   },
 });
 
@@ -26,7 +66,10 @@ export const updateSupplierSettings = defineOperation({
   input: supplierSettings,
   output: supplierSettings,
   async run({ tx, business }, { version, name, organizationId, ...fields }) {
-    const values = { ...fields, version: version + 1 };
+    const year = currentYear();
+    if (fields.nextNumber < Math.min(await nextSequence(tx, organizationId, year), 999999))
+      throw new OperationError("conflict");
+    const values = { ...fields, version: version + 1, seriesYear: year };
     const [saved] =
       version === 0
         ? await tx
@@ -43,6 +86,7 @@ export const updateSupplierSettings = defineOperation({
     if (business.name !== name) {
       await tx.update(organization).set({ name }).where(eq(organization.id, organizationId));
     }
-    return { ...saved, name };
+    const { seriesYear: _, ...record } = saved;
+    return { ...record, name };
   },
 });

@@ -7,7 +7,12 @@ const line = (max: number) =>
     .max(max)
     .regex(/^[^\r\n\0]*$/, "Use a single line.");
 
-// All fields must be present on save. An empty string explicitly clears an optional field.
+const bankAccount = line(22).regex(
+  /^(?:(?:\d{1,6}-)?\d{2,10}\/\d{4})?$/,
+  "Use a domestic account number and a four-digit bank code."
+);
+
+// An empty string explicitly clears an optional field.
 export const supplierSettings = z
   .strictObject({
     organizationId: z.string().min(1).max(128),
@@ -38,11 +43,19 @@ export const supplierSettings = z
       .string()
       .max(5000)
       .regex(/^[^\0]*$/),
-    bankAccount: line(22).regex(
-      /^(?:(?:\d{1,6}-)?\d{2,10}\/\d{4})?$/,
-      "Use a domestic account number and a four-digit bank code."
-    ),
+    bankAccount,
+    additionalBankAccounts: z.array(bankAccount.min(1)).default([]),
   })
+  .refine(
+    ({ bankAccount, additionalBankAccounts }) => {
+      const accounts = [bankAccount, ...additionalBankAccounts];
+      return new Set(accounts).size === accounts.length;
+    },
+    {
+      path: ["additionalBankAccounts"],
+      message: "Each bank account must be unique.",
+    }
+  )
   .refine((value) => value.vatStatus === "nonpayer" || value.dic !== "", {
     path: ["dic"],
     message: "A VAT ID is required for the selected VAT status.",
@@ -53,6 +66,16 @@ export const supplierSettings = z
   });
 
 export type SupplierSettings = z.infer<typeof supplierSettings>;
+
+const billingFields = ["ico", "street", "city", "postalCode", "name", "dic"] as const;
+
+export function missingSupplierFields(
+  supplier: Pick<SupplierSettings, (typeof billingFields)[number] | "vatStatus">
+) {
+  return billingFields.filter(
+    (field) => (field !== "dic" || supplier.vatStatus !== "nonpayer") && !supplier[field].trim()
+  );
+}
 
 export function defaultSupplierSettings(organizationId: string, name: string): SupplierSettings {
   return {
@@ -76,6 +99,7 @@ export function defaultSupplierSettings(organizationId: string, name: string): S
     dueDays: 14,
     emailTemplate: "",
     bankAccount: "",
+    additionalBankAccounts: [],
   };
 }
 

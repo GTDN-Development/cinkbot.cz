@@ -1,0 +1,107 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { organization } from "./schema.ts";
+import { customer } from "./directory.ts";
+
+function profile() {
+  return text("organization_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" });
+}
+
+// Number, sequence and issue timestamp are assigned together. Only unnumbered rows
+// can be edited. The validated JSON snapshots never follow directory changes.
+export const invoice = pgTable(
+  "invoice",
+  {
+    organizationId: profile(),
+    id: uuid("id").notNull(),
+    version: integer("version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    number: text("number"),
+    seriesYear: integer("series_year"),
+    sequence: integer("sequence"),
+    variableSymbol: text("variable_symbol"),
+    supplier: jsonb("supplier").notNull(),
+    customerId: uuid("customer_id").references(() => customer.id),
+    customer: jsonb("customer"),
+    issueDate: date("issue_date"),
+    dueDate: date("due_date"),
+    taxDate: date("tax_date"),
+    paymentMethod: text("payment_method", { enum: ["bank", "cash"] }).notNull(),
+    bankAccountOverride: text("bank_account_override"),
+    items: jsonb("items").notNull(),
+    note: text("note").notNull(),
+    orderNumber: text("order_number").notNull(),
+    currency: text("currency").default("CZK").notNull(),
+    netHalere: bigint("net_halere", { mode: "number" }).notNull(),
+    vatHalere: bigint("vat_halere", { mode: "number" }).notNull(),
+    grossHalere: bigint("gross_halere", { mode: "number" }).notNull(),
+    searchText: text("search_text").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.id] }),
+    uniqueIndex("invoice_number_uidx").on(table.organizationId, table.number),
+    uniqueIndex("invoice_sequence_uidx").on(table.organizationId, table.seriesYear, table.sequence),
+    index("invoice_updated_idx").on(table.organizationId, table.updatedAt, table.id),
+    check("invoice_version", sql`${table.version} > 0`),
+    check(
+      "invoice_totals",
+      sql`${table.netHalere} >= 0 and ${table.vatHalere} >= 0 and ${table.grossHalere} = ${table.netHalere} + ${table.vatHalere}`
+    ),
+    check("invoice_customer", sql`(${table.customerId} is null) = (${table.customer} is null)`),
+    check(
+      "invoice_status",
+      sql`(
+    ${table.number} is null and ${table.issuedAt} is null and ${table.sequence} is null
+    and ${table.seriesYear} is null and ${table.variableSymbol} is null
+  ) or (
+    ${table.number} is not null and ${table.issuedAt} is not null
+    and ${table.sequence} is not null and ${table.sequence} between 1 and 999999
+    and ${table.issueDate} is not null and ${table.dueDate} >= ${table.issueDate} and ${table.dueDate} is not null
+    and ${table.seriesYear} is not null and ${table.seriesYear} = extract(year from ${table.issueDate})
+    and ${table.customerId} is not null
+  )`
+    ),
+  ]
+);
+
+// One receipt per successful transition, also the source of the detail timeline.
+// Keep the request ID after a draft is deleted to reject a late network retry.
+export const invoiceChange = pgTable(
+  "invoice_change",
+  {
+    organizationId: profile(),
+    requestId: uuid("request_id").notNull(),
+    requestHash: text("request_hash").notNull(),
+    invoiceId: uuid("invoice_id").notNull(),
+    version: integer("version").notNull(),
+    type: text("type", { enum: ["created", "updated", "issued"] }).notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    userId: text("user_id").notNull(),
+    surface: text("surface").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.requestId] }),
+    uniqueIndex("invoice_change_version_uidx").on(
+      table.organizationId,
+      table.invoiceId,
+      table.version
+    ),
+  ]
+);
