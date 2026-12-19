@@ -1,4 +1,4 @@
-import { OperationError } from "@cinkbot/core";
+import { OperationError, readInvoice, previewInvoice } from "@cinkbot/core";
 import { jsonFields, routes, schema } from "./tools.ts";
 
 export async function resolveRequest(
@@ -9,8 +9,8 @@ export async function resolveRequest(
 ) {
   const segments = path.split("/");
   const target =
-    segments.length === 2 && !routes.some(([, resource]) => resource === path)
-      ? segments[0] + "/{id}"
+    segments.length >= 2 && segments[1] && !routes.some(([, resource]) => resource === path)
+      ? [segments[0], "{id}", ...segments.slice(2)].join("/")
       : path;
   const route = routes.find(
     ([method, resource]) => method === request.method && resource === target
@@ -18,11 +18,11 @@ export async function resolveRequest(
   if (!route) throw new OperationError("not_found");
   const [method, resource, operation] = route;
   const input: Record<string, unknown> = { organizationId };
-  if (resource.endsWith("/{id}")) input.id = segments[1];
+  if (resource.includes("/{id}")) input.id = segments[1];
   if (method === "GET") {
     for (const [key, value] of url.searchParams) {
       if (key in input) throw new OperationError("invalid_input");
-      if (key === "search" || key === "ico") input[key] = value;
+      if (key === "search" || key === "ico" || key === "status") input[key] = value;
       else if (key === "archived" && (value === "true" || value === "false"))
         input.archived = value === "true";
       else if ((key === "offset" || key === "limit") && /^\d+$/.test(value))
@@ -46,7 +46,7 @@ export function openApi() {
     const properties = { ...definition.properties };
     const parameters = [];
     delete properties.organizationId;
-    if (path.endsWith("/{id}")) {
+    if (path.includes("/{id}")) {
       parameters.push({ name: "id", in: "path", required: true, schema: properties.id });
       delete properties.id;
     }
@@ -73,7 +73,12 @@ export function openApi() {
       responses: {
         [code]: {
           description: "Success",
-          content: { "application/json": { schema: schema(op.output, "output") } },
+          content: {
+            "application/json": { schema: schema(op.output, "output") },
+            ...(op === readInvoice || op === previewInvoice
+              ? { "application/pdf": { schema: { type: "string", format: "binary" } } }
+              : {}),
+          },
         },
         default: {
           description: "Request failed",
@@ -96,7 +101,7 @@ export function openApi() {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "Cinkbot directory", version: "1.0.0" },
+    info: { title: "Cinkbot", version: "1.0.0" },
     servers: [{ url: "/api/v1" }],
     security: [{ bearer: [] }],
     components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } },

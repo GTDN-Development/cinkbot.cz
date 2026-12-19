@@ -1,3 +1,5 @@
+import { previewInvoice, readInvoice } from "@cinkbot/core";
+import { renderInvoicePdf } from "#lib/server/invoice-pdf.ts";
 import { json } from "@sveltejs/kit";
 import { withBearer } from "../../../../lib/server/oauth.ts";
 import { openApi, resolveRequest } from "../../../../lib/server/rest.ts";
@@ -15,7 +17,25 @@ const handle: RequestHandler = ({ request, url, params }) => {
         actor.oauth.organizationId
       );
       const result = await useTool(actor, operation.name, input);
+      // Content negotiation only changes the representation of an authorized read.
+      if (request.headers.get("accept")?.split(",")[0]?.trim() === "application/pdf") {
+        if (operation === readInvoice) {
+          const { invoice } = readInvoice.output.parse(result);
+          return await renderInvoicePdf(
+            invoice,
+            invoice.totals,
+            invoice.number,
+            invoice.variableSymbol,
+            true
+          );
+        }
+        if (operation === previewInvoice) {
+          const { invoice, totals } = previewInvoice.output.parse(result);
+          return await renderInvoicePdf(invoice, totals, null, null, false);
+        }
+      }
       return json(result, {
+        headers: { "cache-control": "private, no-store" },
         status: request.method === "POST" && operation.kind === "write" ? 201 : 200,
       });
     } catch (cause) {
@@ -28,3 +48,4 @@ export const GET = handle;
 export const POST = handle;
 export const PUT = handle;
 export const PATCH = handle;
+export const DELETE = handle;

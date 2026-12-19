@@ -1,5 +1,14 @@
 import { z } from "zod";
 import {
+  listInvoices,
+  listInvoiceBankAccounts,
+  prepareInvoice,
+  readInvoice,
+  readInvoiceSources,
+  issueInvoice,
+  previewInvoice,
+  saveInvoiceDraft,
+  deleteInvoiceDraft,
   createCustomer,
   createCatalogItem,
   execute,
@@ -33,6 +42,15 @@ export const routes = [
   ["GET", "catalog/{id}", getCatalogItem],
   ["PUT", "catalog/{id}", updateCatalogItem],
   ["PATCH", "catalog/{id}", setCatalogItemArchived],
+  ["GET", "invoices", listInvoices],
+  ["GET", "invoices/prepare", prepareInvoice],
+  ["GET", "invoices/bank-accounts", listInvoiceBankAccounts],
+  ["POST", "invoices/sources", readInvoiceSources],
+  ["GET", "invoices/{id}", readInvoice],
+  ["PUT", "invoices/{id}", saveInvoiceDraft],
+  ["DELETE", "invoices/{id}", deleteInvoiceDraft],
+  ["POST", "invoices/{id}/preview", previewInvoice],
+  ["POST", "invoices/{id}/issue", issueInvoice],
 ] as const;
 
 const operations: Parameters<typeof execute>[2][] = routes.map(([, , operation]) => operation);
