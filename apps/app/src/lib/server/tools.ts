@@ -1,0 +1,106 @@
+import { z } from "zod";
+import {
+  createCustomer,
+  createCatalogItem,
+  execute,
+  findCustomerByIco,
+  getCustomer,
+  getCatalogItem,
+  listCustomers,
+  listCatalogItems,
+  listPermissions,
+  lookupCustomerInAres,
+  OperationError,
+  setCustomerArchived,
+  setCatalogItemArchived,
+  updateCustomer,
+  updateCatalogItem,
+  type Actor,
+} from "@cinkbot/core";
+import { services } from "./services.ts";
+
+// This is the explicit public surface. Session management and invitations stay outside it.
+export const routes = [
+  ["GET", "customers", listCustomers],
+  ["POST", "customers", createCustomer],
+  ["POST", "customers/ares", lookupCustomerInAres],
+  ["GET", "customers/by-ico", findCustomerByIco],
+  ["GET", "customers/{id}", getCustomer],
+  ["PUT", "customers/{id}", updateCustomer],
+  ["PATCH", "customers/{id}", setCustomerArchived],
+  ["GET", "catalog", listCatalogItems],
+  ["POST", "catalog", createCatalogItem],
+  ["GET", "catalog/{id}", getCatalogItem],
+  ["PUT", "catalog/{id}", updateCatalogItem],
+  ["PATCH", "catalog/{id}", setCatalogItemArchived],
+] as const;
+
+const operations: Parameters<typeof execute>[2][] = routes.map(([, , operation]) => operation);
+
+export function schema(shape: z.ZodType, io: "input" | "output") {
+  const { $schema: _, ...json } = z.toJSONSchema(shape, { io });
+  return { ...json, type: "object" as const };
+}
+
+export async function listTools(actor: Actor, organizationId: string) {
+  const permissions = await listPermissions(services().db, actor, organizationId);
+  return operations
+    .filter((op) => permissions.includes(op.permission))
+    .map((op) => {
+      const inputSchema = schema(op.input, "input");
+      // Make the bound profile discoverable. execute() still checks it on every request.
+      return {
+        name: op.name,
+        description: op.description,
+        readOnly: op.kind === "read",
+        inputSchema: {
+          ...inputSchema,
+          properties: {
+            ...inputSchema.properties,
+            organizationId: { type: "string", const: organizationId },
+          },
+        },
+        outputSchema: schema(op.output, "output"),
+      };
+    });
+}
+
+export function useTool(actor: Actor, name: string, args: unknown) {
+  const operation = operations.find((op) => op.name === name);
+  if (!operation) throw new OperationError("not_found");
+  return execute(services().db, actor, operation, args);
+}
+
+const problems = {
+  invalid_input: [400, "Check the request fields."],
+  access_denied: [403, "No access to this operation in the selected profile."],
+  not_found: [404, "Record or operation not found."],
+  duplicate: [409, "A customer with this IČO already exists, possibly in the archive."],
+  conflict: [409, "The record has changed. Read the current version before editing."],
+} as const;
+
+export function failure(cause: unknown) {
+  if (cause instanceof OperationError) {
+    const [status, message] = problems[cause.code];
+    return { status, error: { code: cause.code, message } };
+  }
+  return {
+    status: 503,
+    error: {
+      code: "unavailable",
+      message: "Cannot confirm the result. Check the current state before retrying.",
+    },
+  };
+}
+
+export async function jsonFields(request: Request) {
+  if (
+    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json"
+  ) {
+    throw new OperationError("invalid_input");
+  }
+  const input: unknown = await request.json().catch(() => null);
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new OperationError("invalid_input");
+  return input as Record<string, unknown>;
+}

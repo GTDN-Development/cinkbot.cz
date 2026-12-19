@@ -1,0 +1,77 @@
+import { error, fail, redirect, type RequestEvent } from "@sveltejs/kit";
+import { approveIntegration, listBusinesses, OperationError, oauthScopes } from "@cinkbot/core";
+import { identity, services } from "../../lib/server/services.ts";
+import { authRequest, credentials } from "../../lib/server/credentials.ts";
+import { signedQuery, invalidRequest, continueOAuth } from "../../lib/server/oauth-form.ts";
+import type { Actions, PageServerLoad } from "./$types";
+
+async function details(event: RequestEvent) {
+  const query = await signedQuery(event);
+  const current = await identity(event.request.headers);
+  if (!current) redirect(303, "/connect/login?" + query);
+  const { auth, db, origin } = services();
+  const client = await auth.api
+    .getOAuthClientPublic({
+      headers: event.request.headers,
+      query: { client_id: query.get("client_id")! },
+    })
+    .catch(invalidRequest);
+  const requested = query.get("scope")!.split(" ");
+  const businesses = await listBusinesses(db, current.user.id);
+  return {
+    actor: current.actor,
+    info: {
+      clientName: client.client_name || client.client_id,
+      email: current.user.email,
+      owner: current.user.id,
+      redirectUri: query.get("redirect_uri")!,
+      resource: query.get("resource") === origin + "/mcp" ? "MCP" : "REST API",
+      scopes: oauthScopes.filter((scope) => requested.includes(scope)),
+      businesses,
+    },
+    query: query.toString(),
+  };
+}
+
+export const load: PageServerLoad = async (event) => (await details(event)).info;
+
+export const actions: Actions = {
+  default: async (event) => {
+    const { info, query, actor } = await details(event);
+    const form = await event.request.formData();
+    if (form.get("owner") !== info.owner)
+      error(409, "Přihlášený účet se změnil. Zkontrolujte připojení znovu.");
+    const decision = form.get("decision");
+    if (decision === "switch") {
+      if ((await credentials(event, "sign-out", {})) >= 400)
+        return fail(503, { message: "Účet se nepodařilo přepnout." });
+      redirect(303, "/connect/login?" + query);
+    }
+    if (decision === "deny")
+      return continueOAuth(
+        await authRequest(event, "oauth2/consent", { accept: false, oauth_query: query })
+      );
+    if (decision !== "allow") invalidRequest();
+    const organizationId = String(form.get("organizationId") ?? "");
+    const scopes = [...new Set(form.getAll("scope").map(String))];
+    if (!info.businesses.some((b) => b.id === organizationId))
+      return fail(400, { message: "Vyberte fakturační profil." });
+    if (!scopes.some((scope) => scope !== "offline_access"))
+      return fail(400, { message: "Vyberte alespoň jednu činnost." });
+    if (!scopes.every((scope) => info.scopes.some((s) => s === scope))) invalidRequest();
+    try {
+      const result = await approveIntegration(services().db, actor, organizationId, scopes, () =>
+        authRequest(event, "oauth2/consent", {
+          accept: true,
+          oauth_query: query,
+          scope: scopes.join(" "),
+        })
+      );
+      return continueOAuth(result);
+    } catch (cause) {
+      if (cause instanceof OperationError)
+        return fail(403, { message: "Tato oprávnění nemůžete pro vybraný profil udělit." });
+      throw cause;
+    }
+  },
+};

@@ -2,12 +2,20 @@ import type { RequestEvent } from "@sveltejs/kit";
 import { parseSetCookieHeader, toCookieOptions } from "better-auth/cookies";
 import { services } from "./services.ts";
 
-// Forward only the three account actions. Keep the provider's raw organization
-// routes private and apply its origin checks and rate limits to password attempts.
+// Keep the provider's raw organization routes private. Account and authorization
+// forms share the same origin checks, rate limits and cookie handling.
 export async function credentials(
   event: RequestEvent,
   path: "sign-in/email" | "sign-up/email" | "sign-out",
   body: Record<string, string>
+) {
+  return (await authRequest(event, path, body)).status;
+}
+
+export async function authRequest(
+  event: RequestEvent,
+  path: "sign-in/email" | "sign-up/email" | "sign-out" | "oauth2/consent",
+  body: Record<string, string | boolean>
 ) {
   const { auth, origin } = services();
   const headers = new Headers(event.request.headers);
@@ -31,5 +39,5 @@ export async function credentials(
       });
     }
   }
-  return response.status;
+  return response;
 }

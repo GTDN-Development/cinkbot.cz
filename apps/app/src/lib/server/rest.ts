@@ -1,0 +1,105 @@
+import { OperationError } from "@cinkbot/core";
+import { jsonFields, routes, schema } from "./tools.ts";
+
+export async function resolveRequest(
+  request: Request,
+  url: URL,
+  path: string,
+  organizationId: string
+) {
+  const segments = path.split("/");
+  const target =
+    segments.length === 2 && !routes.some(([, resource]) => resource === path)
+      ? segments[0] + "/{id}"
+      : path;
+  const route = routes.find(
+    ([method, resource]) => method === request.method && resource === target
+  );
+  if (!route) throw new OperationError("not_found");
+  const [method, resource, operation] = route;
+  const input: Record<string, unknown> = { organizationId };
+  if (resource.endsWith("/{id}")) input.id = segments[1];
+  if (method === "GET") {
+    for (const [key, value] of url.searchParams) {
+      if (key in input) throw new OperationError("invalid_input");
+      if (key === "search" || key === "ico") input[key] = value;
+      else if (key === "archived" && (value === "true" || value === "false"))
+        input.archived = value === "true";
+      else if ((key === "offset" || key === "limit") && /^\d+$/.test(value))
+        input[key] = Number(value);
+      else throw new OperationError("invalid_input");
+    }
+  } else {
+    if (url.search) throw new OperationError("invalid_input");
+    const fields = await jsonFields(request);
+    if ("id" in fields || "organizationId" in fields) throw new OperationError("invalid_input");
+    return { operation, input: { ...fields, ...input } };
+  }
+  return { operation, input };
+}
+
+// Only the route, method and binding of identity fields are transport-specific.
+export function openApi() {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const [method, path, op] of routes) {
+    const definition = schema(op.input, "input");
+    const properties = { ...definition.properties };
+    const parameters = [];
+    delete properties.organizationId;
+    if (path.endsWith("/{id}")) {
+      parameters.push({ name: "id", in: "path", required: true, schema: properties.id });
+      delete properties.id;
+    }
+    const required = definition.required?.filter((field) => Object.hasOwn(properties, field));
+    if (method === "GET") {
+      for (const [name, value] of Object.entries(properties)) {
+        parameters.push({ name, in: "query", required: !!required?.includes(name), schema: value });
+      }
+    }
+    const code = method === "POST" && op.kind === "write" ? 201 : 200;
+    const item = (paths["/" + path] ??= {});
+    item[method.toLowerCase()] = {
+      operationId: op.name,
+      description: op.description,
+      parameters,
+      "x-required-scope": op.permission,
+      requestBody:
+        method === "GET"
+          ? undefined
+          : {
+              required: true,
+              content: { "application/json": { schema: { ...definition, properties, required } } },
+            },
+      responses: {
+        [code]: {
+          description: "Success",
+          content: { "application/json": { schema: schema(op.output, "output") } },
+        },
+        default: {
+          description: "Request failed",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  error: {
+                    type: "object",
+                    properties: { code: { type: "string" }, message: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+  }
+  return {
+    openapi: "3.1.0",
+    info: { title: "Cinkbot directory", version: "1.0.0" },
+    servers: [{ url: "/api/v1" }],
+    security: [{ bearer: [] }],
+    components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } },
+    paths,
+  };
+}
