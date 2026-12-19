@@ -198,6 +198,12 @@ importers:
         specifier: 2.11.14
         version: 2.11.14
 
+  packages/ui:
+    dependencies:
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+
 packages:
 
   '@astrojs/compiler-binding-android-arm64@0.5.3':
@@ -399,6 +405,9 @@ packages:
   suf-log@2.5.3:
     resolution: {integrity: sha512-KvC8OPjzdNOe+xQ4XWJV2whQA0aM1kGVczMQ8+dStAO6KfEB140JEVQ9dE76ONZ0/Ylf67ni4tILPJB41U0eow==}
 
+  tailwindcss@4.3.5:
+    resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
+
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
@@ -531,6 +540,8 @@ snapshots:
   suf-log@2.5.3:
     dependencies:
       s.color: 0.0.15
+
+  tailwindcss@4.3.5: {}
 
   tslib@2.9.1:
     optional: true

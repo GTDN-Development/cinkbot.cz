@@ -1,0 +1,12 @@
+{
+  "name": "@cinkbot/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./brand/*.svg": "./src/brand/*.svg",
+    "./styles/*.css": "./src/styles/*.css"
+  },
+  "dependencies": {
+    "tailwindcss": "4.3.5"
+  }
+}

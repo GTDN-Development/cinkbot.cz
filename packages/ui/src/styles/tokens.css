@@ -1,0 +1,8 @@
+:root {
+  --plum: #2a1832;
+  --lime: #d9f849;
+  --background: #ffffff;
+  --foreground: var(--plum);
+  --muted: #f8f7f9;
+  --muted-foreground: #685f6d;
+}

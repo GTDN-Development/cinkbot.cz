@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/InstrumentSans.woff2") format("woff2");
+}
+
+@theme inline {
+  --font-sans: "Instrument Sans", Arial, sans-serif;
+  --color-plum: var(--plum);
+  --color-lime: var(--lime);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+}
+
+@layer base {
+  html {
+    @apply bg-background text-foreground font-sans;
+  }
+}
