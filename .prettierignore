@@ -1,2 +1,4 @@
 pnpm-lock.yaml
 docs/brand/*.html
+**/dist/
+packages/db/drizzle/
