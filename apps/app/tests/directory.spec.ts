@@ -35,12 +35,23 @@ async function archiveAndRestore(page: Page, name: string) {
   await actions.click();
   await page.getByRole("menuitem", { name: "Archivovat" }).click();
   await expect(record).toBeHidden();
-  await page.getByRole("tab", { name: /Archiv\s*1/ }).click();
+  const activeUrl = page.url();
+  const archive = page.getByRole("tab", { name: /Archiv\s*1/ });
+  await archive.click();
+  await expect(page).toHaveURL(activeUrl + "?archived=true");
+  await expect(record).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(activeUrl);
+  await expect(page.getByRole("tab", { name: /Aktivní/ })).toHaveAttribute("aria-selected", "true");
+  await expect(record).toBeHidden();
+  await page.goForward();
+  await expect(archive).toHaveAttribute("aria-selected", "true");
   await expect(record).toBeVisible();
   await actions.click();
   await page.getByRole("menuitem", { name: "Obnovit" }).click();
   await expect(record).toBeHidden();
   await page.getByRole("tab", { name: /Aktivní\s*1/ }).click();
+  await expect(page).toHaveURL(activeUrl);
   await expect(record).toBeVisible();
 }
 
@@ -85,11 +96,16 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await page.reload();
   await expect(button(page, "Hledat v aplikaci")).toBeVisible();
   await expect(record).toBeVisible();
+  const directory = page.url();
   await search.fill("chybějící");
   await expect(record).toBeHidden();
   await search.fill("zelezarstvi");
   await expect(record).toBeVisible();
+  await expect(page).toHaveURL(directory + "?search=zelezarstvi");
+  await page.reload();
+  await expect(search).toHaveValue("zelezarstvi");
   await search.clear();
+  await expect(page).toHaveURL(directory);
   await button(page, "Nový klient").click();
   await dialog.getByLabel("IČO").fill("12345678");
   await dialog.getByLabel("Jméno nebo název firmy").fill("Tentýž klient");

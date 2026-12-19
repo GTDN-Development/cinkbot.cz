@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { page } from "$app/state";
+  import { navigating, page } from "$app/state";
   import { goto } from "$app/navigation";
   import {
     Archive,
@@ -31,6 +31,7 @@
   } from "../directory.remote.ts";
   import { getWorkspace } from "../workspace.ts";
   import { labels } from "../navigation.ts";
+  import { directoryHref, type DirectoryFilters } from "./filters.ts";
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import DirectoryFallback from "./DirectoryFallback.svelte";
   import DirectoryList from "./DirectoryList.svelte";
@@ -49,20 +50,21 @@
   const customers = $derived(view === "customers");
   const createLabel = $derived(customers ? "Nový klient" : "Přidat položku");
   const limit = 25;
-  const initial = untrack(() => page.url.searchParams);
-  const start = Number(initial.get("offset"));
-  const term = (initial.get("search") ?? "").trim().slice(0, 200);
-  let tab = $state(initial.get("archived") === "true" ? "archived" : "active");
-  let text = $state(term);
-  let search = $state(term);
-  let offset = $state(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
+  // SvelteKit keeps page.url at the loaded route during shallow history changes.
+  const url = $derived(page.shallow?.url ?? page.url);
+  const term = $derived((url.searchParams.get("search") ?? "").slice(0, 200));
+  let text = $derived(term);
+  const search = $derived(term.trim());
+  const archived = $derived(url.searchParams.get("archived") === "true");
+  const tab = $derived(archived ? "archived" : "active");
+  const start = $derived(Number(url.searchParams.get("offset")));
+  const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
   let pending = $state(false);
   let problem = $state("");
   let notice = $state.raw<{ row: Row; change: "archived" | "restored" | "saved" } | null>(null);
   let selected = $state.raw<Row | null | undefined>();
   let heading: HTMLElement;
   let returnTo: HTMLElement | null = null;
-  const archived = $derived(tab === "archived");
   const params = $derived({ organizationId, search, archived, offset, limit });
   const listing = $derived(customers ? findCustomers(params) : findCatalogItems(params));
   const result = $derived(listing.error ? undefined : listing.current);
@@ -70,17 +72,21 @@
 
   let cancelLink: (() => void) | undefined;
 
+  function showList(changes: Partial<DirectoryFilters>, replace = false) {
+    cancelLink?.();
+    const href = directoryHref(url.pathname, { search, archived, offset, ...changes });
+    if (href === url.pathname + url.search) return;
+    return goto(href, { shallow: true, replace, state: page.state });
+  }
+
   // Quick search links contain the record ID only. Load the current version in this tab's profile.
   $effect(() => {
-    const id = page.url.searchParams.get("record");
+    const id = url.searchParams.get("record");
     if (!id) return;
     let active = true;
     cancelLink = () => {
       active = false;
       cancelLink = undefined;
-      const clean = new URL(page.url.href);
-      clean.searchParams.delete("record");
-      void goto(clean, { shallow: true, replace: true, state: page.state });
     };
     const target = { organizationId, id };
     const request = customers ? openCustomer(target) : openCatalogItem(target);
@@ -89,14 +95,14 @@
         if (request.ready) await request.refresh();
         const row = await request;
         if (active) {
-          if (row.archived !== archived) selectTab(row.archived ? "archived" : "active");
+          if (row.archived !== archived) void showList({ archived: row.archived, offset: 0 }, true);
           open(row);
           returnTo = heading;
         }
       } catch {
         if (active) problem = "Záznam nelze otevřít. Zkontrolujte vybraný profil.";
       } finally {
-        if (active) cancelLink?.();
+        if (active) void showList({}, true);
       }
     }
     untrack(() => void showRecord());
@@ -130,31 +136,31 @@
 
   $effect(() => {
     // Concurrent archiving can remove several pages, including the one being viewed.
-    if (!result || searching || !offset || result.total > offset) return;
-    offset = Math.floor(Math.max(0, result.total - 1) / limit) * limit;
+    if (!result || searching || !offset || result.total > offset || selected !== undefined) return;
+    if (navigating.to || url.searchParams.has("record")) return;
+    const last = Math.floor(Math.max(0, result.total - 1) / limit) * limit;
+    untrack(() => void showList({ offset: last }, true));
   });
 
   $effect(() => {
-    const next = text.trim();
-    if (next === search) return;
+    const next = text;
+    // Drop a queued search as soon as the user starts leaving this list.
+    if (next.trim() === search || selected !== undefined || navigating.to) return;
     const timer = setTimeout(() => {
-      search = next;
-      offset = 0;
+      void showList({ search: next, offset: 0 }, true);
       notice = null;
     }, 230);
     return () => clearTimeout(timer);
   });
 
   function selectTab(value: string) {
-    cancelLink?.();
-    tab = value;
-    offset = 0;
+    void showList({ archived: value === "archived", search: text, offset: 0 });
     notice = null;
     problem = "";
   }
 
   function open(row: Row | null) {
-    cancelLink?.();
+    if (cancelLink) void showList({}, true);
     notice = null;
     problem = "";
     const focused = document.activeElement;
@@ -184,16 +190,15 @@
     const adding = selected === null;
     close();
     if (adding) {
-      selectTab("active");
       text = "";
-      search = "";
+      await showList({ search: "", archived: false, offset: 0 }, true);
     }
     notice = { row, change: "saved" };
     await refresh();
   }
 
   async function archive(row: Row, undo = false) {
-    cancelLink?.();
+    if (cancelLink) void showList({}, true);
     if (pending) return;
     pending = true;
     notice = null;
@@ -220,9 +225,8 @@
   }
 
   async function navigatePage(step: number) {
-    cancelLink?.();
     notice = null;
-    offset += step * limit;
+    await showList({ offset: Math.max(0, offset + step * limit) });
     await tick();
     heading.focus();
     heading.scrollIntoView({ block: "start" });
@@ -290,7 +294,9 @@
       <InputGroup.Input
         type="search"
         bind:value={text}
-        oninput={() => cancelLink?.()}
+        oninput={(event) => {
+          if (cancelLink) void showList({ search: event.currentTarget.value, offset: 0 }, true);
+        }}
         maxlength={200}
         autocomplete="off"
         placeholder={customers ? "Název, IČO nebo e-mail" : "Hledat položku"}
@@ -414,8 +420,7 @@
                   variant="outline"
                   onclick={() => {
                     text = "";
-                    search = "";
-                    offset = 0;
+                    void showList({ search: "", offset: 0 }, true);
                   }}
                 >
                   Vymazat hledání
