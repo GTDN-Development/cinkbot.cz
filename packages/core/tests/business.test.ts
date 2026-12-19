@@ -42,9 +42,9 @@ async function register() {
   const actor = { userId: user.id, sessionId: session.id };
   const command = (input: unknown) => manageOrganization({ db, auth }, headers, input);
   const create = async (name: string) => {
-    await command({ action: "createBusiness", name });
-    const organizationId = (await current()).session.activeOrganizationId;
-    if (!organizationId) throw new Error("Business was not selected");
+    const { organizationId } = await command({ action: "createBusiness", name });
+    if (!organizationId) throw new Error("Missing created business");
+    expect((await current()).session.activeOrganizationId).toBe(organizationId);
     return organizationId;
   };
   const profile = (organizationId: string) =>
@@ -60,12 +60,28 @@ it("switches businesses without trusting the selected ID or a forged actor", asy
   const second = await owner.create("Second Company");
   expect(second).not.toBe(first);
   expect((await owner.current()).session.activeOrganizationId).toBe(second);
-  await owner.command({ action: "switchBusiness", organizationId: first });
+  await expect(owner.command({ action: "switchBusiness", organizationId: first })).resolves.toEqual(
+    {
+      organizationId: first,
+    }
+  );
   expect((await owner.current()).session.activeOrganizationId).toBe(first);
   expect(await owner.profile(first)).toEqual({ id: first, name: "First Company", role: "owner" });
   expect(await listBusinesses(db, owner.actor.userId)).toEqual([
-    { id: first, name: "First Company", role: "owner", ico: "" },
-    { id: second, name: "Second Company", role: "owner", ico: "" },
+    {
+      id: first,
+      name: "First Company",
+      role: "owner",
+      ico: "",
+      slug: expect.stringMatching(/^first-company-/),
+    },
+    {
+      id: second,
+      name: "Second Company",
+      role: "owner",
+      ico: "",
+      slug: expect.stringMatching(/^second-company-/),
+    },
   ]);
   expect(await listBusinesses(db, outsider.actor.userId)).toEqual([]);
   await expect(outsider.profile(first)).rejects.toMatchObject({ code: "access_denied" });
@@ -88,6 +104,36 @@ it("switches businesses without trusting the selected ID or a forged actor", asy
   await expect(owner.profile(first)).rejects.toMatchObject({ code: "access_denied" });
 });
 
+it("keeps Czech profile paths distinct across owners and stable across renames", async () => {
+  const owner = await register();
+  const other = await register();
+  const name = "Čáp & Šípek / dílna";
+  const [organizationId] = await Promise.all([owner.create(name), other.create(name)]);
+  await owner.create(name);
+  const profiles = await listBusinesses(db, owner.actor.userId);
+  const all = [...profiles, ...(await listBusinesses(db, other.actor.userId))];
+  expect(new Set(all.map(({ slug }) => slug)).size).toBe(3);
+  for (const { slug } of all) expect(slug).toMatch(/^cap-sipek-dilna-[a-f0-9]{8}$/);
+
+  const original = profiles.find(({ id }) => id === organizationId)!;
+  await execute(
+    db,
+    owner.actor,
+    updateSupplierSettings,
+    defaultSupplierSettings(organizationId, "Nový název")
+  );
+  const fallback = await owner.create("☀");
+  expect(await listBusinesses(db, owner.actor.userId)).toEqual(
+    expect.arrayContaining([
+      { ...original, name: "Nový název" },
+      expect.objectContaining({
+        id: fallback,
+        slug: expect.stringMatching(/^profil-[a-f0-9]{8}$/),
+      }),
+    ])
+  );
+});
+
 it("limits invitations, role changes and removal to the owner and the intended business", async () => {
   const owner = await register();
   const colleague = await register();
@@ -107,7 +153,7 @@ it("limits invitations, role changes and removal to the owner and the intended b
   });
   const accept = { action: "acceptInvitation", invite: token };
   await expect(owner.command(accept)).rejects.toThrow();
-  await colleague.command(accept);
+  await expect(colleague.command(accept)).resolves.toEqual({ organizationId });
   expect(await readInvitationPreview(auth, colleague.headers, token)).toBeNull();
   await expect(colleague.command(accept)).rejects.toThrow();
   expect((await colleague.profile(organizationId)).role).toBe("clerk");
@@ -124,7 +170,13 @@ it("limits invitations, role changes and removal to the owner and the intended b
   await owner.command(change);
   expect((await colleague.profile(organizationId)).role).toBe("accountant");
   expect(await listBusinesses(db, colleague.actor.userId)).toEqual([
-    { id: organizationId, name: "Company", role: "accountant", ico: "" },
+    {
+      id: organizationId,
+      name: "Company",
+      role: "accountant",
+      ico: "",
+      slug: expect.stringMatching(/^company-/),
+    },
   ]);
   await owner.command({ action: "removeMember", memberId, organizationId });
   await expect(colleague.profile(organizationId)).rejects.toMatchObject({ code: "access_denied" });
@@ -187,7 +239,13 @@ it("keeps the supplier name in sync and billing details private to each owner", 
       await owner.command({ action: "changeRole", memberId, organizationId, role });
     }
     expect(await listBusinesses(db, colleague.actor.userId)).toEqual([
-      { id: organizationId, name: saved.name, role, ico: saved.ico },
+      {
+        id: organizationId,
+        name: saved.name,
+        role,
+        ico: saved.ico,
+        slug: expect.stringMatching(/^company-/),
+      },
     ]);
     await expect(
       execute(db, colleague.actor, readSupplierSettings, { organizationId })

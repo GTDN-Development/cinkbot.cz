@@ -9,6 +9,39 @@ import { cancelInvitation, readBusinessProfile } from "./business.ts";
 
 const assignable = role.exclude(["owner"]);
 
+function slugTaken(error: unknown) {
+  if (isAPIError(error)) return error.body?.code === "ORGANIZATION_ALREADY_EXISTS";
+  // Two simultaneous requests can both pass Better Auth's availability check.
+  const cause = error instanceof Error ? (error.cause ?? error) : error;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "constraint" in cause &&
+    cause.constraint === "organization_slug_unique"
+  );
+}
+
+async function createBusiness(auth: Auth, headers: Headers, name: string) {
+  // Choose the route just once. Editing the supplier name keeps existing links valid.
+  const base = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 48)
+    .replace(/^-|-$/g, "");
+  // Suffix every name so a user cannot tell if a different owner registered the same name.
+  for (let attempt = 0; ; attempt++) {
+    const slug = (base || "profil") + "-" + randomUUID().slice(0, 8);
+    try {
+      const created = await auth.api.createOrganization({ headers, body: { name, slug } });
+      return { organizationId: created.id };
+    } catch (error) {
+      if (attempt >= 2 || !slugTaken(error)) throw error;
+    }
+  }
+}
+
 export async function readInvitationPreview(auth: Auth, headers: Headers, invite: string) {
   if (!/^[\w-]{16,128}$/.test(invite)) return null;
   try {
@@ -50,7 +83,7 @@ export async function manageOrganization(
   { db, auth }: { db: Database; auth: Auth },
   headers: Headers,
   raw: unknown
-): Promise<{ invite?: string; email?: string }> {
+): Promise<{ invite?: string; email?: string; organizationId?: string }> {
   const request = organizationCommand.safeParse(raw);
   if (!request.success) throw new OperationError("invalid_input");
   const command = request.data;
@@ -77,25 +110,25 @@ export async function manageOrganization(
   }
   switch (command.action) {
     case "createBusiness":
-      await api.createOrganization({
-        headers,
-        body: { name: command.name, slug: randomUUID() },
-      });
-      break;
+      return createBusiness(auth, headers, command.name);
     case "switchBusiness":
       await api.setActiveOrganization({
         headers,
         body: { organizationId: command.organizationId },
       });
-      break;
+      return { organizationId: command.organizationId };
     case "inviteMember": {
       const { organizationId, email, role } = command;
       const result = await api.createInvitation({ headers, body: { email, organizationId, role } });
       return { invite: result.id, email };
     }
-    case "acceptInvitation":
-      await api.acceptInvitation({ headers, body: { invitationId: command.invite } });
-      break;
+    case "acceptInvitation": {
+      const accepted = await api.acceptInvitation({
+        headers,
+        body: { invitationId: command.invite },
+      });
+      return { organizationId: accepted.member.organizationId };
+    }
     case "changeRole":
     case "removeMember": {
       const { organizationId, memberId } = command;

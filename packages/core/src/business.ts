@@ -87,6 +87,7 @@ export async function listBusinesses(db: Database, userId: string) {
     .select({
       id: organization.id,
       name: organization.name,
+      slug: organization.slug,
       role: member.role,
       ico: sql<string>`coalesce(${supplierSettings.ico}, '')`,
     })
@@ -95,5 +96,5 @@ export async function listBusinesses(db: Database, userId: string) {
     .leftJoin(supplierSettings, eq(supplierSettings.organizationId, organization.id))
     .where(eq(member.userId, userId))
     .orderBy(asc(organization.name), asc(organization.id));
-  return profile.extend({ ico: z.string() }).array().parse(businesses);
+  return profile.extend({ slug: z.string(), ico: z.string() }).array().parse(businesses);
 }
