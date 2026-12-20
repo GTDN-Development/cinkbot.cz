@@ -334,9 +334,6 @@ importers:
       graphile-worker:
         specifier: 0.18.1
         version: 0.18.1(supports-color@7.2.0)(typescript@6.0.3)
-      nodemailer:
-        specifier: 10.6.8
-        version: 10.6.8
       svelte:
         specifier: 5.60.2
         version: 5.60.2
@@ -350,9 +347,6 @@ importers:
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
-      '@types/nodemailer':
-        specifier: 8.0.2
-        version: 8.0.2
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -383,6 +377,9 @@ importers:
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      nodemailer:
+        specifier: 10.6.8
+        version: 10.6.8
       sharp:
         specifier: 0.35.6
         version: 0.35.6(@types/node@24.19.5)
@@ -393,6 +390,9 @@ importers:
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
+      '@types/nodemailer':
+        specifier: 8.0.2
+        version: 8.0.2
       typescript:
         specifier: 6.0.3
         version: 6.0.3

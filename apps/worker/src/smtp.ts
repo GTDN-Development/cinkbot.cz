@@ -1,6 +1,7 @@
-import nodemailer from "nodemailer";
-import { z } from "zod";
+import { smtpTransport } from "@cinkbot/core/smtp";
 import type { Transport } from "./delivery.ts";
+
+export { smtpSettings } from "@cinkbot/core/smtp";
 
 export type DeliveryOutcome = "sent" | "failed" | "retry" | "unknown";
 
@@ -27,49 +28,19 @@ export function smtpFailure(error: unknown): DeliveryOutcome {
   return "unknown";
 }
 
-export function smtpSettings(env: NodeJS.ProcessEnv) {
-  const host = env.SMTP_HOST?.trim();
-  const port = Number(env.SMTP_PORT || 587);
-  const user = env.SMTP_USER;
-  const pass = env.SMTP_PASSWORD;
-  const capture = env.SMTP_LOCAL_CAPTURE === "true";
-  if (capture && (host !== "mailpit" || port !== 1025 || user || pass))
-    throw new Error("Local capture requires the private Mailpit service without credentials.");
-  const local = capture || host === "127.0.0.1" || host === "::1" || host === "localhost";
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535)
-    throw new Error("Configure SMTP_HOST and SMTP_PORT before starting the mail worker.");
-  if (!!user !== !!pass) throw new Error("Set both SMTP_USER and SMTP_PASSWORD.");
-  return {
-    host,
-    port,
-    secure: port === 465,
-    requireTLS: !local && port !== 465,
-    ignoreTLS: local && port !== 465 && !user,
-    auth: user && pass ? { user, pass } : undefined,
-    disableFileAccess: true,
-    disableUrlAccess: true,
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 45_000,
-  };
-}
-
 export function mailTransport(env: NodeJS.ProcessEnv): Pick<Transport, "from" | "send"> {
-  const from = z.email().safeParse(env.INVOICE_MAIL_FROM);
-  if (!from.success)
-    throw new Error("Configure INVOICE_MAIL_FROM before starting the mail worker.");
-  const smtp = nodemailer.createTransport(smtpSettings(env));
+  const { from, smtp } = smtpTransport(env);
   return {
-    from: from.data,
+    from,
     async send(delivery, invoice, pdf) {
       try {
         const name = invoice.supplier.fields.name.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
         const result = await smtp.sendMail({
-          envelope: { from: from.data, to: [delivery.recipient] },
-          from: { name: name + " přes Cinkbot", address: from.data },
+          envelope: { from, to: [delivery.recipient] },
+          from: { name: name + " přes Cinkbot", address: from },
           replyTo: { name, address: delivery.replyTo },
           to: { name: "", address: delivery.recipient },
-          messageId: "<" + delivery.id + "@" + from.data.split("@")[1] + ">",
+          messageId: "<" + delivery.id + "@" + from.split("@")[1] + ">",
           subject: delivery.subject,
           text: delivery.message,
           attachments: pdf
