@@ -19,6 +19,8 @@
 !packages/db/drizzle/**
 !packages/db/scripts/migrate.ts
 !packages/core/scripts/assets.mjs
+!packages/core/scripts/mail-check.mjs
+!packages/core/scripts/mail-bounce.mjs
 **/.env*
 **/*.pem
 **/*.key

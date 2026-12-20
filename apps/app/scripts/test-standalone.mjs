@@ -81,6 +81,12 @@ let browser;
 try {
   run("init");
   run("up");
+  const check = run("mail-check");
+  for (const service of ["app", "worker"]) {
+    assert.ok(check.includes(service + " SMTP verified (Mailpit capture). No mail sent."));
+  }
+  const inbox = await fetch(mailbox + "/api/v1/messages");
+  assert.equal((await inbox.json()).total, 0);
   run("stop", "worker");
   browser = await chromium.launch();
   const page = await browser.newPage({ baseURL: env.CINKBOT_ORIGIN });
@@ -119,6 +125,28 @@ try {
   const mail = await (await page.request.get(message.url)).json();
   expect(mail.Subject).toBe("Test " + issued.number);
   expect(mail.Attachments[0].FileName).toContain(issued.number + ".pdf");
+  // Simulate an operator-confirmed permanent bounce against the actual outbound Message-ID.
+  const history = () => invoke(page, "list_invoice_emails", { id: issued.id });
+  await expect.poll(history).toMatchObject({ items: [{ status: "sent" }] });
+  const sent = (await history()).items[0];
+  const messageId = "<" + sent.id + "@example.test>";
+  expect(mail.MessageID.replace(/^<|>$/g, "")).toBe(messageId.slice(1, -1));
+  assert.equal(
+    execFileSync("./deploy/cinkbot", ["mail-bounce"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      input: messageId + "\n",
+    }).trim(),
+    "Bounce recorded. No mail sent."
+  );
+  expect(await history()).toMatchObject({ items: [{ status: "bounced", sentAt: sent.sentAt }] });
+  await page.reload();
+  await expect(page.getByText("E-mail · Nedoručeno")).toBeVisible();
+  await page.goto(fixture.path + "/faktury/" + issued.id);
+  await expect(page.getByText(/Po odeslání se zpráva vrátila/)).toBeVisible();
+  await expectTools(page, true);
+  expect(await messages()).toHaveLength(1);
   const from = issued.issueDate;
   const amountHalere = issued.totals.grossHalere;
   const payment = await invoke(page, "record_invoice_payment", {

@@ -140,8 +140,24 @@ case ${1:-} in
     ;;
   up) compose up --wait --wait-timeout 150 --no-build ;;
   stop|ps|logs) compose "$@" ;;
+  mail-check)
+    status=0
+    for service in app worker; do
+      if result=$(compose exec -T "$service" node packages/core/scripts/mail-check.mjs 2>/dev/null); then
+        printf '%s %s\n' "$service" "$result"
+      else
+        printf '%s %s\n' "$service" "${result:-SMTP check unavailable. Check the running image and service.}" >&2
+        status=1
+      fi
+    done
+    exit "$status"
+    ;;
+  mail-bounce)
+    [ "$#" = 1 ] || fail "Pipe the Message-ID to mail-bounce on stdin."
+    compose exec -T app node packages/core/scripts/mail-bounce.mjs
+    ;;
   backup) backup "${2:-"$root/.local/backups"}" ;;
   verify) verify "${2:?Specify a backup directory}"; echo "Backup checksums match." ;;
   restore) restore "${2:?Specify a backup directory}" ;;
-  *) fail "Usage: deploy/cinkbot init|build|up|ps|logs|stop|backup [parent]|verify DIR|restore DIR" ;;
+  *) fail "Usage: deploy/cinkbot init|build|up|ps|logs|stop|mail-check|mail-bounce|backup [parent]|verify DIR|restore DIR" ;;
 esac

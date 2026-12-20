@@ -33,6 +33,6 @@ COPY packages/db packages/db
 COPY packages/ui/LICENSE.shadcn-svelte packages/ui/src/fonts/OFL.txt licenses/
 COPY apps/app/scripts/server.mjs apps/app/scripts/
 COPY apps/app/src/lib/server/services.ts apps/app/src/lib/server/
-COPY packages/core/scripts/assets.mjs packages/core/scripts/
+COPY packages/core/scripts/assets.mjs packages/core/scripts/mail-check.mjs packages/core/scripts/mail-bounce.mjs packages/core/scripts/
 USER node
 CMD ["node", "apps/app/scripts/server.mjs"]

@@ -9,6 +9,7 @@ Use [the standalone stack](../compose.standalone.yaml) on one Docker host. It ru
 ./deploy/cinkbot build
 ./deploy/cinkbot up
 ./deploy/cinkbot ps
+./deploy/cinkbot mail-check
 curl -fsS http://127.0.0.1:5180/healthz
 ```
 
@@ -50,7 +51,25 @@ CINKBOT_SMTP_PASSWORD='replace-with-provider-secret'
 
 The app and worker share the SMTP configuration. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
 
-Both processes use STARTTLS on port 587 and implicit TLS on 465. Check one message to a mailbox you control before enabling production use. Local capture accepts only `mailpit:1025` without credentials.
+Both processes use STARTTLS on port 587 and implicit TLS on 465. Local capture accepts only `mailpit:1025` without credentials.
+
+After `up`, run `./deploy/cinkbot mail-check`. It checks the sender address format and [verifies SMTP](https://nodemailer.com/smtp#verifying-the-configuration) from each running container, including TLS and login when configured. It reports `Mailpit capture` or `delivery` for each service, sends no mail and exits with an error if either check fails. A successful connection leaves sender authorization and inbox delivery untested.
+
+Before enabling delivery, follow your provider’s instructions for SPF, DKIM and DMARC on the domain in `CINKBOT_FROM`. [Google’s sender guidelines](https://support.google.com/mail/answer/81126?hl=en) recommend all three. Check a message in a mailbox you control and confirm that the receiving server reports successful authentication.
+
+## Record a returned message
+
+Monitor your SMTP provider's delivery reports for the configured envelope sender. The supplier receives replies via Reply-To. Cinkbot does not read a mailbox or subscribe to any provider automatically.
+
+For a **confirmed permanent failure** of a previously accepted invoice email or reminder, find the original outbound Message-ID in the provider's report. Verify the recipient and failure with the provider. Use the complete original value, including angle brackets, in place of this example.
+
+```sh
+printf '%s\n' '<00000000-0000-4000-8000-000000000000@example.org>' | ./deploy/cinkbot mail-bounce
+```
+
+Only a trusted operator should run this command. Anyone with the message can see its ID. Never connect unverified inbound email directly to this command. It matches the delivery ID and original sender domain and preserves the original SMTP handoff time. Running it again leaves the first report time unchanged. It never sends mail. Temporary delays, account messages and ambiguous SMTP outcomes are outside its scope.
+
+The list flags the problem and the detail shows **Nedoručeno** in the message history. Check the recipient, fix the address in the contact for future invoices and enter the corrected address when sending the existing invoice again. Postal addresses and email on the issued document are snapshots. A successful resend leaves the earlier failure visible in history.
 
 ## Back up a running installation
 
