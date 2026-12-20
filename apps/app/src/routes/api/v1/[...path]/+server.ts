@@ -22,16 +22,18 @@ const handle: RequestHandler = ({ request, url, params }) => {
         if (operation === readInvoice) {
           const { invoice } = readInvoice.output.parse(result);
           return await renderInvoicePdf(
-            invoice,
-            invoice.totals,
-            invoice.number,
-            invoice.variableSymbol,
+            {
+              invoice,
+              totals: invoice.totals,
+              number: invoice.number,
+              symbol: invoice.variableSymbol,
+            },
             true
           );
         }
         if (operation === previewInvoice) {
           const { invoice, totals } = previewInvoice.output.parse(result);
-          return await renderInvoicePdf(invoice, totals, null, null, false);
+          return await renderInvoicePdf({ invoice, totals, number: null, symbol: null });
         }
       }
       return json(result, {

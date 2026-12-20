@@ -17,6 +17,7 @@
     "@better-auth/oauth-provider": "1.7.30",
     "@cinkbot/core": "workspace:*",
     "@cinkbot/db": "workspace:*",
+    "@cinkbot/documents": "workspace:*",
     "@cinkbot/ui": "workspace:*",
     "@internationalized/date": "3.12.4",
     "@lucide/svelte": "1.82.0",

@@ -61,7 +61,9 @@ try {
       await sleep(500);
     }
   }
-  const task = browser ? ["@cinkbot/app", "test:browser"] : ["@cinkbot/core", "test"];
+  const task = browser
+    ? ["@cinkbot/app", "test:browser"]
+    : ["@cinkbot/core", "--filter", "@cinkbot/documents", "test"];
   execFileSync(process.execPath, ["packages/db/scripts/migrate.ts"], { env, stdio: "inherit" });
   const result = spawnSync("pnpm", ["--filter", ...task], { env, stdio: "inherit" });
   if (result.error) throw result.error;

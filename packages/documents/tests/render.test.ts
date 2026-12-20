@@ -1,0 +1,98 @@
+import { expect, it } from "vitest";
+import { renderSVG } from "uqr";
+import { copySupplier, calculateDraftTotals } from "@cinkbot/core/invoice";
+import { defaultSupplierSettings, defaultAppearance } from "@cinkbot/core/supplier";
+import { renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
+
+function issued(): InvoiceDocument {
+  const organizationId = "test";
+  const supplier = copySupplier(organizationId, {
+    ...defaultSupplierSettings(organizationId, "Example"),
+    vatStatus: "payer",
+    dic: "CZ00123456",
+    bankAccount: "123457/0710",
+  });
+  const items = [
+    {
+      id: crypto.randomUUID(),
+      sourceId: null,
+      sourceVersion: null,
+      name: "Test </td><script>alert(1)</script>",
+      description: "",
+      quantity: "1",
+      unit: "ks",
+      priceHalere: 10_000,
+      vatRate: 21,
+    },
+  ];
+  return {
+    number: "2026-001",
+    symbol: "2026001",
+    totals: calculateDraftTotals(items),
+    invoice: {
+      organizationId,
+      appearance: { ...defaultAppearance },
+      supplier,
+      customer: null,
+      issueDate: "2026-01-02",
+      dueDate: "2026-01-16",
+      taxDate: "2026-01-02",
+      paymentMethod: "bank",
+      items,
+      note: "",
+      orderNumber: "",
+    },
+  };
+}
+
+it("puts the transfer code next to the total in classic and at the top in bold", async () => {
+  const doc = issued();
+  const classic = await renderInvoiceHtml(doc);
+  const payment = 'alt="QR platba"';
+  expect(classic).toContain(payment);
+  expect(classic.indexOf(payment)).toBeGreaterThan(classic.indexOf("</table>"));
+  expect(classic).toContain("121,00\u00a0Kč");
+  expect(classic).toContain("21,00\u00a0Kč");
+  expect(classic).not.toContain("<script>");
+  expect(classic).toContain("&lt;script");
+  doc.invoice.appearance = { template: "bold-v1", color: "forest", qrPayment: true };
+  doc.invoice.bankAccountOverride = "19-2000145399/0800";
+  const bold = await renderInvoiceHtml(doc);
+  expect(bold).toContain(payment);
+  expect(bold.indexOf(payment)).toBeLessThan(bold.indexOf("</header>"));
+  expect(bold).toContain("#1e4d3b");
+  // Use the amount including VAT and the invoice's selected account, even if the
+  // supplier snapshot has a different default account.
+  const svg = renderSVG("SPD*1.0*ACC:CZ6508000000192000145399*AM:121.00*CC:CZK*X-VS:2026001", {
+    ecc: "M",
+    boostEcc: false,
+    border: 4,
+  });
+  expect(bold).toContain(encodeURIComponent(svg));
+});
+
+it("never includes a payment QR for previews, legacy invoices or ineligible transfers", async () => {
+  const doc = issued();
+  const draft = { ...doc, number: null, symbol: null };
+  for (const preview of [draft, { ...draft, sample: true }]) {
+    const html = await renderInvoiceHtml(preview);
+    expect(html).toContain("NÁHLED");
+    expect(html).toContain("Až po vystavení");
+    expect(html).not.toContain('<img src="data:image/svg+xml');
+  }
+  for (const change of [
+    { appearance: undefined },
+    { appearance: { ...defaultAppearance, qrPayment: false } },
+    { paymentMethod: "cash" as const },
+    { bankAccountOverride: "123458/0710" },
+  ]) {
+    const html = await renderInvoiceHtml({ ...doc, invoice: { ...doc.invoice, ...change } });
+    expect(html).not.toContain("<figure>");
+  }
+  const legacy = await renderInvoiceHtml({
+    ...doc,
+    invoice: { ...doc.invoice, appearance: undefined },
+  });
+  expect(legacy).toContain("121\u00a0Kč");
+  expect(legacy).not.toContain("121,00\u00a0Kč");
+});

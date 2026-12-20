@@ -6,7 +6,7 @@
     type InvoiceInput,
     type DraftTotals,
   } from "@cinkbot/core/invoice";
-  import { date, money } from "../invoices/format.ts";
+  import { date, legacyMoney as money } from "../format.ts";
   let {
     invoice,
     totals,

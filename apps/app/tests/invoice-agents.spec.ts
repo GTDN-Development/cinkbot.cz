@@ -28,7 +28,7 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
   await page.getByLabel("PSČ").fill("301 00");
   await page.getByLabel("Obec").fill("Plzeň");
   await page.getByRole("button", { name: "Pokračovat" }).click();
-  const bankAccount = "123456789/0100";
+  const bankAccount = "123457/0710";
   await page.getByLabel("Číslo účtu a kód banky").fill(bankAccount);
   await page.getByRole("button", { name: "Uložit profil" }).click();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
@@ -47,6 +47,7 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
     ...invoiceInput.parse(await invoke(page, "prepare_invoice")),
     customer: copyCustomer(organizationId, customer),
     paymentMethod: "bank",
+    appearance: { template: "bold-v1", color: "forest", qrPayment: true },
     items: [
       {
         id: randomUUID(),
@@ -169,6 +170,7 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
     id,
     version: 2,
     status: "issued",
+    appearance: invoice.appearance,
     number: invoice.issueDate.slice(0, 4) + "-001",
   });
   expect(await (await send()).json()).toEqual(issued);
