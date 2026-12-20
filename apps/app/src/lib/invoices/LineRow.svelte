@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { useSortable } from "@dnd-kit-svelte/svelte/sortable";
   import { TextAlignStart, X } from "@lucide/svelte";
   import type { InvoiceLine } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
@@ -11,24 +12,36 @@
   import { parsePrice, priceText } from "../directory/price.ts";
   import { money } from "./format.ts";
   import { lineColumns, type checkLine } from "./line.ts";
+  import LineHandle from "./LineHandle.svelte";
 
   let {
     item = $bindable(),
     index,
+    count,
+    disabled,
     vat,
     check,
     submitted,
+    onmove,
     onremove,
   }: {
     item: InvoiceLine;
     index: number;
+    count: number;
+    disabled: boolean;
     vat: boolean;
     check: ReturnType<typeof checkLine>;
     submitted: boolean;
+    onmove: (offset: -1 | 1) => void;
     onremove: () => void;
   } = $props();
 
   const row = $derived(index + 1);
+  const { ref, isDragging, handleRef } = useSortable({
+    id: () => item.id,
+    index: () => index,
+    disabled: () => disabled || count < 2,
+  });
   const id = $derived("line-" + item.id);
   const errorId = $derived(id + "-error");
   const rates = $derived([...new Set([21, 12, 0, item.vatRate])]);
@@ -62,37 +75,45 @@
 </script>
 
 <div
+  {@attach ref}
+  data-dragging={isDragging.current}
   class={[
-    "grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,4fr)] items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
+    "relative grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,4fr)] items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
+    "data-[dragging=true]:ring-border data-[dragging=true]:z-10 data-[dragging=true]:rounded-lg data-[dragging=true]:bg-background data-[dragging=true]:shadow-lg data-[dragging=true]:ring-1",
     lineColumns(vat),
   ]}
 >
   <Field.Field class="col-span-full min-w-0 gap-1.5 @2xl/lines:col-span-1">
     <Field.Label for={id} class={label}>Popis položky {row}</Field.Label>
-    <InputGroup.Root class="max-md:h-11">
-      <InputGroup.Input
-        {id}
-        aria-label={"Popis položky " + row}
-        aria-invalid={report && check.name}
-        aria-describedby={report && check.name ? errorId : undefined}
-        placeholder="Název služby nebo zboží"
-        maxlength={200}
-        bind:value={item.name}
-      />
-      {#if !item.description && !description}
-        <InputGroup.Addon align="inline-end">
-          <InputGroup.Button
-            size="icon-xs"
-            class="max-md:size-9"
-            aria-label={"Přidat podrobnosti k položce " + row}
-            title="Přidat podrobnosti"
-            onclick={addDescription}
-          >
-            <TextAlignStart />
-          </InputGroup.Button>
-        </InputGroup.Addon>
+    <div class="flex min-w-0 items-center gap-1.5">
+      {#if count > 1}
+        <LineHandle id={id + "-handle"} {handleRef} {row} {count} {disabled} {onmove} />
       {/if}
-    </InputGroup.Root>
+      <InputGroup.Root class="min-w-0 flex-1 max-md:h-11">
+        <InputGroup.Input
+          {id}
+          aria-label={"Popis položky " + row}
+          aria-invalid={report && check.name}
+          aria-describedby={report && check.name ? errorId : undefined}
+          placeholder="Název služby nebo zboží"
+          maxlength={200}
+          bind:value={item.name}
+        />
+        {#if !item.description && !description}
+          <InputGroup.Addon align="inline-end">
+            <InputGroup.Button
+              size="icon-xs"
+              class="max-md:size-9"
+              aria-label={"Přidat podrobnosti k položce " + row}
+              title="Přidat podrobnosti"
+              onclick={addDescription}
+            >
+              <TextAlignStart />
+            </InputGroup.Button>
+          </InputGroup.Addon>
+        {/if}
+      </InputGroup.Root>
+    </div>
   </Field.Field>
   <Field.Field class="min-w-0 gap-1.5">
     <Field.Label for={id + "-quantity"} class={label}>Počet</Field.Label>

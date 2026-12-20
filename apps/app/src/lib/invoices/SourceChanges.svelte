@@ -45,7 +45,11 @@
       : { groups: [], warnings: [] }
   );
   const signature = $derived(
-    JSON.stringify(review.groups.map(({ key, diff }) => [key, diff.sourceId, diff.sourceVersion]))
+    JSON.stringify(
+      review.groups
+        .map(({ key, diff }) => [key, diff.sourceId, diff.sourceVersion] as const)
+        .sort(([a], [b]) => a.localeCompare(b))
+    )
   );
   const required = $derived(review.groups.some((group) => group.required));
   const options = $derived(

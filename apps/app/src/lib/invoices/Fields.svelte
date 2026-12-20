@@ -1,5 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { DragDropProvider, PointerSensor } from "@dnd-kit-svelte/svelte";
+  import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
+  import { Accessibility, defaultPreset } from "@dnd-kit/dom";
+  import { arrayMove, move } from "@dnd-kit/helpers";
   import { ChevronDown, Plus, UserPlus } from "@lucide/svelte";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import { defaultAppearance } from "@cinkbot/core/supplier";
@@ -113,6 +117,32 @@
     void focus(next ? "line-" + next.id : "invoice-add-item");
   }
 
+  // The handle has its own keyboard controls and Czech live announcements.
+  const plugins = defaultPreset.plugins.filter((plugin) => plugin !== Accessibility);
+  const sensors = [PointerSensor.configure({ activationConstraints: { distance: { value: 5 } } })];
+  const modifiers: typeof defaultPreset.modifiers = [
+    // @ts-expect-error dnd-kit 0.1 types the shared axis modifier against the abstract manager.
+    RestrictToVerticalAxis,
+  ];
+  let dragging = false;
+  let announcement = $state("");
+
+  function reorder(items: InvoiceInput["items"], id: string | number) {
+    if (disabled || items === draft.items) return;
+    const index = items.findIndex((item) => item.id === id);
+    if (index < 0 || draft.items[index].id === id) return;
+    draft.items = items;
+    announcement = `Položka ${items[index].name} přesunuta na pozici ${index + 1} z ${items.length}.`;
+  }
+
+  function moveItem(index: number, offset: -1 | 1) {
+    const target = index + offset;
+    if (disabled || dragging || !draft.items[target]) return;
+    const { id } = draft.items[index];
+    reorder(arrayMove(draft.items, index, target), id);
+    void focus("line-" + id + "-handle");
+  }
+
   const day = 86_400_000;
   let days = $state(
     untrack(() => {
@@ -166,6 +196,7 @@
   );
 
   export function validate(issue = false) {
+    if (dragging) return false;
     submitted = true;
     issuing = issue;
     if (
@@ -368,23 +399,38 @@
             lineColumns(vat),
           ]}
         >
-          <span>Popis položky</span>
+          <span class:pl-8={draft.items.length > 1}>Popis položky</span>
           <span class="pr-2.5 text-right">Počet</span>
           <span class="pl-2.5">Jednotka</span>
           <span class="pr-2.5 text-right">Cena za j.</span>
           {#if vat}<span>DPH</span>{/if}
           <span class="text-right">{vat ? "Bez DPH" : "Celkem"}</span>
         </div>
-        {#each draft.items as item, index (item.id)}
-          <LineRow
-            bind:item={draft.items[index]}
-            {index}
-            {vat}
-            {submitted}
-            check={checks[index]}
-            onremove={() => removeItem(index)}
-          />
-        {/each}
+        <DragDropProvider
+          {plugins}
+          {sensors}
+          {modifiers}
+          onDragStart={() => (dragging = true)}
+          onDragEnd={(event) => {
+            dragging = false;
+            const { source } = event.operation;
+            if (source && !event.canceled) reorder(move(draft.items, event), source.id);
+          }}
+        >
+          {#each draft.items as item, index (item.id)}
+            <LineRow
+              bind:item={draft.items[index]}
+              {index}
+              {vat}
+              {submitted}
+              {disabled}
+              count={draft.items.length}
+              check={checks[index]}
+              onmove={(offset) => moveItem(index, offset)}
+              onremove={() => removeItem(index)}
+            />
+          {/each}
+        </DragDropProvider>
       </div>
     {:else if issuing}
       <Field.Error id="invoice-items-error">Přidejte alespoň jednu položku.</Field.Error>
@@ -411,6 +457,7 @@
         Faktura může obsahovat nejvýše 100 položek.
       </Field.Description>{/if}
   </Field.Set>
+  <span role="status" class="sr-only">{announcement}</span>
 
   <Field.Field class="min-w-0 gap-2">
     <Field.Label for="invoice-note">

@@ -886,8 +886,11 @@ it("rejects empty or incomplete corrections, forged snapshots and unrelated prof
   );
 });
 
-it("keeps the legacy template and unchanged archived sources when correcting an old invoice", async () => {
+it("keeps the legacy template and archived sources when reordering same-name lines", async () => {
   const { actor, organizationId, invoice, customer, item } = await example();
+  const [first] = invoice.items;
+  const second = { ...first, id: randomUUID(), quantity: "1" };
+  invoice.items.push(second);
   const { id } = await execute(db, actor, issueInvoice, write(invoice));
   await db.update(invoices).set({ appearance: null }).where(eq(invoices.id, id));
   await execute(db, actor, setCustomerArchived, {
@@ -903,7 +906,7 @@ it("keeps the legacy template and unchanged archived sources when correcting an 
     archived: true,
   });
   const { appearance: _, ...legacy } = invoice;
-  const updated = { ...legacy, note: "Poznámka" };
+  const updated = { ...legacy, items: [second, first] };
   const preview = await execute(db, actor, previewInvoiceCorrection, {
     organizationId,
     id,
@@ -911,11 +914,18 @@ it("keeps the legacy template and unchanged archived sources when correcting an 
     invoice: updated,
   });
   expect(preview.invoice.appearance).toBeUndefined();
+  expect(preview.invoice.items).toEqual(updated.items);
   const corrected = await execute(db, actor, correctInvoice, write(updated, id, 1));
   expect(corrected.appearance).toBeUndefined();
   expect(corrected.customer).toEqual(invoice.customer);
-  expect(corrected.items).toEqual(invoice.items);
+  expect(corrected.items).toEqual(updated.items);
+  const latest = await execute(db, actor, readInvoice, { organizationId, id });
+  expect(latest.invoice.items).toEqual(updated.items);
+  expect(latest.events[0].changes).toEqual([
+    { field: "items.1.position", itemName: second.name, before: "2", after: "1" },
+    { field: "items.2.position", itemName: first.name, before: "1", after: "2" },
+  ]);
   const old = await execute(db, actor, readInvoice, { organizationId, id, version: 1 });
   expect(old.invoice.appearance).toBeUndefined();
-  expect(old.invoice.note).toBe("");
+  expect(old.invoice.items).toEqual([first, second]);
 });

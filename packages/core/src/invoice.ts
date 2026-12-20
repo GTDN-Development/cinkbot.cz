@@ -90,7 +90,10 @@ const fields = {
     .describe(
       "Choose a saved account from list_invoice_bank_accounts. Null uses the bank account in the supplier snapshot."
     ),
-  items: z.array(invoiceLine).max(100),
+  items: z
+    .array(invoiceLine)
+    .max(100)
+    .describe("Lines in display order. Keep each line ID when reordering."),
   note: text(2000),
   orderNumber: line(100),
 };
