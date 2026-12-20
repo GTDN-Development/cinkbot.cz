@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { isIP } from "node:net";
 import { getRequest, setResponse } from "@sveltejs/kit/node";
 import { services } from "../src/lib/server/services.ts";
 
@@ -20,6 +21,23 @@ const nativeEndpoints = new Set([
   "/api/auth/oauth2/introspect",
 ]);
 
+// Use the same client address for native OAuth rate limits as adapter-node.
+// Only deployments behind a trusted proxy should configure ADDRESS_HEADER.
+const addressHeader = process.env.ADDRESS_HEADER?.toLowerCase();
+function clientAddress(req) {
+  if (!addressHeader) return req.socket.remoteAddress || "unknown";
+  const value = req.headers[addressHeader];
+  if (typeof value !== "string") throw new Error("Missing client address");
+  let address = value;
+  if (addressHeader === "x-forwarded-for") {
+    const depth = Number(process.env.XFF_DEPTH ?? 1);
+    if (!Number.isInteger(depth) || depth < 1) throw new Error("Invalid proxy depth");
+    address = value.split(",").at(-depth)?.trim();
+  }
+  if (!address || !isIP(address)) throw new Error("Invalid client address");
+  return address;
+}
+
 const server = createServer(async (req, res) => {
   const { headers, method, url } = req;
   if (
@@ -34,7 +52,7 @@ const server = createServer(async (req, res) => {
   }
   try {
     const request = await getRequest({ request: req, base: origin, bodySizeLimit: 65536 });
-    request.headers.set("x-cinkbot-client-ip", req.socket.remoteAddress || "unknown");
+    request.headers.set("x-cinkbot-client-ip", clientAddress(req));
     const result = await services().auth.handler(request);
     const response = new Response(result.body, { headers: result.headers, status: result.status });
     response.headers.set("cache-control", "no-store");

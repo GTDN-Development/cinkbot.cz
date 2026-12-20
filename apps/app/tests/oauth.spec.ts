@@ -136,6 +136,7 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
     ).toBe(403);
     const exchange = await fetch(baseURL + "/api/auth/oauth2/token", {
       method: "POST",
+      headers: clientAddress,
       body: new URLSearchParams({
         client_id,
         grant_type: "authorization_code",
@@ -162,6 +163,7 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
   const refresh = (refresh_token: string) =>
     fetch(baseURL + "/api/auth/oauth2/token", {
       method: "POST",
+      headers: clientAddress,
       body: new URLSearchParams({
         client_id: id,
         grant_type: "refresh_token",
