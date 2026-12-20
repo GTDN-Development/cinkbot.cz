@@ -2,13 +2,14 @@
   import { onMount, tick } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { ExternalLink, LoaderCircle, RefreshCw, Send, X } from "@lucide/svelte";
+  import { BellRing, ExternalLink, LoaderCircle, RefreshCw, Send, X } from "@lucide/svelte";
   import type { Invoice, InvoiceSettlement } from "@cinkbot/core/invoice";
-  import { money } from "./format.ts";
+  import { date, money } from "./format.ts";
   import {
     invoiceEmailInput,
     type InvoiceDelivery,
     type InvoiceEmailForm,
+    type InvoiceReminderForm,
   } from "@cinkbot/core/invoice-email";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -16,7 +17,12 @@
   import { Input } from "@cinkbot/ui/input";
   import { Skeleton } from "@cinkbot/ui/skeleton";
   import { Textarea } from "@cinkbot/ui/textarea";
-  import { getInvoiceEmailForm, sendEmail } from "../invoices.remote.ts";
+  import {
+    getInvoiceEmailForm,
+    getInvoiceReminderForm,
+    sendEmail,
+    sendReminder,
+  } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import { watchSupplierChanges } from "../settings/supplier-events.ts";
   import type { WorkspaceData } from "../workspace.ts";
@@ -30,12 +36,16 @@
     deliveries,
     historyError,
     refresh,
+    reminder = false,
+    disabled = false,
   }: {
     profile: WorkspaceData["profile"];
     invoice: Invoice;
     settlement: InvoiceSettlement | null;
     deliveries: InvoiceDelivery[];
     historyError: boolean;
+    reminder?: boolean;
+    disabled?: boolean;
     refresh: (confirmed?: InvoiceDelivery) => Promise<void>;
   } = $props();
 
@@ -45,14 +55,26 @@
   let pending = $state(false);
   let problem = $state("");
   let submitted = $state(false);
-  let form = $state<InvoiceEmailForm>();
+  let form = $state<InvoiceEmailForm | InvoiceReminderForm>();
+  let reviewExpired = $state(false);
+  let staleNotice = $state<HTMLParagraphElement>();
   let latestVersion = $state<number>();
   let sequence = 0;
   let attempt: { key: string; id: string } | undefined;
 
   const path = $derived(invoiceHref(profile.slug, invoice.id));
+  function isReminderForm(value: InvoiceEmailForm): value is InvoiceReminderForm {
+    return "paymentVersion" in value;
+  }
+  const review = $derived(form && isReminderForm(form) ? form : undefined);
+  const lastReminder = $derived(deliveries.find((item) => item.kind === "reminder"));
+  const waiting = $derived(reminder && !!lastReminder && isPending(lastReminder));
   const stale = $derived(
-    form && (form.version !== invoice.version || form.version !== latestVersion)
+    reviewExpired ||
+      (form && (form.version !== invoice.version || form.version !== latestVersion)) ||
+      (review &&
+        (review.paymentVersion !== settlement?.paymentVersion ||
+          review.outstandingHalere !== settlement?.outstandingHalere))
   );
   const missingReplyTo = $derived(
     form && !invoiceEmailInput.shape.replyTo.safeParse(form.replyTo).success
@@ -62,11 +84,16 @@
     const { recipient, version } = form;
     return deliveries.find(
       (item) =>
-        item.version === version && item.recipient.toLowerCase() === recipient.trim().toLowerCase()
+        item.kind === (reminder ? "reminder" : "invoice") &&
+        item.version === version &&
+        item.recipient.toLowerCase() === recipient.trim().toLowerCase()
     );
   });
   const blocked = $derived(
-    loading ||
+    disabled ||
+      waiting ||
+      (reminder && !review) ||
+      loading ||
       checkingHistory ||
       pending ||
       !form?.fromAddress ||
@@ -89,7 +116,8 @@
     problem = "";
     loading = true;
     try {
-      const request = getInvoiceEmailForm({ organizationId: profile.id, id: invoice.id });
+      const input = { organizationId: profile.id, id: invoice.id };
+      const request = reminder ? getInvoiceReminderForm(input) : getInvoiceEmailForm(input);
       if (request.ready || request.error) await request.refresh();
       const data = await request;
       if (current !== sequence) return;
@@ -98,11 +126,21 @@
         // Refresh sender settings without replacing the user's edits.
         form.fromAddress = data.fromAddress;
         form.replyTo = data.replyTo;
+        if (
+          isReminderForm(data) &&
+          (!review ||
+            review.paymentVersion !== data.paymentVersion ||
+            review.lastReminderId !== data.lastReminderId)
+        )
+          reviewExpired = true;
       } else {
         form = { ...data };
       }
     } catch {
-      if (current === sequence) problem = "E-mail se nepodařilo připravit. Zkuste to znovu.";
+      if (current === sequence)
+        problem = reminder
+          ? "Upomínku nelze připravit. Ověřte připojení a zkontrolujte, jestli je faktura stále po splatnosti a zbývá ji doplatit."
+          : "E-mail se nepodařilo připravit. Zkuste to znovu.";
     } finally {
       if (current === sequence) loading = false;
     }
@@ -123,6 +161,7 @@
     open = value;
     if (open) {
       form = undefined;
+      reviewExpired = false;
       submitted = false;
       void prepare();
       void checkHistory();
@@ -133,7 +172,7 @@
 
   // The invoice list can open the same composer. A reload must not reopen it.
   onMount(() => {
-    if (page.url.hash === "#odeslat") {
+    if (page.url.hash === (reminder ? "#upominka" : "#odeslat")) {
       replaceState(page.url.pathname + page.url.search, page.state);
       toggle(true);
     }
@@ -171,13 +210,29 @@
     };
     try {
       // An interrupted response may still have queued this exact message.
-      const key = JSON.stringify(input);
+      const reminderInput = review
+        ? {
+            ...input,
+            paymentVersion: review.paymentVersion,
+            outstandingHalere: review.outstandingHalere,
+            lastReminderId: review.lastReminderId,
+          }
+        : undefined;
+      const key = JSON.stringify(reminderInput ?? input);
       if (attempt?.key !== key) attempt = { key, id: crypto.randomUUID() };
-      const result = await sendEmail({ ...input, requestId: attempt.id });
+      const result = reminderInput
+        ? await sendReminder({ ...reminderInput, requestId: attempt.id })
+        : await sendEmail({ ...input, requestId: attempt.id });
       attempt = undefined;
       if (result.ok) {
         confirmed = result.record;
         open = false;
+      } else if (reminder && result.reason === "conflict") {
+        reviewExpired = true;
+        await tick();
+        staleNotice?.focus();
+      } else if (reminder && result.reason === "duplicate") {
+        problem = "Pro tuto fakturu už odesíláme e-mail. Zkontrolujte historii.";
       } else if (result.reason === "conflict" || result.reason === "invalid_input") {
         await prepare();
         if (!problem && !stale && !missingReplyTo && form.fromAddress) {
@@ -201,10 +256,16 @@
 
 <Dialog.Root {open} onOpenChange={toggle}>
   <Dialog.Trigger
-    disabled={pending}
-    class={buttonVariants({ class: "max-md:h-11 max-sm:col-span-2 noscript:hidden" })}
+    disabled={pending || waiting || disabled}
+    class={buttonVariants({
+      variant: reminder ? "outline" : "default",
+      class: reminder
+        ? "w-full max-md:h-11 noscript:hidden"
+        : "max-md:h-11 max-sm:col-span-2 noscript:hidden",
+    })}
   >
-    <Send />Odeslat e-mailem
+    {#if reminder}<BellRing />{waiting ? "Upomínka se odesílá" : "Poslat upomínku"}
+    {:else}<Send />Odeslat e-mailem{/if}
   </Dialog.Trigger>
   <Dialog.Content
     showCloseButton={false}
@@ -225,12 +286,35 @@
     >
       <div class="grid min-w-0 content-start gap-4 overflow-y-auto p-4 sm:p-6">
         <Dialog.Header class="pr-8 text-left">
-          <Dialog.Title>Odeslat fakturu e-mailem</Dialog.Title>
+          <Dialog.Title>
+            {reminder ? "Upomínka po splatnosti" : "Odeslat fakturu e-mailem"}
+          </Dialog.Title>
           <Dialog.Description class="wrap-anywhere">
             Faktura {invoice.number} · {invoice.customer?.fields.name}
           </Dialog.Description>
         </Dialog.Header>
-        {#if settlement?.paidHalere}
+        {#if review && !stale}
+          <div class="grid min-w-0 gap-1 rounded-md border p-3 text-[13px] wrap-anywhere">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+              <strong class="text-sm">Zbývá uhradit {money(review.outstandingHalere)}</strong>
+              <span class="text-muted-foreground">Splatnost {date(invoice.dueDate)}</span>
+            </div>
+            <p>Před odesláním zkontrolujte, zda už platba nedorazila.</p>
+            {#if review.lastReminderStatus === "unknown"}
+              <p role="alert" class="font-medium">
+                Předchozí upomínka už mohla odejít. Ověřte to u příjemce.
+              </p>
+            {:else if waiting}
+              <p role="status">Upomínku už odesíláme.</p>
+            {:else if review.lastReminderStatus === "sent" && review.lastReminderAt}
+              <p class="font-medium">
+                Poslední upomínka odešla {date(review.lastReminderAt)}. Celkem odesláno {review.reminderCount}.
+              </p>
+            {:else if review.reminderCount}
+              <p>Počet odeslaných upomínek: {review.reminderCount}</p>
+            {/if}
+          </div>
+        {:else if !reminder && settlement?.paidHalere}
           <p role="status" class="rounded-md border p-3 text-[13px] wrap-anywhere">
             <strong>
               {settlement.outstandingHalere
@@ -254,12 +338,11 @@
             <dd>{form.replyTo || "Chybí e-mail dodavatele"}</dd>
           </dl>
           {#if stale}
-            <p role="alert" class="text-destructive">
-              Faktura se mezitím změnila. <a
-                href={path}
-                data-sveltekit-reload
-                class="underline underline-offset-2"
-              >
+            <p role="alert" bind:this={staleNotice} tabindex="-1" class="text-destructive">
+              {reminder
+                ? "Faktura, úhrady nebo údaje pro odeslání se mezitím změnily. Upomínka neodešla."
+                : "Faktura se mezitím změnila."}
+              <a href={path} data-sveltekit-reload class="underline underline-offset-2">
                 Načíst aktuální fakturu
               </a>
             </p>
@@ -358,16 +441,23 @@
                 </Field.Error>
               {/if}
             </Field.Field>
-            <InvoicePdfLink
-              href={path + "/pdf?version=" + form.version}
-              attachment
-              class={buttonVariants({ variant: "outline", class: "w-fit max-md:h-11" })}
-            >
-              PDF · verze {form.version}<ExternalLink class="size-3.5" />
-            </InvoicePdfLink>
+            {#if reminder}
+              <p class="text-[13px] text-muted-foreground">
+                Upomínka odejde bez přílohy.{#if settlement?.paidHalere}
+                  Původní PDF uvádí celou částku faktury.{/if}
+              </p>
+            {:else}
+              <InvoicePdfLink
+                href={path + "/pdf?version=" + form.version}
+                attachment
+                class={buttonVariants({ variant: "outline", class: "w-fit max-md:h-11" })}
+              >
+                PDF · verze {form.version}<ExternalLink class="size-3.5" />
+              </InvoicePdfLink>
+            {/if}
             {#if historyError && !checkingHistory}
               <p role="alert">
-                Nepodařilo se ověřit, zda už faktura odešla.
+                Nepodařilo se načíst historii e-mailů.
                 <Button
                   variant="link"
                   class="h-auto p-0 underline max-md:h-11"
@@ -376,13 +466,13 @@
                   Načíst historii znovu
                 </Button>
               </p>
-            {:else if previous && isPending(previous)}
+            {:else if !reminder && previous && isPending(previous)}
               <p role="status">Tuto verzi už na stejnou adresu odesíláme.</p>
-            {:else if previous?.status === "sent"}
+            {:else if !reminder && previous?.status === "sent"}
               <p role="status">
                 Tuto verzi jsme už na stejnou adresu odeslali. Můžete ji poslat znovu.
               </p>
-            {:else if previous?.status === "unknown"}
+            {:else if !reminder && previous?.status === "unknown"}
               <p role="status">Předchozí e-mail už mohl odejít. Ověřte to nejdřív u příjemce.</p>
             {/if}
           {/if}
@@ -434,7 +524,7 @@
           <Button type="submit" class="max-md:h-11" disabled={!!blocked}>
             {#if pending}<LoaderCircle
                 class="animate-spin motion-reduce:animate-none"
-              />Odesílám…{:else}<Send />Odeslat e-mail{/if}
+              />Odesílám…{:else}<Send />{reminder ? "Odeslat upomínku" : "Odeslat e-mail"}{/if}
           </Button>
         </Dialog.Footer>
       </div>

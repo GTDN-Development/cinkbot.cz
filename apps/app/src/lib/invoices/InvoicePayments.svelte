@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { invalidate, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { LoaderCircle, Plus, Undo2 } from "@lucide/svelte";
@@ -22,11 +22,13 @@
     settlement,
     payments,
     editable,
+    reminder,
   }: {
     invoice: Invoice;
     settlement: InvoiceSettlement;
     payments: InvoicePayment[] | null;
     editable: boolean;
+    reminder?: Snippet<[boolean]>;
   } = $props();
 
   const time = new Intl.DateTimeFormat("cs-CZ", {
@@ -191,6 +193,7 @@
           {/if}
         </Dialog.Content>
       </Dialog.Root>
+      {@render reminder?.(pending)}
     {/if}
     <p role="status" class="flex items-center gap-2 text-[13px] text-muted-foreground empty:hidden">
       {#if updating}

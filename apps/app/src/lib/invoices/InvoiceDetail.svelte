@@ -80,9 +80,14 @@
       : items;
   });
   const latest = $derived(deliveries[0]);
+  const sentInvoices = $derived(
+    deliveries.filter((item) => item.kind === "invoice" && item.status === "sent")
+  );
+  const reminders = $derived(
+    deliveries.filter((item) => item.kind === "reminder" && item.status === "sent")
+  );
   const changedSinceSend = $derived(
-    deliveries.some((item) => item.status === "sent") &&
-      !deliveries.some((item) => item.status === "sent" && item.version === invoice.version)
+    sentInvoices.length > 0 && !sentInvoices.some((item) => item.version === invoice.version)
   );
 
   async function refreshEmails(confirmed?: InvoiceDelivery) {
@@ -271,7 +276,9 @@
               : "text-muted-foreground",
           ]}
         >
-          <Mail class="size-3.5" />E-mail · {emailStatus[latest.status]}
+          <Mail class="size-3.5" />{latest.kind === "reminder" ? "Upomínka" : "E-mail"} · {emailStatus[
+            latest.status
+          ]}
           {#if latest.version !== invoice.version}
             · verze {latest.version}{/if}
         </a>
@@ -407,7 +414,30 @@
   <aside class="grid min-w-0 gap-4 wrap-anywhere max-lg:contents">
     {#if detail.settlement}
       {#key invoice.id}
-        <InvoicePayments {invoice} {editable} {payments} settlement={detail.settlement} />
+        <InvoicePayments {invoice} {editable} {payments} settlement={detail.settlement}>
+          {#snippet reminder(pending)}
+            {#if isOverdue(invoice, detail.settlement)}
+              <InvoiceEmailDialog
+                reminder
+                disabled={pending}
+                settlement={detail.settlement}
+                {profile}
+                {invoice}
+                {deliveries}
+                historyError={!!emails?.error}
+                refresh={refreshEmails}
+              />
+              {#if reminders[0]?.sentAt}
+                <a
+                  class="text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  href="#emaily"
+                >
+                  Poslední upomínka {date(reminders[0].sentAt)} · celkem {reminders.length}
+                </a>
+              {/if}
+            {/if}
+          {/snippet}
+        </InvoicePayments>
       {/key}
     {/if}
     <Card.Root size="sm">

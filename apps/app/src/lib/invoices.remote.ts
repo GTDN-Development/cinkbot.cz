@@ -13,6 +13,8 @@ import {
   reverseInvoicePayment,
   listInvoiceEmails,
   prepareInvoiceEmail,
+  prepareInvoiceReminder,
+  sendInvoiceReminder,
   sendInvoiceEmail,
   retryInvoiceEmail,
 } from "@cinkbot/core";
@@ -39,6 +41,12 @@ export const getInvoiceEmailForm = query(prepareInvoiceEmail.input, (input) =>
   read(prepareInvoiceEmail, input)
 );
 export const sendEmail = command(sendInvoiceEmail.input, (input) => write(sendInvoiceEmail, input));
+export const getInvoiceReminderForm = query(prepareInvoiceReminder.input, (input) =>
+  read(prepareInvoiceReminder, input)
+);
+export const sendReminder = command(sendInvoiceReminder.input, (input) =>
+  write(sendInvoiceReminder, input)
+);
 export const retryEmail = command(retryInvoiceEmail.input, (input) =>
   write(retryInvoiceEmail, input)
 );
