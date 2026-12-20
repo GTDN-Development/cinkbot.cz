@@ -250,6 +250,15 @@ test("membership is limited to the invited business and ends on the next request
     await member.goto(company.path + "/zacit");
     await expect(member).toHaveURL(company.path + "/nastaveni/tym");
     await expect(member.getByRole("progressbar")).toHaveCount(0);
+    const appearance = company.path + "/nastaveni/vzhled-faktur";
+    await member.goto(appearance);
+    await expect(member).toHaveURL(company.path + "/nastaveni/tym");
+    await expect(member.getByRole("link", { name: "Vzhled faktur" })).toHaveCount(0);
+    const sample = await member.request.post(appearance + "/nahled", {
+      headers: { origin: new URL(member.url()).origin },
+      data: { template: "classic-v1", color: "plum", qrPayment: true },
+    });
+    expect(sample.status()).toBe(403);
     for (const url of [
       personal.path + "/klienti",
       "/?business=" + personal.id + "&view=customers",

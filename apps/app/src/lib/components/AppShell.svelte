@@ -11,7 +11,7 @@
   import * as Sheet from "@cinkbot/ui/sheet";
   import logo from "@cinkbot/ui/brand/logo.svg";
   import symbol from "@cinkbot/ui/brand/symbol.svg";
-  import { labels, viewHref, type View } from "../navigation.ts";
+  import { isSettingsView, labels, viewHref, type View } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
   import QuickSearch from "./QuickSearch.svelte";
@@ -41,7 +41,7 @@
     {
       target: owner ? "supplier" : "team",
       label: "Nastavení",
-      current: ["supplier", "bank", "team", "account", "integrations"].includes(view),
+      current: isSettingsView(view),
     },
   ] satisfies { target: View; label: string; current: boolean }[]);
 

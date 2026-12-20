@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { Building2, Landmark, Users, UserRound, Plug, ChevronsUpDown } from "@lucide/svelte";
+  import {
+    Building2,
+    Landmark,
+    Palette,
+    Users,
+    UserRound,
+    Plug,
+    ChevronsUpDown,
+  } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import { viewHref, labels } from "#lib/navigation.ts";
   import { roles } from "#lib/roles.ts";
@@ -9,6 +17,7 @@
   const owner = $derived(profile.role === "owner");
   const links = [
     { view: "supplier", icon: Building2 },
+    { view: "appearance", icon: Palette },
     { view: "bank", icon: Landmark },
     { view: "team", icon: Users },
   ] as const;

@@ -6,7 +6,14 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import { Kbd } from "@cinkbot/ui/kbd";
-  import { invoiceHref, labels, viewHref, type View } from "../navigation.ts";
+  import {
+    invoiceHref,
+    isSettingsView,
+    labels,
+    resolveView,
+    viewHref,
+    type View,
+  } from "../navigation.ts";
 
   let {
     profileId,
@@ -62,11 +69,8 @@
 
   const matches = $derived(
     (Object.keys(labels) as View[]).filter((page) => {
-      if (page === "setup") return false;
-      if (!owner && (page === "supplier" || page === "bank")) return false;
-      const section = ["supplier", "bank", "team", "account", "integrations"].includes(page)
-        ? "Nastavení"
-        : "";
+      if (page === "setup" || resolveView(page, owner) !== page) return false;
+      const section = isSettingsView(page) ? "Nastavení" : "";
       return normalize(section + " " + labels[page]).includes(normalize(query));
     })
   );

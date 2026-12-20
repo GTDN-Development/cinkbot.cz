@@ -114,4 +114,13 @@ export async function checkNativeSettings(page: Page) {
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByLabel("Číslo účtu a kód banky")).toHaveValue("7654321/0800");
   await expect(page.getByLabel("Další účet 1")).toHaveValue("1234567/0100");
+  await settingsLink(page, "Vzhled faktur").click();
+  await page.getByLabel("Šablona faktury").selectOption("bold-v1");
+  await page.getByLabel("Barva").selectOption("forest");
+  await page.getByLabel("QR platba").selectOption("no");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+  await expect(page.getByLabel("Šablona faktury")).toHaveValue("bold-v1");
+  await expect(page.getByLabel("Barva")).toHaveValue("forest");
+  await expect(page.getByLabel("QR platba")).toHaveValue("no");
 }

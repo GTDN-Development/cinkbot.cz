@@ -6,6 +6,7 @@ export const labels = {
   customers: "Klienti",
   catalog: "Ceník",
   supplier: "Fakturační údaje",
+  appearance: "Vzhled faktur",
   bank: "Banka a platby",
   team: "Tým a přístupy",
   account: "Osobní účet",
@@ -22,6 +23,7 @@ const paths = {
   customers: "/klienti",
   catalog: "/cenik",
   supplier: "/nastaveni/fakturacni-udaje",
+  appearance: "/nastaveni/vzhled-faktur",
   bank: "/nastaveni/banka",
   team: "/nastaveni/tym",
   account: "/nastaveni/ucet",
@@ -30,6 +32,10 @@ const paths = {
 
 export function viewHref(slug: string, view: View) {
   return "/p/" + encodeURIComponent(slug) + paths[view];
+}
+
+export function isSettingsView(view: View) {
+  return paths[view].startsWith("/nastaveni/");
 }
 
 export function invoiceHref(slug: string, id: string, mode?: "edit" | "copy") {
@@ -45,6 +51,6 @@ export function routeView(routeId: string | null) {
 
 export function resolveView(value: string | null, owner: boolean): View {
   if (!value || !Object.hasOwn(labels, value)) return owner ? "supplier" : "team";
-  if (!owner && (value === "supplier" || value === "bank" || value === "setup")) return "team";
+  if (!owner && ["supplier", "appearance", "bank", "setup"].includes(value)) return "team";
   return value as View;
 }

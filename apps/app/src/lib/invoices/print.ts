@@ -1,15 +1,23 @@
+import type { InvoiceAppearance } from "@cinkbot/core/supplier";
 import type { InvoicePreviewInput } from "@cinkbot/core/invoice";
 import { invoiceHref, viewHref } from "../navigation.ts";
 
-type Document = { draft: InvoicePreviewInput } | { id: string; download: boolean };
+type Document =
+  | { draft: InvoicePreviewInput }
+  | { appearance: InvoiceAppearance }
+  | { id: string; download: boolean };
 
 // Open the tab during the click, before the asynchronous PDF conversion. A blocked
 // popup falls back to a download. Never replace the editor with a PDF or error page.
 export async function showPdf(slug: string, document: Document) {
+  const payload =
+    "appearance" in document ? document.appearance : "draft" in document ? document.draft : null;
   const target =
-    "draft" in document
-      ? viewHref(slug, "invoices") + "/nahled"
-      : invoiceHref(slug, document.id) + "/pdf";
+    "appearance" in document
+      ? viewHref(slug, "appearance") + "/nahled"
+      : "draft" in document
+        ? viewHref(slug, "invoices") + "/nahled"
+        : invoiceHref(slug, document.id) + "/pdf";
   const download = "download" in document && document.download;
   const tab = download ? null : window.open("about:blank", "_blank");
   if (tab) {
@@ -20,11 +28,11 @@ export async function showPdf(slug: string, document: Document) {
   try {
     const response = await fetch(
       target + (download ? "?download=1" : ""),
-      "draft" in document
+      payload
         ? {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(document.draft),
+            body: JSON.stringify(payload),
           }
         : {}
     );

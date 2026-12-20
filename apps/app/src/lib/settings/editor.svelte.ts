@@ -5,7 +5,11 @@ import { validateSupplier, type saveErrors } from "../supplier-form.ts";
 import { saveSupplierSettings } from "../supplier.remote.ts";
 
 function copyDraft(settings: SupplierSettings) {
-  return { ...settings, additionalBankAccounts: [...settings.additionalBankAccounts] };
+  return {
+    ...settings,
+    additionalBankAccounts: [...settings.additionalBankAccounts],
+    appearance: { ...settings.appearance },
+  };
 }
 
 // One editor per profile and panel. Never retarget an outstanding save when a tab switches profile.

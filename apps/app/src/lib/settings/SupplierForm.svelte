@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Check, Landmark, Plus, Star, Trash2 } from "@lucide/svelte";
+  import { Check, ExternalLink, Landmark, Plus, Star, Trash2 } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
@@ -11,12 +11,23 @@
   import { Input } from "@cinkbot/ui/input";
   import { Textarea } from "@cinkbot/ui/textarea";
   import { formatInvoiceNumber, type SupplierSettings } from "@cinkbot/core/supplier";
+  import Appearance from "../invoices/Appearance.svelte";
+  import { showPdf } from "../invoices/print.ts";
   import { setDefaultBankAccount } from "../supplier-form.ts";
   import type { SupplierEditor } from "./editor.svelte.ts";
   import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
-  let { editor, view, year }: { editor: SupplierEditor; view: "supplier" | "bank"; year: number } =
-    $props();
+  let {
+    editor,
+    view,
+    year,
+    slug,
+  }: {
+    editor: SupplierEditor;
+    view: "supplier" | "appearance" | "bank";
+    year: number;
+    slug: string;
+  } = $props();
   const draft = $derived(editor.draft);
   const errors = $derived(editor.validation.errors);
   const next = $derived(formatInvoiceNumber(draft, year));
@@ -54,10 +65,22 @@
   let editingNumber = $state(false);
   let submitted = $state(false);
   let aresPending = $state(false);
+  let previewing = $state(false);
+  let previewError = $state("");
   onMount(() => {
     customDays = !duePresets.includes(draft.dueDays);
     ready = true;
   });
+
+  async function preview() {
+    previewing = true;
+    previewError = "";
+    try {
+      previewError = (await showPdf(slug, { appearance: draft.appearance })) ?? "";
+    } finally {
+      previewing = false;
+    }
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -201,7 +224,36 @@
 >
   <input type="hidden" name="organizationId" value={draft.organizationId} />
   <input type="hidden" name="version" value={draft.version} />
-  {#if view === "bank"}
+  {#if view === "appearance"}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-52 flex-1">
+        <h2 class="text-lg font-semibold tracking-tight">Vzhled faktur</h2>
+        <p class="text-sm text-muted-foreground">
+          Změny platí pro nové faktury. Uložené koncepty a vystavené faktury si ponechají svůj
+          vzhled.
+        </p>
+      </div>
+      {#if ready}
+        <Button
+          type="button"
+          variant="outline"
+          class="max-md:h-11"
+          disabled={previewing}
+          onclick={preview}
+        >
+          {previewing ? "Připravuji…" : "Náhled PDF"}
+          <ExternalLink />
+        </Button>
+      {/if}
+      {#if previewError}<Field.Error class="w-full">{previewError}</Field.Error>{/if}
+    </div>
+    <Appearance
+      {ready}
+      value={draft.appearance}
+      account={draft.bankAccount}
+      onchange={(appearance) => (draft.appearance = appearance)}
+    />
+  {:else if view === "bank"}
     <div>
       <h2 class="text-lg font-semibold tracking-tight">Banka a platby</h2>
       <p class="text-sm text-muted-foreground">Kam vám mají klienti posílat platby.</p>

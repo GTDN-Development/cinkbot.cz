@@ -1,5 +1,5 @@
 import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
-import type { SupplierSettings } from "@cinkbot/core/supplier";
+import { invoiceAppearance, type SupplierSettings } from "@cinkbot/core/supplier";
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
 import { saveErrors, setDefaultBankAccount, validateSupplier } from "../supplier-form.ts";
 import { routeView, viewHref } from "../navigation.ts";
@@ -14,13 +14,23 @@ function failure(status: number, error: string, draft?: SupplierSettings) {
 export async function saveSettings(event: RequestEvent) {
   const form = await event.request.formData();
   const view = routeView(event.route.id);
-  if (view !== "supplier" && view !== "bank") return failure(400, saveErrors.invalid_input);
+  if (view !== "supplier" && view !== "bank" && view !== "appearance")
+    return failure(400, saveErrors.invalid_input);
   const { id: organizationId, slug } = await profileForAction(event, form.get("organizationId"));
   const settings = await getSupplierSettings({ organizationId });
   const value = (key: string) => String(form.get(key) ?? "");
   const number = (key: string) => (value(key).trim() ? Number(value(key)) : NaN);
   const draft = { ...settings, version: number("version") };
-  if (view === "bank") {
+  if (view === "appearance") {
+    if (!["yes", "no"].includes(value("qrPayment"))) return failure(400, saveErrors.invalid_input);
+    const appearance = invoiceAppearance.safeParse({
+      template: value("template"),
+      color: value("color"),
+      qrPayment: value("qrPayment") === "yes",
+    });
+    if (!appearance.success) return failure(400, saveErrors.invalid_input);
+    draft.appearance = appearance.data;
+  } else if (view === "bank") {
     if (form.has("bankAccount")) draft.bankAccount = value("bankAccount");
     // Older forms only submit the default. Preserve all other accounts in that case.
     draft.additionalBankAccounts = form.has("additionalBankAccounts")

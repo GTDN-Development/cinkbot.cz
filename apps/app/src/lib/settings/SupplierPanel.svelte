@@ -19,7 +19,7 @@
   }: {
     data: { settings: SupplierSettings; year: number; saved: boolean; profile: { slug: string } };
     form: { draft?: SupplierSettings } | null;
-    view: "supplier" | "bank" | "setup";
+    view: "supplier" | "appearance" | "bank" | "setup";
   } = $props();
   const workspace = getWorkspace();
   const editor = untrack(() => new SupplierEditor(data.settings, form?.draft));
@@ -87,7 +87,7 @@
 {#if view === "setup"}
   <ProfileSetup {editor} slug={data.profile.slug} />
 {:else}
-  <SupplierForm {editor} {view} year={data.year} />
+  <SupplierForm {editor} {view} year={data.year} slug={data.profile.slug} />
 {/if}
 
 <AlertDialog.Root
