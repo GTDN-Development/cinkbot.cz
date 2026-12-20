@@ -8,6 +8,10 @@ The [SvelteKit app](apps/app) supports sign-in, multiple invoicing profiles, sup
 
 ![Cinkbot wordmark, bell symbol and mobile interface concept](docs/brand/Cinkbot-identita-02.png)
 
+## Self-host with Docker Compose
+
+Run `./deploy/cinkbot init`, `./deploy/cinkbot build` and `./deploy/cinkbot up` from the repository root. Open [the app](http://127.0.0.1:5180). Mail stays in [local capture](http://127.0.0.1:5181) by default. See [the installation and recovery guide](docs/self-hosting.md) for HTTPS, SMTP, updates, scheduled backups and restore testing.
+
 ## Install
 
 Use Node.js 24, Corepack and pnpm. The repository pins Node.js in [`.nvmrc`](.nvmrc) and pnpm in [`package.json`](package.json). With nvm installed, run these commands from the repository root.
@@ -61,9 +65,9 @@ To run a built app, set `DATABASE_URL`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRE
 
 By default the app uses the socket address for rate limits. If a trusted reverse proxy overwrites the client address header on every request, set `ADDRESS_HEADER` to that header. For `X-Forwarded-For`, set `XFF_DEPTH` to the number of trusted hops. The same settings apply to browser and native OAuth requests.
 
-For logo uploads and branded PDFs, provision a private S3-compatible bucket with conditional writes and set `S3_ENDPOINT` (HTTPS), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Grant read and write access under `logos/`. Only loopback development storage supports `S3_AUTO_CREATE_BUCKET=true`. Keep the request limit at least 3 MiB at the server and proxy to accommodate base64 uploads. Back up the bucket with PostgreSQL. It contains normalized logos, never generated PDFs.
+For logo uploads and branded PDFs, provision a private S3-compatible bucket with conditional writes and set `S3_ENDPOINT` (HTTPS), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Grant read and write access under `logos/`. Loopback development storage and the private Compose service support `S3_AUTO_CREATE_BUCKET=true`. Keep the request limit at least 3 MiB at the server and proxy to accommodate base64 uploads. Back up the bucket with PostgreSQL. It contains normalized logos, never generated PDFs.
 
-Run `pnpm db:migrate` before starting either process. Build the [worker](apps/worker) with `pnpm --filter @cinkbot/worker build` and run `pnpm --filter @cinkbot/worker start` alongside the app. Give both processes the same database, Gotenberg, logo storage and `INVOICE_MAIL_FROM` settings. The sender must be a single mailbox authorized by your provider. Only the worker needs `SMTP_HOST`, `SMTP_PORT` (default 587) and, when required, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses implicit TLS. Other non-loopback connections require STARTTLS.
+Run `pnpm db:migrate` before starting either process. Build the [worker](apps/worker) with `pnpm --filter @cinkbot/worker build` and run `pnpm --filter @cinkbot/worker start` alongside the app. Give both processes the same database, Gotenberg, logo storage and `INVOICE_MAIL_FROM` settings. The sender must be a single mailbox authorized by your provider. Only the worker needs `SMTP_HOST`, `SMTP_PORT` (default 587) and, when required, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses implicit TLS. Other remote relays require STARTTLS. The standalone stack explicitly opts into plaintext capture on its private Mailpit service.
 
 The worker attaches one PDF to each invoice email. Reminders use plain text without attachments. SMTP acceptance is recorded as **Odesláno**. The app does not track delivery to the inbox or later bounces. See [email operations](docs/architecture.md#invoice-email) for permissions, retries and limits.
 

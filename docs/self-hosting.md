@@ -1,0 +1,110 @@
+# Self-hosting Cinkbot
+
+Use [the standalone stack](../compose.standalone.yaml) on one Docker host. It runs independently of the website, the development stack and cinkbot.cz. You need Docker Engine with a current Compose plugin and Buildx, a POSIX shell and OpenSSL. Run [the helper](../deploy/cinkbot) from a checkout of the release you want to operate. Node and pnpm run inside the build.
+
+## First start
+
+```sh
+./deploy/cinkbot init
+./deploy/cinkbot build
+./deploy/cinkbot up
+./deploy/cinkbot ps
+curl -fsS http://127.0.0.1:5180/healthz
+```
+
+Open [Cinkbot](http://127.0.0.1:5180) and create an account. [Mailpit](http://127.0.0.1:5181) captures all outgoing invoice emails and reminders by default. It does not forward them to customers. The local mailbox is disposable.
+
+- `init` generates a private `.env.standalone` and refuses to replace it. Store a separate encrypted copy, especially `CINKBOT_AUTH_SECRET`. Keep the generated database passwords in hex format. PostgreSQL applies them when initializing an empty volume.
+- `build` creates a single local image for the app, worker and migrations. With Buildx resource controls the build uses a quota of one CPU and 1800 MiB of memory. Older versions fall back to Compose build with the Docker host's limits.
+- `up` waits for PostgreSQL and RustFS, applies Drizzle and Graphile Worker migrations, initializes the private bucket and starts the app and worker after Gotenberg is healthy. An exited migration service with code 0 is expected. The app health check reads the invoice table. Check `./deploy/cinkbot logs --tail 50 migrate app worker` for startup or delivery errors.
+- `./deploy/cinkbot stop` stops containers and preserves both named volumes. Use `up` to resume. Never delete volumes to fix a migration error.
+
+The default project is `cinkbot-standalone`. Its volumes are `cinkbot-standalone_pgdata` and `cinkbot-standalone_assets`. To customize the project, configuration file or local image tag, export `CINKBOT_PROJECT`, `CINKBOT_ENV` (absolute path) or `CINKBOT_IMAGE` in the shell before running the helper. Keep these values consistent across commands and scheduled jobs. The default image is `cinkbot-local:standalone`. Avoid printing resolved Compose configuration in logs because it contains secrets.
+
+## HTTPS and outgoing mail
+
+The stack binds only the app and Mailpit web ports to host loopback. PostgreSQL, RustFS and Gotenberg have no published ports. The app and worker have outbound network access. The app can reach ARES for company lookups.
+
+Before exposing the app, restrict access to intended users. Registration is open to anyone who can reach the app. Put an HTTPS reverse proxy on the host in front of `127.0.0.1:5180`. Keep Mailpit private. Forward the original Host and allow requests of at least 3 MiB. Set `CINKBOT_ORIGIN` to the exact external origin including scheme and any non-default port, without a path or trailing slash. This sets both the app and Better Auth origins.
+
+For example, use the following settings if your proxy **overwrites** the client IP header on every request.
+
+```dotenv
+CINKBOT_ORIGIN=https://invoices.example.org
+CINKBOT_ADDRESS_HEADER=X-Real-IP
+```
+
+Leave the header empty for direct access. With `X-Forwarded-For`, set `CINKBOT_XFF_DEPTH` to the number of trusted hops. The app uses this address for rate limits.
+
+To enable real delivery, first stop the stack with the original capture configuration. Edit the existing mail section in `.env.standalone` and run `./deploy/cinkbot up`. Use a sender authorized by your provider.
+
+```dotenv
+COMPOSE_PROFILES=
+CINKBOT_MAIL_CAPTURE=false
+CINKBOT_FROM=invoices@example.org
+CINKBOT_SMTP_HOST=smtp.example.org
+CINKBOT_SMTP_PORT=587
+CINKBOT_SMTP_USER=invoices@example.org
+CINKBOT_SMTP_PASSWORD='replace-with-provider-secret'
+```
+
+The worker uses STARTTLS on port 587 and implicit TLS on 465. Check one message to a mailbox you control before enabling production use. Local capture accepts only `mailpit:1025` without credentials.
+
+## Back up a running installation
+
+```sh
+snapshot=$(./deploy/cinkbot backup /srv/backups/cinkbot)
+./deploy/cinkbot verify "$snapshot"
+```
+
+The helper prints the completed directory path. Without a parent directory it uses `.local/backups` inside the checkout. The backup contains personal and business data in **unencrypted** form. Restrict access, encrypt backups before copying them off the host, and monitor disk usage and job failures. Keep the release identifier and private configuration separately with your recovery materials.
+
+| File            | Contents                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `database.dump` | PostgreSQL custom-format dump including accounts, invoices, changes, payments, mail history, jobs and migration state |
+| `logos.ndjson`  | Immutable PNG objects, one encoded object per line, including historical logos                                        |
+| `auth.sha256`   | Fingerprint used to check the original authentication secret                                                          |
+| `manifest`      | Backup format version and SHA-256 checksums                                                                           |
+
+The database snapshot comes first. The app stores a logo before saving a reference and never overwrites it. Objects uploaded during the dump can therefore add unused files to a backup. Keep old objects in the bucket. The exporter checks object contents and fails if a referenced logo is missing. Generated PDFs are rendered from invoice revisions on demand. The backup excludes credentials from the environment file, the image and Mailpit messages.
+
+A successful run renames its private staging directory to a timestamped directory. Ignore `.partial.*` directories when copying backups. Inspect failures before removing abandoned staging files. Checksums detect corruption. Only restore trusted backups and regularly test a full recovery.
+
+### Schedule
+
+For a daily run at 02:15 host time, install a cron entry under the deployment account. Adjust the checkout and backup paths, set a PATH that includes Docker and OpenSSL, and arrange alerts for failures. The helper does not install a schedule or delete old snapshots. Apply your retention policy in the backup destination.
+
+```cron
+15 2 * * * cd /srv/cinkbot && ./deploy/cinkbot backup /srv/backups/cinkbot
+```
+
+### Restore to a new project
+
+1. Recover the same release and the original `.env.standalone` with private file permissions. Keep the original `CINKBOT_AUTH_SECRET`. Use a separate config file with local capture enabled for drills. For a live cutover, pause writes and stop the old stack before reusing its ports.
+2. Select an unused project name. Restore refuses existing containers and either existing volume. Use a new directory path in the commands below for your actual snapshot.
+
+```sh
+export CINKBOT_PROJECT=cinkbot-recovered
+snapshot=/srv/backups/cinkbot/REPLACE_WITH_SNAPSHOT
+./deploy/cinkbot verify "$snapshot"
+./deploy/cinkbot build
+./deploy/cinkbot restore "$snapshot"
+./deploy/cinkbot ps
+```
+
+3. Restore checks the secret, starts only the database and storage, imports PostgreSQL in one transaction, restores logo objects and reads back every referenced logo. It marks queued and in-flight deliveries as `unknown` because SMTP may have accepted them after the snapshot. Check with recipients before sending again. The app and worker stay stopped until you review the configuration.
+4. Run `./deploy/cinkbot up`. Sign in, open a historical invoice, download its PDF and check its logo. Validate payments, documents and email history before routing traffic. Keep using the recovered project name for subsequent commands and backups.
+
+The helper serializes changes within one checkout using `.local/PROJECT.lock`. If interrupted, check that no command is still running before clearing a stale lock. A failed import also leaves `.local/PROJECT.restore-pending` to block startup. Inspect the error, stop the failed project and retry with a fresh project name. Preserve the previous installation until recovery is verified.
+
+## Upgrade and rehearse recovery
+
+Pause writes and allow pending deliveries to finish. Back up and verify the running installation. Stop it, switch to the new release, build the image and run `up`. For rollback, use the previous release and restore its backup to a fresh project. Keep the PostgreSQL major version pinned across ordinary upgrades.
+
+For a repeatable local recovery drill, install the development dependencies and Playwright Chromium, build the default standalone image, free ports 15180 and 15181 and run the [integration test](../apps/app/scripts/test-standalone.mjs).
+
+```sh
+node apps/app/scripts/test-standalone.mjs
+```
+
+It creates temporary projects with test credentials and Mailpit, uploads a logo, backs up an invoice with a queued email, checks restore safeguards, restores into fresh volumes and verifies a new invoice, PDF email, full payment and CSV export. It removes its own containers and volumes afterwards.

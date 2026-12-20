@@ -18,7 +18,7 @@ Keep one pnpm and Turborepo workspace on Node.js 24 with strict TypeScript. The 
 | `packages/db`        | PostgreSQL schema, migrations and queries using Drizzle ORM and pg             |
 | `packages/documents` | Versioned HTML and CSS templates, payment QR codes and Gotenberg rendering     |
 
-Docker Compose will run the app, worker, PostgreSQL, Gotenberg and S3-compatible storage for self-hosting. The marketing site is optional.
+The [standalone Compose stack](../compose.standalone.yaml) runs the app, worker, PostgreSQL, Gotenberg and S3-compatible storage. A one-shot migration service prepares the database and bucket before startup. The marketing site is independent. See [installation and recovery](self-hosting.md).
 
 ## One operation per business action
 
