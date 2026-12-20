@@ -16,6 +16,8 @@
   import * as Empty from "@cinkbot/ui/empty";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import * as Tabs from "@cinkbot/ui/tabs";
+  import TabCount from "../components/TabCount.svelte";
+  import ListLoading from "../components/ListLoading.svelte";
   import { getInvoices } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
@@ -238,9 +240,16 @@
       class="min-w-0 max-lg:w-full max-md:grid max-md:h-auto! max-md:grid-cols-2 min-[30rem]:max-md:grid-cols-3"
     >
       {#each tabs as tab}
-        <Tabs.Trigger value={tab} class="min-w-0 max-md:min-h-10 md:flex-auto xl:px-3">
+        <Tabs.Trigger
+          value={tab}
+          class="min-w-0 max-md:min-h-10 max-sm:gap-1 max-sm:px-1 max-sm:text-[13px] md:flex-auto xl:px-3"
+        >
           {groups[tab]}
-          <span class="truncate text-muted-foreground tabular-nums">{counts?.[tab] ?? ""}</span>
+          <TabCount
+            value={counts?.[tab]}
+            scope={profile.id + ":" + search}
+            failed={!!listing.error}
+          />
         </Tabs.Trigger>
       {/each}
     </Tabs.List>
@@ -265,12 +274,20 @@
         {#if listing.error}
           <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
             Seznam faktur se nepodařilo načíst.
-            <Button size="sm" variant="outline" onclick={refresh}>Obnovit seznam</Button>
+            <Button
+              size="sm"
+              class="max-md:h-11"
+              variant="outline"
+              disabled={listing.loading}
+              onclick={refresh}
+            >
+              {listing.loading ? "Obnovuji…" : "Obnovit seznam"}
+            </Button>
           </div>
-        {:else if result && (result.items.length || !loading)}
+        {:else if result && (result.items.length || (text.trim() === search && !offset))}
           {@render rows(result)}
         {:else}
-          <p class="py-12 text-center text-muted-foreground" role="status">Načítám seznam…</p>
+          <ListLoading />
         {/if}
       {/if}
     </Tabs.Content>

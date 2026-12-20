@@ -8,9 +8,11 @@
 
   let {
     request,
+    retry,
     onclose,
   }: {
     request: Promise<Review | null>;
+    retry: () => void;
     onclose: (applied: boolean) => void;
   } = $props();
   const id = $props.id();
@@ -43,7 +45,7 @@
     </Dialog.Header>
     {#await request}
       <p role="status" class="flex items-center gap-2">
-        <LoaderCircle class="size-4 animate-spin" /> Načítám údaje…
+        <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> Načítám údaje…
       </p>
       {@render back()}
     {:then review}
@@ -103,7 +105,10 @@
       </Dialog.Footer>
     {:catch}
       <p role="alert">Novější údaje se nepodařilo načíst. Vaše úpravy zůstaly ve formuláři.</p>
-      {@render back()}
+      <Dialog.Footer>
+        {@render back()}
+        <Button type="button" class="max-md:h-11" onclick={retry}>Zkusit znovu</Button>
+      </Dialog.Footer>
     {/await}
   </Dialog.Content>
 </Dialog.Root>

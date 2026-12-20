@@ -20,6 +20,8 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Empty from "@cinkbot/ui/empty";
   import * as Tabs from "@cinkbot/ui/tabs";
+  import TabCount from "../components/TabCount.svelte";
+  import ListLoading from "../components/ListLoading.svelte";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import {
     findCatalogItems,
@@ -70,7 +72,7 @@
   const result = $derived(listing.error ? undefined : listing.current);
   const searching = $derived(search !== text.trim() || listing.loading);
 
-  let cancelLink: (() => void) | undefined;
+  let cancelLink = $state<(() => void) | undefined>();
 
   function showList(changes: Partial<DirectoryFilters>, replace = false) {
     cancelLink?.();
@@ -92,7 +94,7 @@
     const request = customers ? openCustomer(target) : openCatalogItem(target);
     async function showRecord() {
       try {
-        if (request.ready) await request.refresh();
+        if (request.ready || request.error) await request.refresh();
         const row = await request;
         if (active) {
           if (row.archived !== archived) void showList({ archived: row.archived, offset: 0 }, true);
@@ -255,17 +257,15 @@
     </p>
   </div>
   <div class="flex gap-2 noscript:hidden">
-    {#if result?.total}
-      <ExportMenu
-        {view}
-        {organizationId}
-        {archived}
-        {search}
-        {searching}
-        total={result.total}
-        bind:problem
-      />
-    {/if}
+    <ExportMenu
+      {view}
+      {organizationId}
+      {archived}
+      {search}
+      {searching}
+      total={result?.total ?? 0}
+      bind:problem
+    />
     {#if editable}
       <Button
         class="max-md:h-11 max-sm:px-2.5"
@@ -288,10 +288,18 @@
       class="max-md:h-11 max-sm:w-full"
     >
       <Tabs.Trigger value="active" class="px-3">
-        Aktivní <span class="text-muted-foreground tabular-nums">{result?.activeCount ?? ""}</span>
+        Aktivní <TabCount
+          value={result?.activeCount}
+          scope={organizationId + ":" + view}
+          failed={!!listing.error}
+        />
       </Tabs.Trigger>
       <Tabs.Trigger value="archived" class="px-3">
-        Archiv <span class="text-muted-foreground tabular-nums">{result?.archivedCount ?? ""}</span>
+        Archiv <TabCount
+          value={result?.archivedCount}
+          scope={organizationId + ":" + view}
+          failed={!!listing.error}
+        />
       </Tabs.Trigger>
     </Tabs.List>
     <InputGroup.Root class="max-md:h-11 sm:w-80">
@@ -307,22 +315,33 @@
         aria-label={customers ? "Hledat klienta" : "Hledat položku"}
       />
       <InputGroup.Addon>
-        {#if searching}<LoaderCircle class="animate-spin" />{:else}<Search />{/if}
+        {#if searching}<LoaderCircle
+            class="animate-spin motion-reduce:animate-none"
+          />{:else}<Search />{/if}
       </InputGroup.Addon>
     </InputGroup.Root>
   </div>
+  {#if cancelLink}
+    <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+      <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />{customers
+        ? "Načítám klienta…"
+        : "Načítám položku…"}
+    </p>
+  {/if}
   {#if problem || listing.error}
     <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
       {problem || "Seznam se nepodařilo načíst."}
       <Button
         size="sm"
         variant="outline"
+        class="max-md:h-11"
+        disabled={listing.loading}
         onclick={() => {
           problem = "";
           void refresh();
         }}
       >
-        Obnovit seznam
+        {listing.loading ? "Obnovuji…" : "Obnovit seznam"}
       </Button>
     </div>
   {/if}
@@ -397,7 +416,7 @@
               </div>
             {/if}
           </div>
-        {:else if result && !searching}
+        {:else if result && text.trim() === search && (!offset || result.total > offset)}
           <Empty.Root class="min-h-72 border">
             <Empty.Header>
               <Empty.Media variant="icon">
@@ -437,7 +456,7 @@
               </Empty.Content>{/if}
           </Empty.Root>
         {:else if !listing.error}
-          <p class="py-12 text-center text-muted-foreground" role="status">Načítám seznam…</p>
+          <ListLoading />
         {/if}
       {/if}
     </Tabs.Content>

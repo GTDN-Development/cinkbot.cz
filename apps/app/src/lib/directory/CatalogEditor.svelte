@@ -53,7 +53,7 @@
   async function compare() {
     if (!item) return null;
     const request = openCatalogItem({ organizationId: profile, id: item.id });
-    if (request.ready) await request.refresh();
+    if (request.ready || request.error) await request.refresh();
     const latest = await request;
     if (latest.archived !== item.archived) return null;
     // Compare canonical amounts so "700", "700,00" and "700.00" agree.

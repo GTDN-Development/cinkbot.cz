@@ -203,6 +203,7 @@
   {#if review}
     <ReviewDialog
       request={review}
+      retry={() => (review = compare())}
       onclose={async (applied) => {
         review = undefined;
         if (!applied) return;

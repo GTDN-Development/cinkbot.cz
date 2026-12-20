@@ -1,0 +1,103 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
+import { expectTools, installToolManager, invoke } from "./webmcp.ts";
+
+test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
+
+test("tab counters and controls stay in place during slow list requests", async ({ page }) => {
+  await installToolManager(page);
+  await page.goto("/registrace");
+  await page.getByLabel("Jméno a příjmení").fill("Test seznamů");
+  await page.getByLabel("E-mail").fill("lists-" + randomUUID() + "@example.test");
+  await page.getByLabel("Heslo").fill(randomUUID());
+  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await page.getByRole("link", { name: "Nastavit později" }).click();
+  await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
+  await expectTools(page, true);
+  const { path } = await currentProfile(page);
+  await invoke(page, "create_customer", { name: "Testovací klient" });
+  for (const [section, query, filter, ready] of [
+    ["faktury", "getInvoices", "Koncepty", /Vše\s*0/],
+    ["klienti", "findCustomers", "Archiv", /Aktivní\s*1/],
+    ["cenik", "findCatalogItems", "Archiv", /Aktivní\s*0/],
+  ] as const) {
+    await page.goto(path + "/" + section);
+    const tabs = page.getByRole("tablist");
+    const panel = page.getByRole("tabpanel");
+    await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
+    await expect(panel).toHaveAttribute("aria-busy", "false");
+    const bounds = () =>
+      tabs.getByRole("tab").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, width } = node.getBoundingClientRect();
+          return [x, width];
+        })
+      );
+    const counts = await tabs.allTextContents();
+    const before = await bounds();
+    const held = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<void>();
+    await page.route(
+      new RegExp("/remote/[^/]+/" + query + "(\\?|$)"),
+      async (route) => {
+        pending.resolve();
+        await held.promise;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    try {
+      await tabs.getByRole("tab", { name: filter }).click();
+      await pending.promise;
+      await expect(panel).toHaveAttribute("aria-busy", "true");
+      expect(await bounds()).toEqual(before);
+      expect(await tabs.allTextContents()).toEqual(counts);
+      if (section === "klienti") {
+        await expect(page.getByRole("button", { name: "Export klientů" })).toBeDisabled();
+        await expect(
+          page.getByRole("button", { name: "Testovací klient", exact: true })
+        ).toHaveCount(0);
+      }
+    } finally {
+      held.resolve();
+    }
+    await expect(panel).toHaveAttribute("aria-busy", "false");
+    expect(await bounds()).toEqual(before);
+    await page.setViewportSize({ width: 320, height: 680 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    if (section !== "cenik") {
+      const searching = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      await page.route(
+        new RegExp("/remote/[^/]+/" + query + "(\\?|$)"),
+        async (route) => {
+          searching.resolve();
+          await release.promise;
+          await route.abort();
+        },
+        { times: 1 }
+      );
+      try {
+        await page.getByRole("searchbox").fill("Javor");
+        await searching.promise;
+        // Only invoice counts are filtered by the current search.
+        if (section === "faktury") await expect(tabs).toContainText("…");
+        else expect(await tabs.allTextContents()).toEqual(counts);
+        expect(await bounds()).toEqual(before);
+      } finally {
+        release.resolve();
+      }
+      const retry = page.getByRole("button", { name: "Obnovit seznam" });
+      await expect(retry).toBeVisible();
+      await retry.click();
+      await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
+      await expect(retry).toHaveCount(0);
+      await expect(page.getByText("Nic jsme nenašli", { exact: true })).toBeVisible();
+    }
+  }
+});

@@ -68,7 +68,7 @@
     const timer = setTimeout(async () => {
       try {
         const request = checkCustomerIco({ organizationId: profile, ico });
-        if (request.ready) await request.refresh();
+        if (request.ready || request.error) await request.refresh();
         const { match } = await request;
         if (active && match && match.id !== customer?.id) duplicate = match;
       } catch {
@@ -95,7 +95,7 @@
   async function compare() {
     if (!customer) return null;
     const request = openCustomer({ organizationId: profile, id: customer.id });
-    if (request.ready) await request.refresh();
+    if (request.ready || request.error) await request.refresh();
     const latest = await request;
     if (latest.archived !== customer.archived) return null;
     const local = validation.success ? validation.data : { ...draft };

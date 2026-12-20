@@ -27,7 +27,7 @@
   onDestroy(() => controller.abort());
 
   async function download(format: "csv" | "excel") {
-    if (exporting) return;
+    if (exporting || searching || !total) return;
     const { signal } = controller;
     exporting = true;
     problem = "";
@@ -70,10 +70,12 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
     class={buttonVariants({ variant: "outline", size: "icon", class: "max-md:size-11" })}
-    disabled={exporting || searching}
+    disabled={exporting || searching || !total}
+    title={!searching && !total ? "Ve výběru nejsou žádné záznamy k exportu." : undefined}
+    aria-busy={exporting}
     aria-label={view === "customers" ? "Export klientů" : "Export ceníku"}
   >
-    {#if exporting}<LoaderCircle class="animate-spin" />{:else}<Download
+    {#if exporting}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Download
         class="sm:hidden"
       /><Ellipsis class="max-sm:hidden" />{/if}
   </DropdownMenu.Trigger>
