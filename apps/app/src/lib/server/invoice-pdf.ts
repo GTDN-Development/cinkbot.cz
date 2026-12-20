@@ -8,15 +8,18 @@ import {
   prepareInvoice,
   readInvoice,
   previewInvoice,
+  previewInvoiceCorrection,
 } from "@cinkbot/core";
 import { invoiceAppearance, logoChange } from "@cinkbot/core/supplier";
 import { loadLogo, normalizeLogo } from "@cinkbot/core/logos";
-import { invoicePreviewInput } from "@cinkbot/core/invoice";
 import { exampleDocument } from "./invoice-example.ts";
 import { identity, services } from "./services.ts";
 import { resolveBusiness } from "./profiles.ts";
 
-export async function renderInvoicePdf(doc: InvoiceDocument, download = false) {
+export async function renderInvoicePdf(
+  doc: InvoiceDocument & { historicalVersion?: number },
+  download = false
+) {
   const logoId = doc.invoice.appearance?.logoId;
   if (logoId) {
     // A previous revision must not silently lose its logo on a storage outage.
@@ -28,7 +31,10 @@ export async function renderInvoicePdf(doc: InvoiceDocument, download = false) {
   const body = await convertInvoice(doc, process.env.GOTENBERG_URL || "http://127.0.0.1:3017");
   if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
   const name = doc.number
-    ? "faktura-" + doc.number.replace(/[^A-Za-z0-9_-]/g, "-")
+    ? (doc.preview ? "nahled-" : "") +
+      "faktura-" +
+      doc.number.replace(/[^A-Za-z0-9_-]/g, "-") +
+      (doc.historicalVersion ? "-v" + doc.historicalVersion : "")
     : doc.sample
       ? "ukazka-faktury"
       : "nahled-konceptu";
@@ -77,20 +83,43 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
         }
         return renderInvoicePdf(doc);
       }
-      const input = invoicePreviewInput.safeParse(payload);
-      if (!input.success || input.data.organizationId !== organizationId)
-        error(400, "Zkontrolujte zadané údaje.");
-      const preview = await execute(db, current.actor, previewInvoice, input.data);
-      return renderInvoicePdf({ ...preview, number: null, symbol: null });
+      // Route first so draft defaults cannot fill in omitted correction fields.
+      const input = z
+        .looseObject({
+          organizationId: z.literal(organizationId),
+          correction: z.boolean().default(false),
+        })
+        .safeParse(payload);
+      if (!input.success) error(400, "Zkontrolujte zadané údaje.");
+      const { correction, ...fields } = input.data;
+      const preview = correction
+        ? await execute(db, current.actor, previewInvoiceCorrection, fields)
+        : await execute(db, current.actor, previewInvoice, fields);
+      return renderInvoicePdf({
+        ...preview,
+        number: preview.number ?? null,
+        symbol: preview.symbol ?? null,
+        preview: true,
+      });
     }
     const id = z.uuid().safeParse(params.id);
     if (!id.success) error(404, "Doklad nebyl nalezen.");
-    const { invoice } = await execute(db, current.actor, readInvoice, {
+    const versions = url.searchParams.getAll("version");
+    if (versions.length > 1 || (versions.length && !/^[1-9]\d{0,9}$/.test(versions[0]!)))
+      error(400, "Neplatná verze faktury.");
+    const { invoice, latestVersion } = await execute(db, current.actor, readInvoice, {
       organizationId,
       id: id.data,
+      version: versions.length ? Number(versions[0]) : undefined,
     });
     return renderInvoicePdf(
-      { invoice, totals: invoice.totals, number: invoice.number, symbol: invoice.variableSymbol },
+      {
+        invoice,
+        totals: invoice.totals,
+        number: invoice.number,
+        symbol: invoice.variableSymbol,
+        historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
+      },
       url.searchParams.has("download")
     );
   } catch (cause) {

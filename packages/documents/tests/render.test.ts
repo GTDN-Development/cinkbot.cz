@@ -111,3 +111,23 @@ it("embeds the normalized logo in both templates and keeps legacy invoices uncha
   doc.invoice.appearance = undefined;
   expect(await renderInvoiceHtml(doc)).not.toContain(src);
 });
+
+it("previews edits under the issued number without enabling a payment", async () => {
+  const doc = issued();
+  for (const appearance of [
+    undefined,
+    defaultAppearance,
+    { ...defaultAppearance, template: "bold-v1" as const },
+  ]) {
+    const html = await renderInvoiceHtml({
+      ...doc,
+      invoice: { ...doc.invoice, appearance },
+      preview: true,
+    });
+    expect(html).toContain("2026-001");
+    expect(html).toContain("NÁHLED");
+    expect(html).toContain("Náhled změn");
+    expect(html).not.toContain('alt="QR platba"');
+    expect(html).not.toContain("Koncept faktury");
+  }
+});

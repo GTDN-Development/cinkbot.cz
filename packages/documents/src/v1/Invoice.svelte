@@ -15,6 +15,7 @@
     number,
     symbol,
     sample,
+    preview,
     logoPng,
     qr,
     placeholder,
@@ -74,7 +75,7 @@
             <rect x="3" y="14" width="7" height="7" rx="1" />
             <path d="M14 14h3v3h4m-7 0v4h3m4-8v2m0 4v3" />
           </svg>
-          Až po vystavení
+          {number ? "Pouze náhled" : "Až po vystavení"}
         </div>
       {/if}
       <figcaption>QR platba</figcaption>
@@ -93,7 +94,7 @@
 {/snippet}
 
 <main class:bold style:--accent={appearanceColors[appearance.color]}>
-  {#if !number}<aside>NÁHLED</aside>{/if}
+  {#if !number || preview}<aside>NÁHLED</aside>{/if}
   <header class:branded={!!logoPng}>
     {#if logoPng}
       <img class="logo" src={"data:image/png;base64," + logoPng} alt={supplier.name} />
@@ -106,7 +107,9 @@
           {sample ? "Ukázka faktury" : "Koncept faktury"}
         {/if}
       </h1>
-      {#if !number}
+      {#if number && preview}
+        <div class="warning">Náhled změn · neslouží k úhradě</div>
+      {:else if !number}
         <div class="warning">
           {sample ? "Vzorové položky" : "Koncept bez čísla"} · neslouží k úhradě
         </div>

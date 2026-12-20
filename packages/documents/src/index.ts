@@ -20,6 +20,8 @@ export type InvoiceDocument = {
   number: string | null;
   symbol: string | null;
   sample?: boolean;
+  // Unsaved corrections retain their number but are never payment requests.
+  preview?: boolean;
   // Only the trusted renderer can attach a normalized image. URLs never come from the draft.
   logoPng?: string;
 };
@@ -37,11 +39,11 @@ async function template(doc: InvoiceDocument) {
       : null;
   // Drafts and illustrative invoices must never be scannable payment requests.
   const qr =
-    number && !sample && payment
+    number && !sample && !doc.preview && payment
       ? "data:image/svg+xml," +
         encodeURIComponent(renderSVG(payment, { ecc: "M", boostEcc: false, border: 4 }))
       : null;
-  const placeholder = !number && (sample ? appearance.qrPayment : !!payment);
+  const placeholder = (!number || !!doc.preview) && (sample ? appearance.qrPayment : !!payment);
   const props = { ...doc, appearance, qr, placeholder };
   switch (appearance.template) {
     case "classic-v1":

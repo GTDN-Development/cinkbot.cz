@@ -11,11 +11,13 @@
     invoice,
     totals,
     number,
+    preview,
     symbol,
   }: {
     invoice: InvoiceInput;
     totals: DraftTotals;
     number: string | null;
+    preview?: boolean;
     symbol: string | null;
   } = $props();
   const supplier = $derived(invoice.supplier.fields);
@@ -40,10 +42,11 @@
   </section>
 {/snippet}
 
-{#if !number}<aside>NÁHLED</aside>{/if}
+{#if !number || preview}<aside>NÁHLED</aside>{/if}
 <header>
   <div>
-    {#if !number}Koncept bez čísla · neslouží k úhradě{/if}
+    {#if preview}Náhled změn · neslouží k úhradě{:else if !number}Koncept bez čísla · neslouží k
+      úhradě{/if}
   </div>
   <h1>
     {#if number}Faktura <span>{number}</span>{:else}Koncept faktury{/if}
