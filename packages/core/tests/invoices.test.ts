@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { invoice as invoices, member } from "@cinkbot/db";
+import { invoice as invoices, member, supplierSettings } from "@cinkbot/db";
 import {
   createCatalogItem,
   createCustomer,
@@ -233,6 +233,61 @@ it("keeps the selected appearance on the invoice across edits, profile changes a
   await execute(db, actor, updateSupplierSettings, { ...current, appearance });
   expect((await execute(db, agent, listInvoices, { organizationId })).items).toEqual([issued]);
   expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
+});
+
+it("keeps draft and issued logos when the profile logo changes or is removed", async () => {
+  const { actor, organizationId, invoice } = await example();
+  // Simulate a completed upload without needing an object store.
+  const setProfileLogo = (logoId: string) =>
+    db
+      .update(supplierSettings)
+      .set({
+        appearance: { ...defaultAppearance, logoId },
+        version: sql`${supplierSettings.version} + 1`,
+      })
+      .where(eq(supplierSettings.organizationId, organizationId));
+  const first = "a".repeat(64);
+  const second = "b".repeat(64);
+  await setProfileLogo(first);
+  const prepared = await execute(db, actor, prepareInvoice, { organizationId });
+  expect(prepared.appearance?.logoId).toBe(first);
+  const create = write({ ...invoice, appearance: prepared.appearance });
+  const key = { organizationId, id: create.id };
+  const draft = await execute(db, actor, saveInvoiceDraft, create);
+  expect(draft.appearance?.logoId).toBe(first);
+
+  await setProfileLogo(second);
+  const latest = await execute(db, actor, prepareInvoice, { organizationId });
+  expect(latest.appearance?.logoId).toBe(second);
+  const preview = await execute(db, actor, previewInvoice, { ...key, version: 1, invoice });
+  expect(preview.invoice.appearance?.logoId).toBe(first);
+  const issued = await execute(db, actor, issueInvoice, write(create.invoice, key.id, 1));
+  expect(issued.appearance?.logoId).toBe(first);
+  const newer = await execute(db, actor, saveInvoiceDraft, write(invoice));
+  expect(newer.appearance?.logoId).toBe(second);
+
+  const settings = await execute(db, actor, readSupplierSettings, { organizationId });
+  await execute(db, actor, updateSupplierSettings, { ...settings, logoChange: null });
+  const blank = await execute(db, actor, prepareInvoice, { organizationId });
+  expect(blank.appearance).toEqual(defaultAppearance);
+  expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
+  const saved = await execute(db, actor, readInvoice, { organizationId, id: newer.id });
+  expect(saved.invoice).toEqual(newer);
+  const final = await execute(db, actor, issueInvoice, write(invoice, newer.id, 1));
+  expect(final.appearance?.logoId).toBe(second);
+});
+
+it("rejects forged logo references in settings, previews, drafts and issued invoices", async () => {
+  const { actor, settings, invoice } = await example();
+  const appearance = { ...defaultAppearance, logoId: "c".repeat(64) };
+  await expect(
+    execute(db, actor, updateSupplierSettings, { ...settings, appearance })
+  ).rejects.toMatchObject(invalid);
+  const request = write({ ...invoice, appearance });
+  const { requestId: _requestId, ...preview } = request;
+  await expect(execute(db, actor, previewInvoice, preview)).rejects.toMatchObject(conflict);
+  await expect(execute(db, actor, saveInvoiceDraft, request)).rejects.toMatchObject(conflict);
+  await expect(execute(db, actor, issueInvoice, request)).rejects.toMatchObject(conflict);
 });
 
 it("keeps invoices issued before versioned templates on the original renderer", async () => {

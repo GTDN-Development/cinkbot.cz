@@ -362,7 +362,16 @@ async function checkForm({ tx, business }: Context, input: z.output<typeof invoi
     throw new OperationError("conflict");
   const previous = stored ? toRecord(stored) : undefined;
   await validateSources(tx, values, previous, copySupplier(organizationId, supplier));
-  const appearance = values.appearance ?? previous?.appearance ?? supplier.appearance;
+  const savedAppearance = previous?.appearance ?? supplier.appearance;
+  const appearance = { ...savedAppearance, ...values.appearance };
+  // Only an already attached image or the current profile logo is selectable.
+  // Never look up an arbitrary key supplied by a browser or integration.
+  if (
+    appearance.logoId &&
+    appearance.logoId !== savedAppearance.logoId &&
+    appearance.logoId !== supplier.appearance.logoId
+  )
+    throw new OperationError("conflict");
   return { supplier, nextNumber, year, appearance, totals: calculateDraftTotals(values.items) };
 }
 

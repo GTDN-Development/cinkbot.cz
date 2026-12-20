@@ -1,7 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
 import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
-import { defaultSupplierSettings, supplierSettings, supplierWrite } from "./supplier.ts";
+import { storeLogo } from "./logos.ts";
+import {
+  defaultSupplierSettings,
+  supplierSettings,
+  supplierWrite,
+  logoChange,
+} from "./supplier.ts";
 
 export function pragueToday() {
   return new Intl.DateTimeFormat("sv-SE", {
@@ -63,13 +69,24 @@ export const updateSupplierSettings = defineOperation({
   description: "Save a supplier's billing details and invoice defaults at the expected version.",
   permission: "supplier:manage",
   kind: "write",
-  input: supplierWrite,
+  input: supplierWrite.safeExtend({ logoChange }),
   output: supplierSettings,
-  async run({ tx, business }, { version, name, organizationId, ...fields }) {
+  async run({ tx, business }, { version, name, organizationId, logoChange, ...fields }) {
     const year = currentYear();
-    if (fields.nextNumber < Math.min(await nextSequence(tx, organizationId, year), 999999))
+    const { supplier } = await supplierForYear(tx, business, year);
+    if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
       throw new OperationError("conflict");
-    const values = { ...fields, version: version + 1, seriesYear: year };
+
+    // A settings form may echo the current reference, never attach a guessed key.
+    // Check both membership and version before decoding an image or writing to S3.
+    const appearance = { ...(fields.appearance ?? supplier.appearance) };
+    const previous = supplier.appearance.logoId;
+    if (appearance.logoId != null && appearance.logoId !== previous)
+      throw new OperationError("invalid_input");
+    delete appearance.logoId;
+    if (logoChange) appearance.logoId = await storeLogo(organizationId, logoChange);
+    else if (logoChange === undefined && previous) appearance.logoId = previous;
+    const values = { ...fields, appearance, version: version + 1, seriesYear: year };
     const [saved] =
       version === 0
         ? await tx

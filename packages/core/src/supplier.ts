@@ -33,6 +33,14 @@ export const appearanceColors = {
 export const invoiceAppearance = z.strictObject({
   template: z.enum(["classic-v1", "bold-v1"]),
   color: z.enum(["plum", "graphite", "navy", "forest", "rust"]),
+  logoId: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable()
+    .optional()
+    .describe(
+      "Use the profile logo from prepare_invoice or keep the saved reference. Null hides the logo on this invoice."
+    ),
   qrPayment: z.boolean().describe("Enable QR payment on eligible issued bank-transfer invoices."),
 });
 export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
