@@ -78,6 +78,13 @@
       "when": 1797765958926,
       "tag": "0010_invoice_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797769980907,
+      "tag": "0011_invoice_reminders",
+      "breakpoints": true
     }
   ]
 }

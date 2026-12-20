@@ -69,13 +69,15 @@ export function mailTransport(env: NodeJS.ProcessEnv): Pick<Transport, "from" | 
           messageId: "<" + delivery.id + "@" + from.data.split("@")[1] + ">",
           subject: delivery.subject,
           text: delivery.message,
-          attachments: [
-            {
-              filename: "faktura-" + invoice.number!.replace(/[^A-Za-z0-9_-]/g, "-") + ".pdf",
-              contentType: "application/pdf",
-              content: pdf,
-            },
-          ],
+          attachments: pdf
+            ? [
+                {
+                  filename: "faktura-" + invoice.number!.replace(/[^A-Za-z0-9_-]/g, "-") + ".pdf",
+                  contentType: "application/pdf",
+                  content: pdf,
+                },
+              ]
+            : [],
         });
         return result.accepted.length === 1 ? "sent" : "failed";
       } catch (error) {

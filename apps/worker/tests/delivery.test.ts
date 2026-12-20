@@ -8,7 +8,12 @@ import {
   execute,
   issueInvoice,
   prepareInvoice,
+  prepareInvoiceReminder,
+  readSupplierSettings,
+  recordInvoicePayment,
+  reverseInvoicePayment,
   sendInvoiceEmail,
+  sendInvoiceReminder,
   updateSupplierSettings,
 } from "@cinkbot/core";
 import { copyCustomer } from "@cinkbot/core/invoice";
@@ -17,7 +22,7 @@ import { db, fixture } from "../../../packages/core/tests/profile-fixture.ts";
 import { deliverInvoice, recoverInterrupted, type Transport } from "../src/delivery.ts";
 import { smtpFailure, smtpSettings } from "../src/smtp.ts";
 
-async function queued() {
+async function queued(kind: "invoice" | "reminder" = "invoice", paidHalere = 0) {
   const { actor, organizationId } = await fixture();
   const replyTo = "supplier@example.test";
   await execute(db, actor, updateSupplierSettings, {
@@ -32,6 +37,8 @@ async function queued() {
   const initial = await execute(db, actor, prepareInvoice, { organizationId });
   const invoice = {
     ...initial,
+    issueDate: "2002-03-01",
+    dueDate: "2002-03-15",
     paymentMethod: "cash" as const,
     customer: copyCustomer(organizationId, customer),
     items: [
@@ -56,7 +63,19 @@ async function queued() {
     invoice,
     requestId: randomUUID(),
   });
-  const delivery = await execute(db, actor, sendInvoiceEmail, {
+  const payment = {
+    organizationId,
+    id,
+    requestId: randomUUID(),
+    version: 1,
+    paymentVersion: 0,
+    amountHalere: paidHalere,
+    paidOn: "2002-03-22",
+    method: "bank",
+    note: "",
+  };
+  if (paidHalere) await execute(db, actor, recordInvoicePayment, payment);
+  const request = {
     organizationId,
     id,
     expectedFromAddress: process.env.INVOICE_MAIL_FROM!,
@@ -64,16 +83,45 @@ async function queued() {
     version: 1,
     requestId: randomUUID(),
     recipient: "customer@example.test",
-    subject: "Faktura",
-    message: "Dobrý den",
-  });
+  };
+  const delivery =
+    kind === "invoice"
+      ? await execute(db, actor, sendInvoiceEmail, {
+          ...request,
+          subject: "Faktura",
+          message: "Dobrý den",
+        })
+      : await reminder();
+  async function reminder() {
+    const form = await execute(db, actor, prepareInvoiceReminder, { organizationId, id });
+    return execute(db, actor, sendInvoiceReminder, {
+      ...request,
+      subject: form.subject,
+      message: form.message,
+      paymentVersion: form.paymentVersion,
+      outstandingHalere: form.outstandingHalere,
+      lastReminderId: form.lastReminderId,
+    });
+  }
   const render = vi.fn<Transport["render"]>(async () => Buffer.from("PDF"));
   const send = vi.fn<Transport["send"]>(async () => "sent");
   const transport = { render, send, from: delivery.fromAddress };
   const run = (last = false) => deliverInvoice(db, delivery.id, transport, last);
   const read = async () =>
     (await db.select().from(invoiceDelivery).where(eq(invoiceDelivery.id, delivery.id)))[0];
-  return { actor, id, organizationId, delivery, invoice, read, run, transport, render, send };
+  return {
+    actor,
+    id,
+    organizationId,
+    delivery,
+    invoice,
+    payment,
+    read,
+    run,
+    transport,
+    render,
+    send,
+  };
 }
 
 it("sends the approved revision once even after a later edit and concurrent job replays", async () => {
@@ -95,7 +143,71 @@ it("sends the approved revision once even after a later edit and concurrent job 
     replyTo: delivery.replyTo,
   });
   expect(version).toMatchObject({ version: 1, totals: { grossHalere: 120000 } });
+  expect(send.mock.calls[0][2]).toEqual(Buffer.from("PDF"));
   expect(await read()).toMatchObject({ status: "sent", sentAt: expect.any(Date) });
+});
+
+it("sends a reminder for the remaining amount only once without rendering or attaching the invoice", async () => {
+  const { run, send, read, render } = await queued("reminder", 40000);
+  await Promise.all([run(), run()]);
+  expect(render).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledTimes(1);
+  const [delivery, , pdf] = send.mock.calls[0];
+  expect(delivery).toMatchObject({ kind: "reminder", outstandingHalere: 80000, paymentVersion: 1 });
+  expect(pdf).toBeNull();
+  expect(await read()).toMatchObject({ status: "sent", sentAt: expect.any(Date) });
+});
+
+it.each([40000, 120000])(
+  "cancels a queued reminder after a payment of %i haléře",
+  async (amountHalere) => {
+    const { actor, run, send, read, payment } = await queued("reminder");
+    await execute(db, actor, recordInvoicePayment, { ...payment, amountHalere });
+    await run();
+    expect(send).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
+  }
+);
+
+it("rechecks the payment version before retrying SMTP even if the balance is restored", async () => {
+  const { actor, id, organizationId, run, send, read, payment } = await queued("reminder");
+  send.mockResolvedValueOnce("retry");
+  await expect(run()).rejects.toThrow("Temporary SMTP rejection.");
+  const entry = await execute(db, actor, recordInvoicePayment, { ...payment, amountHalere: 60000 });
+  await execute(db, actor, reverseInvoicePayment, {
+    organizationId,
+    id,
+    paymentId: entry.id,
+    requestId: randomUUID(),
+    version: 1,
+    paymentVersion: 1,
+  });
+  await run();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
+});
+
+it("cancels a reminder when the approved invoice changes without changing the amount", async () => {
+  const { actor, id, organizationId, invoice, run, send, read } = await queued("reminder");
+  await execute(db, actor, correctInvoice, {
+    organizationId,
+    id,
+    version: 1,
+    requestId: randomUUID(),
+    invoice: { ...invoice, note: "Jiné místo plnění" },
+  });
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  expect((await read()).status).toBe("cancelled");
+});
+
+it("cancels a reminder when the supplier changes the approved reply address", async () => {
+  const { actor, organizationId, run, send, read } = await queued("reminder");
+  const settings = await execute(db, actor, readSupplierSettings, { organizationId });
+  await execute(db, actor, updateSupplierSettings, { ...settings, email: "billing@example.test" });
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  expect((await read()).status).toBe("cancelled");
 });
 
 it("retries before SMTP acceptance and gives up cleanly on the last attempt", async () => {

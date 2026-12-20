@@ -3,11 +3,14 @@ import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoiceDelivery, member } from "@cinkbot/db";
 import { createCustomer, updateCustomer } from "../src/directory-operations.ts";
+import type { InvoiceReminderForm } from "../src/invoice-email.ts";
 import {
   listInvoiceEmails,
   prepareInvoiceEmail,
+  prepareInvoiceReminder,
   retryInvoiceEmail,
   sendInvoiceEmail,
+  sendInvoiceReminder,
 } from "../src/invoice-email-operations.ts";
 import {
   correctInvoice,
@@ -16,6 +19,7 @@ import {
   prepareInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
+import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
@@ -32,6 +36,7 @@ beforeEach(() => {
   vi.stubEnv("INVOICE_MAIL_FROM", "mailer@example.test");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -81,6 +86,22 @@ async function example() {
   const { fromAddress, ...form } = await execute(db, actor, prepareInvoiceEmail, key);
   const command = { ...key, ...form, expectedFromAddress: fromAddress, requestId: randomUUID() };
   return { ...profile, key, settings, customer, invoice, issued, command, fromAddress };
+}
+
+function reminderRequest(key: { organizationId: string; id: string }, form: InvoiceReminderForm) {
+  return {
+    ...key,
+    requestId: randomUUID(),
+    version: form.version,
+    paymentVersion: form.paymentVersion,
+    outstandingHalere: form.outstandingHalere,
+    lastReminderId: form.lastReminderId,
+    expectedFromAddress: form.fromAddress,
+    replyTo: form.replyTo,
+    recipient: form.recipient,
+    subject: form.subject,
+    message: form.message,
+  };
 }
 
 it("prepares the issued recipient with current profile defaults without queuing a delivery", async () => {
@@ -246,6 +267,7 @@ it("isolates profiles, forbids drafts and checks mail permissions on every attem
     requestId: randomUUID(),
   });
   await expect(execute(db, actor, prepareInvoiceEmail, draft)).rejects.toMatchObject(conflict);
+  await expect(execute(db, actor, prepareInvoiceReminder, draft)).rejects.toMatchObject(conflict);
   await expect(execute(db, actor, listInvoiceEmails, draft)).rejects.toMatchObject(conflict);
   await expect(
     execute(db, actor, sendInvoiceEmail, { ...command, ...draft })
@@ -273,6 +295,7 @@ it("isolates profiles, forbids drafts and checks mail permissions on every attem
 
 it("limits new deliveries per profile over a rolling 24-hour window", async () => {
   const { actor, key, command, fromAddress } = await example();
+  const reminder = reminderRequest(key, await execute(db, actor, prepareInvoiceReminder, key));
   const { id, expectedFromAddress: _, ...fields } = command;
   await db.insert(invoiceDelivery).values(
     Array.from({ length: 100 }, () => ({
@@ -290,9 +313,203 @@ it("limits new deliveries per profile over a rolling 24-hour window", async () =
   await expect(execute(db, actor, sendInvoiceEmail, command)).rejects.toMatchObject({
     code: "rate_limited",
   });
+  await expect(execute(db, actor, sendInvoiceReminder, reminder)).rejects.toMatchObject({
+    code: "rate_limited",
+  });
   await db
     .update(invoiceDelivery)
     .set({ createdAt: sql`now() - interval '25 hours'` })
     .where(eq(invoiceDelivery.invoiceId, key.id));
   expect((await execute(db, actor, sendInvoiceEmail, command)).status).toBe("queued");
+});
+
+it("allows reminders only after the due date ends in Prague", async () => {
+  const { actor, key, issued, customer, settings, fromAddress, command } = await example();
+  const prepare = () => execute(db, actor, prepareInvoiceReminder, key);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2002-03-15T22:59:59Z"));
+  await expect(prepare()).rejects.toMatchObject(conflict);
+  await expect(
+    execute(db, actor, sendInvoiceReminder, {
+      ...command,
+      paymentVersion: 0,
+      outstandingHalere: issued.totals.grossHalere,
+      lastReminderId: null,
+    })
+  ).rejects.toMatchObject(conflict);
+  vi.setSystemTime(new Date("2002-03-15T23:00:00Z"));
+  const form = await prepare();
+  expect(form).toMatchObject({
+    version: issued.version,
+    recipient: customer.email,
+    replyTo: settings.email,
+    fromAddress,
+    outstandingHalere: 1234567,
+    paymentVersion: 0,
+    lastReminderId: null,
+    lastReminderAt: null,
+    lastReminderStatus: null,
+    reminderCount: 0,
+  });
+  expect(form.subject).toContain(issued.number);
+  expect(form.message.replace(/\s/g, " ")).toContain("15. 3. 2002 zbývá uhradit 12 345,67 Kč");
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [] });
+});
+
+it("checks the reviewed ledger after settlement and reversal, and requests only the unpaid amount", async () => {
+  const { actor, key, issued } = await example();
+  const prepare = () => execute(db, actor, prepareInvoiceReminder, key);
+  const review = await prepare();
+  const payment = {
+    ...key,
+    version: issued.version,
+    paymentVersion: 0,
+    requestId: randomUUID(),
+    amountHalere: review.outstandingHalere,
+    paidOn: "2002-03-16",
+    method: "cash",
+  };
+  const full = await execute(db, actor, recordInvoicePayment, payment);
+  await expect(prepare()).rejects.toMatchObject(conflict);
+  const stale = reminderRequest(key, review);
+  await expect(execute(db, actor, sendInvoiceReminder, stale)).rejects.toMatchObject(conflict);
+
+  await execute(db, actor, reverseInvoicePayment, {
+    ...key,
+    version: issued.version,
+    paymentVersion: 1,
+    paymentId: full.id,
+    requestId: randomUUID(),
+  });
+  expect(await prepare()).toMatchObject({
+    paymentVersion: 2,
+    outstandingHalere: payment.amountHalere,
+  });
+  await expect(execute(db, actor, sendInvoiceReminder, stale)).rejects.toMatchObject(conflict);
+
+  await execute(db, actor, recordInvoicePayment, {
+    ...payment,
+    paymentVersion: 2,
+    amountHalere: payment.amountHalere - 1,
+    requestId: randomUUID(),
+  });
+  const partial = await prepare();
+  expect(partial.message.replace(/\s/g, " ")).toContain("0,01 Kč");
+  const command = reminderRequest(key, partial);
+  await expect(
+    execute(db, actor, sendInvoiceReminder, { ...command, outstandingHalere: 2 })
+  ).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, sendInvoiceReminder, command)).toMatchObject({
+    kind: "reminder",
+    paymentVersion: 3,
+    outstandingHalere: 1,
+    message: partial.message,
+  });
+});
+
+it("requires a fresh reminder review after an invoice correction at the same price", async () => {
+  const { actor, key, issued, invoice } = await example();
+  const form = await execute(db, actor, prepareInvoiceReminder, key);
+  await execute(db, actor, correctInvoice, {
+    ...key,
+    invoice: { ...invoice, note: "Oprava" },
+    version: issued.version,
+    requestId: randomUUID(),
+  });
+  await expect(
+    execute(db, actor, sendInvoiceReminder, reminderRequest(key, form))
+  ).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [] });
+});
+
+it("deduplicates reminders, invalidates older reviews and counts only successful reminders", async () => {
+  const { actor, key, command } = await example();
+  const email = await execute(db, actor, sendInvoiceEmail, command);
+  await db.update(invoiceDelivery).set({ status: "sent" }).where(eq(invoiceDelivery.id, email.id));
+  const prepare = () => execute(db, actor, prepareInvoiceReminder, key);
+  const initial = await prepare();
+  expect(initial).toMatchObject({ lastReminderId: null, reminderCount: 0 });
+  const request = reminderRequest(key, initial);
+  const send = () => execute(db, actor, sendInvoiceReminder, request);
+  const [first, replay] = await Promise.all([send(), send()]);
+  expect(replay).toEqual(first);
+  expect(await jobs(first.id)).toHaveLength(1);
+  await expect(
+    execute(db, actor, sendInvoiceReminder, { ...request, message: "Other" })
+  ).rejects.toMatchObject(conflict);
+  for (const status of ["queued", "sending"] as const) {
+    await db.update(invoiceDelivery).set({ status }).where(eq(invoiceDelivery.id, first.id));
+    const pending = await prepare();
+    expect(pending).toMatchObject({
+      lastReminderId: first.id,
+      lastReminderStatus: status,
+      reminderCount: 0,
+    });
+    await expect(
+      execute(db, actor, sendInvoiceReminder, {
+        ...reminderRequest(key, pending),
+        recipient: "other@example.test",
+      })
+    ).rejects.toMatchObject(duplicate);
+  }
+
+  const sentAt = new Date();
+  await db
+    .update(invoiceDelivery)
+    .set({ status: "sent", sentAt })
+    .where(eq(invoiceDelivery.id, first.id));
+  expect(await send()).toMatchObject({ id: first.id, status: "sent" });
+  await expect(
+    execute(db, actor, sendInvoiceReminder, reminderRequest(key, initial))
+  ).rejects.toMatchObject(conflict);
+  const next = await prepare();
+  expect(next).toMatchObject({
+    lastReminderId: first.id,
+    lastReminderAt: sentAt.toISOString(),
+    lastReminderStatus: "sent",
+    reminderCount: 1,
+  });
+  const second = await execute(db, actor, sendInvoiceReminder, reminderRequest(key, next));
+  expect(second.id).not.toBe(first.id);
+  await db
+    .update(invoiceDelivery)
+    .set({ status: "failed" })
+    .where(eq(invoiceDelivery.id, second.id));
+  expect(await prepare()).toMatchObject({
+    lastReminderId: second.id,
+    lastReminderStatus: "failed",
+    reminderCount: 1,
+  });
+  expect((await execute(db, actor, listInvoiceEmails, key)).items.map((item) => item.id)).toEqual([
+    second.id,
+    first.id,
+    email.id,
+  ]);
+});
+
+it("isolates reminder access by profile and scope, and never retries a reminder as a PDF", async () => {
+  const profile = await example();
+  const { actor, key, other, memberId } = profile;
+  const sender = await delegateGrant(profile, ["invoice:send"]);
+  const reminder = await delegateGrant(profile, ["invoice:remind"]);
+  const request = reminderRequest(key, await execute(db, reminder, prepareInvoiceReminder, key));
+  await expect(execute(db, sender, prepareInvoiceReminder, key)).rejects.toMatchObject(denied);
+  await expect(execute(db, sender, sendInvoiceReminder, request)).rejects.toMatchObject(denied);
+  await expect(
+    execute(db, actor, prepareInvoiceReminder, { ...key, organizationId: other })
+  ).rejects.toMatchObject(missing);
+  await expect(
+    execute(db, actor, sendInvoiceReminder, { ...request, organizationId: other })
+  ).rejects.toMatchObject(missing);
+  const first = await execute(db, reminder, sendInvoiceReminder, request);
+  expect(first.actor).toBe("Test · MCP");
+  await db
+    .update(invoiceDelivery)
+    .set({ status: "failed" })
+    .where(eq(invoiceDelivery.id, first.id));
+  const retry = { ...key, deliveryId: first.id, requestId: randomUUID() };
+  await expect(execute(db, sender, retryInvoiceEmail, retry)).rejects.toMatchObject(conflict);
+  await db.update(member).set({ role: "accountant" }).where(eq(member.id, memberId));
+  await expect(execute(db, reminder, prepareInvoiceReminder, key)).rejects.toMatchObject(denied);
+  await expect(execute(db, reminder, sendInvoiceReminder, request)).rejects.toMatchObject(denied);
 });

@@ -130,12 +130,20 @@ export const invoiceDelivery = pgTable(
     requestHash: text("request_hash").notNull(),
     invoiceId: uuid("invoice_id").notNull(),
     version: integer("version").notNull(),
+    kind: text("kind", { enum: ["invoice", "reminder"] })
+      .default("invoice")
+      .notNull(),
+    // A reminder must still refer to the approved balance at SMTP handoff.
+    paymentVersion: integer("payment_version"),
+    outstandingHalere: bigint("outstanding_halere", { mode: "number" }),
     recipient: text("recipient").notNull(),
     subject: text("subject").notNull(),
     message: text("message").notNull(),
     replyTo: text("reply_to").notNull(),
     fromAddress: text("from_address").notNull(),
-    status: text("status", { enum: ["queued", "sending", "sent", "failed", "unknown"] })
+    status: text("status", {
+      enum: ["queued", "sending", "sent", "failed", "unknown", "cancelled"],
+    })
       .default("queued")
       .notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -158,8 +166,19 @@ export const invoiceDelivery = pgTable(
     }),
     check("invoice_delivery_version", sql`${table.version} > 0`),
     check(
+      "invoice_delivery_kind",
+      sql`(
+        ${table.kind} = 'invoice' and ${table.paymentVersion} is null and ${table.outstandingHalere} is null
+      ) or (
+        ${table.kind} = 'reminder'
+        and ${table.paymentVersion} is not null and ${table.paymentVersion} >= 0
+        and ${table.outstandingHalere} is not null and ${table.outstandingHalere} between 1 and 9007199254740991
+      )`
+    ),
+    check(
       "invoice_delivery_status",
-      sql`${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown')`
+      sql`${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown')
+        or (${table.status} = 'cancelled' and ${table.kind} = 'reminder')`
     ),
     uniqueIndex("invoice_delivery_request_uidx").on(table.organizationId, table.requestId),
     uniqueIndex("invoice_delivery_retry_uidx").on(table.retryOf),

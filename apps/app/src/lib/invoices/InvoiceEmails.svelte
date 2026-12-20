@@ -7,6 +7,7 @@
     sent: "Odesláno",
     failed: "Odeslání selhalo",
     unknown: "Odeslání nelze ověřit",
+    cancelled: "Zrušeno",
   } satisfies Record<InvoiceDelivery["status"], string>;
 
   export function isPending(delivery: InvoiceDelivery) {
@@ -50,6 +51,7 @@
   import { invoiceHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import InvoicePdfLink from "./InvoicePdfLink.svelte";
+  import { money } from "./format.ts";
 
   let {
     profile,
@@ -110,6 +112,9 @@
         {@const unknown = item.status === "unknown"}
         <li class="grid min-w-0 gap-1 py-4 wrap-anywhere first:pt-0 last:pb-0">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {#if item.kind === "reminder"}
+              <Badge variant="outline">Upomínka · {money(item.outstandingHalere!)}</Badge>
+            {/if}
             <Badge
               variant={failed || unknown
                 ? "destructive"
@@ -149,20 +154,32 @@
                 <p class="border-t pt-3 whitespace-pre-wrap">{item.message}</p>
               </div>
             </details>
-            <InvoicePdfLink
-              class={buttonVariants({
-                variant: "link",
-                class:
-                  "relative col-start-2 row-start-1 h-8 px-0 text-[13px] underline max-md:h-11",
-              })}
-              href={invoiceHref(profile.slug, invoice.id) + "/pdf?version=" + item.version}
-            >
-              PDF · verze {item.version}
-            </InvoicePdfLink>
+            {#if item.kind === "invoice"}
+              <InvoicePdfLink
+                class={buttonVariants({
+                  variant: "link",
+                  class:
+                    "relative col-start-2 row-start-1 h-8 px-0 text-[13px] underline max-md:h-11",
+                })}
+                href={invoiceHref(profile.slug, invoice.id) + "/pdf?version=" + item.version}
+              >
+                PDF · verze {item.version}
+              </InvoicePdfLink>
+            {:else}
+              <span class="col-start-2 row-start-1 self-center text-[13px] text-muted-foreground">
+                Bez přílohy
+              </span>
+            {/if}
           </div>
           {#if unknown}
             <p class="mt-1 text-[13px]">
               E-mail už mohl odejít. Před dalším odesláním to ověřte u příjemce.
+            </p>
+          {:else if item.status === "cancelled"}
+            <p class="mt-1 text-[13px]">Údaje se před odesláním změnily. Upomínka neodešla.</p>
+          {:else if failed && item.kind === "reminder" && profile.role !== "accountant"}
+            <p class="mt-1 text-[13px]">
+              Před další upomínkou zkontrolujte aktuální zůstatek v úhradách.
             </p>
           {:else if failed && profile.role !== "accountant" && !retried.has(item.id)}
             <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">

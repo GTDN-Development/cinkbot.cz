@@ -1,14 +1,14 @@
 import { and, eq, lt, sql } from "drizzle-orm";
-import { getIssuedRevision } from "@cinkbot/core";
+import { currentReminderInvoice, getIssuedRevision, type Transaction } from "@cinkbot/core";
 import type { Invoice } from "@cinkbot/core/invoice";
-import { invoiceDelivery, type Database } from "@cinkbot/db";
+import { invoiceDelivery, organization, type Database } from "@cinkbot/db";
 import type { DeliveryOutcome } from "./smtp.ts";
 
 export type Delivery = typeof invoiceDelivery.$inferSelect;
 export type Transport = {
   from: string;
   render: (invoice: Invoice) => Promise<Buffer>;
-  send: (delivery: Delivery, invoice: Invoice, pdf: Buffer) => Promise<DeliveryOutcome>;
+  send: (delivery: Delivery, invoice: Invoice, pdf: Buffer | null) => Promise<DeliveryOutcome>;
 };
 
 function withStatus(id: string, status: Delivery["status"]) {
@@ -45,6 +45,50 @@ export async function recoverInterrupted(db: Database) {
     );
 }
 
+// Only one worker can claim a queued delivery, even when a job is replayed.
+async function claim(db: Database | Transaction, id: string) {
+  const [claimed] = await db
+    .update(invoiceDelivery)
+    .set({ status: "sending", startedAt: sql`now()` })
+    .where(withStatus(id, "queued"))
+    .returning();
+  return claimed;
+}
+
+async function claimReminder(db: Database, { id, organizationId }: Delivery) {
+  return db.transaction(async (tx) => {
+    // Take the same profile lock as execute(). Check the balance after acquiring
+    // it so a payment or correction cannot slip between this check and the claim.
+    await tx
+      .select({ id: organization.id })
+      .from(organization)
+      .where(eq(organization.id, organizationId))
+      .for("no key update");
+    const [queued] = await tx.select().from(invoiceDelivery).where(withStatus(id, "queued"));
+    if (!queued) return;
+    const invoice = await currentReminderInvoice(tx, queued);
+    if (!invoice) {
+      await tx.update(invoiceDelivery).set({ status: "cancelled" }).where(withStatus(id, "queued"));
+      return;
+    }
+
+    // The original PDF and QR code can ask for more than the remaining balance.
+    const delivery = await claim(tx, id);
+    if (delivery) return { delivery, invoice, pdf: null };
+  });
+}
+
+async function claimInvoice(db: Database, queued: Delivery, transport: Transport) {
+  const invoice = await getIssuedRevision(db, {
+    organizationId: queued.organizationId,
+    id: queued.invoiceId,
+    version: queued.version,
+  });
+  const pdf = await transport.render(invoice);
+  const delivery = await claim(db, queued.id);
+  if (delivery) return { delivery, invoice, pdf };
+}
+
 export async function deliverInvoice(
   db: Database,
   id: string,
@@ -58,32 +102,29 @@ export async function deliverInvoice(
     return;
   }
 
-  let invoice: Invoice, pdf: Buffer;
+  let claimed;
   try {
-    invoice = await getIssuedRevision(db, {
-      organizationId: delivery.organizationId,
-      id: delivery.invoiceId,
-      version: delivery.version,
-    });
-    pdf = await transport.render(invoice);
+    claimed =
+      delivery.kind === "reminder"
+        ? await claimReminder(db, delivery)
+        : await claimInvoice(db, delivery, transport);
   } catch {
     // Don't put customer data, renderer details or SMTP replies into job logs.
-    if (!lastAttempt) throw new Error("Invoice attachment is unavailable.");
+    if (!lastAttempt)
+      throw new Error(
+        delivery.kind === "reminder"
+          ? "Reminder balance is unavailable."
+          : "Invoice attachment is unavailable."
+      );
     await db.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
     return;
   }
 
-  // Claim the handoff after rendering. Only one worker can cross this boundary,
-  // even when a job is replayed. Never hold a transaction during SMTP.
-  const [claimed] = await db
-    .update(invoiceDelivery)
-    .set({ status: "sending", startedAt: sql`now()` })
-    .where(withStatus(id, "queued"))
-    .returning({ id: invoiceDelivery.id });
   if (!claimed) return;
+  // Never hold a database transaction during SMTP.
   let outcome: DeliveryOutcome;
   try {
-    outcome = await transport.send(delivery, invoice, pdf);
+    outcome = await transport.send(claimed.delivery, claimed.invoice, claimed.pdf);
   } catch {
     outcome = "unknown";
   }

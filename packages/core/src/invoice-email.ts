@@ -17,7 +17,7 @@ export const invoiceEmailInput = z.strictObject({
     .max(10000)
     .regex(/^[^\0]*$/)
     .regex(/\S/),
-  replyTo: mailbox.describe("Use the Reply-To address from prepare_invoice_email."),
+  replyTo: mailbox.describe("Use the Reply-To address returned by the preparation step."),
 });
 
 // An incomplete configuration is visible in the composer before the first send.
@@ -31,12 +31,26 @@ export const invoiceEmailForm = z.strictObject({
 });
 export type InvoiceEmailForm = z.output<typeof invoiceEmailForm>;
 
+const status = z.enum(["queued", "sending", "sent", "failed", "unknown", "cancelled"]);
+export const invoiceReminderForm = invoiceEmailForm.extend({
+  paymentVersion: z.int().nonnegative(),
+  outstandingHalere: z.int().positive(),
+  lastReminderId: z.uuid().nullable(),
+  lastReminderAt: z.iso.datetime().nullable(),
+  lastReminderStatus: status.nullable(),
+  reminderCount: z.int().nonnegative(),
+});
+export type InvoiceReminderForm = z.output<typeof invoiceReminderForm>;
+
 export const invoiceDelivery = invoiceEmailInput.extend({
   id: z.uuid(),
   invoiceId: z.uuid(),
   version: invoiceRecord.shape.version,
   fromAddress: z.email().max(254),
-  status: z.enum(["queued", "sending", "sent", "failed", "unknown"]),
+  kind: z.enum(["invoice", "reminder"]),
+  paymentVersion: z.int().nonnegative().nullable(),
+  outstandingHalere: z.int().positive().nullable(),
+  status,
   createdAt: z.iso.datetime(),
   startedAt: z.iso.datetime().nullable(),
   sentAt: z.iso.datetime().nullable(),

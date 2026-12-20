@@ -6,10 +6,13 @@ import {
   invoiceDelivery,
   invoiceEmailForm,
   invoiceEmailInput,
+  invoiceReminderForm,
   type InvoiceDelivery,
 } from "./invoice-email.ts";
 import { getIssuedRevision } from "./invoice-operations.ts";
-import { invoiceRecord, type Invoice } from "./invoice.ts";
+import { invoiceBankAccount, invoiceRecord, type Invoice } from "./invoice.ts";
+import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
+import { pragueToday } from "./supplier-operations.ts";
 import {
   businessInput,
   defineOperation,
@@ -23,10 +26,21 @@ const requestId = z.uuid().describe("Use a new UUID. Reuse it only to retry the 
 const sendInput = recordKey.extend({
   version: invoiceRecord.shape.version.describe("The current issued invoice version."),
   expectedFromAddress: invoiceDelivery.shape.fromAddress.describe(
-    "Copy fromAddress from prepare_invoice_email. This checks the configured sender and cannot override it."
+    "Copy fromAddress from the preparation step. This checks the configured sender and cannot override it."
   ),
   requestId,
   ...invoiceEmailInput.shape,
+});
+const reminderInput = sendInput.extend({
+  paymentVersion: invoiceReminderForm.shape.paymentVersion.describe(
+    "Copy from prepare_invoice_reminder."
+  ),
+  outstandingHalere: invoiceReminderForm.shape.outstandingHalere.describe(
+    "Confirm the exact remaining balance from prepare_invoice_reminder."
+  ),
+  lastReminderId: invoiceReminderForm.shape.lastReminderId.describe(
+    "Copy the latest reminder ID from prepare_invoice_reminder, or null for the first reminder."
+  ),
 });
 const retryInput = recordKey.extend({
   deliveryId: z.uuid().describe("ID of the failed delivery to repeat unchanged."),
@@ -52,17 +66,21 @@ async function defaults(tx: Transaction, invoice: Invoice) {
 const crowns = new Intl.NumberFormat("cs-CZ");
 const day = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague" });
 
-function compose(invoice: Invoice, template: string) {
+function formatAmount(halere: number) {
   // Format the two parts separately to retain every haléř for large totals.
-  const digits = String(invoice.totals.grossHalere).padStart(3, "0");
+  const digits = String(halere).padStart(3, "0");
   const fraction = digits.slice(-2);
-  const amount =
+  return (
     crowns.format(Number(digits.slice(0, -2))) +
     (fraction === "00" ? "" : "," + fraction) +
-    "\u00a0Kč";
+    "\u00a0Kč"
+  );
+}
+
+function compose(invoice: Invoice, template: string) {
   const values: Record<string, string> = {
     "{číslo}": invoice.number!,
-    "{částka}": amount,
+    "{částka}": formatAmount(invoice.totals.grossHalere),
     "{splatnost}": day.format(new Date(invoice.dueDate)),
   };
   const body = template.trim()
@@ -94,6 +112,130 @@ export const prepareInvoiceEmail = defineOperation({
   },
 });
 
+function reminderMessage(invoice: Invoice, remaining: number) {
+  const payment =
+    invoice.paymentMethod === "bank"
+      ? "Prosíme o úhradu na účet " +
+        invoiceBankAccount(invoice) +
+        (invoice.variableSymbol ? " s variabilním symbolem " + invoice.variableSymbol : "") +
+        "."
+      : "Prosíme, ozvěte se nám a domluvíme se na úhradě.";
+  return [
+    "Dobrý den,",
+    "u faktury č. " +
+      invoice.number +
+      " se splatností " +
+      day.format(new Date(invoice.dueDate)) +
+      " zbývá uhradit " +
+      formatAmount(remaining) +
+      ". " +
+      payment,
+    "Pokud jste už platbu odeslali, považujte prosím tuto zprávu za bezpředmětnou.",
+    "Děkujeme a přejeme hezký den.\n" + invoice.supplier.fields.name,
+  ].join("\n\n");
+}
+
+// execute() and the mail worker both lock the profile before checking the
+// revision and payment ledger. A reversal invalidates the review even when
+// the resulting amount is the same.
+async function reminderBalance(tx: Transaction, invoice: Invoice) {
+  if (!invoice.dueDate || invoice.dueDate >= pragueToday()) return null;
+  const { source } = paymentTotals(tx, invoice.organizationId, invoice.id);
+  const [paid] = await tx.select().from(source);
+  const balance = settlement(
+    invoice.totals.grossHalere,
+    paid ?? { paidHalere: 0, paymentVersion: 0 }
+  );
+  return balance.outstandingHalere ? balance : null;
+}
+
+async function reminderHistory(
+  tx: Transaction,
+  { organizationId, id }: z.output<typeof recordKey>
+) {
+  const scope = and(
+    eq(delivery.organizationId, organizationId),
+    eq(delivery.invoiceId, id),
+    eq(delivery.kind, "reminder")
+  );
+  const [last] = await tx
+    .select({
+      id: delivery.id,
+      status: delivery.status,
+      sentAt: delivery.sentAt,
+      createdAt: delivery.createdAt,
+    })
+    .from(delivery)
+    .where(scope)
+    .orderBy(desc(delivery.createdAt), desc(delivery.id))
+    .limit(1);
+  const [sent] = await tx
+    .select({ total: count() })
+    .from(delivery)
+    .where(and(scope, eq(delivery.status, "sent")));
+  return {
+    lastReminderId: last?.id ?? null,
+    lastReminderAt: (last?.sentAt ?? last?.createdAt)?.toISOString() ?? null,
+    lastReminderStatus: last?.status ?? null,
+    reminderCount: sent.total,
+  };
+}
+
+export const prepareInvoiceReminder = defineOperation({
+  name: "prepare_invoice_reminder",
+  description:
+    "Prepare a plain-text reminder for an overdue issued invoice with a positive balance. Check for recent or uncertain deliveries before sending. No PDF is attached.",
+  kind: "read",
+  permission: "invoice:remind",
+  input: recordKey,
+  output: invoiceReminderForm,
+  async run({ tx }, input) {
+    const invoice = await getIssuedRevision(tx, input);
+    const balance = await reminderBalance(tx, invoice);
+    if (!balance) throw new OperationError("conflict");
+    const { replyTo } = await defaults(tx, invoice);
+    return {
+      version: invoice.version,
+      paymentVersion: balance.paymentVersion,
+      outstandingHalere: balance.outstandingHalere,
+      recipient: invoice.customer?.fields.email ?? "",
+      subject: "Připomenutí úhrady faktury č. " + invoice.number,
+      message: reminderMessage(invoice, balance.outstandingHalere),
+      fromAddress: fromAddress(),
+      replyTo,
+      ...(await reminderHistory(tx, input)),
+    };
+  },
+});
+
+async function matchesReview(
+  tx: Transaction,
+  invoice: Invoice,
+  review: {
+    paymentVersion: number | null;
+    outstandingHalere: number | null;
+  }
+) {
+  const current = await reminderBalance(tx, invoice);
+  return (
+    !!current &&
+    current.paymentVersion === review.paymentVersion &&
+    current.outstandingHalere === review.outstandingHalere
+  );
+}
+
+// Only called for an already queued reminder, immediately before the SMTP claim.
+export async function currentReminderInvoice(tx: Transaction, row: typeof delivery.$inferSelect) {
+  if (row.kind !== "reminder") return null;
+  const invoice = await getIssuedRevision(tx, {
+    organizationId: row.organizationId,
+    id: row.invoiceId,
+  });
+  if (row.version !== invoice.version || !(await matchesReview(tx, invoice, row))) return null;
+  const { replyTo } = await defaults(tx, invoice);
+  return row.replyTo === replyTo ? invoice : null;
+}
+
 function deliveries(tx: Transaction) {
   return tx
     .select({ row: delivery, name: user.name })
@@ -112,6 +254,9 @@ function visible({
     id: row.id,
     invoiceId: row.invoiceId,
     version: row.version,
+    kind: row.kind,
+    paymentVersion: row.paymentVersion,
+    outstandingHalere: row.outstandingHalere,
     recipient: row.recipient,
     subject: row.subject,
     message: row.message,
@@ -149,7 +294,8 @@ export const listInvoiceEmails = defineOperation({
   },
 });
 
-type MailRequest = z.output<typeof sendInput> | z.output<typeof retryInput>;
+type MailRequest =
+  z.output<typeof sendInput> | z.output<typeof retryInput> | z.output<typeof reminderInput>;
 
 async function approvedMessage(tx: Transaction, input: MailRequest) {
   const { organizationId, id } = input;
@@ -168,7 +314,11 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
         )
       );
     if (!original) throw new OperationError("not_found");
-    if (original.status !== "failed" || original.fromAddress !== from)
+    if (
+      original.kind !== "invoice" ||
+      original.status !== "failed" ||
+      original.fromAddress !== from
+    )
       throw new OperationError("conflict");
     const { version, recipient, replyTo, subject, message } = original;
     // A retry sends the approved revision even after a later correction.
@@ -190,6 +340,25 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
   if (input.replyTo !== replyTo || input.expectedFromAddress !== from)
     throw new OperationError("conflict");
   const { version, recipient, subject, message } = input;
+  if ("paymentVersion" in input) {
+    if (!(await matchesReview(tx, invoice, input))) throw new OperationError("conflict");
+    const history = await reminderHistory(tx, input);
+    if (history.lastReminderId !== input.lastReminderId) throw new OperationError("conflict");
+    if (history.lastReminderStatus === "queued" || history.lastReminderStatus === "sending")
+      throw new OperationError("duplicate");
+    return {
+      version,
+      recipient,
+      replyTo,
+      subject,
+      message,
+      fromAddress: from,
+      retryOf: null,
+      kind: "reminder" as const,
+      paymentVersion: input.paymentVersion,
+      outstandingHalere: input.outstandingHalere,
+    };
+  }
   return { version, recipient, replyTo, subject, message, fromAddress: from, retryOf: null };
 }
 
@@ -256,10 +425,21 @@ export const sendInvoiceEmail = defineOperation({
   run: enqueue,
 });
 
+export const sendInvoiceReminder = defineOperation({
+  name: "send_invoice_reminder",
+  description:
+    "Queue an explicit overdue payment reminder without a PDF. Use the reviewed recipient, text, sender, balance and last reminder ID from prepare_invoice_reminder. Recheck the invoice after a conflict.",
+  kind: "write",
+  permission: "invoice:remind",
+  input: reminderInput,
+  output: invoiceDelivery,
+  run: enqueue,
+});
+
 export const retryInvoiceEmail = defineOperation({
   name: "retry_invoice_email",
   description:
-    "Queue a failed email again with its original recipient, message and invoice revision. A delivery with unknown status cannot be retried this way.",
+    "Queue a failed invoice PDF again with its original recipient, message and revision. Reminders require a fresh review. Unknown deliveries cannot be retried this way.",
   kind: "write",
   permission: "invoice:send",
   input: retryInput,
