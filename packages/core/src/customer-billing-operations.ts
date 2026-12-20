@@ -1,5 +1,6 @@
 import { and, between, count, eq, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { invoice, invoicePayment as payment } from "@cinkbot/db";
+import { signedPayment } from "./invoice-payment-operations.ts";
 import { customerBilling, customerBillingInput } from "./invoice.ts";
 import { defineOperation, type Transaction } from "./operations.ts";
 import { pragueToday } from "./supplier-operations.ts";
@@ -32,14 +33,15 @@ async function annualTotals(tx: Transaction, issued: SQL, year: number) {
 }
 
 async function history(tx: Transaction, issued: SQL, today: string) {
-  // A correction may reduce the invoice below the sum of its payments. Find
-  // the first day receipts covered the current total, even for an overpayment.
+  // Find the first day net receipts covered the current positive balance.
+  // A fully credited invoice contributes no payment date.
   const running = tx
     .select({
       invoiceId: payment.invoiceId,
       paidOn: payment.paidOn,
-      gross: invoice.grossHalere,
-      paid: sql`sum(${payment.amountHalere}) over (
+      due: sql`${invoice.grossHalere} - ${invoice.creditedHalere}`.as("due"),
+      amount: signedPayment.as("amount"),
+      paid: sql`sum(${signedPayment}) over (
         partition by ${payment.invoiceId} order by ${payment.paidOn}
       )`.as("paid"),
     })
@@ -53,16 +55,15 @@ async function history(tx: Transaction, issued: SQL, today: string) {
   const receipts = tx
     .select({
       invoiceId: running.invoiceId,
-      paid: sql`max(${running.paid})`.as("paid"),
-      settledOn:
-        sql`min(${running.paidOn}) filter (where ${running.paid} >= ${running.gross} and ${running.gross} > 0)`.as(
-          "settled_on"
-        ),
+      paid: sql`sum(${running.amount})`.as("paid"),
+      settledOn: sql`case when sum(${running.amount}) >= max(${running.due})
+        then min(${running.paidOn}) filter (where ${running.paid} >= ${running.due} and ${running.due} > 0)
+      end`.as("settled_on"),
     })
     .from(running)
     .groupBy(running.invoiceId)
     .as("receipts");
-  const remaining = sql`${invoice.grossHalere} - coalesce(${receipts.paid}, 0)`;
+  const remaining = sql`${invoice.grossHalere} - ${invoice.creditedHalere} - coalesce(${receipts.paid}, 0)`;
   const open = sql`${remaining} > 0`;
   const late = and(open, lt(invoice.dueDate, today));
   const [summary] = await tx
@@ -92,7 +93,7 @@ async function history(tx: Transaction, issued: SQL, today: string) {
 export const readCustomerBilling = defineOperation({
   name: "read_customer_billing",
   description:
-    "Read issued amounts by month for one contact and year. Balances and average payment timing span all years. Drafts and reversed payments are excluded.",
+    "Read invoices less credit notes by issue month for one contact and year. Balances and average payment timing span all years and account for refunds. Drafts and reversed payments are excluded.",
   permission: "invoice:read",
   kind: "read",
   input: customerBillingInput,

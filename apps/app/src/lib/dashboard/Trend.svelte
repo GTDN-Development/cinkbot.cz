@@ -4,7 +4,7 @@
   import * as Card from "@cinkbot/ui/card";
   import BillingChart from "./BillingChart.svelte";
   import * as Tabs from "@cinkbot/ui/tabs";
-  import { amount, invoices, months, payments, sum } from "./format.ts";
+  import { amount, documents, months, payments, sum } from "./format.ts";
 
   let { data }: { data: Dashboard } = $props();
   const tabs = [
@@ -30,7 +30,7 @@
       label: "Vyfakturováno",
       color: "bg-(--chart-1)",
       value: total.invoicedHalere,
-      count: invoices(total.invoiceCount),
+      count: documents(total.invoiceCount),
     },
     {
       label: "Uhrazeno",

@@ -5,15 +5,19 @@ const amount = z
   .string()
   .regex(/^(0|[1-9]\d*)$/)
   .describe("Total in whole haléře as a decimal string.");
+const signedAmount = z
+  .string()
+  .regex(/^(0|-?[1-9]\d*)$/)
+  .describe("Net total in whole haléře as a signed decimal string.");
 const balance = z.strictObject({ count, amountHalere: amount });
 const customer = z.strictObject({ id: z.uuid(), name: z.string() });
 
 export const dashboardPeriod = z.strictObject({
   period: z.string().regex(/^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/),
-  invoicedHalere: amount,
-  receivedHalere: amount,
-  invoiceCount: count,
-  paymentCount: count,
+  invoicedHalere: signedAmount,
+  receivedHalere: signedAmount,
+  invoiceCount: count.describe("Issued invoices and credit notes."),
+  paymentCount: count.describe("Unreversed payments and refunds."),
 });
 export type DashboardPeriod = z.output<typeof dashboardPeriod>;
 
@@ -23,7 +27,7 @@ export const dashboardInvoice = z.strictObject({
   customerName: z.string(),
   issueDate: z.iso.date(),
   dueDate: z.iso.date(),
-  grossHalere: z.int().nonnegative(),
+  grossHalere: z.int(),
   paidHalere: z.int().nonnegative(),
   outstandingHalere: z.int().nonnegative(),
 });
@@ -45,8 +49,21 @@ export const dashboard = z.strictObject({
   customerCount: count.describe(
     "Distinct customers invoiced this calendar year, including archived customers."
   ),
-  topCustomers: z.array(customer.extend({ count, amountHalere: amount })).max(5),
+  topCustomers: z.array(customer.extend({ count, amountHalere: signedAmount })).max(5),
   due: z.array(dashboardInvoice).max(4),
+  overpayments: balance
+    .extend({
+      items: z
+        .array(
+          dashboardInvoice.pick({ id: true, number: true, customerName: true }).extend({
+            overpaidHalere: z.int().positive(),
+          })
+        )
+        .min(1)
+        .max(4),
+    })
+    .optional()
+    .describe("Unsettled overpayments on original invoices, showing the four oldest first."),
   recent: z.array(dashboardInvoice).max(5),
   inactiveCustomers: z.array(customer.extend({ lastIssueDate: z.iso.date() })).max(4),
 });

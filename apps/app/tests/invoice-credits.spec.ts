@@ -88,6 +88,14 @@ test("credits a paid invoice on mobile, downloads the linked document and record
   await expect(button("Stornovat")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Storno faktura .*00[23]/ })).toHaveCount(2);
   await expect(payments).toContainText("K vrácení");
+  await page.goto(path);
+  const refunds = page.getByRole("region", { name: "Přeplatky k vrácení" });
+  await expect(refunds).toContainText(/100\sKč/);
+  await button("Zapsat vratku k faktuře " + issued.number).click();
+  await expect(dialog.getByLabel("Vrácená částka")).toHaveValue("100");
+  await expect(page).toHaveURL(path);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await page.goto(path + "/faktury");
   await button("Akce pro " + issued.number).click();
   await page.getByRole("menuitem", { name: "Zapsat vratku" }).click();
@@ -96,6 +104,9 @@ test("credits a paid invoice on mobile, downloads the linked document and record
   await button("Uložit vratku").click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Stornováno", { exact: true })).toBeVisible();
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "Splatnosti" })).toBeVisible();
+  await expect(refunds).toHaveCount(0);
 });
 
 test("the VAT credit agrees with the exported invoice, CSV, ISDOC and mailed PDF", async ({

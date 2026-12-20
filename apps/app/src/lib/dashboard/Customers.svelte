@@ -4,7 +4,7 @@
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
   import { Button } from "@cinkbot/ui/button";
-  import { amount, customers, invoices } from "./format.ts";
+  import { amount, customers, documents } from "./format.ts";
   import { customerHref, viewHref } from "../navigation.ts";
 
   let { data, slug }: { data: Dashboard; slug: string } = $props();
@@ -23,7 +23,9 @@
     };
     return [...listed, rest];
   });
-  const max = $derived(Math.max(1, ...rows.map((row) => Number(row.amountHalere))));
+  const values = $derived(rows.map((row) => Number(row.amountHalere)));
+  const min = $derived(Math.min(0, ...values));
+  const range = $derived(Math.max(0, ...values) - min || 1);
 </script>
 
 <Card.Root
@@ -42,6 +44,7 @@
     <Card.Content>
       <ol class="grid gap-4 lg:gap-5">
         {#each rows as row (row.id)}
+          {@const value = Number(row.amountHalere)}
           <li class="grid min-w-0 gap-1.5">
             <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <div class="min-w-0 wrap-anywhere">
@@ -55,14 +58,19 @@
                 {:else}
                   <span class="text-muted-foreground">{row.name}</span>
                 {/if}
-                <span class="text-[13px] text-muted-foreground"> · {invoices(row.count)}</span>
+                <span class="text-[13px] text-muted-foreground"> · {documents(row.count)}</span>
               </div>
               <span class="ml-auto font-semibold tabular-nums">{amount(row.amountHalere)}</span>
             </div>
             <div class="h-2" aria-hidden="true">
               <div
-                class={["h-full rounded-r-full", row.id ? "bg-(--chart-1)" : "bg-plum/20"]}
-                style:width={(Number(row.amountHalere) / max) * 100 + "%"}
+                class={[
+                  "h-full",
+                  value < 0 ? "rounded-l-full" : "rounded-r-full",
+                  row.id ? "bg-(--chart-1)" : "bg-plum/20",
+                ]}
+                style:margin-left={((Math.min(0, value) - min) / range) * 100 + "%"}
+                style:width={(Math.abs(value) / range) * 100 + "%"}
               ></div>
             </div>
           </li>

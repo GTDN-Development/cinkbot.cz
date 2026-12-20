@@ -8,6 +8,7 @@ import {
 } from "../src/directory-operations.ts";
 import {
   correctInvoice,
+  issueCreditNote,
   issueInvoice,
   listInvoices,
   prepareInvoice,
@@ -186,7 +187,7 @@ it("uses the first date of full payment, recomputes after corrections and ignore
 
   // Moving the current revision to 2039 leaves an overpayment. The first
   // installment now covers the invoice three days before its due date.
-  await execute(db, actor, correctInvoice, {
+  const reduced = await execute(db, actor, correctInvoice, {
     ...write(400, { issueDate: "2039-10-12" }),
     id: split.id,
     version: split.version,
@@ -201,6 +202,59 @@ it("uses the first date of full payment, recomputes after corrections and ignore
   const late = await issue(100);
   await pay(late, 100, "2040-12-25");
   expect((await read()).paymentTiming).toEqual({ count: 2, averageDays: 4 });
+
+  // The earlier peak of 800 no longer settles a corrected total of 650.
+  await execute(db, actor, recordInvoicePayment, {
+    organizationId,
+    id: split.id,
+    version: reduced.version,
+    requestId: randomUUID(),
+    paymentVersion: 2,
+    amountHalere: 400,
+    refund: true,
+    paidOn: "2040-12-26",
+    method: "bank",
+  });
+  await execute(db, actor, correctInvoice, {
+    ...write(650),
+    id: split.id,
+    version: reduced.version,
+  });
+  const updated = await read();
+  expect(updated.outstanding).toEqual({ count: 2, amountHalere: "450" });
+  expect(updated.paymentTiming).toEqual({ count: 1, averageDays: 10 });
+});
+
+it("counts credit notes by issue year without counting them as payments", async () => {
+  const { actor, organizationId, issue, pay, read } = await example();
+  const original = await issue(1000);
+  await pay(original, 400, "2040-12-14");
+  const credit = (netHalere: number, paymentVersion: number) =>
+    execute(db, actor, issueCreditNote, {
+      organizationId,
+      id: original.id,
+      version: original.version,
+      paymentVersion,
+      requestId: randomUUID(),
+      issueDate: "2041-01-01",
+      taxDate: "",
+      reason: "Vrácené zboží",
+      lines: [{ id: original.items[0].id, netHalere }],
+    });
+  await credit(200, 1);
+  expect((await read(2040)).issued).toEqual({ count: 1, grossHalere: "1000" });
+  const partial = await read();
+  expect(partial.months[0]).toEqual({ month: 1, count: 1, grossHalere: "-200" });
+  expect(partial.outstanding).toEqual({ count: 1, amountHalere: "400" });
+  expect(partial.overdue).toEqual(partial.outstanding);
+  expect(partial.paymentTiming).toEqual({ count: 0, averageDays: null });
+  await pay(original, 400, "2040-12-17", 2);
+  expect((await read()).paymentTiming).toEqual({ count: 1, averageDays: 2 });
+  await credit(800, 3);
+  const full = await read();
+  expect(full.issued).toEqual({ count: 2, grossHalere: "-1000" });
+  expect(full.outstanding).toEqual({ count: 0, amountHalere: "0" });
+  expect(full.paymentTiming).toEqual({ count: 0, averageDays: null });
 });
 
 it("keeps month, year and outstanding amounts exact above the safe integer range", async () => {

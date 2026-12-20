@@ -2,7 +2,7 @@
   import { Check, CircleAlert, FileText } from "@lucide/svelte";
   import type { Dashboard } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
-  import { amount, count, invoices, payments } from "./format.ts";
+  import { amount, count, documents, invoices, payments } from "./format.ts";
 
   let { data, href }: { data: Dashboard; href: string } = $props();
   const names = [
@@ -51,7 +51,7 @@
     {
       label: "Vyfakturováno",
       value: month.invoicedHalere,
-      detail: invoices(month.invoiceCount),
+      detail: documents(month.invoiceCount),
       icon: FileText,
     },
   ]);

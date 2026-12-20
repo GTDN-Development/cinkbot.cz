@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, gte, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 import { customer, invoice, invoicePayment } from "@cinkbot/db";
 import { dashboard, type DashboardPeriod } from "./dashboard.ts";
-import { paymentTotals } from "./invoice-payment-operations.ts";
+import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { businessInput, defineOperation, type Transaction } from "./operations.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
@@ -42,7 +42,7 @@ async function activity(tx: Transaction, organizationId: string, today: string) 
     .select({
       period: paidMonth,
       count: count(),
-      amount: sql<string>`sum(${invoicePayment.amountHalere})::text`,
+      amount: sql<string>`sum(${signedPayment})::text`,
     })
     .from(invoicePayment)
     .innerJoin(
@@ -88,16 +88,21 @@ async function activity(tx: Transaction, organizationId: string, today: string) 
 async function balances(tx: Transaction, organizationId: string, today: string) {
   const profile = eq(invoice.organizationId, organizationId);
   const { source, fields } = paymentTotals(tx, organizationId);
-  const remaining = sql`${invoice.grossHalere} - ${fields.paidHalere}`;
+  const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
   const issued = isNotNull(invoice.number);
   const open = and(issued, sql`${remaining} > 0`);
   const late = and(open, lt(invoice.dueDate, today));
+  const overpaid = and(issued, isNull(invoice.creditOfId), sql`${remaining} < 0`);
   const [summary] = await tx
     .select({
       draftCount: sql`count(*) filter (where ${invoice.number} is null)`.mapWith(Number),
       outstanding: {
         count: sql`count(*) filter (where ${open})`.mapWith(Number),
         amountHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${open}), 0)::text`,
+      },
+      overpayments: {
+        count: sql`count(*) filter (where ${overpaid})`.mapWith(Number),
+        amountHalere: sql<string>`coalesce(sum(-(${remaining})) filter (where ${overpaid}), 0)::text`,
       },
       overdue: {
         count: sql`count(*) filter (where ${late})`.mapWith(Number),
@@ -132,7 +137,21 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
     .where(and(profile, issued))
     .orderBy(desc(invoice.issuedAt), desc(invoice.id))
     .limit(5);
-  return { ...summary, due, recent };
+  const { overpayments, ...balances } = summary;
+  if (!overpayments.count) return { ...balances, due, recent };
+  const items = await tx
+    .select({
+      id: invoice.id,
+      number: sql<string>`${invoice.number}`,
+      customerName,
+      overpaidHalere: sql`-(${remaining})`.mapWith(Number),
+    })
+    .from(invoice)
+    .leftJoin(source, eq(source.invoiceId, invoice.id))
+    .where(and(profile, overpaid))
+    .orderBy(asc(invoice.issuedAt), asc(invoice.id))
+    .limit(4);
+  return { ...balances, due, recent, overpayments: { ...overpayments, items } };
 }
 
 async function customers(tx: Transaction, organizationId: string, today: string) {
@@ -142,6 +161,7 @@ async function customers(tx: Transaction, organizationId: string, today: string)
   // latest billed identity for each customer, independent of directory edits.
   const newest = [
     invoice.customerId,
+    desc(isNull(invoice.creditOfId)),
     desc(invoice.issueDate),
     desc(invoice.issuedAt),
     desc(invoice.id),
@@ -187,7 +207,7 @@ async function customers(tx: Transaction, organizationId: string, today: string)
       date: invoice.issueDate,
     })
     .from(invoice)
-    .where(issued)
+    .where(and(issued, isNull(invoice.creditOfId)))
     .orderBy(...newest)
     .as("last_invoice");
   const inactiveCustomers = await tx
@@ -211,7 +231,7 @@ async function customers(tx: Transaction, organizationId: string, today: string)
 export const readDashboard = defineOperation({
   name: "read_dashboard",
   description:
-    "Read a billing profile’s dashboard. Invoices use the current issue date, receipts use the payment date and exclude reversals. Balances span all years. Dates use Prague time and amounts are in haléře.",
+    "Read a billing profile’s dashboard. Invoices less credit notes use issue dates. Receipts less refunds use payment dates and exclude reversals. Balances span all years. Dates use Prague time and amounts are in haléře.",
   permission: "dashboard:read",
   kind: "read",
   input: businessInput,

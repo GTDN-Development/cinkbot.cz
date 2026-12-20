@@ -1,10 +1,11 @@
 <script lang="ts">
   import { invalidate } from "$app/navigation";
-  import { ChartPie, ChevronRight, CircleAlert, FileText } from "@lucide/svelte";
+  import { ChartPie, ChevronRight, CircleAlert, FileMinus2, FileText } from "@lucide/svelte";
   import type { Dashboard, DashboardInvoice } from "@cinkbot/core/dashboard";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
+  import { amount, invoices as invoiceCount } from "./format.ts";
   import { date, money } from "../invoices/format.ts";
   import InvoiceQuickActions from "../invoices/InvoiceQuickActions.svelte";
   import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
@@ -41,7 +42,11 @@
       <span
         class="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
       >
-        <FileText class="size-3.5" />
+        {#if invoice.grossHalere < 0}
+          <FileMinus2 class="size-3.5" />
+        {:else}
+          <FileText class="size-3.5" />
+        {/if}
       </span>
     {/if}
     <span class="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
@@ -50,14 +55,14 @@
           {invoice.customerName}
         </span>
         <span class="font-semibold tabular-nums">
-          {#if due && invoice.paidHalere > 0}
+          {#if due && invoice.outstandingHalere < invoice.grossHalere}
             <span class="text-xs font-normal text-muted-foreground">Zbývá</span>
           {/if}
           {money(due ? invoice.outstandingHalere : invoice.grossHalere)}
         </span>
       </span>
       <span class="text-xs text-muted-foreground">
-        {invoice.number} ·
+        {invoice.grossHalere < 0 ? "Opravný doklad " : ""}{invoice.number} ·
         {#if due}
           splatnost <time datetime={invoice.dueDate}>{date(invoice.dueDate)}</time> · {relativeDay(
             invoice.dueDate
@@ -69,6 +74,52 @@
     </span>
   </a>
 {/snippet}
+
+{#if data.overpayments}
+  {@const refunds = data.overpayments}
+  <Card.Root size="sm" role="region" aria-labelledby="refund-title" class="min-w-0 gap-2">
+    <Card.Header>
+      <Card.Title>
+        <h2 id="refund-title" class="text-base font-semibold">Přeplatky k vrácení</h2>
+      </Card.Title>
+      <Card.Description>
+        {amount(refunds.amountHalere)} · {invoiceCount(refunds.count)}
+        {#if refunds.count > refunds.items.length}
+          · Zobrazeny 4 nejstarší faktury
+        {/if}
+      </Card.Description>
+    </Card.Header>
+    <Card.Content>
+      <ul class="divide-y border-t">
+        {#each refunds.items as invoice (invoice.id)}
+          <li class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 last:pb-1">
+            <a
+              href={invoiceHref(profile.slug, invoice.id)}
+              class="group focus-visible:outline-ring flex min-w-0 flex-1 basis-52 flex-wrap items-baseline justify-between gap-x-2 rounded-sm font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <span class="group-hover:underline">
+                {invoice.customerName}
+                <span class="text-sm text-muted-foreground">· {invoice.number}</span>
+              </span>
+              <span class="font-semibold tabular-nums">{money(invoice.overpaidHalere)}</span>
+            </a>
+            {#if editable}
+              <Button
+                variant="outline"
+                size="sm"
+                class="max-md:h-11 noscript:hidden"
+                aria-label={"Zapsat vratku k faktuře " + invoice.number}
+                onclick={(event) => quickActions?.show("refund", invoice.id, event.currentTarget)}
+              >
+                Zapsat vratku
+              </Button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </Card.Content>
+  </Card.Root>
+{/if}
 
 <div class="grid min-w-0 items-start gap-4 lg:grid-cols-3">
   <Card.Root size="sm" role="region" aria-labelledby="due-title" class="min-w-0 gap-2">

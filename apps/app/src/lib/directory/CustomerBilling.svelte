@@ -7,10 +7,12 @@
   import * as Card from "@cinkbot/ui/card";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import BillingChart from "../dashboard/BillingChart.svelte";
-  import { amount, count, invoices, months } from "../dashboard/format.ts";
+  import { amount, count, documents, invoices, months } from "../dashboard/format.ts";
 
   let { data }: { data: CustomerBilling } = $props();
-  const hasChart = $derived(data.issued.count > 1 && data.issued.grossHalere !== "0");
+  const hasChart = $derived(
+    data.issued.count > 1 && data.months.some((month) => month.grossHalere !== "0")
+  );
   const years = $derived([...new Set([...data.years, data.year])].sort((a, b) => b - a));
   const rows = $derived(
     data.months.map((row) => ({ period: months[row.month - 1], invoicedHalere: row.grossHalere }))
@@ -95,7 +97,7 @@
       >
         {amount(data.issued.grossHalere)}
       </Card.Title>
-      <p class="col-span-full text-[13px] text-muted-foreground">{invoices(data.issued.count)}</p>
+      <p class="col-span-full text-[13px] text-muted-foreground">{documents(data.issued.count)}</p>
     </Card.Header>
     {#if hasChart}
       <Card.Content class="grid min-w-0 gap-3">

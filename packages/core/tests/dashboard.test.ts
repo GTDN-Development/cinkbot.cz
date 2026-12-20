@@ -9,6 +9,7 @@ import {
 import type { Customer } from "../src/directory.ts";
 import {
   correctInvoice,
+  issueCreditNote,
   issueInvoice,
   prepareInvoice,
   saveInvoiceDraft,
@@ -205,6 +206,57 @@ it("groups invoices and unreversed receipts by their own dates across calendar b
   expect(JSON.stringify(result)).not.toContain("Internal payment details");
 });
 
+it("reports credit notes and actual refunds in their respective periods", async () => {
+  const { actor, organizationId, issue, form, pay, read } = await example();
+  const original = await issue(form("2039-12-01", 1000));
+  await pay(original, "2039-12-02", 900);
+  const key = { organizationId, id: original.id, version: original.version };
+  const credit = await execute(db, actor, issueCreditNote, {
+    ...key,
+    paymentVersion: 1,
+    requestId: randomUUID(),
+    issueDate: "2040-06-01",
+    taxDate: "",
+    reason: "Sleva",
+    lines: [{ id: original.items[0].id, netHalere: 400 }],
+  });
+  const credited = await read();
+  expect(credited.months[5]).toMatchObject({
+    invoicedHalere: "-400",
+    invoiceCount: 1,
+    receivedHalere: "0",
+    paymentCount: 0,
+  });
+  expect(credited.recent).toContainEqual(
+    expect.objectContaining({ id: credit.id, grossHalere: -400, outstandingHalere: 0 })
+  );
+  expect(credited.inactiveCustomers[0].lastIssueDate).toBe(original.issueDate);
+  expect(credited.topCustomers[0].amountHalere).toBe("-400");
+  expect(credited.outstanding.amountHalere).toBe("0");
+  expect(credited.due).toEqual([]);
+  expect(credited.overpayments).toEqual({
+    count: 1,
+    amountHalere: "300",
+    items: [
+      { id: original.id, number: original.number, customerName: "Pekárna", overpaidHalere: 300 },
+    ],
+  });
+  await execute(db, actor, recordInvoicePayment, {
+    ...key,
+    paymentVersion: 2,
+    requestId: randomUUID(),
+    refund: true,
+    amountHalere: 300,
+    paidOn: "2040-07-01",
+    method: "bank",
+  });
+  const refunded = await read();
+  expect(refunded.months[6]).toMatchObject({ receivedHalere: "-300", paymentCount: 1 });
+  expect(refunded.years[4]).toMatchObject({ invoicedHalere: "-400", receivedHalere: "-300" });
+  expect(refunded.outstanding.amountHalere).toBe("0");
+  expect(refunded.overpayments).toBeUndefined();
+});
+
 it("uses corrected totals without offsetting debts with overpayments or reordering recent issuances", async () => {
   const { actor, organizationId, issue, form, read, pay } = await example();
   const first = await issue(form("2040-01-01", 100));
@@ -231,6 +283,7 @@ it("uses corrected totals without offsetting debts with overpayments or reorderi
     partial.id,
     overpaid.id,
   ]);
+  expect(result.overpayments?.items).toMatchObject([{ id: overpaid.id, overpaidHalere: 300 }]);
   expect(result.recent[4]).toEqual({
     id: overpaid.id,
     number: overpaid.number,
