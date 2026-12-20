@@ -15,6 +15,8 @@ import legacyStyles from "./legacy/style.css?raw";
 import V1 from "./v1/Invoice.svelte";
 import v1Styles from "./v1/style.css?raw";
 
+export { invoiceCsv } from "./invoice-csv.ts";
+
 export type InvoiceDocument = {
   invoice: InvoiceInput;
   totals: DraftTotals;
