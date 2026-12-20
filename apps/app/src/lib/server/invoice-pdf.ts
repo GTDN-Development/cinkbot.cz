@@ -11,7 +11,7 @@ import {
   previewInvoiceCorrection,
 } from "@cinkbot/core";
 import { invoiceAppearance, logoChange } from "@cinkbot/core/supplier";
-import { loadLogo, normalizeLogo } from "@cinkbot/core/logos";
+import { LogoError, normalizeLogo } from "@cinkbot/core/logos";
 import { exampleDocument } from "./invoice-example.ts";
 import { identity, services } from "./services.ts";
 import { resolveBusiness } from "./profiles.ts";
@@ -20,15 +20,10 @@ export async function renderInvoicePdf(
   doc: InvoiceDocument & { historicalVersion?: number },
   download = false
 ) {
-  const logoId = doc.invoice.appearance?.logoId;
-  if (logoId) {
-    // A previous revision must not silently lose its logo on a storage outage.
-    const logo = await loadLogo(doc.invoice.organizationId, logoId).catch(() =>
-      error(503, "Logo není dostupné. Zkuste to znovu za chvíli.")
-    );
-    doc = { ...doc, logoPng: logo.toString("base64") };
-  }
-  const body = await convertInvoice(doc, process.env.GOTENBERG_URL || "http://127.0.0.1:3017");
+  const body = await convertInvoice(doc).catch((cause) => {
+    if (cause instanceof LogoError) error(503, "Logo není dostupné. Zkuste to znovu za chvíli.");
+    throw cause;
+  });
   if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
   const name = doc.number
     ? (doc.preview ? "nahled-" : "") +

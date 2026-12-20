@@ -7,6 +7,7 @@ import {
   type InvoiceInput,
 } from "@cinkbot/core/invoice";
 import { defaultAppearance } from "@cinkbot/core/supplier";
+import { loadLogo } from "@cinkbot/core/logos";
 import mark from "@cinkbot/ui/brand/symbol.svg?inline";
 import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?inline";
 import Legacy from "./legacy/Invoice.svelte";
@@ -63,7 +64,16 @@ export async function renderInvoiceHtml(doc: InvoiceDocument) {
   <body>${body}</body></html>`;
 }
 
-export async function convertInvoice(doc: InvoiceDocument, gotenbergUrl: string) {
+export async function convertInvoice(
+  doc: InvoiceDocument,
+  gotenbergUrl = process.env.GOTENBERG_URL || "http://127.0.0.1:3017"
+) {
+  // Both downloads and attachments must use the logo of the selected revision.
+  const logoId = doc.invoice.appearance?.logoId;
+  if (logoId) {
+    const logo = await loadLogo(doc.invoice.organizationId, logoId);
+    doc = { ...doc, logoPng: logo.toString("base64") };
+  }
   const html = await renderInvoiceHtml(doc);
   const form = new FormData();
   form.set("files", new Blob([html], { type: "text/html" }), "index.html");

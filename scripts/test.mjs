@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -29,6 +30,8 @@ const container = docker(
 );
 let renderer;
 let storage;
+let mailbox;
+let worker;
 try {
   const port = docker("port", container, "5432/tcp").split(":").at(-1);
   const env = {
@@ -38,10 +41,11 @@ try {
     BETTER_AUTH_URL: "http://127.0.0.1:5184",
     BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
   };
-  // Neither unit nor browser tests may use the developer's bucket.
+  // Never send to an external SMTP relay or use the developer's bucket.
   for (const key of Object.keys(env)) {
-    if (key.startsWith("S3_")) delete env[key];
+    if (key.startsWith("S3_") || key.startsWith("SMTP_")) delete env[key];
   }
+  env.INVOICE_MAIL_FROM = "invoices@example.test";
   for (let attempt = 0; ; attempt++) {
     if (
       spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
@@ -54,6 +58,22 @@ try {
   }
   const browser = process.argv.includes("--browser");
   if (browser) {
+    mailbox = docker(
+      "run",
+      "--rm",
+      "-d",
+      "-p",
+      "127.0.0.1::1025",
+      "-p",
+      "127.0.0.1::8025",
+      "axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721",
+      "--smtp-allowed-recipients",
+      "@example[.]test$"
+    );
+    env.SMTP_HOST = "127.0.0.1";
+    env.SMTP_PORT = docker("port", mailbox, "1025/tcp").split(":").at(-1);
+    env.TEST_MAILPIT_URL =
+      "http://127.0.0.1:" + docker("port", mailbox, "8025/tcp").split(":").at(-1);
     renderer = docker(
       "run",
       "--rm",
@@ -89,15 +109,24 @@ try {
     await Promise.all([
       waitForService("Gotenberg", env.GOTENBERG_URL + "/health"),
       waitForService("RustFS", env.S3_ENDPOINT + "/health/ready"),
+      waitForService("Mailpit", env.TEST_MAILPIT_URL + "/readyz"),
     ]);
   }
   const task = browser
     ? ["@cinkbot/app", "test:browser"]
-    : ["@cinkbot/core", "--filter", "@cinkbot/documents", "test"];
+    : ["@cinkbot/core", "--filter", "@cinkbot/documents", "--filter", "@cinkbot/worker", "test"];
   execFileSync(process.execPath, ["packages/db/scripts/migrate.ts"], { env, stdio: "inherit" });
-  const result = spawnSync("pnpm", ["--filter", ...task], { env, stdio: "inherit" });
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
+  if (browser) {
+    execFileSync("pnpm", ["--filter", "@cinkbot/worker", "build"], { env, stdio: "inherit" });
+    worker = spawn(process.execPath, ["apps/worker/dist/index.js"], { env, stdio: "inherit" });
+  }
+  const tests = spawn("pnpm", ["--filter", ...task], { env, stdio: "inherit" });
+  const [status] = await once(tests, "exit");
+  process.exitCode = status ?? 1;
 } finally {
-  docker("rm", "-f", ...[container, renderer, storage].filter(Boolean));
+  if (worker && worker.exitCode === null && worker.signalCode === null) {
+    worker.kill();
+    await once(worker, "exit");
+  }
+  docker("rm", "-f", ...[container, renderer, storage, mailbox].filter(Boolean));
 }
