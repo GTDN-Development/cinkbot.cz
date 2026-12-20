@@ -1,5 +1,17 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
+function localStorage() {
+  return [
+    "S3_ENDPOINT=http://127.0.0.1:59001",
+    "S3_REGION=us-east-1",
+    "S3_BUCKET=cinkbot-assets",
+    "S3_AUTO_CREATE_BUCKET=true",
+    `S3_ACCESS_KEY_ID=${randomBytes(10).toString("hex")}`,
+    `S3_SECRET_ACCESS_KEY=${randomBytes(24).toString("hex")}`,
+  ];
+}
 
 if (!existsSync(".env")) {
   const password = randomBytes(24).toString("hex");
@@ -10,8 +22,15 @@ if (!existsSync(".env")) {
       `DATABASE_URL=postgresql://cinkbot:${password}@127.0.0.1:54329/cinkbot`,
       "BETTER_AUTH_URL=http://127.0.0.1:5174",
       `BETTER_AUTH_SECRET=${randomBytes(48).toString("hex")}`,
+      ...localStorage(),
       "",
     ].join("\n"),
     { flag: "wx", mode: 0o600 }
   );
+} else {
+  // Upgrade earlier local setups without overriding a configured bucket or rotating credentials.
+  const keys = Object.keys(parseEnv(readFileSync(".env", "utf8")));
+  if (!keys.some((key) => key.startsWith("S3_"))) {
+    appendFileSync(".env", ["", ...localStorage(), ""].join("\n"));
+  }
 }

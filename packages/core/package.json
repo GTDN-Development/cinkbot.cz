@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./directory": "./src/directory.ts",
     "./invoice": "./src/invoice.ts",
+    "./logos": "./src/logos.ts",
     "./supplier": "./src/supplier.ts"
   },
   "scripts": {
@@ -13,11 +14,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1184.0",
     "@better-auth/mcp": "1.7.30",
     "@better-auth/oauth-provider": "1.7.30",
     "@cinkbot/db": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",
+    "sharp": "0.35.6",
     "zod": "4.6.7"
   },
   "devDependencies": {

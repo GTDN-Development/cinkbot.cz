@@ -6,6 +6,15 @@ function docker(...args) {
   return execFileSync("docker", args, { encoding: "utf8" }).trim();
 }
 
+async function waitForService(name, url) {
+  for (let attempt = 0; ; attempt++) {
+    const health = await fetch(url, { signal: AbortSignal.timeout(2000) }).catch(() => null);
+    if (health?.ok) return;
+    if (attempt === 30) throw new Error(name + " did not start.");
+    await sleep(500);
+  }
+}
+
 // Give each run its own disposable PostgreSQL instance, regardless of the developer's .env.
 const password = randomBytes(24).toString("hex");
 const container = docker(
@@ -19,6 +28,7 @@ const container = docker(
   "postgres:18-alpine"
 );
 let renderer;
+let storage;
 try {
   const port = docker("port", container, "5432/tcp").split(":").at(-1);
   const env = {
@@ -28,6 +38,10 @@ try {
     BETTER_AUTH_URL: "http://127.0.0.1:5184",
     BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
   };
+  // Neither unit nor browser tests may use the developer's bucket.
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("S3_")) delete env[key];
+  }
   for (let attempt = 0; ; attempt++) {
     if (
       spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
@@ -52,14 +66,30 @@ try {
     );
     env.GOTENBERG_URL =
       "http://127.0.0.1:" + docker("port", renderer, "3000/tcp").split(":").at(-1);
-    for (let attempt = 0; ; attempt++) {
-      const health = await fetch(env.GOTENBERG_URL + "/health", {
-        signal: AbortSignal.timeout(2000),
-      }).catch(() => null);
-      if (health?.ok) break;
-      if (attempt === 30) throw new Error("Gotenberg did not start.");
-      await sleep(500);
-    }
+    env.S3_ACCESS_KEY_ID = randomBytes(10).toString("hex");
+    env.S3_SECRET_ACCESS_KEY = randomBytes(24).toString("hex");
+    env.S3_BUCKET = "test-assets";
+    env.S3_REGION = "us-east-1";
+    env.S3_AUTO_CREATE_BUCKET = "true";
+    storage = docker(
+      "run",
+      "--rm",
+      "-d",
+      "-p",
+      "127.0.0.1::9000",
+      "-e",
+      "RUSTFS_ACCESS_KEY=" + env.S3_ACCESS_KEY_ID,
+      "-e",
+      "RUSTFS_SECRET_KEY=" + env.S3_SECRET_ACCESS_KEY,
+      "-e",
+      "RUSTFS_CONSOLE_ENABLE=false",
+      "rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620"
+    );
+    env.S3_ENDPOINT = "http://127.0.0.1:" + docker("port", storage, "9000/tcp").split(":").at(-1);
+    await Promise.all([
+      waitForService("Gotenberg", env.GOTENBERG_URL + "/health"),
+      waitForService("RustFS", env.S3_ENDPOINT + "/health/ready"),
+    ]);
   }
   const task = browser
     ? ["@cinkbot/app", "test:browser"]
@@ -69,5 +99,5 @@ try {
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 } finally {
-  docker("rm", "-f", container, ...(renderer ? [renderer] : []));
+  docker("rm", "-f", ...[container, renderer, storage].filter(Boolean));
 }

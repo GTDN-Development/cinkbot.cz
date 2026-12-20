@@ -12,6 +12,15 @@ const bankAccount = line(22).regex(
   "Use a domestic account number and a four-digit bank code."
 );
 
+export const logoMaxBytes = 2 * 1024 * 1024;
+export const logoMaxPixels = 16_777_216;
+export const logoChange = z
+  .string()
+  .min(1)
+  .max(Math.ceil(logoMaxBytes / 3) * 4)
+  .nullable()
+  .optional();
+
 // Existing template IDs and color values are part of issued documents.
 export const appearanceColors = {
   plum: "#2b1936",
