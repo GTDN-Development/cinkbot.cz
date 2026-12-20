@@ -19,6 +19,8 @@ coverage/
 *.pem
 *.dump
 *.pgdump
+logos.ndjson
+auth.sha256
 *.sql.gz
 .local/
 .DS_Store

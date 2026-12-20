@@ -1,0 +1,24 @@
+# Only the application build inputs belong in the Docker context.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/app/package.json
+!apps/app/tsconfig.json
+!apps/app/vite.config.ts
+!apps/app/scripts/server.mjs
+!apps/app/src/**
+!apps/worker/package.json
+!apps/worker/tsconfig.json
+!apps/worker/vite.config.ts
+!apps/worker/src/**
+!packages/*/package.json
+!packages/*/src/**
+!packages/*/tsconfig.json
+!packages/ui/LICENSE.shadcn-svelte
+!packages/db/drizzle/**
+!packages/db/scripts/migrate.ts
+!packages/core/scripts/assets.mjs
+**/.env*
+**/*.pem
+**/*.key

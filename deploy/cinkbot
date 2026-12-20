@@ -1,0 +1,147 @@
+#!/bin/sh
+set -eu
+umask 077
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+config=${CINKBOT_ENV:-"$root/.env.standalone"}
+project=${CINKBOT_PROJECT:-cinkbot-standalone}
+export CINKBOT_IMAGE=${CINKBOT_IMAGE:-cinkbot-local:standalone}
+
+fail() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+case "$project" in
+  ''|*[!a-z0-9_-]*|[-_]*) fail "Invalid Compose project name." ;;
+esac
+
+lock="$root/.local/$project.lock"
+pending="$root/.local/$project.restore-pending"
+case ${1:-} in
+  up|stop|backup|restore)
+    mkdir -p "$root/.local"
+    mkdir "$lock" 2>/dev/null || fail "Project locked. Check $lock before retrying."
+    trap 'rmdir "$lock"' EXIT
+    trap 'exit 1' HUP INT TERM
+    [ "$1" = stop ] || [ ! -e "$pending" ] || fail "Unfinished restore. Use a fresh project or check $pending."
+    ;;
+esac
+
+compose() {
+  docker compose --parallel 1 --project-name "$project" --env-file "$config" \
+    -f "$root/compose.standalone.yaml" "$@"
+}
+
+initialize() {
+  [ ! -e "$config" ] || fail "Refusing to overwrite $config"
+  admin=$(openssl rand -hex 24)
+  password=$(openssl rand -hex 24)
+  auth=$(openssl rand -hex 48)
+  access=$(openssl rand -hex 10)
+  secret=$(openssl rand -hex 24)
+  set -C
+  cat > "$config" <<CONFIG
+# Keep this file private. Preserve the authentication secret across restores.
+CINKBOT_ORIGIN=http://127.0.0.1:5180
+CINKBOT_PORT=5180
+CINKBOT_AUTH_SECRET=$auth
+CINKBOT_ADMIN_PASSWORD=$admin
+CINKBOT_DB_PASSWORD=$password
+CINKBOT_ACCESS_KEY=$access
+CINKBOT_SECRET_KEY=$secret
+
+# Only set this when a trusted proxy overwrites the header.
+CINKBOT_ADDRESS_HEADER=
+CINKBOT_XFF_DEPTH=1
+
+# Local capture by default. See docs/self-hosting.md before enabling delivery.
+COMPOSE_PROFILES=capture
+CINKBOT_MAIL_CAPTURE=true
+CINKBOT_MAIL_PORT=5181
+CINKBOT_FROM=invoices@example.test
+CINKBOT_SMTP_HOST=mailpit
+CINKBOT_SMTP_PORT=1025
+CINKBOT_SMTP_USER=
+CINKBOT_SMTP_PASSWORD=
+CONFIG
+  echo "Created $config"
+}
+
+# Hash fixed filenames. An archive cannot supply paths for the verifier to read.
+manifest() (
+  cd "$1"
+  printf '%s\n' 'cinkbot-backup-v1'
+  openssl dgst -sha256 -r database.dump logos.ndjson auth.sha256
+)
+
+verify() {
+  [ -d "$1" ] && [ -s "$1/database.dump" ] && [ -f "$1/logos.ndjson" ] &&
+    [ -s "$1/auth.sha256" ] && [ -s "$1/manifest" ] || fail "Incomplete backup: $1"
+  actual=$(manifest "$1")
+  [ "$actual" = "$(cat "$1/manifest")" ] || fail "Backup checksum or format mismatch."
+}
+
+fingerprint='console.log(require("node:crypto").createHash("sha256").update(process.env.BETTER_AUTH_SECRET).digest("hex"))'
+backup() {
+  parent=$1
+  mkdir -p "$parent"
+  work=$(mktemp -d "$parent/.partial.XXXXXXXX")
+  final="$parent/$(date -u +%Y%m%dT%H%M%SZ)-${work##*.}"
+  # Logos are immutable and always stored before the referencing transaction commits.
+  compose exec -T db pg_dump -U cinkbot -d cinkbot -Fc -Z1 > "$work/database.dump"
+  compose exec -T app node packages/core/scripts/assets.mjs backup > "$work/logos.ndjson"
+  compose exec -T app node -e "$fingerprint" > "$work/auth.sha256"
+  manifest "$work" > "$work/manifest"
+  verify "$work"
+  mv "$work" "$final"
+  printf '%s\n' "$final"
+}
+
+restore() {
+  verify "$1"
+  # Never replace an existing installation, even if its containers are stopped or missing.
+  containers=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+  volumes=$(docker volume ls -q)
+  [ -z "$containers" ] || fail "Restore requires a new Compose project."
+  for name in pgdata assets; do
+    if printf '%s\n' "$volumes" | grep -Fxq "${project}_$name"; then
+      fail "Refusing to overwrite ${project}_$name. Set CINKBOT_PROJECT to a fresh name."
+    fi
+  done
+  # Even a one-off Compose container would create the project's volumes.
+  secret=$(compose config --environment | sed -n 's/^CINKBOT_AUTH_SECRET=//p')
+  [ -n "$secret" ] || fail "Cannot resolve CINKBOT_AUTH_SECRET."
+  auth=$(printf '%s' "$secret" | openssl dgst -sha256 -r)
+  [ "${auth%% *}" = "$(cat "$1/auth.sha256")" ] || fail "Restore the original CINKBOT_AUTH_SECRET first."
+  # A failed restore must not be followed by a normal startup and automatic mail delivery.
+  mkdir "$pending"
+  compose up --wait db storage
+  compose exec -T db pg_restore -U cinkbot -d cinkbot --exit-on-error --single-transaction \
+    --no-owner --no-acl < "$1/database.dump"
+  # A snapshot cannot tell if an SMTP handoff finished after the backup.
+  compose exec -T db psql -X -U cinkbot -d cinkbot -v ON_ERROR_STOP=1 \
+    -c "UPDATE invoice_delivery SET status = 'unknown' WHERE status IN ('queued', 'sending')"
+  compose run --rm --no-deps -T -e S3_AUTO_CREATE_BUCKET=true app \
+    node packages/core/scripts/assets.mjs restore < "$1/logos.ndjson"
+  rmdir "$pending"
+  echo "Restored $project. App and worker remain stopped. Review mail settings before starting."
+}
+
+case ${1:-} in
+  init) initialize ;;
+  build)
+    compose config --quiet
+    if docker buildx build --help | grep -q -- '--resource '; then
+      docker buildx build --resource memory=1800m --resource cpu-quota=100000 --load -t "$CINKBOT_IMAGE" "$root"
+    else
+      compose build app
+    fi
+    ;;
+  up) compose up --wait --wait-timeout 150 --no-build ;;
+  stop|ps|logs) compose "$@" ;;
+  backup) backup "${2:-"$root/.local/backups"}" ;;
+  verify) verify "${2:?Specify a backup directory}"; echo "Backup checksums match." ;;
+  restore) restore "${2:?Specify a backup directory}" ;;
+  *) fail "Usage: deploy/cinkbot init|build|up|ps|logs|stop|backup [parent]|verify DIR|restore DIR" ;;
+esac
