@@ -20,12 +20,13 @@
     "directory:write": "Přidávat, upravovat a archivovat kontakty a položky ceníku",
     "dashboard:read": "Číst přehled fakturace",
     "invoice:read": "Číst faktury a koncepty",
-    "invoice:emails:read": "Číst historii e-mailů s fakturami",
+    "invoice:emails:read": "Číst historii e-mailů s fakturami a upomínkami",
     "invoice:payments:read": "Číst jednotlivé úhrady faktur",
     "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     "invoice:corrections:write": "Opravovat vystavené faktury",
     "invoice:send": "Odesílat faktury e-mailem",
+    "invoice:remind": "Odesílat upomínky e-mailem",
     offline_access: "Obnovovat přístup bez dalšího přihlášení",
   };
   const enabled = $state({
@@ -39,6 +40,7 @@
     "invoice:write": false,
     "invoice:corrections:write": false,
     "invoice:send": false,
+    "invoice:remind": false,
     offline_access: false,
   });
   const descriptions: Record<string, string> = {
@@ -48,7 +50,7 @@
     "invoice:read":
       "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur.",
     "invoice:emails:read":
-      "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání e-mailů s fakturami.",
+      "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání včetně dlužných částek v upomínkách.",
     "invoice:payments:read":
       "Aplikace uvidí částky, data a způsoby jednotlivých úhrad včetně poznámek a zrušených záznamů.",
     "invoice:payments:write":
@@ -58,6 +60,8 @@
       "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
     "invoice:send":
       "Aplikace uvidí předvyplněný e-mail a může bez dalšího potvrzení odeslat fakturu v PDF i na jinou adresu, než má odběratel.",
+    "invoice:remind":
+      "Aplikace uvidí dlužnou částku, návrh zprávy s platebními údaji, příjemce, adresu pro odpověď a stav poslední upomínky. Po splatnosti může bez dalšího potvrzení poslat upomínku i na jinou adresu, než má odběratel.",
   };
   function blockedForProfile(scope: (typeof data.scopes)[number]) {
     return scope !== "offline_access" && !!profile && !profile.permissions.includes(scope);

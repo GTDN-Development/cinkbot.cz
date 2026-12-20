@@ -29,6 +29,7 @@ export const oauthScopes = [
   "invoice:write",
   "invoice:corrections:write",
   "invoice:send",
+  "invoice:remind",
   "offline_access",
 ] as const;
 export function isLocalOrigin(origin: string) {

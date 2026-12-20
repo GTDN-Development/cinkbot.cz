@@ -4,7 +4,11 @@ import { createServer, type Server } from "node:http";
 import { dashboard as dashboardSchema } from "@cinkbot/core/dashboard";
 import { customerRecord } from "@cinkbot/core/directory";
 import { copyCustomer, invoiceInput, invoicePayment, invoiceRecord } from "@cinkbot/core/invoice";
-import { invoiceDelivery, invoiceEmailForm } from "@cinkbot/core/invoice-email";
+import {
+  invoiceDelivery,
+  invoiceEmailForm,
+  invoiceReminderForm,
+} from "@cinkbot/core/invoice-email";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { currentProfile } from "./profile.ts";
@@ -93,6 +97,7 @@ async function invoiceConsent(
     issue: "invoice:read invoice:write",
     correct: "invoice:read invoice:corrections:write",
     send: "invoice:send",
+    remind: "invoice:remind",
   };
   type Access = keyof typeof grants;
   const scope = [...new Set(Object.values(grants).flatMap((grant) => grant.split(" ")))].join(" ");
@@ -136,12 +141,15 @@ async function invoiceConsent(
     await consent.goto("/api/auth/oauth2/authorize?" + query);
     const dashboard = consent.getByRole("switch", { name: "Číst přehled fakturace" });
     const read = consent.getByRole("switch", { name: /Číst faktury/ });
-    const history = consent.getByRole("switch", { name: "Číst historii e-mailů s fakturami" });
+    const history = consent.getByRole("switch", {
+      name: "Číst historii e-mailů s fakturami a upomínkami",
+    });
     const payments = consent.getByRole("switch", { name: "Číst jednotlivé úhrady faktur" });
     const record = consent.getByRole("switch", { name: "Zapisovat a rušit úhrady faktur" });
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
     const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
+    const remind = consent.getByRole("switch", { name: "Odesílat upomínky e-mailem" });
     await expect(dashboard).not.toBeChecked();
     await expect(dashboard).toHaveAccessibleDescription(/součty faktur a úhrad.*jména.*kontaktů/);
     await expect(read).not.toBeChecked();
@@ -155,9 +163,23 @@ async function invoiceConsent(
     await expect(correct).not.toBeChecked();
     await expect(email).not.toBeChecked();
     await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
+    await expect(remind).not.toBeChecked();
+    await expect(remind).toHaveAccessibleDescription(
+      /dlužnou částku.*bez dalšího potvrzení.*jinou adresu/
+    );
     await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
     if (access === "issue" || access === "correct") await read.click();
-    const choices = { dashboard, read, history, payments, record, issue, correct, send: email };
+    const choices = {
+      dashboard,
+      read,
+      history,
+      payments,
+      record,
+      issue,
+      correct,
+      send: email,
+      remind,
+    };
     await choices[access].click();
     await consent.getByRole("button", { name: "Povolit přístup" }).click();
     await consent.waitForURL((url) => url.href.startsWith(redirect_uri + "?"));
@@ -542,9 +564,148 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   }
   await page.goto(path + "/nastaveni/propojene-aplikace");
   await expect(page.getByText("Odesílání faktur e-mailem", { exact: false })).toHaveCount(2);
-  await expect(page.getByText("Čtení historie e-mailů s fakturami", { exact: false })).toHaveCount(
-    1
-  );
+  await expect(
+    page.getByText("Čtení historie e-mailů s fakturami a upomínkami", { exact: false })
+  ).toHaveCount(1);
+});
+
+test.describe("overdue payment reminders", () => {
+  const reminderClient = { "x-test-client": "127.0.0.49" };
+  test.use({ extraHTTPHeaders: reminderClient });
+
+  test("a reminder grant is separate from invoice email and rechecks the balance across transports", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000);
+    const { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo } =
+      await prepareInvoiceProfile(page);
+    const date = new Date(invoice.issueDate);
+    date.setUTCDate(date.getUTCDate() - 1);
+    const yesterday = date.toISOString().slice(0, 10);
+    const issued = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", {
+        id,
+        invoice: { ...invoice, issueDate: yesterday, dueDate: yesterday },
+        version: 0,
+        requestId: randomUUID(),
+      })
+    );
+    const initial = invoiceReminderForm.parse(
+      await invoke(page, "prepare_invoice_reminder", { id })
+    );
+    expect(initial).toMatchObject({
+      recipient,
+      replyTo,
+      version: issued.version,
+      paymentVersion: 0,
+      outstandingHalere: 15002,
+      lastReminderId: null,
+      reminderCount: 0,
+    });
+    const command = (form: typeof initial) => ({
+      recipient: form.recipient,
+      replyTo: form.replyTo,
+      expectedFromAddress: form.fromAddress,
+      subject: form.subject,
+      message: form.message,
+      version: form.version,
+      paymentVersion: form.paymentVersion,
+      outstandingHalere: form.outstandingHalere,
+      lastReminderId: form.lastReminderId,
+      requestId: randomUUID(),
+    });
+    const note = "Interní poznámka k úhradě";
+    expect(
+      await invoke(page, "record_invoice_payment", {
+        id,
+        version: issued.version,
+        paymentVersion: 0,
+        requestId: randomUUID(),
+        amountHalere: 5002,
+        paidOn: invoice.issueDate,
+        method: "bank",
+        note,
+      })
+    ).toMatchObject({ amountHalere: 5002 });
+
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, reminderClient);
+    const api = baseURL + "/api/v1";
+    const url = api + "/invoices/" + id;
+    const email = { authorization: "Bearer " + (await connect(api, "send")) };
+    const headers = { authorization: "Bearer " + (await connect(api, "remind")) };
+    expect((await request.get(url + "/reminder", { headers: email })).status()).toBe(403);
+    expect(
+      (await request.post(url + "/reminders", { headers: email, data: command(initial) })).status()
+    ).toBe(403);
+    for (const resource of ["", "/email", "/emails", "/payments"]) {
+      expect((await request.get(url + resource, { headers })).status()).toBe(403);
+    }
+
+    const response = await request.get(url + "/reminder", { headers });
+    expect(response.status()).toBe(200);
+    const prepared = invoiceReminderForm.parse(await response.json());
+    expect(prepared).toEqual(await invoke(page, "prepare_invoice_reminder", { id }));
+    expect(prepared).toMatchObject({ paymentVersion: 1, outstandingHalere: 10000 });
+    expect(prepared.message).toMatch(/100\sKč/);
+    expect(prepared.message).toContain(bankAccount);
+    expect(prepared.message).toContain("s variabilním symbolem " + issued.variableSymbol);
+    expect(JSON.stringify(prepared)).not.toContain(note);
+    expect(JSON.stringify(prepared)).not.toContain(customer.note);
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "remind");
+    const client = new Client({ name: "reminders", version: "0.1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "prepare_invoice_reminder",
+        "send_invoice_reminder",
+      ]);
+      for (const tool of tools) {
+        const prepare = tool.name === "prepare_invoice_reminder";
+        expect(tool.annotations).toMatchObject({ readOnlyHint: prepare, openWorldHint: !prepare });
+      }
+      const form = await client.callTool({
+        name: "prepare_invoice_reminder",
+        arguments: { organizationId, id },
+      });
+      expect(form.structuredContent).toEqual(prepared);
+      const stale = await client.callTool({
+        name: "send_invoice_reminder",
+        arguments: { organizationId, id, ...command(initial) },
+      });
+      expect(stale.structuredContent).toMatchObject({ error: { code: "conflict" } });
+    } finally {
+      await client.close();
+    }
+    expect(await invoke(page, "list_invoice_emails", { id })).toEqual({ items: [] });
+    // The test worker sends only to the local mail capture service.
+    const data = command(prepared);
+    const enqueue = () => request.post(url + "/reminders", { headers, data });
+    const queued = await enqueue();
+    expect(queued.status()).toBe(201);
+    const delivery = invoiceDelivery.parse(await queued.json());
+    expect(delivery).toMatchObject({
+      kind: "reminder",
+      status: "queued",
+      recipient,
+      invoiceId: id,
+      paymentVersion: 1,
+      outstandingHalere: 10000,
+      actor: expect.stringContaining("REST"),
+    });
+    expect(await (await enqueue()).json()).toMatchObject({ id: delivery.id });
+    expect(await invoke(page, "list_invoice_emails", { id })).toMatchObject({
+      items: [{ id: delivery.id, kind: "reminder", message: data.message }],
+    });
+    await page.goto(path + "/nastaveni/propojene-aplikace");
+    await expect(page.getByText("Odesílání upomínek e-mailem")).toHaveCount(2);
+  });
 });
 
 test.describe("manual invoice payments", () => {

@@ -87,20 +87,28 @@ The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected in
 
 ### Invoice email
 
-The [email operations](../packages/core/src/invoice-email-operations.ts) share authorization and validation across the web, REST, MCP and WebMCP. Owners and clerks can send. All profile members can view correspondence. OAuth clients need separate consent for sending and reading messages. Existing invoice grants confer neither permission.
+The [email operations](../packages/core/src/invoice-email-operations.ts) share authorization and validation across the web, REST, MCP and WebMCP. Owners and clerks can send. All profile members can view correspondence. OAuth clients need separate consent to send invoices, send reminders and read messages. Existing invoice grants confer neither permission.
 
-| Operation               | REST path under `/api/v1`          | Required scope        |
-| ----------------------- | ---------------------------------- | --------------------- |
-| `prepare_invoice_email` | `GET /invoices/{id}/email`         | `invoice:send`        |
-| `send_invoice_email`    | `POST /invoices/{id}/emails`       | `invoice:send`        |
-| `retry_invoice_email`   | `POST /invoices/{id}/emails/retry` | `invoice:send`        |
-| `list_invoice_emails`   | `GET /invoices/{id}/emails`        | `invoice:emails:read` |
+| Operation                  | REST path under `/api/v1`          | Required scope        |
+| -------------------------- | ---------------------------------- | --------------------- |
+| `prepare_invoice_email`    | `GET /invoices/{id}/email`         | `invoice:send`        |
+| `send_invoice_email`       | `POST /invoices/{id}/emails`       | `invoice:send`        |
+| `retry_invoice_email`      | `POST /invoices/{id}/emails/retry` | `invoice:send`        |
+| `prepare_invoice_reminder` | `GET /invoices/{id}/reminder`      | `invoice:remind`      |
+| `send_invoice_reminder`    | `POST /invoices/{id}/reminders`    | `invoice:remind`      |
+| `list_invoice_emails`      | `GET /invoices/{id}/emails`        | `invoice:emails:read` |
 
 Prepare uses the invoice's customer email and the current profile template. It expands `{číslo}`, `{částka}` and `{splatnost}`. Replies go to the supplier email in settings, falling back to the invoice's saved supplier address. A missing reply address must be filled in before sending. The worker always uses the configured From mailbox.
 
 Send the reviewed `version`, `recipient`, `subject`, plain-text `message`, `replyTo`, `expectedFromAddress` (copy `fromAddress` from prepare) and a fresh UUID `requestId`. A stale version or sender returns a conflict. Reuse the same input and request ID on a lost response. An identical request returns its receipt. A second pending send to the same recipient for the same revision is rejected. Each profile can queue 100 messages per rolling 24 hours, including manual retries. Further requests return HTTP 429.
 
-A 201 response means the request was queued. The [worker](../apps/worker/src/delivery.ts) loads the exact revision and renders the attachment in memory with its saved logo. Only one worker can claim the SMTP handoff. Processing errors before handoff and explicit temporary rejections allow up to five attempts. A successful SMTP response sets `sent`. A definite failure sets `failed`. Retry with `deliveryId` and a new `requestId` to queue a new attempt using the same message and revision. An ambiguous handoff sets `unknown` and requires checking with the recipient before deliberately sending another message.
+A 201 response means the request was queued. For invoice emails, the [worker](../apps/worker/src/delivery.ts) loads the exact revision and renders the attachment in memory with its saved logo. Only one worker can claim the SMTP handoff. Processing errors before handoff and explicit temporary rejections allow up to five attempts. A successful SMTP response sets `sent`. A definite failure sets `failed`. Retry with `deliveryId` and a new `requestId` to queue a new attempt using the same message and revision. An ambiguous handoff sets `unknown` and requires checking with the recipient before deliberately sending another message.
+
+### Overdue reminders
+
+An explicit send is available after the due date in Prague while the invoice has a positive balance. The prepared message uses the outstanding amount and the payment details saved on the invoice. Reminders omit the PDF because its QR code can still request the original total. Check for recent or uncertain deliveries and unrecorded payments before sending.
+
+In addition to the email fields, echo `paymentVersion`, `outstandingHalere` and `lastReminderId` from preparation. Use `null` for the first reminder. A changed revision, payment ledger or newer reminder invalidates the review. Before each SMTP attempt the worker checks the revision, balance, payment version and reply address again. A stale reminder becomes `cancelled`. Prepare a fresh reminder after a failed or cancelled attempt. Invoice email retries apply only to messages with a PDF. Both kinds share the same history and daily limit.
 
 ## Access and delegation
 
@@ -112,7 +120,7 @@ The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) reso
 
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
-Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices, edit issued invoices and send them by email. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
+Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices, edit issued invoices, email them and send overdue reminders. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
 

@@ -165,6 +165,7 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     expect.arrayContaining([
       "dashboard:read",
       "invoice:send",
+      "invoice:remind",
       "invoice:emails:read",
       "invoice:payments:read",
       "invoice:payments:write",
@@ -284,6 +285,30 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(
     Object.keys(retry.requestBody.content["application/json"].schema.properties).sort()
   ).toEqual(["deliveryId", "requestId"]);
+  const reminder = api.paths["/invoices/{id}/reminder"].get;
+  const remind = api.paths["/invoices/{id}/reminders"].post;
+  expect(reminder).toMatchObject({
+    operationId: "prepare_invoice_reminder",
+    "x-required-scope": "invoice:remind",
+  });
+  expect(reminder.responses["200"].content["application/json"].schema.properties).toMatchObject({
+    outstandingHalere: { type: "integer" },
+    paymentVersion: { type: "integer" },
+    reminderCount: { type: "integer" },
+  });
+  expect(remind).toMatchObject({
+    operationId: "send_invoice_reminder",
+    "x-required-scope": "invoice:remind",
+  });
+  const reminderInput = remind.requestBody.content["application/json"].schema;
+  expect(reminderInput.required.sort()).toEqual(
+    [...send.required, "lastReminderId", "outstandingHalere", "paymentVersion"].sort()
+  );
+  expect(reminderInput.properties).not.toHaveProperty("organizationId");
+  expect(reminderInput.properties).not.toHaveProperty("id");
+  expect(remind.responses["201"].content["application/json"].schema.properties.kind.enum).toContain(
+    "reminder"
+  );
   expect((await request.get("/api/v1/customers")).status()).toBe(401);
   expect((await request.get("/api/webmcp?business=unknown")).status()).toBe(401);
   expect((await request.get("/directory.csv?business=unknown&view=catalog")).status()).toBe(401);

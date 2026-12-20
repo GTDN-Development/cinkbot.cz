@@ -12,6 +12,8 @@ import {
   previewInvoiceCorrection,
   prepareInvoiceEmail,
   sendInvoiceEmail,
+  prepareInvoiceReminder,
+  sendInvoiceReminder,
   retryInvoiceEmail,
   listInvoiceEmails,
   listInvoicePayments,
@@ -68,6 +70,8 @@ export const routes = [
   ["GET", "invoices/{id}/emails", listInvoiceEmails],
   ["POST", "invoices/{id}/emails", sendInvoiceEmail],
   ["POST", "invoices/{id}/emails/retry", retryInvoiceEmail],
+  ["GET", "invoices/{id}/reminder", prepareInvoiceReminder],
+  ["POST", "invoices/{id}/reminders", sendInvoiceReminder],
   ["GET", "invoices/{id}/payments", listInvoicePayments],
   ["POST", "invoices/{id}/payments", recordInvoicePayment],
   ["POST", "invoices/{id}/payments/reverse", reverseInvoicePayment],
@@ -92,7 +96,10 @@ export async function listTools(actor: Actor, organizationId: string) {
         description: op.description,
         readOnly: op.kind === "read",
         openWorld:
-          op === lookupCustomerInAres || op === sendInvoiceEmail || op === retryInvoiceEmail,
+          op === lookupCustomerInAres ||
+          op === sendInvoiceEmail ||
+          op === retryInvoiceEmail ||
+          op === sendInvoiceReminder,
         inputSchema: {
           ...inputSchema,
           properties: {

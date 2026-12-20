@@ -80,7 +80,10 @@
         {@const read = grant.scopes.includes("directory:read")}
         {@const restricted =
           !connections.current.canWrite &&
-          grant.scopes.some((scope) => scope.endsWith(":write") || scope === "invoice:send")}
+          grant.scopes.some(
+            (scope) =>
+              scope.endsWith(":write") || scope === "invoice:send" || scope === "invoice:remind"
+          )}
         {@const write = grant.scopes.includes("directory:write") && !restricted}
         {@const dashboard = grant.scopes.includes("dashboard:read")}
         {@const invoices = grant.scopes.includes("invoice:read")}
@@ -90,15 +93,17 @@
         {@const issue = grant.scopes.includes("invoice:write") && !restricted}
         {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
         {@const send = grant.scopes.includes("invoice:send") && !restricted}
+        {@const remind = grant.scopes.includes("invoice:remind") && !restricted}
         {@const billingPermissions = [
           dashboard && "Čtení přehledu fakturace",
           invoices && "Čtení faktur a konceptů",
-          emails && "Čtení historie e-mailů s fakturami",
+          emails && "Čtení historie e-mailů s fakturami a upomínkami",
           payments && "Čtení jednotlivých úhrad faktur",
           recordPayments && "Zápis a rušení úhrad faktur",
           issue && "Správa konceptů a vystavování faktur",
           correct && "Opravy vystavených faktur",
           send && "Odesílání faktur e-mailem",
+          remind && "Odesílání upomínek e-mailem",
         ]
           .filter(Boolean)
           .join(" · ")}
