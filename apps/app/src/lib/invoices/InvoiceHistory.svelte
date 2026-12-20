@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { ArrowRight, FileCheck, FilePenLine, FileText, Pencil, X } from "@lucide/svelte";
+  import { ArrowRight, FileCheck, FilePenLine, Pencil, X } from "@lucide/svelte";
   import type { InvoiceDetail } from "@cinkbot/core/invoice";
   import { buttonVariants } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as Dialog from "@cinkbot/ui/dialog";
   import { visibleChanges } from "./history.ts";
+  import InvoicePdfLink from "./InvoicePdfLink.svelte";
 
   let { detail, path }: { detail: InvoiceDetail; path: string } = $props();
 
@@ -23,7 +24,7 @@
   const pdf = (version: number) => path + "/pdf?version=" + version;
 </script>
 
-<Card.Root size="sm" id="historie" class="scroll-mt-24" aria-labelledby="history-title">
+<Card.Root size="sm" id="historie" class="scroll-mt-32" aria-labelledby="history-title">
   <Card.Header>
     <Card.Title><h2 id="history-title">{corrected ? "Historie změn" : "Události"}</h2></Card.Title>
   </Card.Header>
@@ -81,7 +82,7 @@
                     </Dialog.Trigger>
                     <Dialog.Content
                       showCloseButton={false}
-                      class="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-2xl"
+                      class="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-2xl"
                     >
                       <Dialog.Header class="min-w-0 p-4 pr-12 text-left sm:p-6 sm:pr-12">
                         <Dialog.Title class="wrap-anywhere">
@@ -92,58 +93,62 @@
                         </Dialog.Description>
                       </Dialog.Header>
                       <div class="min-w-0 overflow-y-auto border-y">
-                        <div
-                          class="sticky top-0 hidden grid-cols-3 gap-3 border-b bg-muted px-6 py-2 text-[13px] font-medium text-muted-foreground sm:grid"
-                          aria-hidden="true"
-                        >
-                          <span>Údaj</span><span>Původně</span><span>Nově</span>
-                        </div>
-                        <dl class="divide-y">
-                          {#each changes as change}
-                            <div
-                              class="grid min-w-0 gap-1.5 px-4 py-3 wrap-anywhere sm:grid-cols-3 sm:gap-3 sm:px-6"
-                            >
-                              <dt class="font-medium">
-                                {change.label}
-                                {#if change.item}<span
-                                    class="block text-[13px] font-normal text-muted-foreground"
-                                  >
-                                    {change.item}
-                                  </span>{/if}
-                              </dt>
-                              <dd
-                                class="grid min-w-0 grid-cols-[4.5rem_1fr] text-muted-foreground tabular-nums sm:block"
+                        {#if changes.length}
+                          <div
+                            class="sticky top-0 hidden grid-cols-3 gap-3 border-b bg-muted px-6 py-2 text-[13px] font-medium text-muted-foreground sm:grid"
+                            aria-hidden="true"
+                          >
+                            <span>Údaj</span><span>Původně</span><span>Nově</span>
+                          </div>
+                          <dl class="divide-y">
+                            {#each changes as change}
+                              <div
+                                class="grid min-w-0 gap-1.5 px-4 py-3 wrap-anywhere sm:grid-cols-3 sm:gap-3 sm:px-6"
                               >
-                                <span class="text-[13px] sm:sr-only">Původně</span>
-                                <span class="whitespace-pre-line">{change.before}</span>
-                              </dd>
-                              <dd class="grid min-w-0 grid-cols-[4.5rem_1fr] tabular-nums sm:block">
-                                <span class="text-[13px] text-muted-foreground sm:sr-only">
-                                  Nově
-                                </span>
-                                <span class="whitespace-pre-line">{change.after}</span>
-                              </dd>
-                            </div>
-                          {/each}
-                        </dl>
+                                <dt class="font-medium">
+                                  {change.label}
+                                  {#if change.item}<span
+                                      class="block text-[13px] font-normal text-muted-foreground"
+                                    >
+                                      {change.item}
+                                    </span>{/if}
+                                </dt>
+                                <dd
+                                  class="grid min-w-0 grid-cols-[4.5rem_1fr] text-muted-foreground tabular-nums sm:block"
+                                >
+                                  <span class="text-[13px] sm:sr-only">Původně</span>
+                                  <span class="whitespace-pre-line">{change.before}</span>
+                                </dd>
+                                <dd
+                                  class="grid min-w-0 grid-cols-[4.5rem_1fr] tabular-nums sm:block"
+                                >
+                                  <span class="text-[13px] text-muted-foreground sm:sr-only">
+                                    Nově
+                                  </span>
+                                  <span class="whitespace-pre-line">{change.after}</span>
+                                </dd>
+                              </div>
+                            {/each}
+                          </dl>
+                        {:else}
+                          <p class="p-4 text-muted-foreground sm:p-6">
+                            Podrobný seznam změn není k dispozici. Porovnejte obě verze PDF.
+                          </p>
+                        {/if}
                       </div>
-                      <Dialog.Footer class="min-w-0 flex-col p-4 sm:px-6">
-                        <a
+                      <Dialog.Footer class="min-w-0 flex-col gap-2 p-4 sm:flex-wrap sm:px-6">
+                        <InvoicePdfLink
                           href={pdf(event.version - 1)}
-                          target="_blank"
-                          rel="noopener"
                           class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
                         >
-                          <FileText />Před úpravou · PDF
-                        </a>
-                        <a
+                          Před úpravou · PDF
+                        </InvoicePdfLink>
+                        <InvoicePdfLink
                           href={pdf(event.version)}
-                          target="_blank"
-                          rel="noopener"
                           class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
                         >
-                          <FileText />Po úpravě · PDF
-                        </a>
+                          Po úpravě · PDF
+                        </InvoicePdfLink>
                       </Dialog.Footer>
                       <Dialog.Close
                         aria-label="Zavřít"
@@ -159,17 +164,15 @@
                   </Dialog.Root>
                 {/if}
                 {#if !current}
-                  <a
+                  <InvoicePdfLink
                     class={buttonVariants({
                       variant: "link",
                       class: "h-7 px-0 text-[13px] underline max-md:h-11",
                     })}
                     href={pdf(event.version)}
-                    target="_blank"
-                    rel="noopener"
                   >
-                    <FileText />{event.type === "issued" ? "Původní PDF" : "PDF této verze"}
-                  </a>
+                    {event.type === "issued" ? "Původní PDF" : "PDF této verze"}
+                  </InvoicePdfLink>
                 {/if}
               </div>
             {/if}

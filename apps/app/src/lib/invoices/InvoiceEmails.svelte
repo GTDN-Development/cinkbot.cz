@@ -41,7 +41,7 @@
 </script>
 
 <script lang="ts">
-  import { ChevronDown, FileText, RotateCw } from "@lucide/svelte";
+  import { ChevronDown, RotateCw } from "@lucide/svelte";
   import type { Invoice } from "@cinkbot/core/invoice";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
@@ -49,6 +49,7 @@
   import { retryEmail } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
+  import InvoicePdfLink from "./InvoicePdfLink.svelte";
 
   let {
     profile,
@@ -59,7 +60,7 @@
     profile: WorkspaceData["profile"];
     invoice: Invoice;
     deliveries: InvoiceDelivery[];
-    refresh: () => Promise<void> | undefined;
+    refresh: (confirmed?: InvoiceDelivery) => Promise<void>;
   } = $props();
 
   const time = new Intl.DateTimeFormat("cs-CZ", {
@@ -76,6 +77,7 @@
     if (pending || retried.has(id)) return;
     pending = id;
     problem = undefined;
+    let confirmed: InvoiceDelivery | undefined;
     try {
       const requestId = requests.get(id) ?? crypto.randomUUID();
       requests.set(id, requestId);
@@ -85,11 +87,12 @@
         deliveryId: id,
         requestId,
       });
-      if (!result.ok) problem = { id, text: emailError(result.reason, true) };
+      if (result.ok) confirmed = result.record;
+      else problem = { id, text: emailError(result.reason, true) };
     } catch {
       problem = { id, text: uncertain };
     } finally {
-      await refresh();
+      await refresh(confirmed);
       pending = "";
     }
   }
@@ -146,18 +149,16 @@
                 <p class="border-t pt-3 whitespace-pre-wrap">{item.message}</p>
               </div>
             </details>
-            <a
+            <InvoicePdfLink
               class={buttonVariants({
                 variant: "link",
                 class:
                   "relative col-start-2 row-start-1 h-8 px-0 text-[13px] underline max-md:h-11",
               })}
               href={invoiceHref(profile.slug, invoice.id) + "/pdf?version=" + item.version}
-              target="_blank"
-              rel="noopener"
             >
-              <FileText />PDF · verze {item.version}
-            </a>
+              PDF · verze {item.version}
+            </InvoicePdfLink>
           </div>
           {#if unknown}
             <p class="mt-1 text-[13px]">
@@ -173,7 +174,10 @@
                 onclick={() => retry(item.id)}
                 aria-describedby={"retry-" + item.id}
               >
-                <RotateCw />{pending === item.id ? "Odesílám…" : "Zkusit znovu"}
+                <RotateCw
+                  class={pending === item.id ? "animate-spin motion-reduce:animate-none" : ""}
+                />
+                {pending === item.id ? "Odesílám…" : "Zkusit znovu"}
               </Button>
               <p
                 id={"retry-" + item.id}

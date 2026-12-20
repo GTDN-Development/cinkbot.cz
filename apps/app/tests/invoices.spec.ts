@@ -89,9 +89,30 @@ test("preview, explicitly save, issue, download, duplicate and delete without ch
   await expect(page.getByRole("heading", { name: /^Faktura \d{4}-001$/ })).toBeVisible();
   await expect(page.getByText("Koncept upraven")).toBeVisible();
   await expect(page.getByText("Děkuji za spolupráci.")).toBeVisible();
+  const releasePdf = Promise.withResolvers<void>();
+  await page.route(
+    /\/pdf\?download=1(?:&|$)/,
+    async (route) => {
+      await releasePdf.promise;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 }
+  );
+  try {
+    await button("Stáhnout PDF").click();
+    await expect(button("Stáhnout PDF")).toHaveAttribute("aria-busy", "true");
+    await expect(button("Náhled PDF")).toBeDisabled();
+    await expect(page.getByText("Připravuji PDF…")).toBeVisible();
+  } finally {
+    releasePdf.resolve();
+  }
+  const pdfError = page.getByText("PDF se nepodařilo vytvořit. Zkuste to znovu.");
+  await expect(pdfError).toBeVisible();
+  await expect(button("Náhled PDF")).toBeEnabled();
   const download = page.waitForEvent("download");
   await button("Stáhnout PDF").click();
   expect((await download).suggestedFilename()).toMatch(/^faktura-\d{4}-001\.pdf$/);
+  await expect(pdfError).toBeHidden();
   await page.getByRole("link", { name: "Duplikovat" }).click();
   await expect(page).toHaveURL(url + "/kopie");
   await expect(page.getByLabel("Popis položky 1")).toHaveValue("Přednáška");
@@ -663,12 +684,27 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
     await page.getByRole("heading", { name: /^Faktura \d{4}-001$/ }).innerText()
   ).slice(8);
   const open = button("Odeslat e-mailem");
-  await open.click();
   const dialog = page.getByRole("dialog", { name: "Odeslat fakturu e-mailem" });
   const to = dialog.getByLabel("Příjemce");
   const subject = dialog.getByLabel("Předmět");
   const message = dialog.getByLabel("Zpráva");
   const send = button("Odeslat e-mail");
+  const releaseForm = Promise.withResolvers<void>();
+  await page.route(
+    /\/remote\/[^/]+\/getInvoiceEmailForm(\?|$)/,
+    async (route) => {
+      await releaseForm.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await open.click();
+    await expect(dialog.getByText("Připravuji e-mail…")).toBeVisible();
+    await expect(send).toBeDisabled();
+  } finally {
+    releaseForm.resolve();
+  }
   await expect(to).toHaveValue(original);
   await expect(subject).toHaveValue("Faktura " + number + " – Lenka Příkladová");
   await expect(message).toHaveValue(/1\s200\sKč/);

@@ -7,11 +7,12 @@
     type InvoiceLine,
   } from "@cinkbot/core/invoice";
   import * as Card from "@cinkbot/ui/card";
+  import { Button } from "@cinkbot/ui/button";
   import * as Item from "@cinkbot/ui/item";
   import * as Table from "@cinkbot/ui/table";
   import { money } from "./format.ts";
 
-  let { invoice }: { invoice: Invoice } = $props();
+  let { invoice, editHref }: { invoice: Invoice; editHref?: string } = $props();
 
   const compact = new MediaQuery("(width < 48rem)", true);
   const payer = $derived(invoice.supplier.fields.vatStatus === "payer");
@@ -30,8 +31,13 @@
     <Card.Title><h2>Položky</h2></Card.Title>
   </Card.Header>
   {#if !invoice.items.length}
-    <Card.Content class="pb-4 text-muted-foreground">
+    <Card.Content class="flex flex-wrap items-center gap-x-3 pb-4 text-muted-foreground">
       Koncept zatím nemá žádné položky.
+      {#if editHref}
+        <Button href={editHref} variant="link" class="h-auto p-0 underline max-md:h-11">
+          Přidat položku
+        </Button>
+      {/if}
     </Card.Content>
   {:else if compact.current}
     <Item.Group class="gap-0 divide-y" aria-label="Položky faktury">

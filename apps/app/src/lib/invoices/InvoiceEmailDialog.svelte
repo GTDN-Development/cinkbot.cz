@@ -2,7 +2,7 @@
   import { onMount, tick } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { ExternalLink, Paperclip, RefreshCw, Send, X } from "@lucide/svelte";
+  import { ExternalLink, LoaderCircle, RefreshCw, Send, X } from "@lucide/svelte";
   import type { Invoice, InvoiceSettlement } from "@cinkbot/core/invoice";
   import { money } from "./format.ts";
   import {
@@ -14,29 +14,34 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
+  import { Skeleton } from "@cinkbot/ui/skeleton";
   import { Textarea } from "@cinkbot/ui/textarea";
   import { getInvoiceEmailForm, sendEmail } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import { watchSupplierChanges } from "../settings/supplier-events.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { emailError, isPending, uncertain } from "./InvoiceEmails.svelte";
+  import InvoicePdfLink from "./InvoicePdfLink.svelte";
 
   let {
     profile,
     invoice,
     settlement,
     deliveries,
+    historyError,
     refresh,
   }: {
     profile: WorkspaceData["profile"];
     invoice: Invoice;
     settlement: InvoiceSettlement | null;
     deliveries: InvoiceDelivery[];
-    refresh: () => Promise<void> | undefined;
+    historyError: boolean;
+    refresh: (confirmed?: InvoiceDelivery) => Promise<void>;
   } = $props();
 
   let open = $state(false);
   let loading = $state(false);
+  let checkingHistory = $state(false);
   let pending = $state(false);
   let problem = $state("");
   let submitted = $state(false);
@@ -62,6 +67,7 @@
   });
   const blocked = $derived(
     loading ||
+      checkingHistory ||
       pending ||
       !form?.fromAddress ||
       missingReplyTo ||
@@ -102,6 +108,16 @@
     }
   }
 
+  async function checkHistory() {
+    if (checkingHistory) return;
+    checkingHistory = true;
+    try {
+      await refresh();
+    } finally {
+      checkingHistory = false;
+    }
+  }
+
   function toggle(value: boolean) {
     if (pending) return;
     open = value;
@@ -109,7 +125,7 @@
       form = undefined;
       submitted = false;
       void prepare();
-      void refresh();
+      void checkHistory();
     } else {
       ++sequence;
     }
@@ -145,6 +161,7 @@
     }
 
     pending = true;
+    let confirmed: InvoiceDelivery | undefined;
     const input = {
       organizationId: profile.id,
       id: invoice.id,
@@ -159,6 +176,7 @@
       const result = await sendEmail({ ...input, requestId: attempt.id });
       attempt = undefined;
       if (result.ok) {
+        confirmed = result.record;
         open = false;
       } else if (result.reason === "conflict" || result.reason === "invalid_input") {
         await prepare();
@@ -174,8 +192,9 @@
     } catch {
       problem = uncertain;
     } finally {
-      await refresh();
       pending = false;
+      if (confirmed) void refresh(confirmed);
+      else void checkHistory();
     }
   }
 </script>
@@ -200,7 +219,7 @@
     <form
       method="post"
       novalidate
-      aria-busy={pending || loading}
+      aria-busy={pending || loading || checkingHistory}
       onsubmit={send}
       class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
     >
@@ -274,7 +293,8 @@
                 disabled={loading}
                 onclick={prepare}
               >
-                <RefreshCw />Zkontrolovat znovu
+                <RefreshCw class={loading ? "animate-spin motion-reduce:animate-none" : ""} />
+                {loading ? "Kontroluji…" : "Zkontrolovat znovu"}
               </Button>
             {/if}
             <Field.Field data-invalid={invalidRecipient} class="min-w-0 gap-2">
@@ -338,15 +358,25 @@
                 </Field.Error>
               {/if}
             </Field.Field>
-            <a
+            <InvoicePdfLink
               href={path + "/pdf?version=" + form.version}
-              target="_blank"
-              rel="noopener"
+              attachment
               class={buttonVariants({ variant: "outline", class: "w-fit max-md:h-11" })}
             >
-              <Paperclip />PDF · verze {form.version}<ExternalLink class="size-3.5" />
-            </a>
-            {#if previous && isPending(previous)}
+              PDF · verze {form.version}<ExternalLink class="size-3.5" />
+            </InvoicePdfLink>
+            {#if historyError && !checkingHistory}
+              <p role="alert">
+                Nepodařilo se ověřit, zda už faktura odešla.
+                <Button
+                  variant="link"
+                  class="h-auto p-0 underline max-md:h-11"
+                  onclick={checkHistory}
+                >
+                  Načíst historii znovu
+                </Button>
+              </p>
+            {:else if previous && isPending(previous)}
               <p role="status">Tuto verzi už na stejnou adresu odesíláme.</p>
             {:else if previous?.status === "sent"}
               <p role="status">
@@ -357,7 +387,29 @@
             {/if}
           {/if}
         {:else if loading}
-          <p role="status" class="text-muted-foreground">Připravuji e-mail…</p>
+          <div
+            role="status"
+            class="grid gap-4 transition-opacity delay-150 duration-100 starting:opacity-0"
+          >
+            <p
+              class="flex h-16 items-center gap-2 rounded-md bg-muted/50 px-3 text-muted-foreground"
+            >
+              <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />Připravuji
+              e-mail…
+            </p>
+            <div
+              class="grid gap-4 [&_[data-slot=skeleton]]:motion-reduce:animate-none"
+              aria-hidden="true"
+            >
+              {#each ["h-9 max-md:h-11", "h-9 max-md:h-11", "h-36"] as height}
+                <div class="grid gap-2">
+                  <Skeleton class="h-4 w-16" />
+                  <Skeleton class={height} />
+                </div>
+              {/each}
+              <Skeleton class="h-9 w-36 max-md:h-11" />
+            </div>
+          </div>
         {:else}
           <Button variant="outline" class="w-fit max-md:h-11" onclick={prepare}>
             Načíst znovu
@@ -365,6 +417,12 @@
         {/if}
       </div>
       <div class="grid gap-3 border-t p-4 sm:px-6">
+        {#if form && checkingHistory}
+          <p role="status" class="flex items-center gap-2 text-muted-foreground">
+            <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />Kontroluji
+            historii odeslání…
+          </p>
+        {/if}
         {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
         <Dialog.Footer class="flex-row justify-end">
           <Dialog.Close
@@ -374,7 +432,9 @@
             Zrušit
           </Dialog.Close>
           <Button type="submit" class="max-md:h-11" disabled={!!blocked}>
-            <Send />{pending ? "Odesílám…" : "Odeslat e-mail"}
+            {#if pending}<LoaderCircle
+                class="animate-spin motion-reduce:animate-none"
+              />Odesílám…{:else}<Send />Odeslat e-mail{/if}
           </Button>
         </Dialog.Footer>
       </div>

@@ -7,6 +7,7 @@
     Ellipsis,
     Eye,
     History,
+    LoaderCircle,
     Mail,
     Pencil,
     Trash2,
@@ -16,6 +17,7 @@
     type InvoicePayment,
     type InvoiceDetail as Detail,
   } from "@cinkbot/core/invoice";
+  import type { InvoiceDelivery } from "@cinkbot/core/invoice-email";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
@@ -37,7 +39,8 @@
     onpreview,
     ondownload,
     ondelete,
-    busy = false,
+    printing,
+    problem,
   }: {
     profile: WorkspaceData["profile"];
     detail: Detail;
@@ -45,7 +48,8 @@
     onpreview: () => void;
     ondownload: () => void;
     ondelete: () => void;
-    busy?: boolean;
+    printing?: "preview" | "download";
+    problem?: string;
   } = $props();
 
   type Party = NonNullable<Detail["invoice"]["customer"]>["fields"];
@@ -55,6 +59,8 @@
   const supplier = $derived(invoice.supplier.fields);
   const customer = $derived(invoice.customer);
   const editable = $derived(profile.role !== "accountant");
+  const editHref = $derived(editable ? invoiceHref(profile.slug, invoice.id, "edit") : undefined);
+  const busy = $derived(!!printing);
   const timestamp = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -64,17 +70,30 @@
   const emails = $derived(
     draft ? undefined : getInvoiceEmails({ organizationId: profile.id, id: invoice.id })
   );
-  const deliveries = $derived(emails && !emails.error ? (emails.current?.items ?? []) : []);
+  let receipt = $state.raw<InvoiceDelivery>();
+  const deliveries = $derived.by(() => {
+    const items = emails && !emails.error ? (emails.current?.items ?? []) : [];
+    // A confirmed request can be shown while the new history is still in flight.
+    const last = receipt;
+    return last?.invoiceId === invoice.id && !items.some((item) => item.id === last.id)
+      ? [last, ...items]
+      : items;
+  });
   const latest = $derived(deliveries[0]);
   const changedSinceSend = $derived(
     deliveries.some((item) => item.status === "sent") &&
       !deliveries.some((item) => item.status === "sent" && item.version === invoice.version)
   );
 
-  function refreshEmails() {
-    return emails?.refresh().catch(() => {
+  async function refreshEmails(confirmed?: InvoiceDelivery) {
+    if (confirmed) receipt = confirmed;
+    try {
+      await emails?.refresh();
+    } catch {
       // The detail offers an explicit retry if the history cannot be loaded.
-    });
+    } finally {
+      if (confirmed && receipt === confirmed) receipt = undefined;
+    }
   }
 
   $effect(() => {
@@ -84,7 +103,7 @@
 
   $effect(() => {
     if (!emails || emails.loading || !deliveries.some(isPending)) return;
-    const timer = setTimeout(refreshEmails, 2500);
+    const timer = setTimeout(() => void refreshEmails(), 2500);
     return () => clearTimeout(timer);
   });
 </script>
@@ -127,7 +146,7 @@
         {#if corrected}
           <a
             href="#historie"
-            class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:min-h-11"
           >
             <History class="size-3.5" />Historie změn
           </a>
@@ -155,11 +174,7 @@
       aria-busy={busy}
     >
       {#if !draft && editable}
-        <Button
-          href={invoiceHref(profile.slug, invoice.id, "edit")}
-          variant="outline"
-          class="max-md:h-11"
-        >
+        <Button href={editHref} variant="outline" class="max-md:h-11">
           <Pencil />Upravit
         </Button>
         <Button
@@ -174,9 +189,12 @@
         variant="outline"
         class="max-md:h-11 max-sm:flex-1 noscript:hidden"
         onclick={onpreview}
+        aria-busy={printing === "preview"}
         disabled={busy}
       >
-        <Eye />Náhled PDF
+        {#if printing === "preview"}<LoaderCircle
+            class="animate-spin motion-reduce:animate-none"
+          />{:else}<Eye />{/if}Náhled PDF
       </Button>
       {#if draft && editable}
         <DropdownMenu.Root>
@@ -211,10 +229,7 @@
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Root>
-        <Button
-          href={invoiceHref(profile.slug, invoice.id, "edit")}
-          class="max-md:h-11 max-sm:w-full"
-        >
+        <Button href={editHref} class="max-md:h-11 max-sm:w-full">
           <Pencil />Pokračovat v úpravách
         </Button>
       {:else if !draft}
@@ -222,9 +237,12 @@
           variant={editable ? "outline" : "default"}
           class="max-md:h-11 max-sm:w-full noscript:hidden"
           onclick={ondownload}
+          aria-busy={printing === "download"}
           disabled={busy}
         >
-          <Download />Stáhnout PDF
+          {#if printing === "download"}<LoaderCircle
+              class="animate-spin motion-reduce:animate-none"
+            />{:else}<Download />{/if}Stáhnout PDF
         </Button>
         {#if editable}
           {#key invoice.id}
@@ -233,6 +251,7 @@
               {profile}
               {invoice}
               {deliveries}
+              historyError={!!emails?.error}
               refresh={refreshEmails}
             />
           {/key}
@@ -260,6 +279,15 @@
           <span class="font-medium">Faktura se od posledního odeslání změnila.</span>
         {/if}
       </div>
+    {:else if emails && !emails.error}
+      <p class="mt-2 flex items-center gap-1.5 text-[13px] text-muted-foreground noscript:hidden">
+        {#if !emails.ready}
+          <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />Načítám historii
+          e-mailů…
+        {:else}
+          <Mail class="size-3.5" />Z Cinkbotu zatím neodešel žádný e-mail s touto fakturou.
+        {/if}
+      </p>
     {/if}
   </div>
   {#if emails?.error}
@@ -270,14 +298,18 @@
         size="sm"
         class="max-md:h-11"
         disabled={emails.loading}
-        onclick={refreshEmails}
+        onclick={() => refreshEmails()}
       >
-        Načíst znovu
+        {#if emails.loading}<LoaderCircle
+            class="animate-spin motion-reduce:animate-none"
+          />Načítám…{:else}Načíst znovu{/if}
       </Button>
     </div>
   {/if}
   {#if busy}
     <p role="status" class="mt-2 text-sm text-muted-foreground sm:text-right">Připravuji PDF…</p>
+  {:else if problem}
+    <p role="alert" class="text-destructive mt-2 text-sm sm:text-right">{problem}</p>
   {/if}
 </header>
 
@@ -299,6 +331,11 @@
             {@render address(customer.fields)}
           {:else}
             <p>Odběratel není vybraný</p>
+            {#if editHref}
+              <Button href={editHref} variant="link" class="h-auto p-0 underline max-md:h-11">
+                Vybrat odběratele
+              </Button>
+            {/if}
           {/if}
         </section>
         <section>
@@ -327,7 +364,17 @@
             <dd>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
             {#if invoice.paymentMethod === "bank"}
               <dt>Účet</dt>
-              <dd>{invoiceBankAccount(invoice) || "—"}</dd>
+              <dd>
+                {#if invoiceBankAccount(invoice)}
+                  {invoiceBankAccount(invoice)}
+                {:else if profile.role === "owner"}
+                  <a class="underline underline-offset-2" href={viewHref(profile.slug, "bank")}>
+                    Doplnit v nastavení
+                  </a>
+                {:else}
+                  Chybí účet dodavatele
+                {/if}
+              </dd>
               {#if invoice.variableSymbol}
                 <dt><abbr title="Variabilní symbol">VS</abbr></dt>
                 <dd>{invoice.variableSymbol}</dd>
@@ -342,7 +389,7 @@
       </Card.Content>
     </Card.Root>
 
-    <InvoiceBreakdown {invoice} />
+    <InvoiceBreakdown {invoice} {editHref} />
 
     {#if invoice.note}
       <Card.Root size="sm">
