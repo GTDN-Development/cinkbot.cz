@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { goto } from "$app/navigation";
-  import { ArrowRight, Check } from "@lucide/svelte";
+  import { beforeNavigate, goto } from "$app/navigation";
+  import { ArrowRight, Check, ExternalLink, LoaderCircle } from "@lucide/svelte";
   import { missingSupplierFields } from "@cinkbot/core/supplier";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
@@ -27,7 +27,14 @@
   let attempted = $state(false);
   let aresPending = $state(false);
   let form = $state<HTMLFormElement | null>(null);
-  const disabled = $derived(!!editor.pending);
+  let submitting = $state(false);
+  let leaving = false;
+  let navigationFailed = $state(false);
+  const disabled = $derived(submitting || !!editor.pending);
+  beforeNavigate(() => {
+    // Let navigation chosen while a save is in flight win over the default destination.
+    if (submitting) leaving = true;
+  });
   const errors = $derived.by(() => {
     const result = { ...editor.validation.errors };
     if (attempted) {
@@ -88,15 +95,29 @@
       focusError();
       return;
     }
-    if (editor.dirty) {
-      editor.save();
-      await editor.pending;
+    submitting = true;
+    leaving = false;
+    navigationFailed = false;
+    try {
+      if (editor.dirty) {
+        editor.save();
+        await editor.pending;
+      }
+      if (editor.problem || editor.dirty) {
+        await tick();
+        document.querySelector<HTMLElement>("[data-save-error]")?.focus();
+        return;
+      }
+      if (form?.isConnected && !leaving) {
+        try {
+          await goto(viewHref(slug, "overview"), { replace: true });
+        } catch {
+          navigationFailed = true;
+        }
+      }
+    } finally {
+      submitting = false;
     }
-    if (editor.problem || editor.dirty) {
-      document.querySelector<HTMLElement>("[data-save-error]")?.focus();
-      return;
-    }
-    if (form?.isConnected) await goto(viewHref(slug, "overview"), { replace: true });
   }
 </script>
 
@@ -105,13 +126,17 @@
   <p class="mt-2 mb-4 text-muted-foreground">
     Bez JavaScriptu můžete vyplnit údaje v nastavení profilu.
   </p>
-  <Button href={viewHref(slug, "supplier")}>Fakturační údaje</Button>
+  <div class="flex flex-wrap gap-2">
+    <Button href={viewHref(slug, "supplier")}>Fakturační údaje</Button>
+    <Button variant="outline" href={viewHref(slug, "bank")}>Banka a platby</Button>
+  </div>
 </noscript>
 
 <Questionnaire.Root
   bind:ref={form}
   method="post"
-  class="mx-auto max-w-2xl scroll-mt-24 noscript:hidden"
+  class="mx-auto max-w-2xl scroll-mt-24 noscript:hidden [&_:is(input,button)]:scroll-my-24"
+  aria-busy={disabled || aresPending}
   {items}
   bind:item={() => step, goToStep}
   onSubmit={submit}
@@ -209,7 +234,12 @@
       </Card.Content>
     </Questionnaire.Item>
 
-    <Questionnaire.Item name="bankAccount" aria-labelledby="bank-title" class="space-y-5">
+    <Questionnaire.Item
+      name="bankAccount"
+      aria-labelledby="bank-title"
+      class="space-y-5"
+      invalid={!!accountError}
+    >
       <Card.Header>
         <Questionnaire.Title id="bank-title">
           {#snippet child({ props })}<h1 {...props} class="text-xl font-semibold tracking-tight">
@@ -249,14 +279,28 @@
             <Field.Error id="setup-account-error">{accountError}</Field.Error>
           {:else}
             <Field.Description id="setup-account-help">
-              Další účty můžete přidat v nastavení.
+              Další účty můžete přidat v
+              <a href={viewHref(slug, "bank")} target="_blank" rel="noopener">
+                nastavení plateb<ExternalLink aria-hidden="true" class="ml-1 inline size-3" />
+                <span class="sr-only">(otevře se v nové kartě)</span>
+              </a>
             </Field.Description>
           {/if}
         </Field.Field>
+        {#if navigationFailed}
+          <p role="alert">
+            Profil je uložený. Přehled se nepodařilo otevřít.
+            <a href={viewHref(slug, "overview")} class="underline underline-offset-4">
+              Otevřít přehled
+            </a>
+          </p>
+        {/if}
       </Card.Content>
     </Questionnaire.Item>
     <Card.Footer>
-      <Questionnaire.Actions class="flex flex-wrap justify-between">
+      <Questionnaire.Actions
+        class="flex flex-wrap justify-between max-[24rem]:flex-col-reverse max-[24rem]:items-stretch"
+      >
         {#if step === "vatStatus"}
           <Button class="max-md:h-11 max-sm:px-1" variant="ghost" href={viewHref(slug, "overview")}>
             Nastavit později
@@ -268,11 +312,19 @@
           <Questionnaire.Previous {disabled}>Zpět</Questionnaire.Previous>
           {#if draft.bankAccount.trim()}
             <Questionnaire.Submit {disabled}>
-              {disabled ? "Ukládám…" : "Uložit profil"}<Check />
+              {#if disabled}
+                {@render progressAction()}
+              {:else}
+                Uložit profil<Check />
+              {/if}
             </Questionnaire.Submit>
           {:else}
             <Questionnaire.Skip variant="default" {disabled}>
-              {disabled ? "Ukládám…" : "Uložit bez účtu"}
+              {#if disabled}
+                {@render progressAction()}
+              {:else}
+                Uložit bez účtu
+              {/if}
             </Questionnaire.Skip>
           {/if}
         {/if}
@@ -281,8 +333,13 @@
   </Card.Root>
 </Questionnaire.Root>
 
+{#snippet progressAction()}
+  <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />
+  {editor.pending ? "Ukládám…" : "Otevírám přehled…"}
+{/snippet}
+
 {#snippet progress()}
-  <Questionnaire.Progress class="min-w-0 pt-1.5">
+  <Questionnaire.Progress class="min-w-0 pt-1.5 whitespace-nowrap">
     {#snippet child({ props, current, total })}
       <div {...props} aria-label="Nastavení fakturace" aria-valuetext={current + " ze " + total}>
         Krok {current} ze {total}

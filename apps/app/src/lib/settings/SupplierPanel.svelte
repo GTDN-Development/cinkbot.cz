@@ -9,6 +9,7 @@
   import { saveErrors } from "../supplier-form.ts";
   import { getWorkspace } from "../workspace.ts";
   import { SupplierEditor } from "./editor.svelte.ts";
+  import type ProfileAddress from "./ProfileAddress.svelte";
   import ProfileSetup from "./ProfileSetup.svelte";
   import SupplierForm from "./SupplierForm.svelte";
 
@@ -16,37 +17,47 @@
     data,
     form,
     view,
+    addressForm,
   }: {
     data: { settings: SupplierSettings; year: number; saved: boolean; profile: { slug: string } };
     form: { draft?: SupplierSettings } | null;
     view: "supplier" | "appearance" | "bank" | "setup";
+    addressForm?: ProfileAddress;
   } = $props();
   const workspace = getWorkspace();
   const editor = untrack(() => new SupplierEditor(data.settings, form?.draft));
   onMount(() => {
     workspace.canLeave = canLeave;
     return () => {
-      delete workspace.canLeave;
+      if (workspace.canLeave === canLeave) delete workspace.canLeave;
+      confirmLeave?.(false);
     };
   });
   let confirmLeave = $state<((discard: boolean) => void) | null>(null);
 
+  function hasChanges() {
+    return editor.dirty || addressForm?.hasChanges();
+  }
+
   // The same guard protects link navigation and form-based profile switches or sign-out.
   async function canLeave() {
     if (editor.pending) await editor.pending;
-    if (!editor.dirty) return true;
+    if (!hasChanges()) return true;
     if (confirmLeave) return false;
     return new Promise<boolean>((resolve) => {
       confirmLeave = (discard) => {
         confirmLeave = null;
-        if (discard) editor.discard();
+        if (discard) {
+          editor.discard();
+          addressForm?.discard();
+        }
         resolve(discard);
       };
     });
   }
 
   beforeNavigate((navigation) => {
-    if (!editor.dirty && !editor.pending) return;
+    if (!hasChanges() && !editor.pending) return;
     navigation.cancel();
     const url = navigation.to?.url;
     if (navigation.willUnload || !url) return;
@@ -66,18 +77,24 @@
     <CircleAlert /><Alert.Title>Neuložené změny</Alert.Title>
     <Alert.Description>
       {saveErrors[editor.problem]}
-      <div class="mt-2 flex gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          onclick={() => {
-            editor.discard();
-            location.reload();
-          }}
-        >
-          Načíst znovu
-        </Button>
-      </div>
+      {#if editor.retryable}
+        <p>Vaše úpravy zůstaly ve formuláři.</p>
+      {:else if editor.problem !== "invalid_logo"}
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            class="max-md:h-11"
+            variant="outline"
+            onclick={() => {
+              editor.discard();
+              location.reload();
+            }}
+          >
+            Načíst znovu
+          </Button>
+          <span>Novým načtením zahodíte neuložené změny.</span>
+        </div>
+      {/if}
     </Alert.Description>
   </Alert.Root>
 {/if}

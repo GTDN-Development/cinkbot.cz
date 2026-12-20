@@ -19,7 +19,6 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import AresLookup from "./AresLookup.svelte";
@@ -49,10 +48,6 @@
       (field === "dic" && draft.vatStatus !== "nonpayer") ||
       (field === "numberPrefix" && draft.numberFormat === "custom")
   );
-  let ready = $state(false);
-  onMount(() => {
-    ready = true;
-  });
 </script>
 
 <Field.Field class="min-w-0 gap-1.5" data-invalid={!!error}>
@@ -72,7 +67,7 @@
       aria-describedby={error ? field + "-error" : hint ? field + "-hint" : undefined}
       bind:value={draft[field]}
     />
-    {#if field === "ico" && ready}
+    {#if field === "ico"}
       <AresLookup
         {draft}
         organizationId={draft.organizationId}

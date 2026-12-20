@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ImageUp, Trash2, Undo2 } from "@lucide/svelte";
+  import { onDestroy } from "svelte";
+  import { ImageUp, LoaderCircle, Trash2, Undo2 } from "@lucide/svelte";
   import { logoMaxBytes, logoMaxPixels } from "@cinkbot/core/supplier";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
@@ -27,6 +28,11 @@
   let dragging = $state(false);
   let error = $state("");
   let unavailable = $state(false);
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
+
   function change(payload: string | null | undefined) {
     editor.logoDataUrl = payload;
     if (editor.problem === "invalid_logo" || editor.problem === "storage") editor.problem = null;
@@ -64,16 +70,16 @@
       const image = new Image();
       image.src = url;
       await image.decode();
-      if (!editor.readingLogo) return;
+      if (destroyed || !editor.readingLogo) return;
       if (image.naturalWidth * image.naturalHeight > logoMaxPixels) {
         error = "Obrázek má příliš velké rozměry. Zmenšete ho prosím.";
         return;
       }
       change(url);
     } catch {
-      error = saveErrors.invalid_logo;
+      if (!destroyed) error = saveErrors.invalid_logo;
     } finally {
-      editor.readingLogo = false;
+      if (!destroyed) editor.readingLogo = false;
     }
   }
 </script>
@@ -131,6 +137,7 @@
         dragging && "border-primary bg-muted",
       ]}
       {disabled}
+      aria-busy={editor.readingLogo}
       aria-label={preview ? "Změnit logo" : "Nahrát logo"}
       aria-invalid={!!error}
       aria-describedby={error ? "logo-error" : "logo-hint"}
@@ -154,12 +161,29 @@
           onerror={() => (unavailable = true)}
         />
       {/if}
-      <span class="pointer-events-none inline-flex items-center gap-2">
-        <ImageUp />{editor.readingLogo ? "Načítám…" : preview ? "Změnit logo" : "Nahrát logo"}
+      <span class="pointer-events-none inline-flex items-center gap-2" aria-live="polite">
+        {#if editor.readingLogo}
+          <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Načítám
+          logo…
+        {:else}
+          <ImageUp />{preview ? "Změnit logo" : "Nahrát logo"}
+        {/if}
       </span>
     </Button>
     {#if preview && unavailable}
-      <Field.Error>Logo se nepodařilo načíst.</Field.Error>
+      <Field.Error class="flex flex-wrap items-center gap-2">
+        Logo se nepodařilo načíst.
+        <Button
+          type="button"
+          variant="outline"
+          class="text-foreground max-md:h-11"
+          size="sm"
+          {disabled}
+          onclick={() => (unavailable = false)}
+        >
+          Načíst logo znovu
+        </Button>
+      </Field.Error>
     {/if}
   {:else if preview}
     <img

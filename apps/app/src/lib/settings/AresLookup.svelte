@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { Check, LoaderCircle, Search } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
@@ -28,7 +28,11 @@
   let attempt = $state.raw<{ target: typeof target; status: Result["status"] | "pending" }>();
   const status = $derived(attempt?.target === target ? attempt.status : undefined);
   const pending = $derived(status === "pending");
-  const enabled = $derived(/^\d{8}$/.test(ico) && !pending);
+  let ready = $state(false);
+  onMount(() => {
+    ready = true;
+  });
+  const enabled = $derived(ready && /^\d{8}$/.test(ico) && !pending);
   let destroyed = false;
   onDestroy(() => {
     destroyed = true;

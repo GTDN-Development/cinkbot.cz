@@ -80,15 +80,17 @@
       aria-label="Nastavení"
       class="min-w-0 @min-[48rem]/section:sticky @min-[48rem]/section:top-[calc(var(--header-height,4rem)+1.5rem)] @min-[48rem]/section:max-h-[calc(100dvh-var(--header-height,4rem)-3rem)] @min-[48rem]/section:w-64 @min-[48rem]/section:shrink-0 @min-[48rem]/section:overflow-y-auto"
     >
-      <details class="@min-[48rem]/section:hidden">
-        <summary
-          class={buttonVariants({ variant: "outline", class: "h-11 w-full justify-between" })}
-        >
-          {labels[data.view]}
-          <ChevronsUpDown />
-        </summary>
-        {@render menu()}
-      </details>
+      {#key data.view}
+        <details class="@min-[48rem]/section:hidden">
+          <summary
+            class={buttonVariants({ variant: "outline", class: "h-11 w-full justify-between" })}
+          >
+            {labels[data.view]}
+            <ChevronsUpDown />
+          </summary>
+          {@render menu()}
+        </details>
+      {/key}
       <div class="hidden @min-[48rem]/section:block">{@render menu()}</div>
     </nav>
     <div class="@container/panel max-w-[45rem] min-w-0 space-y-5 @min-[48rem]/section:flex-1">

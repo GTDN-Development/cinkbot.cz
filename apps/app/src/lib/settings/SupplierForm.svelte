@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { Check, ExternalLink, Landmark, Plus, Star, Trash2 } from "@lucide/svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { Check, ExternalLink, Landmark, LoaderCircle, Plus, Star, Trash2 } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
@@ -70,26 +70,28 @@
   ] as const);
   const duePresets = [7, 14, 30];
   let ready = $state(false);
-  let customDays = $state(false);
+  let customDays = $state(untrack(() => !duePresets.includes(draft.dueDays)));
   let editingNumber = $state(false);
   let submitted = $state(false);
   let aresPending = $state(false);
   let previewing = $state(false);
   let previewError = $state("");
+  const previewInput = $derived({ appearance: draft.appearance, logoChange: editor.logoChange });
   onMount(() => {
-    customDays = !duePresets.includes(draft.dueDays);
     ready = true;
   });
 
   async function preview() {
+    if (previewing || editor.readingLogo || editor.pending) return;
+    const input = previewInput;
     previewing = true;
     previewError = "";
     try {
-      previewError =
-        (await showPdf(slug, {
-          appearance: draft.appearance,
-          logoChange: editor.logoChange,
-        })) ?? "";
+      const error = await showPdf(slug, input);
+      if (previewInput === input) previewError = error ?? "";
+    } catch {
+      if (previewInput === input)
+        previewError = "Náhled PDF se nepodařilo otevřít. Zkuste to znovu.";
     } finally {
       previewing = false;
     }
@@ -165,34 +167,34 @@
   label: string,
   items: typeof vatChoices | typeof numberChoices
 )}
-  {#if ready}
-    <RadioGroup.Root
-      name={field}
-      aria-label={label}
-      class="gap-2.5 @min-[36rem]/panel:grid-cols-3"
-      value={draft[field]}
-      onValueChange={(value) => {
-        if (field === "vatStatus") draft.vatStatus = value as SupplierSettings["vatStatus"];
-        else draft.numberFormat = value as SupplierSettings["numberFormat"];
-      }}
-    >
-      {#each items as item (item.value)}
-        <Field.Label
-          for={item.value}
-          class="has-data-checked:border-primary has-data-checked:ring-primary items-stretch has-data-checked:bg-background has-data-checked:ring-1"
-        >
-          <Field.Field orientation="horizontal" class="gap-2">
-            <RadioGroup.Item id={item.value} value={item.value} />
-            <Field.Content>
-              <Field.Title>{item.label}</Field.Title>
-              <Field.Description class="text-[13px]">{item.hint}</Field.Description>
-            </Field.Content>
-          </Field.Field>
-        </Field.Label>
-      {/each}
-    </RadioGroup.Root>
-  {:else}
-    <NativeSelect.Root aria-label={label} name={field} class="w-full">
+  <RadioGroup.Root
+    name={ready ? field : undefined}
+    disabled={!ready}
+    aria-label={label}
+    class="gap-2.5 @min-[36rem]/panel:grid-cols-3 noscript:hidden"
+    value={draft[field]}
+    onValueChange={(value) => {
+      if (field === "vatStatus") draft.vatStatus = value as SupplierSettings["vatStatus"];
+      else draft.numberFormat = value as SupplierSettings["numberFormat"];
+    }}
+  >
+    {#each items as item (item.value)}
+      <Field.Label
+        for={item.value}
+        class="has-data-checked:border-primary has-data-checked:ring-primary items-stretch has-data-checked:bg-background has-data-checked:ring-1"
+      >
+        <Field.Field orientation="horizontal" class="gap-2">
+          <RadioGroup.Item id={item.value} value={item.value} />
+          <Field.Content>
+            <Field.Title>{item.label}</Field.Title>
+            <Field.Description class="text-[13px]">{item.hint}</Field.Description>
+          </Field.Content>
+        </Field.Field>
+      </Field.Label>
+    {/each}
+  </RadioGroup.Root>
+  {#if !ready}
+    <NativeSelect.Root aria-label={label} name={field} class="hidden w-full noscript:block">
       {#each items as item (item.value)}
         <NativeSelect.Option value={item.value} selected={draft[field] === item.value}>
           {item.label}
@@ -234,6 +236,7 @@
   action="?/saveSettings"
   enctype={view === "appearance" ? "multipart/form-data" : undefined}
   onsubmit={submit}
+  aria-busy={!!editor.pending}
   class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-my-24"
   novalidate
 >
@@ -253,11 +256,18 @@
           type="button"
           variant="outline"
           class="max-md:h-11"
+          aria-busy={previewing}
           disabled={previewing || editor.readingLogo || !!editor.pending}
           onclick={preview}
         >
-          {previewing ? "Připravuji…" : "Náhled PDF"}
-          <ExternalLink />
+          {#if previewing}
+            Připravuji PDF…<LoaderCircle
+              aria-hidden="true"
+              class="animate-spin motion-reduce:animate-none"
+            />
+          {:else}
+            Náhled PDF<ExternalLink />
+          {/if}
         </Button>
       {/if}
       {#if previewError}<Field.Error class="w-full">{previewError}</Field.Error>{/if}
@@ -267,7 +277,11 @@
       {ready}
       value={draft.appearance}
       account={draft.bankAccount}
-      onchange={(appearance) => (draft.appearance = appearance)}
+      bankHref={viewHref(slug, "bank")}
+      onchange={(appearance) => {
+        previewError = "";
+        draft.appearance = appearance;
+      }}
     />
     {#key draft}
       <LogoField {editor} preview={logo} {ready} onchange={() => (previewError = "")} />
@@ -441,8 +455,12 @@
       )}
       <Field.Group class="gap-4">
         {@render choices("numberFormat", "Formát čísla faktury", numberChoices)}
-        {#if draft.numberFormat === "custom" || !ready}
+        {#if draft.numberFormat === "custom"}
           {@render textField("numberPrefix", "Předpona vlastní řady", "FA-")}
+        {:else if !ready}
+          <div class="hidden noscript:block">
+            {@render textField("numberPrefix", "Předpona vlastní řady", "FA-")}
+          </div>
         {/if}
         <div
           class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3"
@@ -467,7 +485,7 @@
             </Button>
           {/if}
         </div>
-        <div id="sequence" hidden={ready && !editingNumber}>
+        <div id="sequence" class:hidden={!editingNumber} class="noscript:block">
           {@render integer("nextNumber", "Další pořadové číslo", 1, 999999)}
         </div>
         <Field.Field orientation="horizontal" class="justify-between">
@@ -503,40 +521,43 @@
     <Field.Set class="gap-0">
       <Field.Legend class="mb-4 font-semibold">Výchozí hodnoty</Field.Legend>
       <Field.Group class="gap-4">
-        {#if ready}
-          <Field.Field class="gap-1.5">
-            <Field.Title id="due-label">Splatnost</Field.Title>
-            <ToggleGroup.Root
-              type="single"
-              aria-labelledby="due-label"
-              class="bg-secondary w-full max-w-sm rounded-lg p-1"
-              spacing={1}
-              value={customDays ? "custom" : String(draft.dueDays)}
-              onValueChange={(value) => {
-                if (!value) return;
-                customDays = value === "custom";
-                if (!customDays) draft.dueDays = Number(value);
-              }}
-            >
-              {#each duePresets as days}
-                <ToggleGroup.Item
-                  class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
-                  value={String(days)}
-                >
-                  {days} dní
-                </ToggleGroup.Item>
-              {/each}
+        <Field.Field class="gap-1.5 noscript:hidden">
+          <Field.Title id="due-label">Splatnost</Field.Title>
+          <ToggleGroup.Root
+            type="single"
+            disabled={!ready}
+            aria-labelledby="due-label"
+            class="bg-secondary w-full max-w-sm rounded-lg p-1"
+            spacing={1}
+            value={customDays ? "custom" : String(draft.dueDays)}
+            onValueChange={(value) => {
+              if (!value) return;
+              customDays = value === "custom";
+              if (!customDays) draft.dueDays = Number(value);
+            }}
+          >
+            {#each duePresets as days}
               <ToggleGroup.Item
                 class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
-                value="custom"
+                value={String(days)}
               >
-                Vlastní
+                {days} dní
               </ToggleGroup.Item>
-            </ToggleGroup.Root>
-          </Field.Field>
-        {/if}
-        {#if !ready || customDays}
+            {/each}
+            <ToggleGroup.Item
+              class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
+              value="custom"
+            >
+              Vlastní
+            </ToggleGroup.Item>
+          </ToggleGroup.Root>
+        </Field.Field>
+        {#if customDays}
           {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
+        {:else if !ready}
+          <div class="hidden noscript:block">
+            {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
+          </div>
         {/if}
         <Field.Field class="gap-1.5" data-invalid={!!errors.emailTemplate}>
           <Field.Label for="emailTemplate">Text e-mailu s fakturou</Field.Label>
@@ -559,7 +580,10 @@
   {/if}
   {#if !ready || editor.dirty || editor.pending || editor.savedAt}
     <div
-      class="sticky bottom-0 z-5 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]"
+      class={[
+        "sticky bottom-0 z-5 flex-wrap items-center justify-end gap-2 border-t bg-background py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]",
+        ready ? "flex" : "hidden noscript:flex",
+      ]}
     >
       {#if ready}
         <span
@@ -594,7 +618,14 @@
         class="max-md:h-11"
         disabled={ready && (!editor.canSave || aresPending)}
       >
-        {editor.pending ? "Ukládám…" : editor.retryable ? "Zkusit znovu" : "Uložit změny"}
+        {#if editor.pending}
+          <LoaderCircle
+            aria-hidden="true"
+            class="animate-spin motion-reduce:animate-none"
+          />Ukládám…
+        {:else}
+          {editor.retryable ? "Zkusit znovu" : "Uložit změny"}
+        {/if}
       </Button>
     </div>
   {/if}

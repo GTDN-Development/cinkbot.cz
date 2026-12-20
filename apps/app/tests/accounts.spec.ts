@@ -131,15 +131,38 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(page).toHaveURL(second.path + "/klienti?archived=true");
   expect(await currentProfile(page)).toEqual(second);
 
-  await page.goto(bookmark);
+  // With scripting enabled, the server-rendered settings should already look
+  // like an unchanged form while the browser is still downloading JavaScript.
+  const scripts = /\.js(\?|$)/;
+  const hydrate = Promise.withResolvers<void>();
+  await page.route(scripts, async (route) => {
+    await hydrate.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto(bookmark, { waitUntil: "commit" });
+    await expect(page.getByRole("radiogroup", { name: "Režim DPH" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Načíst z ARESu" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Uložit změny" })).toBeHidden();
+  } finally {
+    hydrate.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(profileButton(page, "Nový název")).toBeVisible();
   const address = page.getByLabel("Adresa profilu", { exact: true });
   const changeAddress = page.getByRole("button", { name: "Změnit adresu" });
   await expect(address).toHaveValue(first.slug);
+  await address.fill("nedokoncena-zmena");
+  await page.getByRole("link", { name: "Klienti", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Zůstat" }).click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(address).toHaveValue("nedokoncena-zmena");
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await address.fill(second.slug);
   await changeAddress.click();
   await expect(page.getByText("Tato adresa je už obsazená. Zvolte jinou.")).toBeVisible();
+  await expect(address).toBeFocused();
   await expect(page).toHaveURL(bookmark);
   const slug = "nova-ucetni-dilna";
   await address.fill(slug);

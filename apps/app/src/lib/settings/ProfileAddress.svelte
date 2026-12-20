@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { enhance } from "$app/forms";
+  import { onMount, tick, untrack } from "svelte";
+  import { enhance, type SubmitFunction } from "$app/forms";
   import { page } from "$app/state";
+  import { LoaderCircle } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import * as InputGroup from "@cinkbot/ui/input-group";
@@ -21,14 +22,61 @@
     ready = true;
   });
   let address = $state(untrack(() => failure?.address ?? profile.slug));
-  const error = $derived(failure?.address === address ? failure.addressError : undefined);
+  let pending = $state(false);
+  let networkError = $state("");
+  const error = $derived(
+    networkError || (failure?.address === address ? failure.addressError : undefined)
+  );
+
+  // The address and billing settings have independent save buttons. A change of
+  // address may still need confirmation for unsaved edits in the billing form.
+  export function hasChanges() {
+    return !pending && address.trim() !== profile.slug;
+  }
+
+  export function discard() {
+    if (pending) return;
+    address = profile.slug;
+    networkError = "";
+  }
+
+  const submit: SubmitFunction = async (context) => {
+    if (pending) return context.cancel();
+    pending = true;
+    networkError = "";
+    const finish = await workspace.submit(context);
+    if (!finish) {
+      pending = false;
+      return;
+    }
+    return async (response) => {
+      try {
+        await finish({
+          ...response,
+          update: async (options) => {
+            if (response.result.type === "error" && !response.result.location) {
+              networkError =
+                "Změnu adresy se nepodařilo ověřit. Zkontrolujte připojení a zkuste to znovu.";
+              return;
+            }
+            await response.update(options);
+          },
+        });
+      } finally {
+        pending = false;
+      }
+      await tick();
+      if (error) context.formElement.querySelector<HTMLInputElement>("#profile-address")?.focus();
+    };
+  };
 </script>
 
 <form
   method="POST"
   action="?/changeAddress"
-  use:enhance={workspace.submit}
-  class="rounded-xl border p-4"
+  use:enhance={submit}
+  aria-busy={pending}
+  class="min-w-0 rounded-xl border p-4"
 >
   <input type="hidden" name="organizationId" value={profile.id} />
   <Field.Field data-invalid={!!error}>
@@ -39,6 +87,8 @@
           id="profile-address"
           name="slug"
           bind:value={address}
+          readonly={pending}
+          oninput={() => (networkError = "")}
           required
           maxlength={64}
           autocomplete="off"
@@ -57,9 +107,14 @@
         type="submit"
         variant="outline"
         class="max-md:h-11"
-        disabled={ready && (!address.trim() || address.trim() === profile.slug)}
+        disabled={ready && (pending || !address.trim() || address.trim() === profile.slug)}
       >
-        Změnit adresu
+        {#if pending}
+          <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Měním
+          adresu…
+        {:else}
+          Změnit adresu
+        {/if}
       </Button>
     </div>
     {#if error}<Field.Error id="address-error" role="alert">{error}</Field.Error>{/if}
@@ -67,5 +122,16 @@
       Použijte malá písmena bez diakritiky, číslice a pomlčky. Změna názvu profilu adresu neovlivní.
       Starší odkazy budou fungovat dál.
     </Field.Description>
+    {#if ready && hasChanges()}
+      <Button
+        type="button"
+        class="w-fit self-start max-md:h-11"
+        variant="ghost"
+        size="sm"
+        onclick={discard}
+      >
+        Vrátit původní adresu
+      </Button>
+    {/if}
   </Field.Field>
 </form>
