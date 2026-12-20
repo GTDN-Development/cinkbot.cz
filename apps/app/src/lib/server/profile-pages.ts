@@ -1,5 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { execute, readTeam } from "@cinkbot/core";
+import { getDashboard } from "../dashboard.remote.ts";
 import { getSupplierSettings } from "../supplier.remote.ts";
 import { identity, services } from "./services.ts";
 import type { WorkspaceData } from "../workspace.ts";
@@ -12,11 +13,18 @@ function year() {
   );
 }
 
-export async function overview({ parent }: ProfilePage) {
+export async function overview({
+  parent,
+  depends,
+}: ProfilePage & { depends: (key: string) => void }) {
+  depends("app:dashboard");
   const { profile } = await parent();
-  const settings =
-    profile.role === "owner" ? await getSupplierSettings({ organizationId: profile.id }) : null;
-  return { settings, year: year() };
+  const input = { organizationId: profile.id };
+  const [dashboard, settings] = await Promise.all([
+    getDashboard(input),
+    profile.role === "owner" ? getSupplierSettings(input) : null,
+  ]);
+  return { dashboard, settings };
 }
 
 export async function supplierPanel({ parent, url }: ProfilePage & { url: URL }) {

@@ -148,6 +148,12 @@ The owner can preview an upload in memory before saving it. The [supplier operat
 
 The [object store](../packages/core/src/logo-storage.ts) uses a private key derived from the organization ID and the normalized image digest. The profile and each invoice store the digest in `appearance.logoId`. A draft or correction may reference the current profile logo or its previously saved logo. Replacing or removing a profile logo leaves earlier objects intact. The bucket has no automatic expiry. Any future cleanup must account for saved drafts, issued revisions and uploads whose database transaction failed.
 
+## Dashboard
+
+All three roles can read the [profile dashboard](../packages/core/src/dashboard-operations.ts). The page uses a SvelteKit remote query. API clients use `GET /api/v1/dashboard` and MCP and WebMCP clients use `read_dashboard`. The dedicated `dashboard:read` permission includes summary amounts, customer names and invoice references. Opening a full record or recording a payment requires its own permission.
+
+The dashboard groups the latest issued versions by issue date and active payments by payment date, even across years. Calendar boundaries use Prague time. The server returns all twelve months of the current year and five calendar years including the current year. The UI sums the months into quarters. Aggregate amounts are decimal strings in whole haléře to preserve precision. Outstanding and overdue balances span all years and exclude overpayments. Customer rankings use the latest invoiced name for each customer this year. Follow-up suggestions exclude archived customers and require more than 60 days since the last invoice.
+
 ## Payments
 
 Owners and clerks can record payments on issued invoices and reverse mistakes. All three profile roles can read the manual payment history, including internal notes. The [payment operations](../packages/core/src/invoice-payment-operations.ts) use separate delegated scopes. Existing grants do not gain access to individual payments automatically.

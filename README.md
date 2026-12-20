@@ -41,6 +41,8 @@ Choose **Upravit** on an issued invoice to open the same editor. **Uložit změn
 
 Choose **Zapsat úhradu** from an issued invoice’s menu or its **Úhrady** section. The amount defaults to the outstanding balance. Enter a smaller amount to record a partial payment. Check the date and method, optionally add an internal note and choose **Uložit úhradu**. Use **Zrušit úhradu** on a mistaken entry to reverse it while keeping its history. These actions only update the payment records in Cinkbot. See [payments](docs/architecture.md#payments) for access and retry rules.
 
+Open **Přehled** to see outstanding and overdue balances across all years. After your first invoice, compare invoiced amounts and recorded payments by month, quarter or year. Expand the table below the chart for exact amounts. Select an unpaid invoice under **Splatnosti** to review it or use **Zapsat úhradu** to record a payment.
+
 Set **E-mail na faktuře** in **Nastavení → Fakturační údaje** for replies. Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.
 
 `pnpm dev:app` starts the app and the mail worker. The generated development settings point to [Mailpit](http://127.0.0.1:58025) on loopback SMTP port 51025. Mailpit captures messages locally without forwarding them. If you have configured a different SMTP server, check the target before testing.

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { error, redirect } from "@sveltejs/kit";
+import { error, isHttpError, redirect } from "@sveltejs/kit";
 import { z } from "zod";
 import { copyCustomer, type Invoice, type InvoiceInput } from "@cinkbot/core/invoice";
 import { getInvoice, getInvoiceDefaults, getInvoicePayments } from "../invoices.remote.ts";
@@ -61,7 +61,7 @@ function editable(invoice: Invoice): InvoiceInput {
 }
 
 export function invoiceEditor(mode: "new" | "copy" | "edit") {
-  return async ({ parent, params }: Page) => {
+  return async ({ parent, params, url }: Page & { url: URL }) => {
     const { profile } = await parent();
     const organizationId = profile.id;
     if (profile.role === "accountant") {
@@ -98,11 +98,19 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       }));
       draft.note = source.note;
       draft.paymentMethod = source.paymentMethod;
-      if (source.customer) {
-        const customer = await openCustomer({ organizationId, id: source.customer.sourceId });
-        if (customer.archived) warning = "Původní odběratel je v archivu. Vyberte jiného.";
-        else draft.customer = copyCustomer(organizationId, customer);
-      }
+    }
+    const customerId =
+      mode === "new" ? url.searchParams.get("customer") : source?.customer?.sourceId;
+    if (customerId) {
+      const customer = z.uuid().safeParse(customerId).success
+        ? await openCustomer({ organizationId, id: customerId }).catch((cause) => {
+            if (isHttpError(cause, 404)) return null;
+            throw cause;
+          })
+        : null;
+      if (!customer) warning = "Odběratel není dostupný. Vyberte jiného.";
+      else if (customer.archived) warning = "Původní odběratel je v archivu. Vyberte jiného.";
+      else draft.customer = copyCustomer(organizationId, customer);
     }
     return {
       id: randomUUID(),

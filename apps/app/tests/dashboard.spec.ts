@@ -1,0 +1,169 @@
+import { randomUUID } from "node:crypto";
+import { customerRecord } from "@cinkbot/core/directory";
+import { copyCustomer, invoiceInput, invoiceRecord } from "@cinkbot/core/invoice";
+import { expect, test } from "@playwright/test";
+import { currentProfile } from "./profile.ts";
+import { expectTools, installToolManager, invoke } from "./webmcp.ts";
+
+test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.42" } });
+
+test("the dashboard refreshes after agent actions and separates invoice dates from payment dates", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await installToolManager(page);
+  await page.goto("/registrace");
+  await page.getByLabel("Jméno a příjmení").fill("Test přehledu");
+  await page.getByLabel("E-mail").fill("dashboard-" + randomUUID() + "@example.test");
+  await page.getByLabel("Heslo").fill(randomUUID());
+  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await page.getByLabel("IČO", { exact: true }).fill("12345678");
+  await page.getByLabel("Ulice a číslo").fill("Testovací 7");
+  await page.getByLabel("PSČ").fill("301 00");
+  await page.getByLabel("Obec").fill("Plzeň");
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await page.getByRole("button", { name: "Uložit bez účtu" }).click();
+  await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
+  await expectTools(page, true);
+  const { id: organizationId, path } = await currentProfile(page);
+  await expect(page).toHaveURL(path);
+
+  const summary = page.getByRole("region", { name: "Souhrn faktur", exact: true });
+  const unpaid = summary.getByRole("link", { name: "Čeká na úhradu" });
+  const overdue = summary.getByRole("link", { name: "Po splatnosti" });
+  const balances = summary.locator('[data-slot="card-title"]');
+  const graph = page.getByRole("region", { name: "Fakturace a úhrady" });
+  const due = page.getByRole("region", { name: "Splatnosti" });
+  await expect(balances).toHaveText(["0 Kč", "0 Kč", "0 Kč", "0 Kč"]);
+  await expect(unpaid).toHaveAttribute("href", path + "/faktury?status=unpaid");
+  await expect(overdue).toHaveAttribute("href", path + "/faktury?status=overdue");
+  await expect(page.getByRole("heading", { name: "Nastavení fakturace" })).toBeVisible();
+  await expect(graph).toHaveCount(0);
+
+  // Use the server's Prague date, even if the browser is in a different time zone.
+  const defaults = invoiceInput.parse(await invoke(page, "prepare_invoice"));
+  const today = defaults.issueDate;
+  const year = Number(today.slice(0, 4));
+  async function issue(name: string, issueDate: string, dueDate: string, priceHalere: number) {
+    const customer = customerRecord.parse(await invoke(page, "create_customer", { name }));
+    const invoice = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", {
+        id: randomUUID(),
+        version: 0,
+        requestId: randomUUID(),
+        invoice: {
+          ...defaults,
+          customer: copyCustomer(organizationId, customer),
+          issueDate,
+          dueDate,
+          paymentMethod: "cash",
+          items: [
+            {
+              id: randomUUID(),
+              sourceId: null,
+              sourceVersion: null,
+              name: "Konzultace",
+              description: "",
+              quantity: "1",
+              unit: "hod",
+              priceHalere,
+              vatRate: 0,
+            },
+          ],
+        },
+      })
+    );
+    return { customer, invoice };
+  }
+
+  const current = await issue("Ateliér Javor", today, defaults.dueDate, 12300045);
+  await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "0 Kč", "123 000,45 Kč"]);
+  const previous = await issue("Dílna Borovice", year - 1 + "-01-01", year - 1 + "-01-15", 50099);
+  await expect(balances).toHaveText(["123 501,44 Kč", "500,99 Kč", "0 Kč", "123 000,45 Kč"]);
+  expect(
+    await invoke(page, "record_invoice_payment", {
+      id: previous.invoice.id,
+      version: previous.invoice.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: 15020,
+      paidOn: today,
+      method: "cash",
+    })
+  ).toMatchObject({ amountHalere: 15020 });
+  await expect(balances).toHaveText(["123 351,24 Kč", "350,79 Kč", "150,20 Kč", "123 000,45 Kč"]);
+  await expect(due).toContainText("Část uhrazena");
+  await expect(due.getByRole("link", { name: previous.customer.name })).toContainText("350,79 Kč");
+  const top = page.getByRole("region", { name: "Největší odběratelé" });
+  await expect(top.getByRole("link", { name: current.customer.name })).toBeVisible();
+  await expect(top).not.toContainText(previous.customer.name);
+
+  const panel = graph.getByRole("tabpanel");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(panel.locator('[data-slot="chart"] svg').first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  const table = panel.getByRole("table");
+  async function showTable(tab: string, rows: number, invoiced: string) {
+    const trigger = graph.getByRole("tab", { name: tab });
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-selected", "true");
+    await expect(panel.locator('[data-slot="chart"]')).toBeVisible();
+    await expect(panel.locator("dd strong")).toHaveText([invoiced, "150,20 Kč"]);
+    await panel.getByText("Zobrazit čísla v tabulce").click();
+    await expect(table.locator("tbody tr")).toHaveCount(rows);
+  }
+  const month = Number(today.slice(5, 7));
+  const monthName = new Intl.DateTimeFormat("cs-CZ", { month: "long", timeZone: "UTC" }).format(
+    new Date(today)
+  );
+  const quarter = Math.ceil(month / 3);
+  await showTable("Měsíce", 12, "123 000,45 Kč");
+  await expect(
+    table
+      .locator("tbody tr")
+      .nth(month - 1)
+      .getByRole("cell")
+  ).toHaveText([new RegExp(monthName, "i"), "123 000,45 Kč", "150,20 Kč"]);
+  await showTable("Čtvrtletí", 4, "123 000,45 Kč");
+  await expect(
+    table
+      .locator("tbody tr")
+      .nth(quarter - 1)
+      .getByRole("cell")
+  ).toHaveText([quarter + ". čtvrtletí", "123 000,45 Kč", "150,20 Kč"]);
+  await showTable("Roky", 5, "123 501,44 Kč");
+  await expect(table.getByRole("row", { name: String(year - 1) }).getByRole("cell")).toHaveText([
+    String(year - 1),
+    "500,99 Kč",
+    "0 Kč",
+  ]);
+  await expect(table.getByRole("row", { name: String(year) }).getByRole("cell")).toHaveText([
+    String(year),
+    "123 000,45 Kč",
+    "150,20 Kč",
+  ]);
+
+  const pay = due.getByRole("link", { name: "Zapsat úhradu faktury " + previous.invoice.number });
+  const detail = path + "/faktury/" + previous.invoice.id;
+  await expect(pay).toHaveAttribute("href", detail + "#uhrada");
+  await pay.click();
+  const payment = page.getByRole("dialog", { name: "Zapsat úhradu" });
+  await expect(payment.getByLabel("Přijatá částka")).toHaveValue("350,79");
+  await expect(page).toHaveURL(detail);
+  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(page).toHaveURL(path);
+
+  const repeat = page.getByRole("link", { name: "Vystavit fakturu pro " + previous.customer.name });
+  const target = path + "/faktury/nova?customer=" + previous.customer.id;
+  await expect(repeat).toHaveAttribute("href", target);
+  await repeat.click();
+  await expect(page).toHaveURL(target);
+  await expect(page.getByRole("combobox", { name: "Odběratel" })).toContainText(
+    previous.customer.name
+  );
+});

@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-The app supports shared drafts, issuance, revision history, on-demand PDF generation, invoice email and manual payments. Stage 6 continues with bank notifications. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+The app supports shared drafts, issuance, revision history, on-demand PDF generation, invoice email, manual payments and a profile dashboard. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
@@ -34,7 +34,7 @@ Issuance assigns a number per profile and year. The editor saves corrections as 
 
 ## 6. Payments and receivables
 
-The invoice detail supports manual full and partial payments and reversals. The list shows outstanding balances and filters paid, unpaid and overdue invoices. Next, add bank email ingestion starting with Air Bank, matching and discrepancy review. Follow with reminders and the dashboard.
+The invoice detail supports manual full and partial payments and reversals. The list shows outstanding balances and filters paid, unpaid and overdue invoices. The [dashboard](architecture.md#dashboard) shows remaining balances, invoicing and receipts over time, customer rankings and shortcuts for follow-up. Bank email ingestion, matching, discrepancy review and reminders are deferred.
 
 **Verify** exact matches, duplicates, partial payments and overpayments. A mismatch must stay visible for review without marking the invoice paid. Users who can see invoice status but lack bank access must receive no bank transaction details.
 
