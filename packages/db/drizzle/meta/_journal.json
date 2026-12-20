@@ -71,6 +71,13 @@
       "when": 1797764580549,
       "tag": "0009_invoice_email",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797765958926,
+      "tag": "0010_invoice_payment",
+      "breakpoints": true
     }
   ]
 }

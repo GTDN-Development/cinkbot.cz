@@ -174,3 +174,46 @@ export const invoiceDelivery = pgTable(
     index("invoice_delivery_rate_idx").on(table.organizationId, table.createdAt),
   ]
 );
+
+// Payments belong to the invoice across corrections. A reversal retains the
+// original entry, both actors and both request receipts for safe retries.
+export const invoicePayment = pgTable(
+  "invoice_payment",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: profile(),
+    invoiceId: uuid("invoice_id").notNull(),
+    version: integer("version").notNull(),
+    amountHalere: bigint("amount_halere", { mode: "number" }).notNull(),
+    paidOn: date("paid_on").notNull(),
+    method: text("method", { enum: ["bank", "cash"] }).notNull(),
+    note: text("note").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    userId: text("user_id").notNull(),
+    surface: text("surface").notNull(),
+    requestId: uuid("request_id").notNull(),
+    requestHash: text("request_hash").notNull(),
+    reversedAt: timestamp("reversed_at", { withTimezone: true }),
+    reversedBy: text("reversed_by"),
+    reversedSurface: text("reversed_surface"),
+    reverseRequestId: uuid("reverse_request_id"),
+    reverseRequestHash: text("reverse_request_hash"),
+  },
+  (t) => [
+    foreignKey({
+      name: "invoice_payment_invoice_fk",
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoice.organizationId, invoice.id],
+    }).onDelete("cascade"),
+    check("invoice_payment_version", sql`${t.version} > 0`),
+    check("invoice_payment_amount", sql`${t.amountHalere} between 1 and 9007199254740991`),
+    check("invoice_payment_method", sql`${t.method} in ('bank', 'cash')`),
+    check(
+      "invoice_payment_reversal",
+      sql`num_nonnulls(${t.reversedAt}, ${t.reversedBy}, ${t.reversedSurface}, ${t.reverseRequestId}, ${t.reverseRequestHash}) in (0, 5)`
+    ),
+    uniqueIndex("invoice_payment_request_uidx").on(t.organizationId, t.requestId),
+    uniqueIndex("invoice_payment_reverse_request_uidx").on(t.organizationId, t.reverseRequestId),
+    index("invoice_payment_history_idx").on(t.organizationId, t.invoiceId, t.createdAt),
+  ]
+);
