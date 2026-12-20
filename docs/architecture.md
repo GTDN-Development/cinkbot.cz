@@ -83,7 +83,7 @@ A login identifies a person. An invoicing profile identifies one supplier, such 
 
 Each profile uses a Better Auth organization internally. Inviting an accountant to a sole trader's profile keeps its ID, invoice history and settings intact. A role applies only to the profile named in the invitation. Show the selected profile and role in the switcher.
 
-The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) resolves `/p/[slug]` against the signed-in user's memberships. Each section has its own SvelteKit route. Directory filters and pagination live in the query string. New profiles use a name and a random suffix in their slug. Existing slugs and bookmarks survive renames. Legacy links with `business` and `view` redirect after the same membership check.
+The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) resolves `/p/[slug]` against the signed-in user's memberships. Each section has its own SvelteKit route. Directory filters and pagination live in the query string. New profiles use a slug derived from the name, adding a numeric suffix only when needed. Changing the supplier name leaves the address unchanged. Owners can edit the slug in billing settings. The database reserves current and former slugs for the same profile. Previous addresses redirect to the current slug with the path and query intact. Legacy links with `business` and `view` redirect after the same membership check.
 
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
@@ -111,12 +111,18 @@ Calculate totals locally as the user edits. Keep saving a draft, previewing a PD
 
 1. **Draft.** Keep references to the customer and catalog items for navigation and reporting. Copy supplier, customer, bank, tax and line item details into the draft. Changing the directory leaves existing drafts intact. Show a diff before explicitly refreshing selected details. Require the expected draft version on edits.
 2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails. Preserve prior revisions when correcting an invoice.
-3. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). Future logo uploads need an immutable reference in each revision. S3 will store uploaded assets. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
+3. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). The adapter loads the saved logo for that invoice and embeds it as a PNG. If the logo is unavailable the request fails so a download cannot silently omit it. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
 4. **Send (planned).** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice.
 
 Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Until payment tracking is available, the overdue filter compares the due date to the current date in Prague. Once payments are tracked, include the outstanding balance in that check.
 
 The [draft calculations](../packages/core/src/draft-totals.ts) currently assume net prices, a caller-supplied whole VAT percentage and quantities with up to three decimal places. They round the net amount half up per line, then round that line's VAT to one haléř. Review these assumptions before production use. The [snapshot helpers](../packages/core/src/draft-snapshots.ts) copy allowlisted fields, compare source versions and apply only reviewed changes.
+
+### Profile logos
+
+The owner can preview an upload in memory before saving it. The [supplier operation](../packages/core/src/supplier-operations.ts) checks permissions and the profile version before processing the file. The [image decoder](../packages/core/src/logos.ts) limits input to 2 MiB and 16 megapixels, strips metadata and produces a PNG that fits within 840 × 280 pixels. SVG uploads must be self-contained and cannot include scripts, embedded images or external references.
+
+The [object store](../packages/core/src/logo-storage.ts) uses a private key derived from the organization ID and the normalized image digest. The profile and each invoice store the digest in `appearance.logoId`. A draft may reference the current profile logo or its previously saved logo. Replacing or removing a profile logo leaves earlier objects intact. The bucket has no automatic expiry. Any future cleanup must account for saved drafts, issued revisions and uploads whose database transaction failed.
 
 ## Payments
 

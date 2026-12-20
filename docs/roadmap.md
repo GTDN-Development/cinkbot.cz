@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-The app supports shared drafts, issuance and on-demand PDF generation. The remaining work in stage 5 includes corrections, logo uploads and email delivery. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+The app supports shared drafts, issuance and on-demand PDF generation. The remaining work in stage 5 includes corrections and email delivery. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
@@ -28,7 +28,7 @@ The responsive editor supports customer and catalog selection, due dates, CZK an
 
 ## 5. Issuing, PDF and email
 
-Issuance assigns a number per profile and year and locks the invoice. Gotenberg renders versioned templates on demand. Owners can preview and save a default design. The editor supports per-invoice overrides and payment QR codes for eligible bank transfers. Add corrections that preserve the original, logo uploads and a worker for email delivery. Confirm calculation and document requirements before production use.
+Issuance assigns a number per profile and year and locks the invoice. Gotenberg renders versioned templates on demand. Owners can preview and save a default design and logo. The editor supports per-invoice overrides and payment QR codes for eligible bank transfers. Add corrections that preserve the original and a worker for email delivery. Confirm calculation and document requirements before production use.
 
 **Verify** that concurrent requests cannot issue the same draft twice. An authorized agent can issue and send autonomously. A failed delivery can be retried with the original invoice number. Changing the supplier, logo or template leaves the issued revision intact. Generated PDFs never enter object storage.
 
