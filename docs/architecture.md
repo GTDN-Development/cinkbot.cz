@@ -62,6 +62,7 @@ The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](
 | Action                                     | REST path under `/api/v1`                                     | Required scope              |
 | ------------------------------------------ | ------------------------------------------------------------- | --------------------------- |
 | Search by number, party, amount or line    | `GET /invoices` with `search`, `status`, `limit` and `offset` | `invoice:read`              |
+| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                  | `invoice:read`              |
 | Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                  | `invoice:read`              |
 | List saved bank accounts                   | `GET /invoices/bank-accounts`                                 | `invoice:write`             |
 | Start with supplier details and dates      | `GET /invoices/prepare`                                       | `invoice:write`             |
@@ -84,6 +85,14 @@ Use `read_invoice` with a positive `version` to fetch a specific issued revision
 The optional `appearance` object accepts a versioned `template` (`classic-v1` or `bold-v1`), a `color` (`plum`, `graphite`, `navy`, `forest` or `rust`) and a `qrPayment` boolean. `prepare_invoice` returns the profile defaults. Omitting `appearance` on an existing invoice preserves its saved selection. New documents, including duplicates, start with the current profile defaults. Older issued invoices without an appearance snapshot retain the legacy renderer. Give visual changes a new template version and keep earlier versions available.
 
 The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
+
+### Accounting exports
+
+`export_invoices` and `POST /api/v1/invoices/export` use the same `invoice:read` permission as the list. Send `from` and `to` as inclusive ISO dates. Optional filters include `dateBy` (`issue` or `tax`), `status` (`issued`, `unpaid`, `overdue` or `paid`) and `search`. JSON results include `items` with settlement summaries, the full `total`, `grossHalere` as a decimal integer string and a `snapshot`. They omit payment entries and their notes.
+
+Use `offset` and `limit` (default 50, maximum 100) for JSON pages. Pass the original filters and `snapshot` on subsequent requests. A changed selection, revision or payment returns HTTP 409. Restart from the first page after reviewing the new totals.
+
+For a complete [file download](accounting-exports.md), add `?format=bundle`, `pdf`, `isdoc`, `csv` or `excel` to the REST endpoint and omit pagination fields. The browser requires the snapshot from its preview. REST clients may supply it too. Each page rechecks access and the snapshot. Rendering starts after the read transactions finish. The server buffers the complete response, sets `Cache-Control: private, no-store` and discards the files after the request.
 
 ### Invoice email
 

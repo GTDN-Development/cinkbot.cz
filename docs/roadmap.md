@@ -40,6 +40,6 @@ The invoice detail supports manual full and partial payments and reversals. The 
 
 ## 7. Exports and standalone deployment
 
-Add accounting exports and finish the Docker Compose setup. Document configuration, migrations, backup and recovery.
+[Accounting exports](accounting-exports.md) cover issued invoices by period in CSV, PDF and standalone ISDOC 6.0.2. Verify a sample import into the accountant’s issued-invoice register before adding a vendor-specific integration. Finish the Docker Compose setup and document configuration, migrations, backup and recovery.
 
 **Verify** a clean installation and restore from backups of PostgreSQL and uploaded assets. Issue, send, reconcile and export an invoice on the restored installation without relying on cinkbot.cz.

@@ -43,6 +43,8 @@ Choose **Zapsat úhradu** from an issued invoice’s menu or its **Úhrady** sec
 
 Open **Přehled** to see outstanding and overdue balances across all years. After your first invoice, compare invoiced amounts and recorded payments by month, quarter or year. Expand the table below the chart for exact amounts. Select an unpaid invoice under **Splatnosti** to review it or use **Zapsat úhradu** to record a payment.
 
+Open **Faktury → Exportovat** and choose a period by issue date or tax date (DUZP). Check the invoice count and gross total. **Podklady pro účetní** downloads a ZIP with a CSV overview, PDFs and standalone ISDOC files. Cinkbot generates the files on demand and keeps invoices editable. See [accounting exports](docs/accounting-exports.md) for the formats, limits and import checks.
+
 Set **E-mail na faktuře** in **Nastavení → Fakturační údaje** for replies. Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.
 
 For an overdue invoice, choose **Poslat upomínku** from the list or invoice detail. Check that the payment has not already arrived. Review the remaining balance, recipient and message before sending. The list shows the number of reminders sent and the latest date. The **E-maily** section keeps the reviewed text and status of each attempt.
