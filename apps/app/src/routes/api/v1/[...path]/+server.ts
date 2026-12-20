@@ -1,4 +1,10 @@
-import { previewInvoice, previewInvoiceCorrection, readInvoice } from "@cinkbot/core";
+import {
+  exportInvoices,
+  previewInvoice,
+  previewInvoiceCorrection,
+  readInvoice,
+} from "@cinkbot/core";
+import { downloadInvoices } from "#lib/server/invoice-export.ts";
 import { renderInvoicePdf } from "#lib/server/invoice-pdf.ts";
 import { json } from "@sveltejs/kit";
 import { withBearer } from "../../../../lib/server/oauth.ts";
@@ -16,6 +22,9 @@ const handle: RequestHandler = ({ request, url, params }) => {
         params.path,
         actor.oauth.organizationId
       );
+      if (operation === exportInvoices && url.search) {
+        return downloadInvoices(actor, input, url.searchParams, request.signal);
+      }
       const result = await useTool(actor, operation.name, input);
       // Content negotiation only changes the representation of an authorized read.
       if (request.headers.get("accept")?.split(",")[0]?.trim() === "application/pdf") {

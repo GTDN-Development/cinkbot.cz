@@ -2,8 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { dashboard as dashboardSchema } from "@cinkbot/core/dashboard";
-import { customerRecord } from "@cinkbot/core/directory";
-import { copyCustomer, invoiceInput, invoicePayment, invoiceRecord } from "@cinkbot/core/invoice";
+import { invoiceExport, invoicePayment, invoiceRecord } from "@cinkbot/core/invoice";
 import {
   invoiceDelivery,
   invoiceEmailForm,
@@ -11,69 +10,11 @@ import {
 } from "@cinkbot/core/invoice-email";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { currentProfile } from "./profile.ts";
-import { expectTools, installToolManager, invoke } from "./webmcp.ts";
+import { prepareInvoiceProfile } from "./invoice-profile.ts";
+import { invoke } from "./webmcp.ts";
 
 const invoiceClient = { "x-test-client": "127.0.0.9" };
 test.use({ extraHTTPHeaders: invoiceClient });
-
-async function prepareInvoiceProfile(page: Page) {
-  await installToolManager(page);
-  await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test faktur");
-  await page.getByLabel("E-mail").fill("invoice-tools-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
-  await page.getByRole("button", { name: "Pokračovat" }).click();
-  await page.getByLabel("IČO", { exact: true }).fill("12345678");
-  await page.getByLabel("Ulice a číslo").fill("Příkladná 7");
-  await page.getByLabel("PSČ").fill("301 00");
-  await page.getByLabel("Obec").fill("Plzeň");
-  await page.getByRole("button", { name: "Pokračovat" }).click();
-  const bankAccount = "123457/0710";
-  await page.getByLabel("Číslo účtu a kód banky").fill(bankAccount);
-  await page.getByRole("button", { name: "Uložit profil" }).click();
-  await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
-  const { id: organizationId, path } = await currentProfile(page);
-  const replyTo = "billing@example.test";
-  const recipient = "invoice-agent-" + randomUUID() + "@example.test";
-  await page.goto(path + "/nastaveni/fakturacni-udaje");
-  await expectTools(page, true);
-  await page.getByLabel("E-mail na faktuře").fill(replyTo);
-  await page.getByRole("button", { name: "Uložit změny" }).click();
-  await expect(page.getByRole("status")).toContainText("Uloženo v");
-  await page.goto(path + "/faktury");
-  await expectTools(page, true);
-
-  const id = randomUUID();
-  const customer = customerRecord.parse(
-    await invoke(page, "create_customer", {
-      name: "Šicí dílna",
-      email: recipient,
-      note: "Soukromá poznámka",
-    })
-  );
-  const invoice = invoiceInput.parse({
-    ...invoiceInput.parse(await invoke(page, "prepare_invoice")),
-    customer: copyCustomer(organizationId, customer),
-    paymentMethod: "bank",
-    appearance: { template: "bold-v1", color: "forest", qrPayment: true },
-    items: [
-      {
-        id: randomUUID(),
-        sourceId: null,
-        sourceVersion: null,
-        name: "Oprava",
-        description: "",
-        quantity: "1,5",
-        unit: "hod",
-        priceHalere: 10001,
-        vatRate: 0,
-      },
-    ],
-  });
-  return { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo };
-}
 
 // Keep the standalone API request fixture on the same simulated client as its browser.
 async function invoiceConsent(
@@ -95,6 +36,7 @@ async function invoiceConsent(
     payments: "invoice:payments:read",
     record: "invoice:payments:write",
     issue: "invoice:read invoice:write",
+    writeOnly: "invoice:write",
     correct: "invoice:read invoice:corrections:write",
     send: "invoice:send",
     remind: "invoice:remind",
@@ -176,6 +118,7 @@ async function invoiceConsent(
       payments,
       record,
       issue,
+      writeOnly: issue,
       correct,
       send: email,
       remind,
@@ -456,7 +399,11 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
       new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
     );
     const { tools } = await reader.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual(["list_invoices", "read_invoice"]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "export_invoices",
+      "list_invoices",
+      "read_invoice",
+    ]);
     const dashboard = await reader.callTool({
       name: "read_dashboard",
       arguments: { organizationId },
@@ -567,6 +514,125 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   await expect(
     page.getByText("Čtení historie e-mailů s fakturami a upomínkami", { exact: false })
   ).toHaveCount(1);
+});
+
+test.describe("accounting exports", () => {
+  const exportClient = { "x-test-client": "127.0.0.58" };
+  test.use({ extraHTTPHeaders: exportClient });
+
+  test("invoice readers export the same issued revisions across transports and detect stale downloads", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000);
+    const { organizationId, id, invoice, customer } = await prepareInvoiceProfile(page);
+    const issued = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", { id, version: 0, invoice, requestId: randomUUID() })
+    );
+    const draftId = randomUUID();
+    expect(
+      await invoke(page, "save_invoice_draft", {
+        id: draftId,
+        version: 0,
+        invoice,
+        requestId: randomUUID(),
+      })
+    ).toMatchObject({ status: "draft" });
+    const selection = {
+      from: issued.issueDate,
+      to: issued.issueDate,
+      dateBy: "tax",
+      search: "sici",
+      status: "unpaid",
+    };
+    const original = invoiceExport.parse(await invoke(page, "export_invoices", selection));
+    const note = "Podrobnosti platby jen pro účetní";
+    expect(
+      await invoke(page, "record_invoice_payment", {
+        id,
+        version: issued.version,
+        paymentVersion: 0,
+        requestId: randomUUID(),
+        amountHalere: 5002,
+        paidOn: issued.issueDate,
+        method: "bank",
+        note,
+      })
+    ).toMatchObject({ amountHalere: 5002 });
+    const current = invoiceExport.parse(await invoke(page, "export_invoices", selection));
+    expect(current).toMatchObject({
+      total: 1,
+      grossHalere: "15002",
+      items: [{ ...issued, settlement: { status: "partial", outstandingHalere: 10000 } }],
+    });
+    expect(current.snapshot).not.toBe(original.snapshot);
+    for (const hidden of [draftId, customer.note, note])
+      expect(JSON.stringify(current)).not.toContain(hidden);
+
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, exportClient);
+    const api = baseURL + "/api/v1";
+    const endpoint = api + "/invoices/export";
+    const download = endpoint + "?format=csv";
+    const headers = { authorization: "Bearer " + (await connect(api, "read")) };
+    const writer = { authorization: "Bearer " + (await connect(api, "writeOnly")) };
+    const data = { ...selection, snapshot: current.snapshot };
+    for (const url of [endpoint, download]) {
+      expect((await request.post(url, { headers: writer, data })).status()).toBe(403);
+      const stale = await request.post(url, {
+        headers,
+        data: { ...selection, snapshot: original.snapshot },
+      });
+      expect(stale.status()).toBe(409);
+      expect(await stale.json()).toMatchObject({ error: { code: "conflict" } });
+    }
+    const response = await request.post(endpoint, { headers, data: { ...data, limit: 1 } });
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual(current);
+    for (const filter of [{ status: "paid" }, { search: "No match" }]) {
+      const empty = await request.post(endpoint, { headers, data: { ...selection, ...filter } });
+      expect(await empty.json()).toMatchObject({ total: 0, items: [] });
+    }
+    for (const paging of [{ limit: 1 }, { offset: 0 }]) {
+      expect(
+        (await request.post(download, { headers, data: { ...data, ...paging } })).status()
+      ).toBe(400);
+    }
+    const file = await request.post(download, { headers, data });
+    expect(file.status()).toBe(200);
+    expect(file.headers()["content-type"]).toMatch(/^text\/csv/);
+    expect(file.headers()["content-disposition"]).toContain(".csv");
+    expect(file.headers()["cache-control"]).toContain("no-store");
+    const csv = await file.text();
+    expect(csv.trim().split("\r\n")).toHaveLength(2);
+    expect(csv).toContain(issued.number!);
+    expect(csv).toContain(customer.name);
+    expect(csv).toContain('"150.02"');
+    expect(csv).toContain('"100.00"');
+    for (const hidden of [draftId, customer.note, note]) expect(csv).not.toContain(hidden);
+
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "read");
+    const reader = new Client({ name: "exports", version: "0.1.0" });
+    try {
+      await reader.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await reader.listTools();
+      expect(tools.find((tool) => tool.name === "export_invoices")?.annotations).toMatchObject({
+        readOnlyHint: true,
+        openWorldHint: false,
+      });
+      const exported = await reader.callTool({
+        name: "export_invoices",
+        arguments: { organizationId, ...data },
+      });
+      expect(exported.structuredContent).toEqual(current);
+    } finally {
+      await reader.close();
+    }
+  });
 });
 
 test.describe("overdue payment reminders", () => {

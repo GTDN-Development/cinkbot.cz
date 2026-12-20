@@ -1,10 +1,12 @@
 import {
   OperationError,
+  exportInvoices,
   readInvoice,
   previewInvoice,
   previewInvoiceCorrection,
 } from "@cinkbot/core";
 import { jsonFields, routes, schema } from "./tools.ts";
+import { exportFormat } from "../invoices/export.ts";
 
 export async function resolveRequest(
   request: Request,
@@ -37,7 +39,7 @@ export async function resolveRequest(
       else throw new OperationError("invalid_input");
     }
   } else {
-    if (url.search) throw new OperationError("invalid_input");
+    if (url.search && operation !== exportInvoices) throw new OperationError("invalid_input");
     const fields = await jsonFields(request);
     if ("id" in fields || "organizationId" in fields) throw new OperationError("invalid_input");
     return { operation, input: { ...fields, ...input } };
@@ -56,6 +58,16 @@ export function openApi() {
     if (path.includes("/{id}")) {
       parameters.push({ name: "id", in: "path", required: true, schema: properties.id });
       delete properties.id;
+    }
+    if (op === exportInvoices) {
+      parameters.push({
+        name: "format",
+        in: "query",
+        required: false,
+        description:
+          "Omit for paged JSON. Download all matching invoices with csv, excel (Czech CSV), pdf or isdoc (ZIP), or bundle (PDF, ISDOC and Czech CSV). Omit limit and offset for downloads.",
+        schema: { type: "string", enum: exportFormat.options },
+      });
     }
     const required = definition.required?.filter((field) => Object.hasOwn(properties, field));
     if (method === "GET") {
@@ -82,6 +94,12 @@ export function openApi() {
           description: "Success",
           content: {
             "application/json": { schema: schema(op.output, "output") },
+            ...(op === exportInvoices
+              ? {
+                  "application/zip": { schema: { type: "string", format: "binary" } },
+                  "text/csv": { schema: { type: "string", format: "binary" } },
+                }
+              : {}),
             ...(op === readInvoice || op === previewInvoice || op === previewInvoiceCorrection
               ? { "application/pdf": { schema: { type: "string", format: "binary" } } }
               : {}),

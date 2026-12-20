@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   readDashboard,
   listInvoices,
+  exportInvoices,
   listInvoiceBankAccounts,
   prepareInvoice,
   readInvoice,
@@ -56,6 +57,7 @@ export const routes = [
   ["PUT", "catalog/{id}", updateCatalogItem],
   ["PATCH", "catalog/{id}", setCatalogItemArchived],
   ["GET", "invoices", listInvoices],
+  ["POST", "invoices/export", exportInvoices],
   ["GET", "invoices/prepare", prepareInvoice],
   ["GET", "invoices/bank-accounts", listInvoiceBankAccounts],
   ["POST", "invoices/sources", readInvoiceSources],

@@ -96,7 +96,7 @@
         {@const remind = grant.scopes.includes("invoice:remind") && !restricted}
         {@const billingPermissions = [
           dashboard && "Čtení přehledu fakturace",
-          invoices && "Čtení faktur a konceptů",
+          invoices && "Čtení faktur a konceptů, export vystavených faktur",
           emails && "Čtení historie e-mailů s fakturami a upomínkami",
           payments && "Čtení jednotlivých úhrad faktur",
           recordPayments && "Zápis a rušení úhrad faktur",

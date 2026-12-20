@@ -48,7 +48,7 @@
     "dashboard:read":
       "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
     "invoice:read":
-      "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur.",
+      "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Může exportovat vystavené faktury.",
     "invoice:emails:read":
       "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání včetně dlužných částek v upomínkách.",
     "invoice:payments:read":

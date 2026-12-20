@@ -69,7 +69,8 @@ export async function renderInvoiceHtml(doc: InvoiceDocument) {
 
 export async function convertInvoice(
   doc: InvoiceDocument,
-  gotenbergUrl = process.env.GOTENBERG_URL || "http://127.0.0.1:3017"
+  gotenbergUrl = process.env.GOTENBERG_URL || "http://127.0.0.1:3017",
+  signal?: AbortSignal
 ) {
   // Both downloads and attachments must use the logo of the selected revision.
   const logoId = doc.invoice.appearance?.logoId;
@@ -86,7 +87,9 @@ export async function convertInvoice(
   const response = await fetch(new URL("/forms/chromium/convert/html", gotenbergUrl), {
     method: "POST",
     body: form,
-    signal: AbortSignal.timeout(30000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
+      : AbortSignal.timeout(30000),
     redirect: "error",
   }).catch(() => null);
   if (!response?.ok || !response.headers.get("content-type")?.startsWith("application/pdf")) {

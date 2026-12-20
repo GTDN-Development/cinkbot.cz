@@ -89,6 +89,13 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   expect(await invoke(page, "read_dashboard", { organizationId: business })).toEqual({
     code: "access_denied",
   });
+  expect(
+    await invoke(page, "export_invoices", {
+      organizationId: business,
+      from: "2025-01-01",
+      to: "2025-01-31",
+    })
+  ).toEqual({ code: "access_denied" });
   await nav.getByRole("link", { name: "Kontakty" }).click();
   await expect(page.getByRole("heading", { name: "Kontakty" })).toBeVisible();
   await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -217,6 +224,42 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(
     read.responses["200"].content["application/json"].schema.properties.settlement
   ).toBeDefined();
+  const accounting = api.paths["/invoices/export"].post;
+  expect(accounting).toMatchObject({
+    operationId: "export_invoices",
+    "x-required-scope": "invoice:read",
+    parameters: [{ name: "format", in: "query", required: false }],
+  });
+  expect(accounting.parameters[0].schema.enum.sort()).toEqual([
+    "bundle",
+    "csv",
+    "excel",
+    "isdoc",
+    "pdf",
+  ]);
+  const selection = accounting.requestBody.content["application/json"].schema;
+  expect(selection.required.sort()).toEqual(["from", "to"]);
+  expect(selection.properties).not.toHaveProperty("organizationId");
+  expect(selection.properties).toMatchObject({
+    from: { type: "string" },
+    to: { type: "string" },
+    dateBy: { default: "issue" },
+    status: { default: "issued" },
+    snapshot: { type: "string" },
+  });
+  const exportFormats = accounting.responses["200"].content;
+  expect(exportFormats["application/json"].schema.properties).toMatchObject({
+    total: { type: "integer" },
+    grossHalere: { type: "string" },
+    snapshot: { type: "string" },
+    items: { type: "array" },
+  });
+  for (const type of ["text/csv", "application/zip"]) {
+    expect(exportFormats[type].schema).toMatchObject({ type: "string", format: "binary" });
+  }
+  expect((await request.post("/api/v1/invoices/export?format=csv", { data: {} })).status()).toBe(
+    401
+  );
   const payments = api.paths["/invoices/{id}/payments"];
   const reverse = api.paths["/invoices/{id}/payments/reverse"].post;
   expect(payments.get).toMatchObject({
