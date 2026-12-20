@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test } from "@playwright/test";
+import { register as registerAccount } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
 const clientAddress = { "x-test-client": "127.0.0.5" };
@@ -61,12 +62,8 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
   const writer = await register("Writer");
 
   const email = randomUUID() + "@example.test";
-  const password = randomUUID();
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test OAuth");
-  await page.getByLabel("E-mail").fill(email);
-  await page.getByLabel("Heslo").fill(password);
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  const password = await registerAccount(page, "Test OAuth", email);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await expect(page.getByLabel("Obec")).toBeVisible();
   const { id: business, path, slug } = await currentProfile(page);

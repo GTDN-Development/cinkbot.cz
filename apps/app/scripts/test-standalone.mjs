@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { prepareInvoiceProfile } from "../tests/invoice-profile.ts";
+import { messagesFor } from "../tests/mailpit.ts";
 import { expectTools, invoke } from "../tests/webmcp.ts";
 
 const cwd = new URL("../../../", import.meta.url);
@@ -22,7 +23,7 @@ env.CINKBOT_PROJECT = original;
 env.CINKBOT_PORT = "15180";
 env.CINKBOT_MAIL_PORT = "15181";
 env.CINKBOT_ORIGIN = "http://127.0.0.1:" + env.CINKBOT_PORT;
-const inbox = "http://127.0.0.1:" + env.CINKBOT_MAIL_PORT + "/api/v1/";
+const mailbox = "http://127.0.0.1:" + env.CINKBOT_MAIL_PORT;
 const run = (...args) =>
   execFileSync("./deploy/cinkbot", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -111,11 +112,11 @@ try {
   expect(await invoke(page, "list_invoice_emails", { id: first.id })).toMatchObject({
     items: [{ status: "unknown" }],
   });
-  // Only the new message should reach Mailpit. The original SMTP outcome is ambiguous.
-  const messages = async () => (await (await page.request.get(inbox + "messages")).json()).messages;
+  // Only the new invoice should reach this recipient. The original SMTP outcome is ambiguous.
+  const messages = () => messagesFor(page.request, fixture.recipient, mailbox);
   await expect.poll(async () => (await messages()).length, { timeout: 30000 }).toBe(1);
   const [message] = await messages();
-  const mail = await (await page.request.get(inbox + "message/" + message.ID)).json();
+  const mail = await (await page.request.get(message.url)).json();
   expect(mail.Subject).toBe("Test " + issued.number);
   expect(mail.Attachments[0].FileName).toContain(issued.number + ".pdf");
   const from = issued.issueDate;

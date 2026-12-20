@@ -1,3 +1,4 @@
+import { register } from "./auth.ts";
 import { checkSupplier, checkNativeSettings } from "./settings.ts";
 import { currentProfile } from "./profile.ts";
 import { installToolManager, expectTools, invoke } from "./webmcp.ts";
@@ -6,15 +7,6 @@ import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.2" } });
-
-async function register(page: Page, name: string, email: string) {
-  const password = randomUUID();
-  await page.getByLabel("Jméno a příjmení").fill(name);
-  await page.getByLabel("E-mail").fill(email);
-  await page.getByLabel("Heslo").fill(password);
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
-  return password;
-}
 
 async function createBusiness(page: Page, name: string) {
   await page.getByLabel("Jméno nebo název firmy").fill(name);
@@ -449,13 +441,9 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
   const page = await context.newPage();
   const email = `signin-${randomUUID()}@example.test`;
-  const password = randomUUID();
   try {
     await page.goto("/registrace");
-    await page.getByLabel("Jméno a příjmení").fill("Test přihlášení");
-    await page.getByLabel("E-mail").fill(email);
-    await page.getByLabel("Heslo").fill(password);
-    await page.getByRole("button", { name: "Vytvořit účet" }).click();
+    const password = await register(page, "Test přihlášení", email);
     await createBusiness(page, "Zahradnictví Test");
     await checkNativeSettings(page);
     await page.getByRole("button", { name: "Odhlásit se" }).click();

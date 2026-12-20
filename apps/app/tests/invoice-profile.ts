@@ -2,16 +2,14 @@ import { randomUUID } from "node:crypto";
 import { customerRecord } from "@cinkbot/core/directory";
 import { copyCustomer, invoiceInput } from "@cinkbot/core/invoice";
 import { expect, type Page } from "@playwright/test";
+import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 export async function prepareInvoiceProfile(page: Page) {
   await installToolManager(page);
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test faktur");
-  await page.getByLabel("E-mail").fill("invoice-tools-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await register(page, "Test faktur", `invoice-tools-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByLabel("IČO", { exact: true }).fill("12345678");
   await page.getByLabel("Ulice a číslo").fill("Příkladná 7");

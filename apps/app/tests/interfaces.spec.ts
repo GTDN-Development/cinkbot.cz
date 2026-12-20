@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
+import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -8,10 +9,7 @@ test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.4" } });
 
 async function registerProfile(page: Page) {
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test připojení");
-  await page.getByLabel("E-mail").fill("tools-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await register(page, "Test připojení", `tools-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await expect(page.getByRole("button", { name: "Hledat v aplikaci" })).toBeVisible();
 }

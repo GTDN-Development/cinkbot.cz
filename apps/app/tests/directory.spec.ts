@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -10,10 +11,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 
 async function openDirectory(page: Page, section: "Kontakty" | "Ceník") {
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Eva Testová");
-  await page.getByLabel("E-mail").fill(`directory-${randomUUID()}@example.test`);
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await button(page, "Vytvořit účet").click();
+  await register(page, "Eva Testová", `directory-${randomUUID()}@example.test`);
   await button(page, "Pokračovat").click();
   await expect(button(page, "Hledat v aplikaci")).toBeVisible();
   await page

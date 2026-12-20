@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { customerRecord } from "@cinkbot/core/directory";
 import { copyCustomer, invoiceInput, invoiceRecord } from "@cinkbot/core/invoice";
 import { expect, test } from "@playwright/test";
+import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -13,10 +14,7 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   test.setTimeout(60_000);
   await installToolManager(page);
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test přehledu");
-  await page.getByLabel("E-mail").fill("dashboard-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await register(page, "Test přehledu", `dashboard-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByLabel("IČO", { exact: true }).fill("12345678");
   await page.getByLabel("Ulice a číslo").fill("Testovací 7");

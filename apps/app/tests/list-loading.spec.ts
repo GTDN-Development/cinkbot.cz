@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -8,10 +9,7 @@ test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
 test("tab counters and controls stay in place during slow list requests", async ({ page }) => {
   await installToolManager(page);
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test seznamů");
-  await page.getByLabel("E-mail").fill("lists-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await register(page, "Test seznamů", `lists-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByRole("link", { name: "Nastavit později" }).click();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();

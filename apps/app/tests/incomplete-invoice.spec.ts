@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.10" } });
@@ -8,10 +9,7 @@ test("a new owner can save a draft before completing supplier details and open s
   page,
 }) => {
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Test konceptu");
-  await page.getByLabel("E-mail").fill("draft-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await register(page, "Test konceptu", `draft-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await expect(page.getByLabel("IČO", { exact: true })).toHaveValue("");
   const { path } = await currentProfile(page);
@@ -77,10 +75,7 @@ test("mobile setup resumes, validates VAT details and explicitly saves one billi
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/registrace");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await page.getByLabel("Jméno a příjmení").fill("Lenka Nová");
-  await page.getByLabel("E-mail").fill("setup-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await button("Vytvořit účet").click();
+  await register(page, "Lenka Nová", `setup-${randomUUID()}@example.test`);
   await button("Pokračovat").click();
   await page.getByRole("link", { name: "Nastavit později" }).click();
   await page.getByRole("link", { name: "Dokončit nastavení" }).click();
@@ -152,10 +147,7 @@ test("the issue warning links to missing profile details and explicitly saves in
   await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.45" });
   await page.goto("/registrace");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await page.getByLabel("Jméno a příjmení").fill("Test dodavatele");
-  await page.getByLabel("E-mail").fill("supplier-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await button("Vytvořit účet").click();
+  await register(page, "Test dodavatele", `supplier-${randomUUID()}@example.test`);
   await button("Pokračovat").click();
   await page.getByRole("link", { name: "Nastavit později" }).click();
   await page.getByRole("link", { name: "Nová faktura" }).click();

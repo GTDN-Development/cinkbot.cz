@@ -1,6 +1,8 @@
 import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { register } from "./auth.ts";
+import { messagesFor } from "./mailpit.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -17,10 +19,7 @@ async function expectPdfDownload(link: Locator, version: number) {
 async function begin(page: Page) {
   await installToolManager(page);
   await page.goto("/registrace");
-  await page.getByLabel("Jméno a příjmení").fill("Lenka Příkladová");
-  await page.getByLabel("E-mail").fill("invoices-" + randomUUID() + "@example.test");
-  await page.getByLabel("Heslo").fill(randomUUID());
-  await page.getByRole("button", { name: "Vytvořit účet" }).click();
+  await register(page, "Lenka Příkladová", `invoices-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByLabel("IČO", { exact: true }).fill("12345678");
   await page.getByLabel("Ulice a číslo").fill("Testovací 7");
@@ -708,7 +707,6 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   test.setTimeout(60_000);
   await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.28" });
   const list = await begin(page);
-  const mailbox = process.env.TEST_MAILPIT_URL!;
   const recipient = "customer-" + randomUUID() + "@example.test";
   const billing = "billing@example.test";
   const original = "team@example.test";
@@ -792,12 +790,9 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await expect(history).toContainText(title);
   await expect(history).toContainText(text);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  const inbox = await (await request.get(mailbox + "/api/v1/messages")).json();
-  const matches = inbox.messages.filter(
-    (entry: { To: { Address: string }[] }) => entry.To[0].Address === recipient
-  );
+  const matches = await messagesFor(request, recipient);
   expect(matches).toHaveLength(1);
-  const mailUrl = mailbox + "/api/v1/message/" + matches[0].ID;
+  const mailUrl = matches[0].url;
   const mail = await (await request.get(mailUrl)).json();
   expect(mail).toMatchObject({
     From: { Address: "invoices@example.test" },
@@ -1069,13 +1064,9 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   await expect(history).toContainText("800 Kč");
   await expect(history.getByRole("link", { name: /PDF/ })).toHaveCount(0);
 
-  const mailbox = process.env.TEST_MAILPIT_URL!;
-  const inbox = await (await request.get(mailbox + "/api/v1/messages")).json();
-  const matches = inbox.messages.filter(
-    (entry: { To: { Address: string }[] }) => entry.To[0].Address === recipient
-  );
+  const matches = await messagesFor(request, recipient);
   expect(matches).toHaveLength(1);
-  const mail = await (await request.get(mailbox + "/api/v1/message/" + matches[0].ID)).json();
+  const mail = await (await request.get(matches[0].url)).json();
   expect(mail.Subject).toBe(title);
   expect(mail.Text.replaceAll("\r\n", "\n").trim()).toBe(text);
   expect(mail.Attachments ?? []).toHaveLength(0);
