@@ -19,7 +19,9 @@ function required(name: string) {
 
 async function connect() {
   const endpoint = new URL(required("S3_ENDPOINT"));
-  const local = ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname);
+  const local =
+    ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname) ||
+    (process.env.S3_COMPOSE_STORAGE === "true" && endpoint.href === "http://storage:9000/");
   if (endpoint.protocol !== "https:" && !(local && endpoint.protocol === "http:")) {
     throw new Error("Remote logo storage requires HTTPS.");
   }
@@ -55,14 +57,14 @@ async function connect() {
 }
 
 let connection: ReturnType<typeof connect> | undefined;
-function store() {
+export function logoStore() {
   return (connection ??= connect().catch((error) => {
     connection = undefined;
     throw error;
   }));
 }
 
-function digest(png: Buffer) {
+export function logoDigest(png: Buffer) {
   if (png.length > maxBytes || !png.subarray(0, signature.length).equals(signature)) {
     throw new Error("Invalid stored logo.");
   }
@@ -70,15 +72,15 @@ function digest(png: Buffer) {
 }
 
 // Neither the original file name nor any URL supplied by a client is an object key.
-function objectKey(organizationId: string, logoId: string) {
+export function logoObjectKey(organizationId: string, logoId: string) {
   if (!organizationId || !/^[a-f0-9]{64}$/.test(logoId)) throw new Error("Invalid logo reference.");
   return `logos/${Buffer.from(organizationId).toString("base64url")}/${logoId}.png`;
 }
 
 export async function putLogo(organizationId: string, png: Buffer) {
-  const id = digest(png);
-  const key = objectKey(organizationId, id);
-  const { client, bucket } = await store();
+  const id = logoDigest(png);
+  const key = logoObjectKey(organizationId, id);
+  const { client, bucket } = await logoStore();
   try {
     await client.send(
       new PutObjectCommand({
@@ -100,14 +102,14 @@ export async function putLogo(organizationId: string, png: Buffer) {
 }
 
 export async function getLogo(organizationId: string, logoId: string) {
-  const key = objectKey(organizationId, logoId);
-  const { client, bucket } = await store();
+  const key = logoObjectKey(organizationId, logoId);
+  const { client, bucket } = await logoStore();
   const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
   if (!response.Body || !response.ContentLength || response.ContentLength > maxBytes) {
     if (response.Body && "destroy" in response.Body) response.Body.destroy();
     throw new Error("Invalid logo length.");
   }
   const png = Buffer.from(await response.Body.transformToByteArray());
-  if (digest(png) !== logoId) throw new Error("Stored logo does not match the invoice.");
+  if (logoDigest(png) !== logoId) throw new Error("Stored logo does not match the invoice.");
   return png;
 }
