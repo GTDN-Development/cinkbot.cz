@@ -84,12 +84,16 @@
         {@const write = grant.scopes.includes("directory:write") && !restricted}
         {@const invoices = grant.scopes.includes("invoice:read")}
         {@const emails = grant.scopes.includes("invoice:emails:read")}
+        {@const payments = grant.scopes.includes("invoice:payments:read")}
+        {@const recordPayments = grant.scopes.includes("invoice:payments:write") && !restricted}
         {@const issue = grant.scopes.includes("invoice:write") && !restricted}
         {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
         {@const send = grant.scopes.includes("invoice:send") && !restricted}
         {@const invoicePermissions = [
           invoices && "Čtení faktur a konceptů",
           emails && "Čtení historie e-mailů s fakturami",
+          payments && "Čtení jednotlivých úhrad faktur",
+          recordPayments && "Zápis a rušení úhrad faktur",
           issue && "Správa konceptů a vystavování faktur",
           correct && "Opravy vystavených faktur",
           send && "Odesílání faktur e-mailem",

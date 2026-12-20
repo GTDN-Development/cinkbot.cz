@@ -151,7 +151,12 @@ test("REST advertises directory and invoice contracts, and rejects cookies witho
   expect(response.status()).toBe(200);
   const resource = await request.get("/.well-known/oauth-protected-resource/api/v1");
   expect((await resource.json()).scopes_supported).toEqual(
-    expect.arrayContaining(["invoice:send", "invoice:emails:read"])
+    expect.arrayContaining([
+      "invoice:send",
+      "invoice:emails:read",
+      "invoice:payments:read",
+      "invoice:payments:write",
+    ])
   );
   const api = await response.json();
   const create = api.paths["/customers"].post;
@@ -182,6 +187,43 @@ test("REST advertises directory and invoice contracts, and rejects cookies witho
     expect.objectContaining({ name: "version", in: "query", required: false })
   );
   expect(read.responses["200"].content["application/pdf"]).toBeDefined();
+  expect(
+    read.responses["200"].content["application/json"].schema.properties.settlement
+  ).toBeDefined();
+  const payments = api.paths["/invoices/{id}/payments"];
+  const reverse = api.paths["/invoices/{id}/payments/reverse"].post;
+  expect(payments.get).toMatchObject({
+    operationId: "list_invoice_payments",
+    "x-required-scope": "invoice:payments:read",
+  });
+  expect(payments.post).toMatchObject({
+    operationId: "record_invoice_payment",
+    "x-required-scope": "invoice:payments:write",
+  });
+  expect(reverse).toMatchObject({
+    operationId: "reverse_invoice_payment",
+    "x-required-scope": "invoice:payments:write",
+  });
+  const recordInput = payments.post.requestBody.content["application/json"].schema;
+  expect(recordInput.required.sort()).toEqual([
+    "amountHalere",
+    "method",
+    "paidOn",
+    "paymentVersion",
+    "requestId",
+    "version",
+  ]);
+  expect(recordInput.properties).toHaveProperty("note");
+  expect(recordInput.properties).not.toHaveProperty("organizationId");
+  expect(recordInput.properties).not.toHaveProperty("id");
+  expect(reverse.requestBody.content["application/json"].schema.required.sort()).toEqual([
+    "paymentId",
+    "paymentVersion",
+    "requestId",
+    "version",
+  ]);
+  expect(payments.post.responses["201"].content["application/json"]).toBeDefined();
+  expect(reverse.responses["201"].content["application/json"]).toBeDefined();
   const prepare = api.paths["/invoices/{id}/email"].get;
   const emails = api.paths["/invoices/{id}/emails"];
   const retry = api.paths["/invoices/{id}/emails/retry"].post;

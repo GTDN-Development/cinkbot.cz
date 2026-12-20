@@ -20,6 +20,8 @@
     "directory:write": "Přidávat, upravovat a archivovat klienty a položky",
     "invoice:read": "Číst faktury a koncepty",
     "invoice:emails:read": "Číst historii e-mailů s fakturami",
+    "invoice:payments:read": "Číst jednotlivé úhrady faktur",
+    "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     "invoice:corrections:write": "Opravovat vystavené faktury",
     "invoice:send": "Odesílat faktury e-mailem",
@@ -30,6 +32,8 @@
     "directory:write": false,
     "invoice:read": false,
     "invoice:emails:read": false,
+    "invoice:payments:read": false,
+    "invoice:payments:write": false,
     "invoice:write": false,
     "invoice:corrections:write": false,
     "invoice:send": false,
@@ -38,9 +42,13 @@
   const descriptions: Record<string, string> = {
     "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky u klientů.",
     "invoice:read":
-      "Aplikace uvidí fakturační údaje a částky včetně starších verzí dokladů v tomto profilu.",
+      "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur.",
     "invoice:emails:read":
       "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání e-mailů s fakturami.",
+    "invoice:payments:read":
+      "Aplikace uvidí částky, data a způsoby jednotlivých úhrad včetně poznámek a zrušených záznamů.",
+    "invoice:payments:write":
+      "Aplikace může bez dalšího potvrzení měnit stav úhrady faktur v Cinkbotu. Peníze se tím nepřevádějí.",
     "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
     "invoice:corrections:write":
       "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",

@@ -41,6 +41,8 @@ export async function expectTools(page: Page, writer: boolean) {
     .poll(() =>
       page.evaluate(() => {
         const list = window.testTools.get("list_customers");
+        const annotations = (name: string) =>
+          window.testTools.get(name)?.naturalLanguageProperties.annotations ?? null;
         return {
           organizationId:
             list?.naturalLanguageProperties.inputSchema.properties.organizationId.const,
@@ -50,12 +52,11 @@ export async function expectTools(page: Page, writer: boolean) {
           previewCorrection: window.testTools.has("preview_invoice_correction"),
           history: window.testTools.has("list_invoice_emails"),
           prepare: window.testTools.has("prepare_invoice_email"),
-          send:
-            window.testTools.get("send_invoice_email")?.naturalLanguageProperties.annotations ??
-            null,
-          retry:
-            window.testTools.get("retry_invoice_email")?.naturalLanguageProperties.annotations ??
-            null,
+          send: annotations("send_invoice_email"),
+          retry: annotations("retry_invoice_email"),
+          payments: annotations("list_invoice_payments"),
+          record: annotations("record_invoice_payment"),
+          reverse: annotations("reverse_invoice_payment"),
         };
       })
     )
@@ -69,6 +70,9 @@ export async function expectTools(page: Page, writer: boolean) {
       prepare: writer,
       send: writer ? { readOnlyHint: false, consequentialHint: true } : null,
       retry: writer ? { readOnlyHint: false, consequentialHint: true } : null,
+      payments: { readOnlyHint: true, consequentialHint: false },
+      record: writer ? { readOnlyHint: false, consequentialHint: true } : null,
+      reverse: writer ? { readOnlyHint: false, consequentialHint: true } : null,
     });
 }
 

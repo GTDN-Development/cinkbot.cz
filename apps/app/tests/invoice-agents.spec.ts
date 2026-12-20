@@ -1,22 +1,17 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { customerRecord } from "@cinkbot/core/directory";
-import { copyCustomer, invoiceInput, invoiceRecord } from "@cinkbot/core/invoice";
+import { copyCustomer, invoiceInput, invoicePayment, invoiceRecord } from "@cinkbot/core/invoice";
 import { invoiceDelivery, invoiceEmailForm } from "@cinkbot/core/invoice-email";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.9" } });
 
-test("REST, MCP and WebMCP separate invoice creation, corrections, email and read access", async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  test.setTimeout(60_000);
+async function prepareInvoiceProfile(page: Page) {
   await installToolManager(page);
   await page.goto("/registrace");
   await page.getByLabel("Jméno a příjmení").fill("Test faktur");
@@ -70,36 +65,27 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
       },
     ],
   });
-  const draft = { id, version: 0, invoice };
-  expect(await invoke(page, "preview_invoice", draft)).toMatchObject({
-    totals: { grossHalere: 15002 },
-  });
-  expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
-  expect(
-    await invoke(page, "save_invoice_draft", { ...draft, requestId: randomUUID() })
-  ).toMatchObject({
-    id,
-    status: "draft",
-    number: null,
-    version: 1,
-  });
-  await expect(page.getByRole("link", { name: customer.name })).toHaveAttribute(
-    "href",
-    path + "/faktury/" + id + "/upravit"
-  );
-  expect(await invoke(page, "prepare_invoice_email", { id })).toMatchObject({ code: "conflict" });
+  return { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo };
+}
 
-  // Give separate integrations distinct invoice permissions through the real consent screen.
-  await using callback = createServer((_request, response) => response.end("OK"));
+async function invoiceConsent(page: Page, request: APIRequestContext, callback: Server) {
   callback.listen(0, "127.0.0.1");
   await once(callback, "listening");
   const address = callback.address();
   if (!address || typeof address === "string") throw new Error("Missing callback address");
   const redirect_uri = "http://127.0.0.1:" + address.port + "/callback";
   const consent = await page.context().newPage();
-  const scope =
-    "invoice:read invoice:emails:read invoice:write invoice:corrections:write invoice:send";
-  type Access = "read" | "history" | "issue" | "correct" | "send";
+  const grants = {
+    read: "invoice:read",
+    history: "invoice:emails:read",
+    payments: "invoice:payments:read",
+    record: "invoice:payments:write",
+    issue: "invoice:read invoice:write",
+    correct: "invoice:read invoice:corrections:write",
+    send: "invoice:send",
+  };
+  type Access = keyof typeof grants;
+  const scope = [...new Set(Object.values(grants).flatMap((grant) => grant.split(" ")))].join(" ");
   const clients = new Map<Access, string>();
 
   async function register(access: Access) {
@@ -139,22 +125,26 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     await consent.goto("/api/auth/oauth2/authorize?" + query);
     const read = consent.getByRole("switch", { name: /Číst faktury/ });
     const history = consent.getByRole("switch", { name: "Číst historii e-mailů s fakturami" });
+    const payments = consent.getByRole("switch", { name: "Číst jednotlivé úhrady faktur" });
+    const record = consent.getByRole("switch", { name: "Zapisovat a rušit úhrady faktur" });
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
     const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
     await expect(read).not.toBeChecked();
     await expect(history).not.toBeChecked();
     await expect(history).toHaveAccessibleDescription(/příjemce.*celé texty zpráv/);
+    await expect(payments).not.toBeChecked();
+    await expect(record).not.toBeChecked();
+    await expect(payments).toHaveAccessibleDescription(/poznámek a zrušených záznamů/);
+    await expect(record).toHaveAccessibleDescription(/Peníze se tím nepřevádějí/);
     await expect(issue).not.toBeChecked();
     await expect(correct).not.toBeChecked();
     await expect(email).not.toBeChecked();
     await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
     await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
-    if (access === "send") await email.click();
-    else if (access === "history") await history.click();
-    else await read.click();
-    if (access === "issue") await issue.click();
-    if (access === "correct") await correct.click();
+    if (access === "issue" || access === "correct") await read.click();
+    const choices = { read, history, payments, record, issue, correct, send: email };
+    await choices[access].click();
     await consent.getByRole("button", { name: "Povolit přístup" }).click();
     await consent.waitForURL((url) => url.href.startsWith(redirect_uri + "?"));
     const result = new URL(consent.url()).searchParams;
@@ -171,17 +161,44 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     });
     expect(exchange.status()).toBe(200);
     const token = await exchange.json();
-    const granted = {
-      read: "invoice:read",
-      history: "invoice:emails:read",
-      issue: "invoice:read invoice:write",
-      correct: "invoice:read invoice:corrections:write",
-      send: "invoice:send",
-    };
-    expect(token.scope).toBe(granted[access]);
+    expect(token.scope).toBe(grants[access]);
     return token.access_token as string;
   }
 
+  return connect;
+}
+
+test("REST, MCP and WebMCP separate invoice creation, corrections, email and read access", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.setTimeout(60_000);
+  const { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo } =
+    await prepareInvoiceProfile(page);
+  const draft = { id, version: 0, invoice };
+  expect(await invoke(page, "preview_invoice", draft)).toMatchObject({
+    totals: { grossHalere: 15002 },
+  });
+  expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
+  expect(
+    await invoke(page, "save_invoice_draft", { ...draft, requestId: randomUUID() })
+  ).toMatchObject({
+    id,
+    status: "draft",
+    number: null,
+    version: 1,
+  });
+  await expect(page.getByRole("link", { name: customer.name })).toHaveAttribute(
+    "href",
+    path + "/faktury/" + id + "/upravit"
+  );
+  expect(await invoke(page, "prepare_invoice_email", { id })).toMatchObject({ code: "conflict" });
+  expect(await invoke(page, "read_invoice", { id })).toMatchObject({ settlement: null });
+
+  // Give separate integrations distinct invoice permissions through the real consent screen.
+  await using callback = createServer((_request, response) => response.end("OK"));
+  const connect = await invoiceConsent(page, request, callback);
   const headers = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "issue")) };
   const url = "/api/v1/invoices/" + id;
   expect((await request.get("/api/v1/customers", { headers })).status()).toBe(403);
@@ -301,6 +318,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   expect(await (await request.get(original, { headers })).json()).toMatchObject({
     invoice: issued,
     latestVersion: amended.version,
+    settlement: null,
   });
   const originalPdf = await request.get(original, { headers: pdfHeaders });
   expect(originalPdf.headers()["content-type"]).toBe("application/pdf");
@@ -406,6 +424,11 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
       arguments: { organizationId, id },
     });
     expect(sent.structuredContent).toMatchObject({ error: { code: "access_denied" } });
+    const payments = await reader.callTool({
+      name: "list_invoice_payments",
+      arguments: { organizationId, id },
+    });
+    expect(payments.structuredContent).toMatchObject({ error: { code: "access_denied" } });
     const forbiddenEmail = await reader.callTool({
       name: "send_invoice_email",
       arguments: { organizationId, id, ...mail, requestId: randomUUID() },
@@ -501,4 +524,163 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   await expect(page.getByText("Čtení historie e-mailů s fakturami", { exact: false })).toHaveCount(
     1
   );
+});
+
+test.describe("manual invoice payments", () => {
+  test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.39" } });
+
+  test("invoice totals, payment notes and payment changes require distinct grants", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000);
+    const { organizationId, path, id, invoice } = await prepareInvoiceProfile(page);
+    const issued = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() })
+    );
+    const version = issued.version;
+    const initial = {
+      paymentVersion: 0,
+      status: "unpaid",
+      paidHalere: 0,
+      outstandingHalere: 15002,
+      overpaidHalere: 0,
+    };
+    expect(await invoke(page, "list_invoice_payments", { id })).toMatchObject({
+      version,
+      items: [],
+      settlement: initial,
+    });
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback);
+    const api = baseURL + "/api/v1";
+    const invoices = { authorization: "Bearer " + (await connect(api, "issue")) };
+    const reader = { authorization: "Bearer " + (await connect(api, "payments")) };
+    const writer = { authorization: "Bearer " + (await connect(api, "record")) };
+    const detail = "/api/v1/invoices/" + id;
+    const payments = detail + "/payments";
+    const reverse = payments + "/reverse";
+    const payment = {
+      version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: 5002,
+      paidOn: issued.issueDate,
+      method: "bank",
+      note: "Soukromá poznámka k úhradě",
+    };
+
+    for (const headers of [invoices, reader]) {
+      expect((await request.post(payments, { headers, data: payment })).status()).toBe(403);
+    }
+    for (const headers of [reader, writer]) {
+      expect((await request.get(detail, { headers })).status()).toBe(403);
+    }
+    const record = () => request.post(payments, { headers: writer, data: payment });
+    const recorded = await record();
+    expect(recorded.status()).toBe(201);
+    const entry = invoicePayment.parse(await recorded.json());
+    expect(entry).toMatchObject({
+      invoiceId: id,
+      amountHalere: 5002,
+      reversedAt: null,
+      actor: expect.stringContaining("REST"),
+    });
+    expect(await (await record()).json()).toEqual(entry);
+    const stale = await request.post(payments, {
+      headers: writer,
+      data: { ...payment, requestId: randomUUID() },
+    });
+    expect(stale.status()).toBe(409);
+
+    const partial = {
+      ...initial,
+      status: "partial",
+      paymentVersion: 1,
+      paidHalere: 5002,
+      outstandingHalere: 10000,
+    };
+    const summary = await (await request.get(detail, { headers: invoices })).json();
+    expect(summary).toMatchObject({ invoice: issued, settlement: partial });
+    expect(JSON.stringify(summary)).not.toContain(payment.note);
+    for (const headers of [invoices, writer]) {
+      expect((await request.get(payments, { headers })).status()).toBe(403);
+    }
+    const list = async () => (await request.get(payments, { headers: reader })).json();
+    expect(await list()).toMatchObject({
+      version,
+      items: [{ id: entry.id, note: payment.note, amountHalere: 5002 }],
+      settlement: partial,
+    });
+
+    const reversal = { version, paymentVersion: 1, paymentId: entry.id, requestId: randomUUID() };
+    for (const headers of [invoices, reader]) {
+      expect((await request.post(reverse, { headers, data: reversal })).status()).toBe(403);
+    }
+    const undo = () => request.post(reverse, { headers: writer, data: reversal });
+    const reversed = await undo();
+    expect(reversed.status()).toBe(201);
+    const receipt = await reversed.json();
+    expect(receipt).toEqual({ id: entry.id, invoiceId: id, reversedAt: expect.any(String) });
+    expect(await (await undo()).json()).toEqual(receipt);
+    expect(await list()).toMatchObject({
+      version,
+      items: [{ id: entry.id, note: payment.note, reversedAt: receipt.reversedAt }],
+      settlement: { ...initial, paymentVersion: 2 },
+    });
+
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "record");
+    const clerk = new Client({ name: "payments", version: "0.1.0" });
+    try {
+      await clerk.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await clerk.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "record_invoice_payment",
+        "reverse_invoice_payment",
+      ]);
+      for (const tool of tools) {
+        expect(tool.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: false });
+      }
+      const cash = await clerk.callTool({
+        name: "record_invoice_payment",
+        arguments: {
+          organizationId,
+          id,
+          version,
+          paymentVersion: 2,
+          requestId: randomUUID(),
+          paidOn: issued.issueDate,
+          amountHalere: 15002,
+          method: "cash",
+        },
+      });
+      expect(cash.structuredContent).toMatchObject({
+        id: expect.any(String),
+        amountHalere: 15002,
+        note: "",
+        actor: expect.stringContaining("MCP"),
+      });
+      const full = {
+        ...initial,
+        status: "paid",
+        paymentVersion: 3,
+        paidHalere: 15002,
+        outstandingHalere: 0,
+      };
+      expect(await invoke(page, "list_invoice_payments", { id })).toMatchObject({
+        settlement: full,
+      });
+      expect(await invoke(page, "read_invoice", { id })).toMatchObject({ settlement: full });
+    } finally {
+      await clerk.close();
+    }
+
+    await page.goto(path + "/nastaveni/propojene-aplikace");
+    await expect(page.getByText("Čtení jednotlivých úhrad faktur")).toHaveCount(1);
+    await expect(page.getByText("Zápis a rušení úhrad faktur")).toHaveCount(2);
+  });
 });
