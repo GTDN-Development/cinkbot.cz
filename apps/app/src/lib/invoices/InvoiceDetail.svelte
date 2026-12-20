@@ -36,8 +36,7 @@
     profile,
     detail,
     payments,
-    onpreview,
-    ondownload,
+    onprint,
     ondelete,
     printing,
     problem,
@@ -45,10 +44,9 @@
     profile: WorkspaceData["profile"];
     detail: Detail;
     payments: InvoicePayment[] | null;
-    onpreview: () => void;
-    ondownload: () => void;
+    onprint: () => void;
     ondelete: () => void;
-    printing?: "preview" | "download";
+    printing: boolean;
     problem?: string;
   } = $props();
 
@@ -60,7 +58,6 @@
   const customer = $derived(invoice.customer);
   const editable = $derived(profile.role !== "accountant");
   const editHref = $derived(editable ? invoiceHref(profile.slug, invoice.id, "edit") : undefined);
-  const busy = $derived(!!printing);
   const timestamp = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -176,7 +173,7 @@
         "flex flex-wrap items-center gap-2 max-sm:w-full",
         !draft && editable && "max-sm:grid max-sm:grid-cols-2",
       ]}
-      aria-busy={busy}
+      aria-busy={printing}
     >
       {#if !draft && editable}
         <Button href={editHref} variant="outline" class="max-md:h-11">
@@ -191,15 +188,20 @@
         </Button>
       {/if}
       <Button
-        variant="outline"
+        variant={draft || editable ? "outline" : "default"}
         class="max-md:h-11 max-sm:flex-1 noscript:hidden"
-        onclick={onpreview}
-        aria-busy={printing === "preview"}
-        disabled={busy}
+        onclick={onprint}
+        aria-busy={printing}
+        disabled={printing}
       >
-        {#if printing === "preview"}<LoaderCircle
-            class="animate-spin motion-reduce:animate-none"
-          />{:else}<Eye />{/if}Náhled PDF
+        {#if printing}
+          <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+        {:else if draft}
+          <Eye />
+        {:else}
+          <Download />
+        {/if}
+        {draft ? "Náhled PDF" : "Stáhnout PDF"}
       </Button>
       {#if draft && editable}
         <DropdownMenu.Root>
@@ -210,7 +212,7 @@
                 variant="outline"
                 size="icon"
                 class="max-md:size-11 noscript:hidden"
-                disabled={busy}
+                disabled={printing}
               >
                 <Ellipsis /><span class="sr-only">Další akce</span>
               </Button>
@@ -237,30 +239,17 @@
         <Button href={editHref} class="max-md:h-11 max-sm:w-full">
           <Pencil />Pokračovat v úpravách
         </Button>
-      {:else if !draft}
-        <Button
-          variant={editable ? "outline" : "default"}
-          class="max-md:h-11 max-sm:w-full noscript:hidden"
-          onclick={ondownload}
-          aria-busy={printing === "download"}
-          disabled={busy}
-        >
-          {#if printing === "download"}<LoaderCircle
-              class="animate-spin motion-reduce:animate-none"
-            />{:else}<Download />{/if}Stáhnout PDF
-        </Button>
-        {#if editable}
-          {#key invoice.id}
-            <InvoiceEmailDialog
-              settlement={detail.settlement}
-              {profile}
-              {invoice}
-              {deliveries}
-              historyError={!!emails?.error}
-              refresh={refreshEmails}
-            />
-          {/key}
-        {/if}
+      {:else if editable}
+        {#key invoice.id}
+          <InvoiceEmailDialog
+            settlement={detail.settlement}
+            {profile}
+            {invoice}
+            {deliveries}
+            historyError={!!emails?.error}
+            refresh={refreshEmails}
+          />
+        {/key}
       {/if}
     </div>
   </div>
@@ -313,7 +302,7 @@
       </Button>
     </div>
   {/if}
-  {#if busy}
+  {#if printing}
     <p role="status" class="mt-2 text-sm text-muted-foreground sm:text-right">Připravuji PDF…</p>
   {:else if problem}
     <p role="alert" class="text-destructive mt-2 text-sm sm:text-right">{problem}</p>

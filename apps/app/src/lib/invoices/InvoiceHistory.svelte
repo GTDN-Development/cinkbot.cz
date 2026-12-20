@@ -21,7 +21,6 @@
     timeStyle: "short",
   });
   const corrected = $derived(detail.events.some((event) => event.type === "corrected"));
-  const pdf = (version: number) => path + "/pdf?version=" + version;
 </script>
 
 <Card.Root size="sm" id="historie" class="scroll-mt-32" aria-labelledby="history-title">
@@ -138,13 +137,15 @@
                       </div>
                       <Dialog.Footer class="min-w-0 flex-col gap-2 p-4 sm:flex-wrap sm:px-6">
                         <InvoicePdfLink
-                          href={pdf(event.version - 1)}
+                          {path}
+                          version={event.version - 1}
                           class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
                         >
                           Před úpravou · PDF
                         </InvoicePdfLink>
                         <InvoicePdfLink
-                          href={pdf(event.version)}
+                          {path}
+                          version={event.version}
                           class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
                         >
                           Po úpravě · PDF
@@ -169,7 +170,8 @@
                       variant: "link",
                       class: "h-7 px-0 text-[13px] underline max-md:h-11",
                     })}
-                    href={pdf(event.version)}
+                    {path}
+                    version={event.version}
                   >
                     {event.type === "issued" ? "Původní PDF" : "PDF této verze"}
                   </InvoicePdfLink>

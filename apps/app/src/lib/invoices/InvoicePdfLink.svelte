@@ -1,24 +1,25 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { FileText, LoaderCircle, Paperclip } from "@lucide/svelte";
-  import { openPdf } from "./print.ts";
+  import { Download, LoaderCircle } from "@lucide/svelte";
+  import { invoiceDownloadHref, openPdf } from "./print.ts";
 
   let {
-    href,
+    path,
+    version,
     class: className,
-    attachment = false,
     children,
   }: {
-    href: string;
+    path: string;
+    version: number;
     class: string;
-    attachment?: boolean;
     children: Snippet;
   } = $props();
 
+  const href = $derived(invoiceDownloadHref(path, version));
   let busy = $state(false);
   let problem = $state<string>();
 
-  async function preview(event: MouseEvent) {
+  async function download(event: MouseEvent) {
     // Keep the original URL available for copying and browser shortcuts.
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -26,20 +27,18 @@
     busy = true;
     problem = undefined;
     try {
-      problem = await openPdf(href);
+      problem = await openPdf(href, true);
     } finally {
       busy = false;
     }
   }
 </script>
 
-<a {href} class={className} target="_blank" rel="noopener" onclick={preview} aria-busy={busy}>
+<a {href} class={className} download title="Stáhnout PDF" onclick={download} aria-busy={busy}>
   {#if busy}
     <LoaderCircle class="animate-spin motion-reduce:animate-none" />
-  {:else if attachment}
-    <Paperclip />
   {:else}
-    <FileText />
+    <Download />
   {/if}
   {@render children()}
 </a>

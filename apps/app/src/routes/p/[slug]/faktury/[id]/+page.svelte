@@ -10,22 +10,18 @@
   let { data }: PageProps = $props();
   const workspace = getWorkspace();
   const invoice = $derived(data.detail.invoice);
-  let printing = $state<"preview" | "download">();
+  let printing = $state(false);
   let deleting = $state(false);
   let problem = $state<string>();
 
-  async function print(download: boolean) {
+  async function print() {
     if (printing) return;
     problem = undefined;
-    printing = download ? "download" : "preview";
+    printing = true;
     try {
-      problem = await showPdf(data.profile.slug, {
-        id: invoice.id,
-        download,
-        version: invoice.number ? invoice.version : undefined,
-      });
+      problem = await showPdf(data.profile.slug, { invoice });
     } finally {
-      printing = undefined;
+      printing = false;
     }
   }
   onMount(() => {
@@ -47,8 +43,7 @@
   payments={data.payments}
   {printing}
   {problem}
-  onpreview={() => print(false)}
-  ondownload={() => print(true)}
+  onprint={print}
   ondelete={() => (deleting = true)}
 />
 <DeleteDraft

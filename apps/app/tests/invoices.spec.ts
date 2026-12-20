@@ -1,10 +1,18 @@
 import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ actionTimeout: 8000, extraHTTPHeaders: { "x-test-client": "127.0.0.8" } });
+
+async function expectPdfDownload(link: Locator, version: number) {
+  await expect(link).toHaveAttribute(
+    "href",
+    new RegExp("/pdf\\?download=1&version=" + version + "$")
+  );
+  await expect(link).toHaveAttribute("download");
+}
 
 async function begin(page: Page) {
   await installToolManager(page);
@@ -103,6 +111,7 @@ test("preview, explicitly save, issue, download, duplicate and delete without ch
   await expect(page.getByRole("heading", { name: /^Faktura \d{4}-001$/ })).toBeVisible();
   await expect(page.getByText("Koncept upraven")).toBeVisible();
   await expect(page.getByText("Děkuji za spolupráci.")).toBeVisible();
+  await expect(button("Náhled PDF")).toHaveCount(0);
   const releasePdf = Promise.withResolvers<void>();
   await page.route(
     /\/pdf\?download=1(?:&|$)/,
@@ -115,14 +124,14 @@ test("preview, explicitly save, issue, download, duplicate and delete without ch
   try {
     await button("Stáhnout PDF").click();
     await expect(button("Stáhnout PDF")).toHaveAttribute("aria-busy", "true");
-    await expect(button("Náhled PDF")).toBeDisabled();
+    await expect(button("Stáhnout PDF")).toBeDisabled();
     await expect(page.getByText("Připravuji PDF…")).toBeVisible();
   } finally {
     releasePdf.resolve();
   }
   const pdfError = page.getByText("PDF se nepodařilo vytvořit. Zkuste to znovu.");
   await expect(pdfError).toBeVisible();
-  await expect(button("Náhled PDF")).toBeEnabled();
+  await expect(button("Stáhnout PDF")).toBeEnabled();
   const download = page.waitForEvent("download");
   await button("Stáhnout PDF").click();
   expect((await download).suggestedFilename()).toMatch(/^faktura-\d{4}-001\.pdf$/);
@@ -288,6 +297,21 @@ test("updating the directory only changes selected fields after review and save"
   await expect(page.getByText("Kladno", { exact: true })).toBeVisible();
   await expect(page.getByText("stary@example.test", { exact: true })).toBeVisible();
   await expect(page.getByText("novy@example.test")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stáhnout PDF" })).toHaveCount(0);
+  const preview = page.waitForEvent("popup");
+  const pdf = page.waitForResponse((response) => response.url().endsWith("/" + id + "/pdf"));
+  await page.getByRole("button", { name: "Náhled PDF" }).click();
+  expect((await pdf).headers()["content-disposition"]).toContain("inline");
+  await (await preview).close();
+  const { path } = await currentProfile(page);
+  const contact = page.getByRole("link", { name: "Jan Novák", exact: true });
+  await expect(contact).toHaveAttribute("href", path + "/kontakty/" + customer.id);
+  await contact.click();
+  await expect(page.getByRole("heading", { name: "Jan Novák", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "novy@example.test" })).toHaveAttribute(
+    "href",
+    "mailto:novy@example.test"
+  );
 });
 
 test("choosing a saved account stays with the draft and issued invoice without changing new invoices or copies", async ({
@@ -607,22 +631,19 @@ test("edit an issued invoice in place and compare its revisions on a phone", asy
   await expect(dialog).toContainText("Studio");
   await expect(dialog).toContainText("Cena za jednotku");
   await expect(dialog).toContainText("Po dohodě se zákazníkem.");
-  await expect(dialog.getByRole("link", { name: /Před úpravou/ })).toHaveAttribute(
-    "href",
-    /pdf\?version=1$/
-  );
-  await expect(dialog.getByRole("link", { name: /Po úpravě/ })).toHaveAttribute(
-    "href",
-    /pdf\?version=2$/
-  );
+  await expectPdfDownload(dialog.getByRole("link", { name: /Před úpravou/ }), 1);
+  await expectPdfDownload(dialog.getByRole("link", { name: /Po úpravě/ }), 2);
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  const pdfUrl = (await history.getByRole("link", { name: "Původní PDF" }).getAttribute("href"))!;
-  const original = await page.request.get(pdfUrl);
-  expect(original.status()).toBe(200);
-  expect(original.headers()["content-disposition"]).toContain("-v1.pdf");
+  const original = history.getByRole("link", { name: "Původní PDF" });
+  await expectPdfDownload(original, 1);
+  const downloading = page.waitForEvent("download");
+  await original.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/-v1\.pdf$/);
+  expect(await download.failure()).toBeNull();
   expect((await page.request.get(url + "/pdf?version=3")).status()).toBe(404);
   expect((await page.request.get(url + "/pdf?version=abc")).status()).toBe(400);
   expect((await page.request.get(url + "/pdf?version=1&version=2")).status()).toBe(400);
@@ -631,7 +652,10 @@ test("edit an issued invoice in place and compare its revisions on a phone", asy
   await expect(price).toHaveValue("800");
   const other = await page.context().newPage();
   await other.goto(page.url());
+  await expect(other.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
+  await expect(other.getByLabel("Poznámka")).toHaveValue("Po dohodě se zákazníkem.");
   await other.getByLabel("Poznámka").fill("Rozpracovaná úprava");
+  await expect(other.getByLabel("Poznámka")).toHaveValue("Rozpracovaná úprava");
   await button("Odebrat položku 1").click();
   await button("Přidat položku").click();
   await page.getByLabel("Popis položky 1").fill("Workshop");
@@ -736,10 +760,7 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await settings.close();
   await expect(dialog).toContainText(billing);
   await expect(to).toHaveValue(recipient);
-  await expect(dialog.getByRole("link", { name: "PDF · verze 1" })).toHaveAttribute(
-    "href",
-    /pdf\?version=1$/
-  );
+  await expectPdfDownload(dialog.getByRole("link", { name: "PDF · verze 1" }), 1);
   await expect(send).toBeEnabled();
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -784,10 +805,7 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await button("Uložit změny").click();
   await expect(page).toHaveURL(detail);
   await expect(page.getByText("Faktura se od posledního odeslání změnila.")).toBeVisible();
-  await expect(history.getByRole("link", { name: "PDF · verze 1" })).toHaveAttribute(
-    "href",
-    /pdf\?version=1$/
-  );
+  await expectPdfDownload(history.getByRole("link", { name: "PDF · verze 1" }), 1);
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.goto(list);
   await button("Akce pro " + number).click();
@@ -798,10 +816,7 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await expect(message).toHaveValue(
     /Doklad \d{4}-001 na 1\s400\sKč, splatnost \d{1,2}\. \d{1,2}\. \d{4}\./
   );
-  await expect(dialog.getByRole("link", { name: "PDF · verze 2" })).toHaveAttribute(
-    "href",
-    /pdf\?version=2$/
-  );
+  await expectPdfDownload(dialog.getByRole("link", { name: "PDF · verze 2" }), 2);
   // The isolated SMTP server explicitly rejects this recipient.
   await to.fill("reject@example.invalid");
   await send.click();

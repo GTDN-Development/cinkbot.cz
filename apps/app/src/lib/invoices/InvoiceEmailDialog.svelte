@@ -448,11 +448,11 @@
               </p>
             {:else}
               <InvoicePdfLink
-                href={path + "/pdf?version=" + form.version}
-                attachment
+                {path}
+                version={form.version}
                 class={buttonVariants({ variant: "outline", class: "w-fit max-md:h-11" })}
               >
-                PDF · verze {form.version}<ExternalLink class="size-3.5" />
+                PDF · verze {form.version}
               </InvoicePdfLink>
             {/if}
             {#if historyError && !checkingHistory}

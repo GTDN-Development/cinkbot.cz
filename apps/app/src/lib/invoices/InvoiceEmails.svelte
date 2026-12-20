@@ -161,7 +161,8 @@
                   class:
                     "relative col-start-2 row-start-1 h-8 px-0 text-[13px] underline max-md:h-11",
                 })}
-                href={invoiceHref(profile.slug, invoice.id) + "/pdf?version=" + item.version}
+                path={invoiceHref(profile.slug, invoice.id)}
+                version={item.version}
               >
                 PDF · verze {item.version}
               </InvoicePdfLink>

@@ -156,6 +156,8 @@ Keep the number, dates, currency, totals and organization and customer IDs in re
 
 Calculate totals locally as the user edits. Keep saving a draft, previewing a PDF and issuing an invoice separate. A preview uses the current form values, including unsaved edits, without creating a draft, changing its version or reserving an invoice number.
 
+The browser previews drafts and work in progress. Issued invoices and earlier revisions download as PDFs. Issuing an invoice validates and numbers it in one action. Sending it requires a separate action.
+
 1. **Draft.** Keep references to the customer and catalog items for navigation and reporting. Copy supplier, customer, bank, tax and line item details into the draft. Changing the directory leaves existing drafts intact. Show a diff before explicitly refreshing selected details. Require the expected draft version on edits.
 2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails.
 3. **Correct.** Reuse the editor and validate the same fields as at issuance. When the user explicitly saves an edit, keep the full previous revision in `invoice_change.previous_invoice` and update the invoice, search fields and totals in one transaction. Keep the ID, number, original series year and sequence, variable symbol and issuance timestamp even when the issue date moves to another year. Reject stale and empty edits. Show the previous and new values in the history. Saving a revision neither sends email nor creates a separate credit note.

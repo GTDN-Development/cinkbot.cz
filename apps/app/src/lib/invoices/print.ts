@@ -1,25 +1,25 @@
 import type { InvoiceAppearance } from "@cinkbot/core/supplier";
-import type { InvoicePreviewInput } from "@cinkbot/core/invoice";
+import type { Invoice, InvoicePreviewInput } from "@cinkbot/core/invoice";
 import { invoiceHref, viewHref } from "../navigation.ts";
 
 type DraftPreview = InvoicePreviewInput & { correction: boolean };
 type AppearancePreview = { appearance: InvoiceAppearance; logoChange?: string | null };
-type Document =
-  { draft: DraftPreview } | AppearancePreview | { id: string; download: boolean; version?: number };
+type Document = { draft: DraftPreview } | AppearancePreview | { invoice: Invoice };
+
+export function invoiceDownloadHref(path: string, version: number) {
+  return path + "/pdf?download=1&version=" + version;
+}
 
 export async function showPdf(slug: string, document: Document) {
-  const payload = "appearance" in document ? document : "draft" in document ? document.draft : null;
-  const target =
-    "appearance" in document
-      ? viewHref(slug, "appearance") + "/nahled"
-      : "draft" in document
-        ? viewHref(slug, "invoices") + "/nahled"
-        : invoiceHref(slug, document.id) + "/pdf";
-  const download = "download" in document && document.download;
-  const query = new URLSearchParams();
-  if (download) query.set("download", "1");
-  if ("version" in document && document.version) query.set("version", String(document.version));
-  return openPdf(target + (query.size ? "?" + query : ""), download, payload);
+  if ("appearance" in document)
+    return openPdf(viewHref(slug, "appearance") + "/nahled", false, document);
+  if ("draft" in document)
+    return openPdf(viewHref(slug, "invoices") + "/nahled", false, document.draft);
+  const { invoice } = document;
+  const path = invoiceHref(slug, invoice.id);
+  return invoice.status === "draft"
+    ? openPdf(path + "/pdf")
+    : openPdf(invoiceDownloadHref(path, invoice.version), true);
 }
 
 // Open the tab during the click, before the asynchronous PDF conversion. A blocked
@@ -27,7 +27,7 @@ export async function showPdf(slug: string, document: Document) {
 export async function openPdf(
   target: string,
   download = false,
-  payload?: AppearancePreview | DraftPreview | null
+  payload?: AppearancePreview | DraftPreview
 ) {
   let tab: Window | null = null;
   try {

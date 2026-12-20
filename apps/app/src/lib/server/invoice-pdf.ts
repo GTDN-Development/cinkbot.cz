@@ -115,7 +115,7 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
         symbol: invoice.variableSymbol,
         historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
       },
-      url.searchParams.has("download")
+      invoice.status === "issued" || url.searchParams.has("download")
     );
   } catch (cause) {
     if (cause instanceof OperationError) {
