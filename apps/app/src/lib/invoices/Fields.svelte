@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { ChevronDown, Plus, UserPlus } from "@lucide/svelte";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
+  import { defaultAppearance } from "@cinkbot/core/supplier";
   import {
     copyCatalogItem,
     copyCustomer,
@@ -21,6 +22,7 @@
   import type { WorkspaceData } from "../workspace.ts";
   import DatePicker from "../components/DatePicker.svelte";
   import DueTerm from "./DueTerm.svelte";
+  import Appearance from "./Appearance.svelte";
   import BankAccount from "./BankAccount.svelte";
   import { checkLine, emptyLine, isBlankLine, lineColumns } from "./line.ts";
 
@@ -308,6 +310,15 @@
           bind:value={draft.orderNumber}
         />
       </Field.Field>
+    </div>
+    <div class="mt-4 grid min-w-0 items-start gap-4 @lg/editor:grid-cols-2">
+      <Appearance
+        compact
+        value={draft.appearance ?? defaultAppearance}
+        {account}
+        transfer={draft.paymentMethod === "bank"}
+        onchange={(appearance) => (draft.appearance = appearance)}
+      />
     </div>
   </details>
 

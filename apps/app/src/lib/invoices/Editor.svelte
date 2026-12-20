@@ -7,6 +7,7 @@
     invoiceBankAccount,
     invoiceInput,
     invoiceIssues,
+    paymentQrPayload,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
   import * as Alert from "@cinkbot/ui/alert";
@@ -384,11 +385,16 @@
       <AlertDialog.Title>Vystavit fakturu?</AlertDialog.Title>
       <AlertDialog.Description class="wrap-anywhere">
         {#if confirming}
+          {@const total = calculateDraftTotals(confirming.items).grossHalere}
           Odběratel <strong>{confirming.customer?.fields.name}</strong>, celkem
-          <strong>{money(calculateDraftTotals(confirming.items).grossHalere)}</strong>.
-          {#if confirming.paymentMethod === "bank"}Platba na účet <strong>
-              {invoiceBankAccount(confirming)}
-            </strong>.{/if}
+          <strong>{money(total)}</strong>.
+          {#if confirming.paymentMethod === "bank"}
+            {@const account = invoiceBankAccount(confirming)}
+            Platba na účet <strong>{account}</strong>.
+            {#if confirming.appearance?.qrPayment && !paymentQrPayload(account, total, null)}
+              <strong>Pro tento účet nebo částku nelze vytvořit QR kód.</strong>
+            {/if}
+          {/if}
         {/if}
         Faktura dostane číslo a její obsah už nepůjde upravit. Odběrateli se automaticky neodešle.
       </AlertDialog.Description>

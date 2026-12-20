@@ -340,3 +340,74 @@ test("choosing a saved account stays with the draft and issued invoice without c
     await expect(page.getByText(selected, { exact: true })).toBeVisible();
   });
 });
+
+test("preview a template before saving and override it for one invoice on a phone", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.17" });
+  const list = await begin(page);
+  const { path } = await currentProfile(page);
+  const settings = path + "/nastaveni/vzhled-faktur";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const radio = (name: string) => page.getByRole("radio", { name, exact: true });
+  const qr = page.getByRole("switch", { name: "QR platba" });
+  await page.goto(path + "/nastaveni/banka");
+  await expectTools(page, true);
+  await page.getByLabel("Číslo účtu a kód banky").fill("123457/0710");
+  await button("Uložit změny").click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await page.getByRole("link", { name: "Vzhled faktur" }).click();
+  await expect(page).toHaveURL(settings);
+  await expect(radio("Klasická")).toBeChecked();
+  await expect(qr).toBeChecked();
+  await radio("Výrazná").click();
+  await radio("Modrá").click();
+  await qr.click();
+  const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
+  const preview = page.waitForEvent("popup");
+  await button("Náhled PDF").click();
+  const pdf = await response;
+  expect(pdf.status()).toBe(200);
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await (await preview).close();
+  expect(await invoke(page, "prepare_invoice")).toMatchObject({
+    appearance: { template: "classic-v1", color: "plum", qrPayment: true },
+  });
+  expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
+  await button("Zrušit změny").click();
+  await expect(radio("Klasická")).toBeChecked();
+  await expect(qr).toBeChecked();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await radio("Výrazná").click();
+  await radio("Modrá").click();
+  await qr.click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button("Uložit změny").click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await page.goto(list + "/nova");
+  await expectTools(page, true);
+  await page.getByText("Další možnosti", { exact: true }).click();
+  const template = page.getByLabel("Šablona faktury", { exact: true });
+  await expect(template).toHaveValue("bold-v1");
+  await expect(radio("Modrá")).toBeChecked();
+  await expect(qr).not.toBeChecked();
+  await qr.click();
+  await template.selectOption("classic-v1");
+  await radio("Zelená").click();
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await expect(qr).toHaveCount(0);
+  await page.getByLabel("Způsob úhrady").selectOption("bank");
+  await expect(qr).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button("Uložit koncept").click();
+  await expect(page).toHaveURL(/\/upravit$/);
+  await page.reload();
+  await expectTools(page, true);
+  await page.getByText("Další možnosti", { exact: true }).click();
+  await expect(template).toHaveValue("classic-v1");
+  await expect(radio("Zelená")).toBeChecked();
+  await expect(qr).toBeChecked();
+  expect(await invoke(page, "prepare_invoice")).toMatchObject({
+    appearance: { template: "bold-v1", color: "navy", qrPayment: false },
+  });
+});
