@@ -43,6 +43,13 @@
       "when": 1797716324127,
       "tag": "0005_invoice_bank_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797760902743,
+      "tag": "0006_invoice_appearance",
+      "breakpoints": true
     }
   ]
 }

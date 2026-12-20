@@ -12,8 +12,30 @@ const bankAccount = line(22).regex(
   "Use a domestic account number and a four-digit bank code."
 );
 
-// An empty string explicitly clears an optional field.
-export const supplierSettings = z
+// Existing template IDs and color values are part of issued documents.
+export const appearanceColors = {
+  plum: "#2b1936",
+  graphite: "#262629",
+  navy: "#1e3a5f",
+  forest: "#1e4d3b",
+  rust: "#983712",
+} as const;
+
+export const invoiceAppearance = z.strictObject({
+  template: z.enum(["classic-v1", "bold-v1"]),
+  color: z.enum(["plum", "graphite", "navy", "forest", "rust"]),
+  qrPayment: z.boolean().describe("Enable QR payment on eligible issued bank-transfer invoices."),
+});
+export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
+export const defaultAppearance: InvoiceAppearance = {
+  template: "classic-v1",
+  color: "plum",
+  qrPayment: true,
+};
+
+// An empty string explicitly clears an optional field. Older clients omit appearance,
+// so leave it out of the database update instead of resetting a saved preference.
+export const supplierWrite = z
   .strictObject({
     organizationId: z.string().min(1).max(128),
     version: z.int().nonnegative().max(2147483647),
@@ -45,6 +67,7 @@ export const supplierSettings = z
       .regex(/^[^\0]*$/),
     bankAccount,
     additionalBankAccounts: z.array(bankAccount.min(1)).default([]),
+    appearance: invoiceAppearance.optional(),
   })
   .refine(
     ({ bankAccount, additionalBankAccounts }) => {
@@ -65,6 +88,9 @@ export const supplierSettings = z
     message: "Enter a custom invoice prefix.",
   });
 
+export const supplierSettings = supplierWrite.safeExtend({
+  appearance: invoiceAppearance.default(defaultAppearance),
+});
 export type SupplierSettings = z.infer<typeof supplierSettings>;
 
 const billingFields = ["ico", "street", "city", "postalCode", "name", "dic"] as const;
@@ -100,6 +126,7 @@ export function defaultSupplierSettings(organizationId: string, name: string): S
     emailTemplate: "",
     bankAccount: "",
     additionalBankAccounts: [],
+    appearance: { ...defaultAppearance },
   };
 }
 

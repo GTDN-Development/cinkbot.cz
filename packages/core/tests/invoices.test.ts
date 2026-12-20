@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { member } from "@cinkbot/db";
+import { invoice as invoices, member } from "@cinkbot/db";
 import {
   createCatalogItem,
   createCustomer,
@@ -33,7 +33,7 @@ import {
   type InvoiceInput,
 } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
-import { defaultSupplierSettings } from "../src/supplier.ts";
+import { defaultAppearance, defaultSupplierSettings } from "../src/supplier.ts";
 import { readSupplierSettings, updateSupplierSettings } from "../src/supplier-operations.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
@@ -187,6 +187,65 @@ it("shares an agent draft with the editor, rejects stale writes and freezes the 
     { type: "updated", actor: "Test" },
     { type: "created", actor: "Test · MCP" },
   ]);
+});
+
+it("keeps the selected appearance on the invoice across edits, profile changes and retries", async () => {
+  const profile = await example();
+  const { actor, settings, organizationId, invoice } = profile;
+  const agent = await delegateGrant(profile, ["invoice:read", "invoice:write"]);
+  const appearance = { template: "bold-v1", color: "forest", qrPayment: false } as const;
+  expect(invoice.appearance).toEqual(defaultAppearance);
+  expect(invoice.supplier.fields).not.toHaveProperty("appearance");
+  const updated = await execute(db, actor, updateSupplierSettings, { ...settings, appearance });
+  const { appearance: _previous, ...oldSettings } = updated;
+  const retained = await execute(db, actor, updateSupplierSettings, oldSettings);
+  expect(retained.appearance).toEqual(appearance);
+  expect((await execute(db, agent, prepareInvoice, { organizationId })).appearance).toEqual(
+    appearance
+  );
+
+  // An old client has no appearance field. Resolve it from the profile only on creation.
+  const { appearance: _original, ...legacy } = invoice;
+  const create = write(legacy);
+  const { id } = create;
+  const key = { organizationId, id };
+  const draft = await execute(db, agent, saveInvoiceDraft, create);
+  expect(draft.appearance).toEqual(appearance);
+  await execute(db, actor, updateSupplierSettings, { ...retained, appearance: defaultAppearance });
+  expect(await execute(db, agent, saveInvoiceDraft, create)).toEqual(draft);
+  const original = { ...key, invoice: legacy, version: 1 };
+  const preview = await execute(db, agent, previewInvoice, original);
+  expect(preview.invoice.appearance).toEqual(appearance);
+  const override = { ...defaultAppearance, color: "navy" as const };
+  const edited = { ...legacy, appearance: override };
+  const changed = await execute(db, actor, previewInvoice, { ...original, invoice: edited });
+  expect(changed.invoice.appearance).toEqual(override);
+  expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(draft);
+  const saved = await execute(db, actor, saveInvoiceDraft, write(edited, id, 1));
+  expect(saved.appearance).toEqual(override);
+  const command = write(legacy, id, 2);
+  const issued = await execute(db, agent, issueInvoice, command);
+  expect(issued.appearance).toEqual(override);
+  await expect(execute(db, agent, issueInvoice, { ...command, invoice })).rejects.toMatchObject(
+    conflict
+  );
+  const current = await execute(db, actor, readSupplierSettings, { organizationId });
+  await execute(db, actor, updateSupplierSettings, { ...current, appearance });
+  expect((await execute(db, agent, listInvoices, { organizationId })).items).toEqual([issued]);
+  expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
+});
+
+it("keeps invoices issued before versioned templates on the original renderer", async () => {
+  const { actor, organizationId, invoice } = await example();
+  const { id } = await execute(db, actor, issueInvoice, write(invoice));
+  await db
+    .update(invoices)
+    .set({ appearance: null })
+    .where(eq(invoices.organizationId, organizationId));
+  const detail = await execute(db, actor, readInvoice, { organizationId, id });
+  expect(detail.invoice.appearance).toBeUndefined();
+  const list = await execute(db, actor, listInvoices, { organizationId });
+  expect(list.items).toEqual([detail.invoice]);
 });
 
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {

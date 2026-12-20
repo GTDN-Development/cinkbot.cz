@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  defaultAppearance,
   defaultSupplierSettings,
   formatInvoiceNumber,
   missingSupplierFields,
@@ -7,6 +8,23 @@ import {
 } from "@cinkbot/core/supplier";
 
 const initial = defaultSupplierSettings("supplier", "Supplier");
+
+it("accepts only known PDF templates, palette colors and a boolean QR setting", () => {
+  const { appearance, ...legacy } = initial;
+  expect(supplierSettings.parse(legacy).appearance).toEqual(defaultAppearance);
+  for (const invalid of [
+    { template: "classic-v2" },
+    { color: "#123456" },
+    { qrPayment: "false" },
+    { qrPayload: "custom" },
+  ]) {
+    const result = supplierSettings.safeParse({
+      ...initial,
+      appearance: { ...appearance, ...invalid },
+    });
+    expect(result.error?.issues[0]?.path[0]).toBe("appearance");
+  }
+});
 
 it("reports missing billing details in a stable order and treats whitespace as empty", () => {
   expect(missingSupplierFields({ ...initial, name: "  ", street: " ", city: "\t" })).toEqual([

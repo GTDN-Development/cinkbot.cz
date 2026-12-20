@@ -45,6 +45,8 @@ export const invoice = pgTable(
     taxDate: date("tax_date"),
     paymentMethod: text("payment_method", { enum: ["bank", "cash"] }).notNull(),
     bankAccountOverride: text("bank_account_override"),
+    // NULL identifies invoices issued before the introduction of versioned templates.
+    appearance: jsonb("appearance"),
     items: jsonb("items").notNull(),
     note: text("note").notNull(),
     orderNumber: text("order_number").notNull(),
@@ -60,6 +62,10 @@ export const invoice = pgTable(
     uniqueIndex("invoice_sequence_uidx").on(table.organizationId, table.seriesYear, table.sequence),
     index("invoice_updated_idx").on(table.organizationId, table.updatedAt, table.id),
     check("invoice_version", sql`${table.version} > 0`),
+    check(
+      "invoice_appearance",
+      sql`${table.appearance} is not null or ${table.number} is not null`
+    ),
     check(
       "invoice_totals",
       sql`${table.netHalere} >= 0 and ${table.vatHalere} >= 0 and ${table.grossHalere} = ${table.netHalere} + ${table.vatHalere}`

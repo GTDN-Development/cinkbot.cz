@@ -55,6 +55,8 @@ function toRecord(row: typeof invoice.$inferSelect) {
   } = row;
   return invoiceRecord.parse({
     ...fields,
+    // Older issued documents keep their original, unversioned rendering.
+    appearance: row.appearance ?? undefined,
     status: row.number === null ? "draft" : "issued",
     issueDate: row.issueDate ?? "",
     dueDate: row.dueDate ?? "",
@@ -174,7 +176,7 @@ export const readInvoice = defineOperation({
 export const prepareInvoice = defineOperation({
   name: "prepare_invoice",
   description:
-    "Get supplier billing fields and default dates for a new invoice, without saving it.",
+    "Get supplier billing fields, appearance and default dates for a new invoice, without saving it.",
   permission: "invoice:write",
   kind: "read",
   input: businessInput,
@@ -188,6 +190,7 @@ export const prepareInvoice = defineOperation({
       organizationId: business.id,
       supplier: copySupplier(business.id, supplier),
       customer: null,
+      appearance: supplier.appearance,
       issueDate,
       dueDate: date.toISOString().slice(0, 10),
       taxDate: supplier.vatStatus === "payer" ? issueDate : "",
@@ -357,13 +360,10 @@ async function checkForm({ tx, business }: Context, input: z.output<typeof invoi
     !supplier.additionalBankAccounts.includes(account)
   )
     throw new OperationError("conflict");
-  await validateSources(
-    tx,
-    values,
-    stored ? toRecord(stored) : undefined,
-    copySupplier(organizationId, supplier)
-  );
-  return { supplier, nextNumber, year, totals: calculateDraftTotals(values.items) };
+  const previous = stored ? toRecord(stored) : undefined;
+  await validateSources(tx, values, previous, copySupplier(organizationId, supplier));
+  const appearance = values.appearance ?? previous?.appearance ?? supplier.appearance;
+  return { supplier, nextNumber, year, appearance, totals: calculateDraftTotals(values.items) };
 }
 
 export const previewInvoice = defineOperation({
@@ -374,8 +374,8 @@ export const previewInvoice = defineOperation({
   input: invoicePreviewInput,
   output: z.strictObject({ invoice: invoiceInput, totals: invoiceRecord.shape.totals }),
   async run(context, input) {
-    const { totals } = await checkForm(context, input);
-    return { invoice: input.invoice, totals };
+    const { appearance, totals } = await checkForm(context, input);
+    return { invoice: { ...input.invoice, appearance }, totals };
   },
 });
 
@@ -402,7 +402,7 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, i
     return toRecord(existing);
   }
   if (issue && invoiceIssues(values).length) throw new OperationError("invalid_input");
-  const { supplier, nextNumber, year, totals } = await checkForm(context, input);
+  const { supplier, nextNumber, year, appearance, totals } = await checkForm(context, input);
   if (issue && nextNumber > 999999) throw new OperationError("conflict");
   const now = new Date();
   const number = issue ? formatInvoiceNumber({ ...supplier, nextNumber }, year) : null;
@@ -410,6 +410,7 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, i
     issue && supplier.variableSymbol ? String(year) + String(nextNumber).padStart(3, "0") : null;
   const changes = {
     ...values,
+    appearance,
     ...totals,
     id,
     version: version + 1,

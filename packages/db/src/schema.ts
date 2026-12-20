@@ -123,6 +123,9 @@ export const supplierSettings = pgTable(
     emailTemplate: text("email_template").notNull(),
     bankAccount: text("bank_account").notNull(),
     additionalBankAccounts: text("additional_bank_accounts").array().notNull().default([]),
+    appearance: jsonb("appearance")
+      .notNull()
+      .default({ template: "classic-v1", color: "plum", qrPayment: true }),
   },
   (table) => [
     check("supplier_version", sql`${table.version} > 0`),

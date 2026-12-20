@@ -2,7 +2,7 @@ import { z } from "zod";
 import { draftSnapshot } from "./draft-snapshots.ts";
 import { calculateDraftTotals } from "./draft-totals.ts";
 import { catalogRecord } from "./directory.ts";
-import { missingSupplierFields, supplierSettings } from "./supplier.ts";
+import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./supplier.ts";
 
 export * from "./draft-snapshots.ts";
 export * from "./draft-totals.ts";
@@ -74,6 +74,11 @@ const fields = {
   dueDate: date,
   taxDate: date,
   paymentMethod: z.enum(["bank", "cash"]),
+  appearance: invoiceAppearance
+    .optional()
+    .describe(
+      "Versioned PDF template and display options. Omit to keep the draft's selection or inherit the profile defaults for a new invoice."
+    ),
   bankAccountOverride: supplierSettings.shape.bankAccount
     .min(1)
     .nullable()

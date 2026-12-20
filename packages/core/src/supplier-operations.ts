@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
-import { defaultSupplierSettings, supplierSettings } from "./supplier.ts";
+import { defaultSupplierSettings, supplierSettings, supplierWrite } from "./supplier.ts";
 
 export function pragueToday() {
   return new Intl.DateTimeFormat("sv-SE", {
@@ -63,7 +63,7 @@ export const updateSupplierSettings = defineOperation({
   description: "Save a supplier's billing details and invoice defaults at the expected version.",
   permission: "supplier:manage",
   kind: "write",
-  input: supplierSettings,
+  input: supplierWrite,
   output: supplierSettings,
   async run({ tx, business }, { version, name, organizationId, ...fields }) {
     const year = currentYear();
@@ -87,6 +87,6 @@ export const updateSupplierSettings = defineOperation({
       await tx.update(organization).set({ name }).where(eq(organization.id, organizationId));
     }
     const { seriesYear: _, ...record } = saved;
-    return { ...record, name };
+    return supplierSettings.parse({ ...record, name });
   },
 });
