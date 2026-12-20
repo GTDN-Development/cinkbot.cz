@@ -1,6 +1,8 @@
 :root {
   --plum: #2a1832;
   --lime: #d9f849;
+  --chart-1: #704080;
+  --chart-2: #a5c62b;
   --background: #ffffff;
   --foreground: var(--plum);
   --muted: #f8f7f9;
