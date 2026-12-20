@@ -5,8 +5,13 @@ const day = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague" });
 
 export function money(halere: number) {
   // Format the two parts separately so a large total cannot lose a haléř.
-  const [whole, fraction] = priceText(halere).split(",");
-  return crowns.format(Number(whole)) + (fraction ? "," + fraction : "") + "\u00a0Kč";
+  const [whole, fraction] = priceText(Math.abs(halere)).split(",");
+  return (
+    (halere < 0 ? "-" : "") +
+    crowns.format(Number(whole)) +
+    (fraction ? "," + fraction : "") +
+    "\u00a0Kč"
+  );
 }
 
 export function date(value: string) {

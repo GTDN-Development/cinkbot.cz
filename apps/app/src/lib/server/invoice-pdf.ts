@@ -11,6 +11,7 @@ import {
   previewInvoiceCorrection,
 } from "@cinkbot/core";
 import { invoiceAppearance, logoChange } from "@cinkbot/core/supplier";
+import { invoiceFilePrefix } from "@cinkbot/core/invoice";
 import { LogoError, normalizeLogo } from "@cinkbot/core/logos";
 import { exampleDocument } from "./invoice-example.ts";
 import { identity, services } from "./services.ts";
@@ -27,7 +28,7 @@ export async function renderInvoicePdf(
   if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
   const name = doc.number
     ? (doc.preview ? "nahled-" : "") +
-      "faktura-" +
+      invoiceFilePrefix(doc.invoice) +
       doc.number.replace(/[^A-Za-z0-9_-]/g, "-") +
       (doc.historicalVersion ? "-v" + doc.historicalVersion : "")
     : doc.sample

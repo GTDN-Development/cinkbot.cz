@@ -198,6 +198,11 @@ h2:before {
 .details {
   margin-bottom: 8mm;
 }
+.reason {
+  grid-column: 1 / -1;
+  margin-top: 3mm;
+  white-space: pre-wrap;
+}
 table {
   border-collapse: collapse;
   width: 100%;

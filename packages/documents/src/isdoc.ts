@@ -4,11 +4,11 @@ import {
   czechIban,
   invoiceBankAccount,
   invoiceIssues,
-  totalsByVatRate,
   type DraftTotals,
   type Invoice,
   type InvoiceLine,
 } from "@cinkbot/core/invoice";
+import { documentLineTotals, documentVatTotals } from "./amounts.ts";
 
 export class InvoiceIsdocError extends Error {}
 
@@ -28,7 +28,7 @@ function xml(value: string) {
 
 // Custom UUIDv8. A revision must be recognizable across repeated downloads,
 // even if the same invoice number also exists in another profile.
-function revisionUuid(invoice: Invoice) {
+function revisionUuid(invoice: Pick<Invoice, "organizationId" | "id" | "version">) {
   const name = JSON.stringify([
     "cinkbot/isdoc",
     invoice.organizationId,
@@ -50,8 +50,49 @@ function revisionUuid(invoice: Invoice) {
 }
 
 function decimal(amount: number | bigint, places = 2) {
-  const digits = String(amount).padStart(places + 1, "0");
+  // ISDOC 6.0.2, p. 15: DocumentType 2 expresses the subtraction. Its amounts
+  // must be positive, including the final PayableAmount.
+  const digits = String(amount < 0 ? -amount : amount).padStart(places + 1, "0");
   return digits.slice(0, -places) + "." + digits.slice(-places);
+}
+
+function originalDocument(invoice: Invoice) {
+  const { credit, items } = invoice;
+  if (!credit) return "";
+  if (
+    !credit.originalNumber.trim() ||
+    !credit.reason.trim() ||
+    credit.lines.length !== items.length ||
+    invoice.totals.grossHalere >= 0
+  )
+    throw new InvoiceIsdocError("Incomplete credit note.");
+
+  const lines = new Map(credit.lines.map((line) => [line.id, line]));
+  for (const item of items) {
+    const line = lines.get(item.id);
+    const expected = calculateLineTotals(item);
+    if (
+      !line ||
+      line.netHalere !== expected.netHalere ||
+      line.vatHalere < 0 ||
+      Math.abs(line.vatHalere - expected.vatHalere) > (item.vatRate ? 1 : 0) ||
+      line.grossHalere !== line.netHalere + line.vatHalere
+    )
+      throw new InvoiceIsdocError("The credit amounts do not match the invoice lines.");
+    lines.delete(item.id);
+  }
+  const uuid = revisionUuid({
+    organizationId: invoice.organizationId,
+    id: credit.originalId,
+    version: credit.originalVersion,
+  });
+  return `
+  <OriginalDocumentReferences>
+    <OriginalDocumentReference id="original">
+      <ID>${xml(credit.originalNumber)}</ID>
+      <UUID>${uuid}</UUID>
+    </OriginalDocumentReference>
+  </OriginalDocumentReferences>`;
 }
 
 type Party = NonNullable<Invoice["customer"]>["fields"];
@@ -81,14 +122,18 @@ function party(fields: Party, registry = "") {
   </Party>`;
 }
 
-function line(item: InvoiceLine, vat: boolean) {
-  const amounts = calculateLineTotals(item);
+function line(item: InvoiceLine, vat: boolean, credit: Invoice["credit"]) {
+  const amounts = documentLineTotals(item, credit);
   // Unit prices retain four decimal places including VAT. The rounded line
   // amounts and VAT summary use exactly the same rules as the issued invoice.
   const inclusive = BigInt(item.priceHalere) * BigInt(100 + item.vatRate);
   const unit = item.unit && ` unitCode="${xml(item.unit)}"`;
+  const id = xml(item.id);
+  const reference = credit
+    ? `\n    <OriginalDocumentReference ref="original"><LineID>${id}</LineID></OriginalDocumentReference>`
+    : "";
   return `<InvoiceLine>
-    <ID>${xml(item.id)}</ID>
+    <ID>${id}</ID>${reference}
     <InvoicedQuantity${unit}>${xml(item.quantity.replace(",", "."))}</InvoicedQuantity>
     <LineExtensionAmount>${decimal(amounts.netHalere)}</LineExtensionAmount>
     <LineExtensionAmountTaxInclusive>${decimal(amounts.grossHalere)}</LineExtensionAmountTaxInclusive>
@@ -157,7 +202,8 @@ export function invoiceIsdoc(invoice: Invoice): string {
     throw new InvoiceIsdocError("An issued invoice with complete billing details is required.");
   const supplier = invoice.supplier.fields;
   const vat = supplier.vatStatus === "payer";
-  const groups = totalsByVatRate(invoice.items);
+  const original = originalDocument(invoice);
+  const groups = documentVatTotals(invoice);
   const totals = invoice.totals;
   if (
     groups.some((group) => !vat && group.rate !== 0) ||
@@ -168,9 +214,10 @@ export function invoiceIsdoc(invoice: Invoice): string {
     throw new InvoiceIsdocError("The issued totals do not match the invoice lines.");
   const net = decimal(totals.netHalere);
   const gross = decimal(totals.grossHalere);
+  const note = [invoice.credit?.reason, invoice.note].filter(Boolean).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">
-  <DocumentType>1</DocumentType>
+  <DocumentType>${invoice.credit ? 2 : 1}</DocumentType>
   <ID>${xml(invoice.number)}</ID>
   <UUID>${revisionUuid(invoice)}</UUID>
   <IssuingSystem>Cinkbot</IssuingSystem>
@@ -178,15 +225,15 @@ export function invoiceIsdoc(invoice: Invoice): string {
   ${vat ? `<TaxPointDate>${xml(invoice.taxDate)}</TaxPointDate>` : ""}
   <VATApplicable>${vat}</VATApplicable>
   <ElectronicPossibilityAgreementReference/>
-  ${invoice.note && `<Note>${xml(invoice.note)}</Note>`}
+  ${note && `<Note>${xml(note)}</Note>`}
   <LocalCurrencyCode>CZK</LocalCurrencyCode>
   <CurrRate>1</CurrRate>
   <RefCurrRate>1</RefCurrRate>
   <AccountingSupplierParty>${party(supplier, supplier.registry)}</AccountingSupplierParty>
   <AccountingCustomerParty>${party(invoice.customer.fields)}</AccountingCustomerParty>
-  ${invoice.orderNumber && `<OrderReferences><OrderReference><SalesOrderID>${xml(invoice.orderNumber)}</SalesOrderID></OrderReference></OrderReferences>`}
+  ${invoice.orderNumber && `<OrderReferences><OrderReference><SalesOrderID>${xml(invoice.orderNumber)}</SalesOrderID></OrderReference></OrderReferences>`}${original}
   <InvoiceLines>
-    ${invoice.items.map((item) => line(item, vat)).join("\n    ")}
+    ${invoice.items.map((item) => line(item, vat, invoice.credit)).join("\n    ")}
   </InvoiceLines>
   <TaxTotal>
     ${groups.map((group) => taxGroup(group, vat)).join("\n    ")}
@@ -202,13 +249,17 @@ export function invoiceIsdoc(invoice: Invoice): string {
     <PaidDepositsAmount>0.00</PaidDepositsAmount>
     <PayableAmount>${gross}</PayableAmount>
   </LegalMonetaryTotal>
-  <PaymentMeans>
+  ${
+    invoice.credit
+      ? ""
+      : `<PaymentMeans>
     <Payment>
       <PaidAmount>${gross}</PaidAmount>
       <PaymentMeansCode>${invoice.paymentMethod === "bank" ? 42 : 10}</PaymentMeansCode>
       ${paymentDetails(invoice)}
     </Payment>
-  </PaymentMeans>
+  </PaymentMeans>`
+  }
 </Invoice>
 `;
 }

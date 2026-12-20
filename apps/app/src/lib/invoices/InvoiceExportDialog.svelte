@@ -36,18 +36,18 @@
   const formats = {
     bundle: [
       "Podklady pro účetní (ZIP)",
-      "Přehled pro Excel a každá faktura ve dvou souborech. PDF ke čtení a ISDOC pro import.",
+      "Přehled pro Excel a každý doklad ve dvou souborech. PDF ke čtení a ISDOC pro import.",
     ],
-    pdf: ["Faktury v PDF (ZIP)", "Každá faktura jako samostatné PDF v původním vzhledu."],
+    pdf: ["Faktury v PDF (ZIP)", "Každý doklad jako samostatné PDF v původním vzhledu."],
     isdoc: [
       "ISDOC 6.0.2 (ZIP)",
-      "Každá faktura jako soubor .isdoc pro import do účetního programu.",
+      "Každý doklad jako soubor .isdoc pro import do účetního programu.",
     ],
     excel: [
       "CSV pro Excel",
       "Středník a desetinná čárka. IČO a variabilní symbol načtěte v Excelu jako text, aby zůstaly úvodní nuly.",
     ],
-    csv: ["CSV", "UTF-8 s čárkou a desetinnou tečkou. Jeden řádek na fakturu."],
+    csv: ["CSV", "UTF-8 s čárkou a desetinnou tečkou. Jeden řádek na doklad."],
   } as const;
   const states = {
     issued: "Všechny vystavené",
@@ -135,7 +135,7 @@
           problem = "Soubor by byl příliš velký. Zkraťte období nebo vyberte jiný formát.";
         } else if (data?.error?.code === "invalid_isdoc") {
           problem =
-            "Fakturu " +
+            "Doklad " +
             data.error.number +
             " nelze převést do ISDOC. Zkontrolujte údaje nebo zvolte PDF či CSV.";
         } else if ([401, 403, 404].includes(response.status)) {
@@ -184,7 +184,7 @@
       <Dialog.Header class="pr-8 text-left">
         <Dialog.Title>Export faktur</Dialog.Title>
         <Dialog.Description class="wrap-anywhere">
-          {profile.name} · Poslední verze vystavených faktur bez konceptů.
+          {profile.name} · Poslední verze vystavených faktur včetně dobropisů a storen. Koncepty se neexportují.
         </Dialog.Description>
       </Dialog.Header>
       <Field.Field class="min-w-0 gap-2">

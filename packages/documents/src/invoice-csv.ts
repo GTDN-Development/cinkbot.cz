@@ -1,9 +1,10 @@
 import {
+  creditTitle,
   invoiceBankAccount,
-  totalsByVatRate,
   type Invoice,
   type InvoiceSettlement,
 } from "@cinkbot/core/invoice";
+import { documentVatTotals } from "./amounts.ts";
 
 type Row = Invoice & { settlement: InvoiceSettlement };
 
@@ -17,9 +18,16 @@ const paymentStatus = {
   partial: "Část uhrazena",
   paid: "Uhrazeno",
   overpaid: "Přeplatek",
+  credited: "Dobropisováno",
 };
 
-function cell(value: string) {
+function cell(value: string | number, excel: boolean) {
+  // Only amounts generated from integer haléře can carry a numeric minus sign.
+  if (typeof value === "number") {
+    const sign = value < 0 ? "-" : "";
+    const digits = String(Math.abs(value)).padStart(3, "0");
+    return '"' + sign + digits.slice(0, -2) + (excel ? "," : ".") + digits.slice(-2) + '"';
+  }
   // Spreadsheet readers can ignore leading whitespace and invisible characters.
   const formula = /^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]/u.test(value);
   return '"' + (formula ? "'" : "") + value.replaceAll('"', '""') + '"';
@@ -31,12 +39,9 @@ function party(fields: NonNullable<Invoice["customer"]>["fields"]) {
 
 export function invoiceCsv(rows: readonly Row[], dialect: "csv" | "excel"): string {
   const excel = dialect === "excel";
-  const line = (values: string[]) => values.map(cell).join(excel ? ";" : ",") + "\r\n";
-  function amount(halere: number) {
-    // Dividing by 100 first would lose precision for large invoices.
-    const digits = String(halere).padStart(3, "0");
-    return digits.slice(0, -2) + (excel ? "," : ".") + digits.slice(-2);
-  }
+  const line = (values: (string | number)[]) =>
+    values.map((value) => cell(value, excel)).join(excel ? ";" : ",") + "\r\n";
+  const withCredits = rows.some((row) => row.credit || row.settlement.creditedHalere);
 
   // Keep the main columns stable. Append only the VAT rates present in the
   // selection. A non-payer's invoice is distinct from a payer's zero-rate sale.
@@ -78,6 +83,15 @@ export function invoiceCsv(rows: readonly Row[], dialect: "csv" | "excel"): stri
     "Uhrazeno při exportu",
     "Zbývá uhradit při exportu",
     "Přeplatek při exportu",
+    ...(withCredits
+      ? [
+          "Typ dokladu",
+          "Původní faktura",
+          "Verze původní faktury",
+          "Důvod opravy",
+          "Dobropisováno při exportu",
+        ]
+      : []),
     ...rates.flatMap((rate) => [`Základ DPH ${rate} %`, `DPH ${rate} %`]),
   ];
   const output = [excel ? "\uFEFF" : "", line(header)];
@@ -85,38 +99,48 @@ export function invoiceCsv(rows: readonly Row[], dialect: "csv" | "excel"): stri
     if (invoice.status !== "issued" || !invoice.number || !invoice.customer) {
       throw new Error("Expected an issued invoice with a customer.");
     }
-    const { supplier, customer, settlement, totals } = invoice;
-    const bank = invoice.paymentMethod === "bank";
+    const { supplier, customer, settlement, totals, credit } = invoice;
+    const payer = supplier.fields.vatStatus === "payer";
+    const bank = !credit && invoice.paymentMethod === "bank";
     const groups = new Map(
-      supplier.fields.vatStatus === "payer"
-        ? totalsByVatRate(invoice.items).map((group) => [group.rate, group])
-        : []
+      payer ? documentVatTotals(invoice).map((group) => [group.rate, group]) : []
     );
     output.push(
       line([
         invoice.number,
         String(invoice.version),
-        invoice.variableSymbol ?? "",
+        credit ? "" : (invoice.variableSymbol ?? ""),
         invoice.orderNumber,
         invoice.issueDate,
-        invoice.supplier.fields.vatStatus === "payer" ? invoice.taxDate : "",
-        invoice.dueDate,
+        payer ? invoice.taxDate : "",
+        credit ? "" : invoice.dueDate,
         ...party(customer.fields),
         ...party(supplier.fields),
         vatStatus[supplier.fields.vatStatus],
         "CZK",
-        amount(totals.netHalere),
-        amount(totals.vatHalere),
-        amount(totals.grossHalere),
-        bank ? "Převodem" : "Hotově",
+        totals.netHalere,
+        totals.vatHalere,
+        totals.grossHalere,
+        credit ? "" : bank ? "Převodem" : "Hotově",
         bank ? invoiceBankAccount(invoice) : "",
-        paymentStatus[settlement.status],
-        amount(settlement.paidHalere),
-        amount(settlement.outstandingHalere),
-        amount(settlement.overpaidHalere),
-        ...rates.flatMap((rate) => {
+        settlement.status === "credited" && !payer
+          ? "Stornováno"
+          : paymentStatus[settlement.status],
+        credit ? "" : settlement.paidHalere,
+        credit ? "" : settlement.outstandingHalere,
+        credit ? "" : settlement.overpaidHalere,
+        ...(withCredits
+          ? [
+              credit ? creditTitle(invoice) : "Faktura",
+              credit?.originalNumber ?? "",
+              credit ? String(credit.originalVersion) : "",
+              credit?.reason ?? "",
+              credit ? "" : (settlement.creditedHalere ?? 0),
+            ]
+          : []),
+        ...rates.flatMap<string | number>((rate) => {
           const group = groups.get(rate);
-          return group ? [amount(group.netHalere), amount(group.vatHalere)] : ["", ""];
+          return group ? [group.netHalere, group.vatHalere] : ["", ""];
         }),
       ])
     );

@@ -22,7 +22,9 @@ function item(priceHalere: number, vatRate: number, quantity = "1") {
   };
 }
 
-function issued(items = [item(10001, 21)]): Invoice & { settlement: InvoiceSettlement } {
+function issued(
+  items: Invoice["items"] = [item(10001, 21)]
+): Invoice & { settlement: InvoiceSettlement } {
   const organizationId = "test";
   const supplier = copySupplier(organizationId, {
     ...defaultSupplierSettings(organizationId, "Test dodavatele"),
@@ -156,4 +158,38 @@ it("retains the last haléř at the safe integer limit and rejects drafts", () =
   expect(invoiceCsv([invoice], "csv")).toContain('"90071992547409.91"');
   invoice.status = "draft";
   expect(() => invoiceCsv([invoice], "csv")).toThrow("issued invoice");
+});
+
+it("links credits to original revisions and keeps numeric minus signs separate from text", () => {
+  const original = issued([item(2, 21, "2")]);
+  original.settlement = {
+    ...original.settlement,
+    status: "partial",
+    creditedHalere: 3,
+    outstandingHalere: 2,
+  };
+  const credit = issued([{ ...original.items[0], quantity: "1" }]);
+  credit.number = "2026-002";
+  credit.credit = {
+    originalId: original.id,
+    originalNumber: original.number!,
+    originalVersion: original.version,
+    reason: '-1+2,"test"',
+    lines: [{ id: credit.items[0].id, netHalere: 2, vatHalere: 1, grossHalere: 3 }],
+  };
+  credit.totals = { netHalere: -2, vatHalere: -1, grossHalere: -3 };
+  credit.settlement = { ...credit.settlement, status: "credited", outstandingHalere: 0 };
+
+  const [header, invoice, note] = invoiceCsv([original, credit], "csv").split("\r\n");
+  expect(header).toContain(
+    '"Typ dokladu","Původní faktura","Verze původní faktury","Důvod opravy"'
+  );
+  expect(invoice).toContain('"Faktura","","","","0.03","0.04","0.01"');
+  expect(note).toContain('"CZK","-0.02","-0.01","-0.03","","","Dobropisováno"');
+  expect(note).toContain(
+    '"Opravný daňový doklad","2026-001","3","\'-1+2,""test""","","-0.02","-0.01"'
+  );
+  expect(note).not.toMatch(/2026001|19-2000145399|Převodem|2026-03-15/);
+  expect(invoiceCsv([credit], "excel")).toContain('"CZK";"-0,02";"-0,01";"-0,03"');
+  expect(invoiceCsv([original], "csv")).toContain('"Dobropisováno při exportu"');
 });

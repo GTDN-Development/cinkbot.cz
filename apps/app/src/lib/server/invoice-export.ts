@@ -1,5 +1,5 @@
 import { execute, exportInvoices, OperationError, type Actor } from "@cinkbot/core";
-import { invoiceExportInput, type InvoiceExport } from "@cinkbot/core/invoice";
+import { invoiceExportInput, invoiceFilePrefix, type InvoiceExport } from "@cinkbot/core/invoice";
 import { convertInvoice, invoiceCsv, invoiceIsdoc, InvoiceIsdocError } from "@cinkbot/documents";
 import { zipSync, type Zippable } from "fflate";
 import { exportFormat, exportLimits, exportName, type ExportFormat } from "../invoices/export.ts";
@@ -66,7 +66,8 @@ async function archive(rows: Row[], format: ExportFormat, signal: AbortSignal) {
     // A numeric prefix keeps the selected order and avoids collisions after sanitizing.
     const name =
       String(index + 1).padStart(Math.max(3, String(rows.length).length), "0") +
-      "-faktura-" +
+      "-" +
+      invoiceFilePrefix(row) +
       row.number!.replace(/[^A-Za-z0-9_-]/g, "-") +
       "-v" +
       row.version;

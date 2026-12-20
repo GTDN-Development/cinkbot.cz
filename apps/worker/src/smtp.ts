@@ -1,4 +1,5 @@
 import { smtpTransport } from "@cinkbot/core/smtp";
+import { invoiceFilePrefix } from "@cinkbot/core/invoice";
 import type { Transport } from "./delivery.ts";
 
 export { smtpSettings } from "@cinkbot/core/smtp";
@@ -46,7 +47,10 @@ export function mailTransport(env: NodeJS.ProcessEnv): Pick<Transport, "from" | 
           attachments: pdf
             ? [
                 {
-                  filename: "faktura-" + invoice.number!.replace(/[^A-Za-z0-9_-]/g, "-") + ".pdf",
+                  filename:
+                    invoiceFilePrefix(invoice) +
+                    invoice.number!.replace(/[^A-Za-z0-9_-]/g, "-") +
+                    ".pdf",
                   contentType: "application/pdf",
                   content: pdf,
                 },

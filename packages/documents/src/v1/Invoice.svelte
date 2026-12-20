@@ -1,11 +1,7 @@
 <script lang="ts">
-  import {
-    calculateLineTotals,
-    invoiceBankAccount,
-    totalsByVatRate,
-    type InvoiceInput,
-  } from "@cinkbot/core/invoice";
+  import { creditTitle, invoiceBankAccount, type InvoiceInput } from "@cinkbot/core/invoice";
   import { appearanceColors, type InvoiceAppearance } from "@cinkbot/core/supplier";
+  import { documentLineTotals, documentVatTotals } from "../amounts.ts";
   import { date, money } from "../format.ts";
   import type { InvoiceDocument } from "../index.ts";
 
@@ -28,6 +24,8 @@
 
   const supplier = $derived(invoice.supplier.fields);
   const payer = $derived(supplier.vatStatus === "payer");
+  const credit = $derived(invoice.credit);
+  const groups = $derived(documentVatTotals(invoice));
   const bold = $derived(appearance.template === "bold-v1");
   const amount = $derived(money(totals.grossHalere));
 </script>
@@ -84,12 +82,12 @@
 {/snippet}
 
 {#snippet price(halere: number)}
-  <td class="amount" class:wide={halere >= 100_000_000_000}>{money(halere)}</td>
+  <td class="amount" class:wide={Math.abs(halere) >= 100_000_000_000}>{money(halere)}</td>
 {/snippet}
 
 {#snippet total()}
   <div class="total" class:large={amount.length > 17}>
-    <span>Celkem k úhradě</span><strong>{amount}</strong>
+    <span>{credit ? "Rozdíl celkem" : "Celkem k úhradě"}</span><strong>{amount}</strong>
   </div>
 {/snippet}
 
@@ -102,7 +100,7 @@
     <div class="title">
       <h1>
         {#if number}
-          Faktura <span>{number}</span>
+          {credit ? creditTitle(invoice) : "Faktura"} <span>{number}</span>
         {:else}
           {sample ? "Ukázka faktury" : "Koncept faktury"}
         {/if}
@@ -114,11 +112,13 @@
           {sample ? "Vzorové položky" : "Koncept bez čísla"} · neslouží k úhradě
         </div>
       {:else if payer}
-        <div class="tax">Daňový doklad</div>
+        <div class="tax">{credit ? "Dobropis" : "Daňový doklad"}</div>
       {/if}
       {#if bold}
         {@render total()}
-        <div class="deadline">Splatnost <strong>{date(invoice.dueDate)}</strong></div>
+        {#if !credit}
+          <div class="deadline">Splatnost <strong>{date(invoice.dueDate)}</strong></div>
+        {/if}
       {/if}
     </div>
     {#if bold}{@render paymentCode()}{/if}
@@ -132,26 +132,45 @@
   </div>
   <div class="details">
     <section>
-      {#if invoice.paymentMethod === "bank"}
+      {#if credit}
         <div class="pair">
-          <span>Bankovní účet</span><strong>{invoiceBankAccount(invoice) || "—"}</strong>
+          <span>Původní faktura</span><strong>{credit.originalNumber}</strong>
         </div>
-        {#if symbol}<div class="pair">
-            <span>Variabilní symbol</span><strong>{symbol}</strong>
-          </div>{/if}
+      {:else}
+        {#if invoice.paymentMethod === "bank"}
+          <div class="pair">
+            <span>Bankovní účet</span><strong>{invoiceBankAccount(invoice) || "—"}</strong>
+          </div>
+          {#if symbol}<div class="pair">
+              <span>Variabilní symbol</span><strong>{symbol}</strong>
+            </div>{/if}
+        {/if}
+        <div class="pair">
+          <span>Způsob úhrady</span>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}
+        </div>
       {/if}
-      <div class="pair">
-        <span>Způsob úhrady</span>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}
-      </div>
       {#if invoice.orderNumber}<div class="pair">
           <span>Objednávka</span><bdi>{invoice.orderNumber}</bdi>
         </div>{/if}
     </section>
     <section>
       <div class="pair"><span>Datum vystavení</span>{date(invoice.issueDate)}</div>
-      <div class="pair"><span>Datum splatnosti</span><strong>{date(invoice.dueDate)}</strong></div>
-      {#if payer}<div class="pair"><span>DUZP</span>{date(invoice.taxDate)}</div>{/if}
+      {#if credit}
+        {#if invoice.taxDate}
+          <div class="pair">
+            <span>{payer ? "Datum opravy (DUZP)" : "Datum opravy"}</span>{date(invoice.taxDate)}
+          </div>
+        {/if}
+      {:else}
+        <div class="pair">
+          <span>Datum splatnosti</span><strong>{date(invoice.dueDate)}</strong>
+        </div>
+        {#if payer}<div class="pair"><span>DUZP</span>{date(invoice.taxDate)}</div>{/if}
+      {/if}
     </section>
+    {#if credit}
+      <div class="reason"><strong>Důvod opravy</strong> {credit.reason}</div>
+    {/if}
   </div>
 
   <table class:vat={payer}>
@@ -171,9 +190,9 @@
             {item.name || "—"}{#if item.description}<small>{item.description}</small>{/if}
           </td>
           <td>{item.quantity.replace(".", ",")} {item.unit}</td>
-          {@render price(item.priceHalere)}
+          {@render price(credit ? -item.priceHalere : item.priceHalere)}
           {#if payer}<td>{item.vatRate} %</td>{/if}
-          {@render price(calculateLineTotals(item).netHalere)}
+          {@render price(documentLineTotals(item, credit).netHalere)}
         </tr>
       {:else}
         <tr><td colspan={payer ? 5 : 4}>Zatím bez položek</td></tr>
@@ -187,7 +206,7 @@
         <tr><th>Sazba DPH</th><th>Základ</th><th>DPH</th><th>Včetně DPH</th></tr>
       </thead>
       <tbody>
-        {#each totalsByVatRate(invoice.items) as group (group.rate)}
+        {#each groups as group (group.rate)}
           <tr>
             <td>{group.rate} %</td>
             {@render price(group.netHalere)}
@@ -195,6 +214,14 @@
             {@render price(group.grossHalere)}
           </tr>
         {/each}
+        {#if credit && groups.length > 1}
+          <tr>
+            <td>Celkem</td>
+            {@render price(totals.netHalere)}
+            {@render price(totals.vatHalere)}
+            {@render price(totals.grossHalere)}
+          </tr>
+        {/if}
       </tbody>
     </table>
   {/if}

@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
   calculateDraftTotals,
@@ -8,6 +10,14 @@ import {
 } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings } from "@cinkbot/core/supplier";
 import { invoiceIsdoc, InvoiceIsdocError } from "../src/index.ts";
+
+// The optional schema check uses the exact XML covered by these assertions.
+function sample(name: string, invoice: Invoice) {
+  const xml = invoiceIsdoc(invoice);
+  const output = process.env.ISDOC_TEST_SAMPLES;
+  if (output) writeFileSync(join(output, name + ".isdoc"), xml);
+  return xml;
+}
 
 function item(vatRate: number, priceHalere = 10001, quantity = "1,5"): InvoiceLine {
   return {
@@ -77,7 +87,7 @@ function issued(items: InvoiceLine[] = [item(21), item(12, 100, "2")]): Invoice 
 
 it("exports the original CZK amount and the chosen bank account, independent of later payments", () => {
   const invoice = issued();
-  const xml = invoiceIsdoc(invoice);
+  const xml = sample("invoice", invoice);
   expect(xml).toContain('<Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">');
   expect(xml).toContain("<DocumentType>1</DocumentType>");
   expect(xml).toContain("<TaxPointDate>2026-04-30</TaxPointDate>");
@@ -164,5 +174,68 @@ it("rejects drafts, invalid XML characters, and amounts that differ from the iss
   expect(() => invoiceIsdoc({ ...invoice, status: "draft" })).toThrow(InvoiceIsdocError);
   expect(() => invoiceIsdoc({ ...invoice, note: "Bad\u0001text" })).toThrow(InvoiceIsdocError);
   invoice.totals.netHalere++;
+  expect(() => invoiceIsdoc(invoice)).toThrow(InvoiceIsdocError);
+});
+
+it("references the exact original revision and exports credit magnitudes per ISDOC 6.0.2", () => {
+  const original = issued([item(21, 2, "2"), item(12, 100, "1")]);
+  original.number = "2026-001 & <A>";
+  const uuid = sample("original", original).match(/<UUID>(.+)<\/UUID>/)![1];
+  const [first, second] = original.items;
+  const credit = issued([{ ...first, quantity: "1", unit: "" }, second]);
+  credit.number = "2026-002";
+  credit.note = "";
+  credit.credit = {
+    originalId: original.id,
+    originalNumber: original.number,
+    originalVersion: original.version,
+    reason: "Vrácení </Note> & sleva",
+    lines: [
+      { id: second.id, netHalere: 100, vatHalere: 12, grossHalere: 112 },
+      // The first 0.02 of a 0.04 CZK sale reverses the only haléř of VAT.
+      { id: first.id, netHalere: 2, vatHalere: 1, grossHalere: 3 },
+    ],
+  };
+  credit.totals = { netHalere: -102, vatHalere: -13, grossHalere: -115 };
+  const xml = sample("credit", credit);
+  expect(xml).toContain("<DocumentType>2</DocumentType>");
+  expect(xml).toContain("<ID>2026-002</ID>");
+  expect(xml).toContain("<TaxPointDate>2026-04-30</TaxPointDate>");
+  expect(xml).toContain("<Note>Vrácení &lt;/Note&gt; &amp; sleva</Note>");
+  expect(xml).toContain("<OriginalDocumentReferences>");
+  expect(xml).toContain('<OriginalDocumentReference id="original">');
+  expect(xml).toContain("<ID>2026-001 &amp; &lt;A&gt;</ID>");
+  expect(xml).toContain(`<UUID>${uuid}</UUID>`);
+  expect(xml).toContain(`<OriginalDocumentReference ref="original"><LineID>${first.id}</LineID>`);
+  expect(xml).toContain("<LineExtensionTaxAmount>0.01</LineExtensionTaxAmount>");
+  expect(xml).toContain("<DifferenceTaxInclusiveAmount>0.03</DifferenceTaxInclusiveAmount>");
+  expect(xml).toContain("<TaxExclusiveAmount>1.02</TaxExclusiveAmount>");
+  expect(xml).toContain("<TaxAmount>0.13</TaxAmount>");
+  expect(xml).toContain("<PayableAmount>1.15</PayableAmount>");
+  expect(xml).not.toMatch(/<Payment|<VariableSymbol|<PaidAmount|<IBAN|>-\d/);
+
+  credit.credit.lines[0].id = first.id;
+  expect(() => invoiceIsdoc(credit)).toThrow(InvoiceIsdocError);
+});
+
+it("exports a non-payer cancellation without VAT or payment details and requires a reference", () => {
+  const invoice = issued([item(0, 1, "1")]);
+  invoice.supplier.fields.vatStatus = "nonpayer";
+  invoice.supplier.fields.dic = "";
+  invoice.taxDate = "";
+  invoice.note = "";
+  invoice.credit = {
+    originalId: crypto.randomUUID(),
+    originalNumber: "2025-099",
+    originalVersion: 1,
+    reason: "Storno objednávky",
+    lines: [{ id: invoice.items[0].id, netHalere: 1, vatHalere: 0, grossHalere: 1 }],
+  };
+  invoice.totals = { netHalere: -1, vatHalere: 0, grossHalere: -1 };
+  const xml = sample("cancellation", invoice);
+  expect(xml).toContain("<DocumentType>2</DocumentType>");
+  expect(xml).toContain("<PayableAmount>0.01</PayableAmount>");
+  expect(xml).not.toMatch(/<VATApplicable>true|<TaxPointDate>|<PaymentMeans>/);
+  invoice.credit.originalNumber = "";
   expect(() => invoiceIsdoc(invoice)).toThrow(InvoiceIsdocError);
 });

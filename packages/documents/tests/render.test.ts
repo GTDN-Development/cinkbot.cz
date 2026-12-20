@@ -131,3 +131,44 @@ it("previews edits under the issued number without enabling a payment", async ()
     expect(html).not.toContain("Koncept faktury");
   }
 });
+
+it.each(["classic-v1", "bold-v1"] as const)(
+  "prints signed credit differences and no payment request with %s",
+  async (template) => {
+    const doc = issued();
+    doc.invoice.appearance = { ...defaultAppearance, template, qrPayment: true };
+    const item = doc.invoice.items[0];
+    item.priceHalere = 2;
+    doc.invoice.credit = {
+      originalId: crypto.randomUUID(),
+      originalNumber: "2025-009",
+      originalVersion: 3,
+      reason: "Vráceno <script> & zrušeno",
+      lines: [{ id: item.id, netHalere: 2, vatHalere: 1, grossHalere: 3 }],
+    };
+    doc.totals = { netHalere: -2, vatHalere: -1, grossHalere: -3 };
+    const html = await renderInvoiceHtml(doc);
+    expect(html).toContain("Opravný daňový doklad");
+    expect(html).toContain("Dobropis");
+    expect(html).toContain("2026-001");
+    expect(html).toContain("2025-009");
+    expect(html).toContain("Datum opravy (DUZP)");
+    expect(html).toContain("Důvod opravy");
+    expect(html).toContain("Vráceno &lt;script");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("-0,02\u00a0Kč");
+    expect(html).toContain("-0,01\u00a0Kč");
+    expect(html).toContain("-0,03\u00a0Kč");
+    expect(html).not.toMatch(/<figure>|QR platba|k úhradě|[Ss]platnost|Způsob úhrady/);
+    expect(html).not.toMatch(/123457|2026001|Bankovní účet|Variabilní symbol/);
+
+    doc.invoice.supplier.fields.vatStatus = "nonpayer";
+    item.vatRate = 0;
+    doc.invoice.credit.lines[0] = { id: item.id, netHalere: 2, vatHalere: 0, grossHalere: 2 };
+    doc.totals = { netHalere: -2, vatHalere: 0, grossHalere: -2 };
+    const cancellation = await renderInvoiceHtml(doc);
+    expect(cancellation).toContain("Storno faktura");
+    expect(cancellation).toContain("-0,02\u00a0Kč");
+    expect(cancellation).not.toMatch(/daňový doklad|DUZP|Sazba DPH|<figure>|k úhradě/);
+  }
+);

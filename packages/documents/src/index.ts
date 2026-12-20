@@ -4,6 +4,7 @@ import {
   invoiceBankAccount,
   paymentQrPayload,
   type DraftTotals,
+  type Invoice,
   type InvoiceInput,
 } from "@cinkbot/core/invoice";
 import { defaultAppearance } from "@cinkbot/core/supplier";
@@ -19,7 +20,7 @@ export { invoiceCsv } from "./invoice-csv.ts";
 export { invoiceIsdoc, InvoiceIsdocError } from "./isdoc.ts";
 
 export type InvoiceDocument = {
-  invoice: InvoiceInput;
+  invoice: InvoiceInput & Pick<Invoice, "credit">;
   totals: DraftTotals;
   number: string | null;
   symbol: string | null;
@@ -33,12 +34,12 @@ export type InvoiceDocument = {
 async function template(doc: InvoiceDocument) {
   const { invoice, number, symbol, totals, sample } = doc;
   // Only invoices issued before the introduction of templates lack a snapshot.
-  if (number !== null && !invoice.appearance) {
+  if (number !== null && !invoice.appearance && !invoice.credit) {
     return { ...(await render(Legacy, { props: doc })), styles: legacyStyles };
   }
   const appearance = invoice.appearance ?? defaultAppearance;
   const payment =
-    appearance.qrPayment && invoice.paymentMethod === "bank"
+    !invoice.credit && appearance.qrPayment && invoice.paymentMethod === "bank"
       ? paymentQrPayload(invoiceBankAccount(invoice), totals.grossHalere, symbol)
       : null;
   // Drafts and illustrative invoices must never be scannable payment requests.
@@ -47,7 +48,8 @@ async function template(doc: InvoiceDocument) {
       ? "data:image/svg+xml," +
         encodeURIComponent(renderSVG(payment, { ecc: "M", boostEcc: false, border: 4 }))
       : null;
-  const placeholder = (!number || !!doc.preview) && (sample ? appearance.qrPayment : !!payment);
+  const placeholder =
+    !invoice.credit && (!number || !!doc.preview) && (sample ? appearance.qrPayment : !!payment);
   const props = { ...doc, appearance, qr, placeholder };
   switch (appearance.template) {
     case "classic-v1":

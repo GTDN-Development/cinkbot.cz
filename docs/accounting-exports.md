@@ -6,9 +6,21 @@ Open **Faktury → Exportovat** in the supplier’s profile. The dialog starts w
 
 Both dates are inclusive. **Vystavení** uses the issue date. **DUZP** uses the tax date shown on the invoice and falls back to the issue date when absent. An invoice issued on 2 April with a tax date of 31 March belongs to April by issue date and March by DUZP.
 
-Each issued invoice appears once at its latest revision. The parties, items, payment instructions and amounts come from that revision. Drafts, previous versions and internal payment notes stay out. Exporting leaves invoices editable. If you send a correction later, identify the invoice number and replacement version for the accountant.
+Each issued document appears once at its latest revision. The parties, items, payment instructions and amounts come from that revision. Drafts, previous versions and internal payment notes stay out. If you revise an invoice after exporting it, identify the invoice number and replacement version for the accountant.
 
 PDF and ISDOC retain the full issued amount. Payment filters and CSV balances reflect payments recorded **at export time**, including payments after the period ended. For example, an invoice for CZK 1,000 with a later payment of CZK 250 still shows CZK 1,000 in ISDOC. The CSV shows CZK 250 paid and CZK 750 outstanding.
+
+## Credit notes and cancellations
+
+**Všechny vystavené** includes credit notes (**Opravný daňový doklad**) and non-VAT cancellations (**Storno faktura**). Each has its own number, issue date and reason. A VAT payer's credit uses the correction date for DUZP. A credit can therefore fall in a different period from its original invoice. Once a credit is issued, both documents keep their issued amounts and cannot be edited.
+
+| Output       | How to read a CZK 200 credit against a CZK 1,000 invoice                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PDF and CSV  | The original shows CZK 1,000 and the separate credit shows CZK −200. The two documents total CZK 800.                                                                                                                                 |
+| CSV balances | **Dobropisováno při exportu** on the original shows CZK 200. This is the cumulative credit at export time. Subtracting it again from the two-document total would count the credit twice.                                             |
+| ISDOC        | The original has `DocumentType` 1. The credit has type 2 and a **positive** `PayableAmount` of 200.00. The importer subtracts this amount once, as specified in [ISDOC 6.0.2, page 15](https://isdoc.cz/6.0.2/doc/isdoc.pdf#page=15). |
+
+When credits affect a selection, the CSV adds the document type, original invoice number and revision, reason and cumulative credit. The ISDOC credit references the original number, revision UUID and affected line IDs. Credits contain no payment instructions. If the customer already paid CZK 1,000, the original shows a CZK 200 overpayment until you record the refund. Recording the refund reduces **Uhrazeno při exportu** to CZK 800.
 
 ## Downloads
 
@@ -26,12 +38,18 @@ Downloads also have a 24 MiB input budget, a 64 MiB file limit and a 90-second p
 
 ## Choosing an import path
 
-Before exporting invoices, check the accepted file formats and whether the destination filters by issue date or taxable supply date.
+Check how the destination handles credits. Cinkbot exports a positive amount with ISDOC document type 2. Verify that the program subtracts it once and links the credit to the original invoice.
+
+Some importers use a separate register for credits. Check the destination program’s support for standalone ISDOC before uploading a batch.
 
 Check that the destination accepts standalone ISDOC files for **issued invoices**. A reader for received invoices, a vendor-specific XML format or a PDF with embedded data may use a different import path. Cinkbot exports separate PDF and ISDOC files. Import each invoice once.
 
-Direct vendor imports remain unverified. In a test company, import a sample into **issued invoices**. Check the supplier and customer, number, dates, VAT breakdown, gross amount, bank account and variable symbol. Repeat the import and try a correction to establish how the program handles duplicates and revisions.
+Direct vendor imports remain unverified. In a test company, import a sample into **issued invoices**. Check the supplier and customer, number, dates, VAT breakdown, gross amount, bank account and variable symbol. Import a matching credit and verify the link and the decrease in the balance. Repeat the import and try a correction to establish how the program handles duplicates and revisions.
 
 ## Checking the XML
 
-Download the [ISDOC 6.0.2 invoice schema](https://isdoc.cz/6.0.2/xsd/isdoc-invoice-6.0.2.xsd) and run `xmllint --noout --schema isdoc-invoice-6.0.2.xsd invoice.isdoc`. The [standard](https://isdoc.cz/6.0.2/) also includes [Schematron assertions](https://isdoc.cz/6.0.2/sch/isdoc-6.0.2.sch). Sample checks used the original XSD and a temporary copy of the XPath expressions with two syntax repairs at lines 222 and 238. Replace `satisfied` with `satisfies` and remove the unmatched closing parenthesis in `isdoc:Quantity) satisfies`.
+To check a single file, download the [ISDOC 6.0.2 invoice schema](https://isdoc.cz/6.0.2/xsd/isdoc-invoice-6.0.2.xsd) and run `xmllint --nonet --noout --schema isdoc-invoice-6.0.2.xsd invoice.isdoc`.
+
+For a reproducible check of the exporter, run `uv run packages/documents/scripts/validate-isdoc.py` from the repository root with Node 24, workspace dependencies and `xmllint` installed. Alternatively, run the script with Python 3.9+ and `elementpath==4.8.0`. It runs the ISDOC tests in one worker and checks four synthetic files, including a partial credit across two VAT rates and a non-VAT cancellation. Only this optional check downloads schemas. The files stay local in a temporary directory.
+
+The script uses the unmodified XSD and evaluates the [Schematron assertions](https://isdoc.cz/6.0.2/sch/isdoc-6.0.2.sch) as XPath 2.0 expressions. It repairs two syntax errors in memory at lines 222 and 238, replacing `satisfied` with `satisfies` and removing the unmatched closing parenthesis in `isdoc:Quantity) satisfies`.
