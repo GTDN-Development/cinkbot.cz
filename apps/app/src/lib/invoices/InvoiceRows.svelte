@@ -1,22 +1,24 @@
 <script lang="ts">
-  import { Copy, Ellipsis, Eye, Pencil, Send } from "@lucide/svelte";
+  import { Copy, Ellipsis, Eye, Pencil, Send, Wallet } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import type { Invoice } from "@cinkbot/core/invoice";
+  import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import * as Item from "@cinkbot/ui/item";
   import * as Table from "@cinkbot/ui/table";
   import { invoiceHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
-  import { date, money, today } from "./format.ts";
-  import InvoiceStatus from "./InvoiceStatus.svelte";
+  import { date, money } from "./format.ts";
+  import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
+
+  type Row = InvoiceList["items"][number];
 
   let {
     rows,
     profile,
     drafts,
   }: {
-    rows: Invoice[];
+    rows: Row[];
     profile: WorkspaceData["profile"];
     drafts: boolean;
   } = $props();
@@ -42,7 +44,7 @@
   }
 </script>
 
-{#snippet actions(invoice: Invoice)}
+{#snippet actions(invoice: Row)}
   {#if editable}
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
@@ -70,6 +72,15 @@
             </a>
           {/snippet}
         </DropdownMenu.Item>
+        {#if invoice.settlement?.outstandingHalere}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={invoiceHref(profile.slug, invoice.id) + "#uhrada"}>
+                <Wallet />Zapsat úhradu
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
         {#if invoice.status === "issued"}
           <DropdownMenu.Item class="max-md:min-h-11">
             {#snippet child({ props })}
@@ -105,13 +116,29 @@
   {/if}
 {/snippet}
 
-{#snippet due(invoice: Invoice)}
+{#snippet due(invoice: Row)}
   {#if invoice.status === "issued"}
-    <time datetime={invoice.dueDate} class={invoice.dueDate < today() ? "text-destructive" : ""}>
+    <time
+      datetime={invoice.dueDate}
+      class={isOverdue(invoice, invoice.settlement) ? "text-destructive" : ""}
+    >
       {date(invoice.dueDate)}
     </time>
   {:else}
     <span class="text-muted-foreground">—</span>
+  {/if}
+{/snippet}
+
+{#snippet amount(row: Row)}
+  {money(row.totals.grossHalere)}
+  {#if row.settlement?.status === "partial"}
+    <span class="block text-[13px] font-normal text-muted-foreground">
+      Zbývá {money(row.settlement.outstandingHalere)}
+    </span>
+  {:else if row.settlement?.status === "overpaid"}
+    <span class="block text-[13px] font-normal text-muted-foreground">
+      Navíc {money(row.settlement.overpaidHalere)}
+    </span>
   {/if}
 {/snippet}
 
@@ -141,12 +168,12 @@
             <dd>{@render due(row)}</dd>
           {/if}
           <dt class="sr-only">Stav</dt>
-          <dd class="col-start-1 row-start-3 mt-1 justify-self-start">
-            <InvoiceStatus invoice={row} />
+          <dd class="col-start-1 row-start-3 mt-1.5 self-start justify-self-start">
+            <InvoiceStatus invoice={row} settlement={row.settlement} />
           </dd>
           <dt class="sr-only">Částka</dt>
           <dd class="col-start-2 row-start-3 mt-1 text-right text-base font-semibold wrap-anywhere">
-            {money(row.totals.grossHalere)}
+            {@render amount(row)}
           </dd>
         </dl>
       </Item.Root>
@@ -167,7 +194,7 @@
             <Table.Head scope="col" class="w-[13%]">Splatnost</Table.Head>
           {/if}
           <Table.Head scope="col" class="w-[15%] text-right">Částka</Table.Head>
-          {#if !drafts}<Table.Head scope="col" class="w-32 lg:w-40">Stav</Table.Head>
+          {#if !drafts}<Table.Head scope="col" class="w-36 lg:w-40">Stav</Table.Head>
           {:else if editable}<Table.Head scope="col" class="w-32">
               <span class="sr-only">Úpravy</span>
             </Table.Head>{/if}
@@ -205,10 +232,10 @@
             <Table.Cell
               class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
             >
-              {money(row.totals.grossHalere)}
+              {@render amount(row)}
             </Table.Cell>
             {#if !drafts}
-              <Table.Cell><InvoiceStatus invoice={row} /></Table.Cell>
+              <Table.Cell><InvoiceStatus invoice={row} settlement={row.settlement} /></Table.Cell>
             {:else if editable}
               <Table.Cell class="text-right">
                 <Button size="sm" variant="outline" href={destination(row)}>

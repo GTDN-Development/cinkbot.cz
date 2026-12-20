@@ -11,23 +11,29 @@
     Pencil,
     Trash2,
   } from "@lucide/svelte";
-  import { invoiceBankAccount, type InvoiceDetail as Detail } from "@cinkbot/core/invoice";
+  import {
+    invoiceBankAccount,
+    type InvoicePayment,
+    type InvoiceDetail as Detail,
+  } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import { getInvoiceEmails } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
-  import { date, today } from "./format.ts";
+  import { date } from "./format.ts";
   import InvoiceHistory from "./InvoiceHistory.svelte";
   import InvoiceEmailDialog from "./InvoiceEmailDialog.svelte";
   import InvoiceEmails, { emailStatus, isPending } from "./InvoiceEmails.svelte";
   import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
-  import InvoiceStatus from "./InvoiceStatus.svelte";
+  import InvoicePayments from "./InvoicePayments.svelte";
+  import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
 
   let {
     profile,
     detail,
+    payments,
     onpreview,
     ondownload,
     ondelete,
@@ -35,6 +41,7 @@
   }: {
     profile: WorkspaceData["profile"];
     detail: Detail;
+    payments: InvoicePayment[] | null;
     onpreview: () => void;
     ondownload: () => void;
     ondelete: () => void;
@@ -116,7 +123,7 @@
         <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">
           {draft ? "Koncept faktury" : "Faktura " + invoice.number}
         </h1>
-        <InvoiceStatus {invoice} />
+        <InvoiceStatus {invoice} settlement={detail.settlement} />
         {#if corrected}
           <a
             href="#historie"
@@ -221,7 +228,13 @@
         </Button>
         {#if editable}
           {#key invoice.id}
-            <InvoiceEmailDialog {profile} {invoice} {deliveries} refresh={refreshEmails} />
+            <InvoiceEmailDialog
+              settlement={detail.settlement}
+              {profile}
+              {invoice}
+              {deliveries}
+              refresh={refreshEmails}
+            />
           {/key}
         {/if}
       {/if}
@@ -296,7 +309,7 @@
             <dt>{draft ? "Vystavení" : "Vystaveno"}</dt>
             <dd>{date(invoice.issueDate)}</dd>
             <dt>Splatnost</dt>
-            <dd class={!draft && invoice.dueDate < today() ? "text-destructive" : ""}>
+            <dd class={isOverdue(invoice, detail.settlement) ? "text-destructive" : ""}>
               {date(invoice.dueDate)}
             </dd>
             {#if supplier.vatStatus === "payer"}
@@ -306,11 +319,11 @@
           </dl>
         </section>
         <section>
-          <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Platba</h2>
+          <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Platební údaje</h2>
           <dl
             class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&>dd]:font-medium [&>dd]:max-sm:text-right [&>dt]:text-muted-foreground"
           >
-            <dt>Úhrada</dt>
+            <dt>Způsob</dt>
             <dd>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
             {#if invoice.paymentMethod === "bank"}
               <dt>Účet</dt>
@@ -344,7 +357,12 @@
     {/if}
   </div>
 
-  <aside class="grid min-w-0 gap-4 wrap-anywhere sm:max-lg:grid-cols-2 sm:max-lg:items-start">
+  <aside class="grid min-w-0 gap-4 wrap-anywhere max-lg:contents">
+    {#if detail.settlement}
+      {#key invoice.id}
+        <InvoicePayments {invoice} {editable} {payments} settlement={detail.settlement} />
+      {/key}
+    {/if}
     <Card.Root size="sm">
       <Card.Header><Card.Title><h2>Dodavatel</h2></Card.Title></Card.Header>
       <Card.Content class="space-y-1">

@@ -101,7 +101,7 @@
           <dd>{money(group.vatHalere)}</dd>
         {/each}
       {/if}
-      <dt>{invoice.status === "issued" ? "Celkem k úhradě" : "Celkem"}</dt>
+      <dt>{invoice.status === "issued" ? "Celkem na faktuře" : "Celkem"}</dt>
       <dd class="text-xl font-semibold tracking-tight">{money(invoice.totals.grossHalere)}</dd>
     </dl>
   </Card.Footer>

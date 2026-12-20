@@ -38,6 +38,7 @@
       id: string;
       version: number;
       issued: Invoice | null;
+      paidHalere: number;
       draft: InvoiceInput;
       updatedAt: string;
       warning: string;
@@ -350,6 +351,7 @@
   class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 xl:gap-10 noscript:hidden"
 >
   <Summary
+    paidHalere={initial.paidHalere}
     {profile}
     {draft}
     {issued}

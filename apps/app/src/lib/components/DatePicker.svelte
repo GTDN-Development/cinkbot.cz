@@ -11,6 +11,7 @@
     value = $bindable(""),
     invalid = false,
     describedBy,
+    max,
     disabled = false,
   }: {
     id: string;
@@ -18,6 +19,7 @@
     value: string;
     invalid?: boolean;
     describedBy?: string;
+    max?: string;
     disabled?: boolean;
   } = $props();
 
@@ -121,6 +123,7 @@
           value={selected}
           onValueChange={pick}
           minValue={new CalendarDate(1000, 1, 1)}
+          maxValue={max ? parseDate(max) : undefined}
           class="max-md:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))]"
         />
       </Popover.Content>

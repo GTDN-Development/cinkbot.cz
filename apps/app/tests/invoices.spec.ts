@@ -781,3 +781,112 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
     ],
   });
 });
+
+test("record partial and final payments, review the balance and reverse an entry on a phone", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.41" });
+  const list = await begin(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await invoke(page, "create_customer", { name: "Studio" });
+  await page.getByRole("combobox", { name: "Odběratel", exact: true }).click();
+  await page.getByRole("option", { name: /Studio/ }).click();
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Popis položky 1").fill("Návrh interiéru");
+  await page.getByLabel("Cena za jednotku 1").fill("9600");
+  await button("Vystavit fakturu").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
+  const detail = page.url();
+  const id = detail.split("/").at(-1)!;
+  const card = page.getByRole("region", { name: "Úhrady" });
+  const dialog = page.getByRole("dialog", { name: "Zapsat úhradu" });
+  const amount = dialog.getByLabel("Přijatá částka");
+  const save = button("Uložit úhradu");
+  const add = button("Zapsat úhradu");
+  await expect(card).toContainText("9 600 Kč");
+  await add.click();
+  await expect(amount).toHaveValue("9600");
+  await expect(dialog.getByLabel("Způsob úhrady")).toHaveValue("cash");
+  await amount.fill("0");
+  await save.click();
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await amount.fill("9600,01");
+  await expect(dialog).toContainText("Zbývá uhradit jen 9 600 Kč");
+  await amount.fill("9 000,50");
+  await expect(dialog).toContainText("Po úhradě zbývá 599,50 Kč");
+  const date = dialog.getByLabel("Datum úhrady", { exact: true });
+  await date.fill("31. 12. 2999");
+  await save.click();
+  await expect(date).toHaveAttribute("aria-invalid", "true");
+  await date.fill("15. 4. 2025");
+  await dialog.getByLabel("Způsob úhrady").selectOption("bank");
+  await dialog.getByLabel(/Interní poznámka/).fill("První splátka");
+  await save.click();
+  await expect(card).toContainText("První splátka");
+  await expect(card).toContainText("15. 4. 2025 · Převodem");
+  await expect(card).toContainText("599,50 Kč");
+  await button("Odeslat e-mailem").click();
+  await expect(page.getByRole("dialog", { name: "Odeslat fakturu e-mailem" })).toContainText(
+    "Zbývá uhradit 599,50 Kč"
+  );
+  await page.keyboard.press("Escape");
+  await page.goto(list + "?status=unpaid");
+  await expect(page.getByText("Zbývá 599,50 Kč")).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByText("Zbývá 599,50 Kč")).toBeVisible();
+  await page.getByRole("button", { name: /^Akce pro / }).click();
+  await page.getByRole("menuitem", { name: "Zapsat úhradu" }).click();
+  await expect(amount).toHaveValue("599,50");
+  await expect(page).toHaveURL(detail);
+  await dialog.getByRole("button", { name: "Vybrat datum úhrady" }).click();
+  await expect(page.locator("[data-bits-day]").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await save.click();
+  await expect(add).toHaveCount(0);
+  await expect(card.getByRole("listitem")).toHaveCount(2);
+  await expect(card).toContainText("Uhrazeno");
+  await page.reload();
+  await expect(card.getByRole("listitem")).toHaveCount(2);
+  await expect(page.locator("header").getByText("Uhrazeno", { exact: true })).toBeVisible();
+  await page.goto(list + "?status=paid");
+  await expect(page.getByRole("tab", { name: /^Uhrazené 1$/ })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await page.getByRole("link", { name: / · Studio$/ }).click();
+  await expect(page).toHaveURL(detail);
+  const undo = card.getByRole("button", { name: /Zrušit úhradu 599/ });
+  await undo.click();
+  await button("Ponechat").click();
+  await expect(add).toHaveCount(0);
+  await undo.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Zrušit úhradu" }).click();
+  await expect(card).toContainText("Zrušeno");
+  await expect(add).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await expectTools(page, true);
+  expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+    invoice: { version: 1 },
+    settlement: {
+      status: "partial",
+      paidHalere: 900050,
+      outstandingHalere: 59950,
+      paymentVersion: 3,
+    },
+  });
+
+  await page.getByRole("link", { name: "Upravit", exact: true }).click();
+  await page.getByLabel("Cena za jednotku 1").fill("8500");
+  await expect(page.getByRole("complementary", { name: "Souhrn faktury" })).toContainText(
+    "Přeplatek 500,50 Kč"
+  );
+  await button("Uložit změny").click();
+  await expect(page).toHaveURL(detail);
+  await expect(card).toContainText("Přeplatek");
+  await expect(card).toContainText("500,50 Kč");
+  await expect(card.getByRole("listitem")).toHaveCount(2);
+  await expect(add).toHaveCount(0);
+});

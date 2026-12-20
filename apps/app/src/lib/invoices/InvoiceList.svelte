@@ -27,7 +27,9 @@
   const groups = {
     all: "Vše",
     issued: "Vystavené",
+    unpaid: "Neuhrazené",
     overdue: "Po splatnosti",
+    paid: "Uhrazené",
     draft: "Koncepty",
   } satisfies Record<NonNullable<InvoiceListInput["status"]>, string>;
   type Group = keyof typeof groups;
@@ -50,7 +52,9 @@
       all: result.issuedCount + result.draftCount,
       draft: result.draftCount,
       issued: result.issuedCount,
+      unpaid: result.unpaidCount,
       overdue: result.overdueCount,
+      paid: result.paidCount,
     }
   );
 
@@ -76,7 +80,7 @@
     return () => clearTimeout(timer);
   });
 
-  // Refresh previously loaded lists on return from editing or issuing an invoice.
+  // SvelteKit may retain an older result after a change to an invoice or its payments.
   $effect(() => {
     const request = listing;
     if (untrack(() => request.ready)) untrack(() => refresh());
@@ -102,7 +106,7 @@
     };
   });
 
-  // The last draft on this page may have been deleted in another tab.
+  // A payment or deletion can remove the last invoice from the selected page.
   $effect(() => {
     if (!result || loading || !offset || result.total > offset || navigating.to) return;
     show(status, search, Math.floor(Math.max(0, result.total - 1) / limit) * limit, true);
@@ -147,7 +151,9 @@
         </Empty.Media>
         <Empty.Title>
           {#if search}Nic jsme nenašli
+          {:else if status === "unpaid"}Žádné neuhrazené faktury
           {:else if status === "overdue"}Žádné faktury po splatnosti
+          {:else if status === "paid"}Zatím tu nejsou žádné uhrazené faktury
           {:else if status === "draft"}Zatím tu nejsou žádné koncepty
           {:else if status === "issued"}Zatím tu nejsou žádné vystavené faktury
           {:else}Zatím tu nejsou žádné faktury{/if}
@@ -226,19 +232,19 @@
   onValueChange={(tab) => show(tab as Group, text)}
   class="min-w-0 gap-3 noscript:hidden"
 >
-  <div class="flex min-w-0 flex-col justify-between gap-3 md:flex-row md:items-center">
+  <div class="flex min-w-0 flex-col justify-between gap-3 lg:flex-row lg:items-center">
     <Tabs.List
       aria-label="Stav faktur"
-      class="max-md:w-full max-sm:grid max-sm:h-auto! max-sm:grid-cols-2 sm:max-md:h-11!"
+      class="min-w-0 max-lg:w-full max-md:grid max-md:h-auto! max-md:grid-cols-2 min-[30rem]:max-md:grid-cols-3"
     >
       {#each tabs as tab}
-        <Tabs.Trigger value={tab} class="min-w-0 max-sm:min-h-10 sm:flex-auto sm:px-3">
+        <Tabs.Trigger value={tab} class="min-w-0 max-md:min-h-10 md:flex-auto xl:px-3">
           {groups[tab]}
           <span class="truncate text-muted-foreground tabular-nums">{counts?.[tab] ?? ""}</span>
         </Tabs.Trigger>
       {/each}
     </Tabs.List>
-    <InputGroup.Root class="min-w-0 max-md:h-11 md:w-72">
+    <InputGroup.Root class="min-w-0 max-md:h-11 lg:w-64 lg:shrink-0 xl:w-72">
       <InputGroup.Input
         type="search"
         bind:value={text}

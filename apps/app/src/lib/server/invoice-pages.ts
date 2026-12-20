@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { error, redirect } from "@sveltejs/kit";
 import { z } from "zod";
 import { copyCustomer, type Invoice, type InvoiceInput } from "@cinkbot/core/invoice";
-import { getInvoice, getInvoiceDefaults } from "../invoices.remote.ts";
+import { getInvoice, getInvoiceDefaults, getInvoicePayments } from "../invoices.remote.ts";
 import { openCustomer } from "../directory.remote.ts";
 import { invoiceHref, viewHref } from "../navigation.ts";
 import type { WorkspaceData } from "../workspace.ts";
@@ -14,9 +14,19 @@ async function detail(organizationId: string, id?: string) {
   return getInvoice({ organizationId, id });
 }
 
-export async function invoiceDetailPage({ parent, params }: Page) {
+export async function invoiceDetailPage({
+  parent,
+  params,
+  depends,
+}: Page & { depends: (key: string) => void }) {
+  depends("app:invoice");
   const { profile } = await parent();
-  return { detail: await detail(profile.id, params.id) };
+  const data = await detail(profile.id, params.id);
+  if (!data.settlement?.paymentVersion) return { detail: data, payments: [] };
+  const history = await getInvoicePayments({ organizationId: profile.id, id: data.invoice.id });
+  // Avoid combining a later revision's balance with the document just read.
+  if (history.version !== data.invoice.version) return { detail: data, payments: null };
+  return { detail: { ...data, settlement: history.settlement }, payments: history.items };
 }
 
 function editable(invoice: Invoice): InvoiceInput {
@@ -60,13 +70,15 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         params.id ? invoiceHref(profile.slug, params.id) : viewHref(profile.slug, "invoices")
       );
     }
-    const source = mode === "new" ? null : (await detail(organizationId, params.id)).invoice;
+    const saved = mode === "new" ? null : await detail(organizationId, params.id);
+    const source = saved?.invoice;
     if (source && mode === "edit") {
       return {
         id: source.id,
         version: source.version,
         updatedAt: source.updatedAt,
         issued: source.status === "issued" ? source : null,
+        paidHalere: saved?.settlement?.paidHalere ?? 0,
         draft: editable(source),
         copy: false,
         warning: "",
@@ -97,6 +109,7 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       version: 0,
       updatedAt: "",
       issued: null,
+      paidHalere: 0,
       draft,
       copy: !!source,
       warning,

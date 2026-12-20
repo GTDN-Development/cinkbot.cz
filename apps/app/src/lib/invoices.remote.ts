@@ -8,6 +8,9 @@ import {
   correctInvoice,
   issueInvoice,
   saveInvoiceDraft,
+  listInvoicePayments,
+  recordInvoicePayment,
+  reverseInvoicePayment,
   listInvoiceEmails,
   prepareInvoiceEmail,
   sendInvoiceEmail,
@@ -38,4 +41,13 @@ export const getInvoiceEmailForm = query(prepareInvoiceEmail.input, (input) =>
 export const sendEmail = command(sendInvoiceEmail.input, (input) => write(sendInvoiceEmail, input));
 export const retryEmail = command(retryInvoiceEmail.input, (input) =>
   write(retryInvoiceEmail, input)
+);
+export const getInvoicePayments = query(listInvoicePayments.input, (input) =>
+  read(listInvoicePayments, input)
+);
+export const recordPayment = command(recordInvoicePayment.input, (input) =>
+  write(recordInvoicePayment, input)
+);
+export const reversePayment = command(reverseInvoicePayment.input, (input) =>
+  write(reverseInvoicePayment, input)
 );

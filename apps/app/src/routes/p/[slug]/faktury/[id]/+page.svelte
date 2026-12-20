@@ -41,6 +41,7 @@
 <InvoiceDetail
   profile={data.profile}
   detail={data.detail}
+  payments={data.payments}
   {busy}
   onpreview={() => print(false)}
   ondownload={() => print(true)}

@@ -28,6 +28,8 @@
     { label: "Prohlížet a exportovat klienty a ceník", allowed: ["owner", "clerk", "accountant"] },
     { label: "Upravovat klienty a ceník", allowed: ["owner", "clerk"] },
     { label: "Prohlížet faktury a stahovat PDF", allowed: ["owner", "clerk", "accountant"] },
+    { label: "Prohlížet úhrady včetně poznámek", allowed: ["owner", "clerk", "accountant"] },
+    { label: "Zapisovat a rušit úhrady faktur", allowed: ["owner", "clerk"] },
     { label: "Spravovat koncepty a vystavovat faktury", allowed: ["owner", "clerk"] },
   ];
 

@@ -3,7 +3,8 @@
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { ExternalLink, Paperclip, RefreshCw, Send, X } from "@lucide/svelte";
-  import type { Invoice } from "@cinkbot/core/invoice";
+  import type { Invoice, InvoiceSettlement } from "@cinkbot/core/invoice";
+  import { money } from "./format.ts";
   import {
     invoiceEmailInput,
     type InvoiceDelivery,
@@ -23,11 +24,13 @@
   let {
     profile,
     invoice,
+    settlement,
     deliveries,
     refresh,
   }: {
     profile: WorkspaceData["profile"];
     invoice: Invoice;
+    settlement: InvoiceSettlement | null;
     deliveries: InvoiceDelivery[];
     refresh: () => Promise<void> | undefined;
   } = $props();
@@ -208,6 +211,16 @@
             Faktura {invoice.number} · {invoice.customer?.fields.name}
           </Dialog.Description>
         </Dialog.Header>
+        {#if settlement?.paidHalere}
+          <p role="status" class="rounded-md border p-3 text-[13px] wrap-anywhere">
+            <strong>
+              {settlement.outstandingHalere
+                ? "Zbývá uhradit " + money(settlement.outstandingHalere) + "."
+                : "Faktura už je uhrazená."}
+            </strong>
+            PDF uvádí celou částku faktury. Před odesláním zkontrolujte text e-mailu.
+          </p>
+        {/if}
         {#if form}
           <dl
             class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted/50 p-3 text-[13px] wrap-anywhere [&>dt]:text-muted-foreground"

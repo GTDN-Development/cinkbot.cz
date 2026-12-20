@@ -19,6 +19,7 @@
     profile,
     draft,
     issued,
+    paidHalere,
     pending,
     unchanged,
     onsave,
@@ -28,6 +29,7 @@
     profile: WorkspaceData["profile"];
     draft: InvoiceInput;
     issued: Invoice | null;
+    paidHalere: number;
     pending: "save" | "issue" | "preview" | null;
     unchanged: boolean;
     onsave: () => void;
@@ -164,7 +166,7 @@
       {/if}
       <div class={["min-w-0 wrap-anywhere", issued && !amountsChanged && "max-lg:col-span-2"]}>
         <p class="text-xs text-muted-foreground">
-          {amountsChanged ? "Po úpravě" : "Celkem k úhradě"}
+          {amountsChanged ? "Po úpravě" : issued ? "Celkem na faktuře" : "Celkem k úhradě"}
         </p>
         <p
           class="text-xl font-semibold tracking-tight wrap-anywhere tabular-nums lg:mt-1 lg:text-3xl"
@@ -177,6 +179,13 @@
           <p class="text-xs text-muted-foreground lg:hidden">DPH {money(totals.vatHalere)}</p>
         {/if}
       </div>
+      {#if paidHalere && totals}
+        {@const remaining = totals.grossHalere - paidHalere}
+        <p class="text-sm tabular-nums max-lg:col-span-2" role="status">
+          Uhrazeno {money(paidHalere)} ·
+          <strong>{remaining < 0 ? "Přeplatek" : "Zbývá"} {money(Math.abs(remaining))}</strong>
+        </p>
+      {/if}
       {#if amountsChanged}
         <p role="status" class="text-xs leading-relaxed text-muted-foreground max-lg:col-span-2">
           Při změně částky nebo DPH může být potřeba opravný doklad.
