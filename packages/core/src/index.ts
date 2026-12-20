@@ -7,3 +7,4 @@ export * from "./oauth.ts";
 export * from "./operations.ts";
 export * from "./organizations.ts";
 export { readSupplierSettings, updateSupplierSettings } from "./supplier-operations.ts";
+export { businessBySlug, updateProfileSlug } from "./profile-slugs.ts";

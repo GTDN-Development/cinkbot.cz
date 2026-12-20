@@ -13,7 +13,7 @@ import { invoiceAppearance } from "@cinkbot/core/supplier";
 import { invoicePreviewInput } from "@cinkbot/core/invoice";
 import { exampleDocument } from "./invoice-example.ts";
 import { identity, services } from "./services.ts";
-import { requireBusiness } from "./profiles.ts";
+import { resolveBusiness } from "./profiles.ts";
 
 export async function renderInvoicePdf(doc: InvoiceDocument, download = false) {
   const body = await convertInvoice(doc, process.env.GOTENBERG_URL || "http://127.0.0.1:3017");
@@ -40,9 +40,7 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
   if (!current) error(401, "Přihlaste se prosím znovu.");
   const { db } = services();
   const profiles = await listBusinesses(db, current.user.id);
-  const { id: organizationId, role } = requireBusiness(
-    profiles.find((p) => p.slug === params.slug)
-  );
+  const { id: organizationId, role } = await resolveBusiness(profiles, params.slug);
   try {
     if (request.method === "POST") {
       if (

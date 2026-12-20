@@ -94,6 +94,19 @@ export const organization = pgTable("organization", {
   metadata: text("metadata"),
 });
 
+// Current and historical routes share one namespace. Migration 0007 reserves
+// them in the transaction that creates or updates the Better Auth organization.
+export const profileSlug = pgTable(
+  "profile_slug",
+  {
+    slug: text("slug").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("profile_slug_organization_idx").on(table.organizationId)]
+);
+
 // The organization owns the display name. Version zero represents a supplier without a row.
 export const supplierSettings = pgTable(
   "supplier_settings",

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { slugTaken, suggestProfileSlug } from "./profile-slugs.ts";
 import { isAPIError } from "better-auth/api";
 import { and, eq } from "drizzle-orm";
 import { member, type Database } from "@cinkbot/db";
@@ -9,35 +9,18 @@ import { cancelInvitation, readBusinessProfile } from "./business.ts";
 
 const assignable = role.exclude(["owner"]);
 
-function slugTaken(error: unknown) {
-  if (isAPIError(error)) return error.body?.code === "ORGANIZATION_ALREADY_EXISTS";
-  // Two simultaneous requests can both pass Better Auth's availability check.
-  const cause = error instanceof Error ? (error.cause ?? error) : error;
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "constraint" in cause &&
-    cause.constraint === "organization_slug_unique"
-  );
-}
-
-async function createBusiness(auth: Auth, headers: Headers, name: string) {
-  // Choose the route just once. Editing the supplier name keeps existing links valid.
-  const base = name
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, 48)
-    .replace(/^-|-$/g, "");
-  // Suffix every name so a user cannot tell if a different owner registered the same name.
+async function createBusiness(db: Database, auth: Auth, headers: Headers, name: string) {
+  // A concurrent registration can take the suggestion before Better Auth inserts it.
   for (let attempt = 0; ; attempt++) {
-    const slug = (base || "profil") + "-" + randomUUID().slice(0, 8);
+    const slug = await suggestProfileSlug(db, name);
     try {
       const created = await auth.api.createOrganization({ headers, body: { name, slug } });
       return { organizationId: created.id };
     } catch (error) {
-      if (attempt >= 2 || !slugTaken(error)) throw error;
+      const duplicate = isAPIError(error)
+        ? error.body?.code === "ORGANIZATION_ALREADY_EXISTS"
+        : slugTaken(error);
+      if (attempt >= 2 || !duplicate) throw error;
     }
   }
 }
@@ -110,7 +93,7 @@ export async function manageOrganization(
   }
   switch (command.action) {
     case "createBusiness":
-      return createBusiness(auth, headers, command.name);
+      return createBusiness(db, auth, headers, command.name);
     case "switchBusiness":
       await api.setActiveOrganization({
         headers,

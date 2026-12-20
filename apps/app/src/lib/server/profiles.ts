@@ -1,5 +1,5 @@
 import { error, redirect, type RequestEvent } from "@sveltejs/kit";
-import { listBusinesses, readInvitationPreview } from "@cinkbot/core";
+import { businessBySlug, listBusinesses, readInvitationPreview } from "@cinkbot/core";
 import { resolveView, viewHref } from "../navigation.ts";
 import { identity, services } from "./services.ts";
 
@@ -49,11 +49,18 @@ export function requireBusiness(business: Business | undefined) {
   return business;
 }
 
+export async function resolveBusiness(businesses: Business[], slug: string | undefined) {
+  return requireBusiness(await businessBySlug(services().db, businesses, slug));
+}
+
 export async function profileForAction(event: RequestEvent, id: FormDataEntryValue | null) {
   const current = await identity(event.request.headers);
   if (!current) error(401, "Přihlaste se prosím znovu.");
   const businesses = await listBusinesses(services().db, current.user.id);
-  return requireBusiness(businesses.find((b) => b.id === id && b.slug === event.params.slug));
+  return resolveBusiness(
+    businesses.filter((business) => business.id === id),
+    event.params.slug
+  );
 }
 
 export async function goToBusiness(headers: Headers, id: string, view?: string) {
@@ -102,12 +109,14 @@ export function accountLoad(mode: "login" | "register" | "invite" | "create") {
       const businesses = await listBusinesses(services().db, current.user.id);
       const id = mode === "login" ? query.get("business") : null;
       const selected = params.slug
-        ? requireBusiness(businesses.find((item) => item.slug === params.slug))
+        ? await resolveBusiness(businesses, params.slug)
         : id
           ? requireBusiness(businesses.find((item) => item.id === id))
           : (businesses.find((item) => item.id === current.active) ?? businesses[0]);
       if (mode === "login")
         redirect(303, selected ? legacyTarget(selected, query) : "/novy-profil");
+      if (selected && params.slug && selected.slug !== params.slug)
+        redirect(303, "/novy-profil/" + encodeURIComponent(selected.slug) + url.search);
       if (selected) profile = { slug: selected.slug };
     }
     return {

@@ -73,14 +73,14 @@ it("switches businesses without trusting the selected ID or a forged actor", asy
       name: "First Company",
       role: "owner",
       ico: "",
-      slug: expect.stringMatching(/^first-company-/),
+      slug: "first-company",
     },
     {
       id: second,
       name: "Second Company",
       role: "owner",
       ico: "",
-      slug: expect.stringMatching(/^second-company-/),
+      slug: "second-company",
     },
   ]);
   expect(await listBusinesses(db, outsider.actor.userId)).toEqual([]);
@@ -112,8 +112,11 @@ it("keeps Czech profile paths distinct across owners and stable across renames",
   await owner.create(name);
   const profiles = await listBusinesses(db, owner.actor.userId);
   const all = [...profiles, ...(await listBusinesses(db, other.actor.userId))];
-  expect(new Set(all.map(({ slug }) => slug)).size).toBe(3);
-  for (const { slug } of all) expect(slug).toMatch(/^cap-sipek-dilna-[a-f0-9]{8}$/);
+  expect(all.map(({ slug }) => slug).sort()).toEqual([
+    "cap-sipek-dilna",
+    "cap-sipek-dilna-2",
+    "cap-sipek-dilna-3",
+  ]);
 
   const original = profiles.find(({ id }) => id === organizationId)!;
   await execute(
@@ -128,7 +131,7 @@ it("keeps Czech profile paths distinct across owners and stable across renames",
       { ...original, name: "Nový název" },
       expect.objectContaining({
         id: fallback,
-        slug: expect.stringMatching(/^profil-[a-f0-9]{8}$/),
+        slug: "profil",
       }),
     ])
   );
@@ -175,7 +178,7 @@ it("limits invitations, role changes and removal to the owner and the intended b
       name: "Company",
       role: "accountant",
       ico: "",
-      slug: expect.stringMatching(/^company-/),
+      slug: expect.stringMatching(/^company(?:-[0-9]+)?$/),
     },
   ]);
   await owner.command({ action: "removeMember", memberId, organizationId });
@@ -244,7 +247,7 @@ it("keeps the supplier name in sync and billing details private to each owner", 
         name: saved.name,
         role,
         ico: saved.ico,
-        slug: expect.stringMatching(/^company-/),
+        slug: expect.stringMatching(/^company(?:-[0-9]+)?$/),
       },
     ]);
     await expect(

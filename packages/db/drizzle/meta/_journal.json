@@ -50,6 +50,13 @@
       "when": 1797760902743,
       "tag": "0006_invoice_appearance",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797762072811,
+      "tag": "0007_profile_slugs",
+      "breakpoints": true
     }
   ]
 }
