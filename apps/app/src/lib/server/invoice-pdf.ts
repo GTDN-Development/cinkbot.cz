@@ -9,13 +9,22 @@ import {
   readInvoice,
   previewInvoice,
 } from "@cinkbot/core";
-import { invoiceAppearance } from "@cinkbot/core/supplier";
+import { invoiceAppearance, logoChange } from "@cinkbot/core/supplier";
+import { loadLogo, normalizeLogo } from "@cinkbot/core/logos";
 import { invoicePreviewInput } from "@cinkbot/core/invoice";
 import { exampleDocument } from "./invoice-example.ts";
 import { identity, services } from "./services.ts";
 import { resolveBusiness } from "./profiles.ts";
 
 export async function renderInvoicePdf(doc: InvoiceDocument, download = false) {
+  const logoId = doc.invoice.appearance?.logoId;
+  if (logoId) {
+    // A previous revision must not silently lose its logo on a storage outage.
+    const logo = await loadLogo(doc.invoice.organizationId, logoId).catch(() =>
+      error(503, "Logo není dostupné. Zkuste to znovu za chvíli.")
+    );
+    doc = { ...doc, logoPng: logo.toString("base64") };
+  }
   const body = await convertInvoice(doc, process.env.GOTENBERG_URL || "http://127.0.0.1:3017");
   if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
   const name = doc.number
@@ -51,10 +60,22 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
       const payload = await request.json().catch(() => null);
       if (sample) {
         if (role !== "owner") error(403, "Nastavení je dostupné pouze vlastníkovi.");
-        const appearance = invoiceAppearance.safeParse(payload);
-        if (!appearance.success) error(400, "Zkontrolujte nastavení vzhledu.");
+        const input = z
+          .strictObject({ appearance: invoiceAppearance, logoChange })
+          .safeParse(payload);
+        if (!input.success) error(400, "Zkontrolujte nastavení vzhledu.");
         const prepared = await execute(db, current.actor, prepareInvoice, { organizationId });
-        return renderInvoicePdf(exampleDocument(prepared, appearance.data));
+        const { appearance, logoChange: change } = input.data;
+        // A preview can use the current profile image or a temporary upload, never a caller's key.
+        const doc = exampleDocument(prepared, {
+          ...appearance,
+          logoId: change === undefined ? prepared.appearance?.logoId : null,
+        });
+        if (change) {
+          const png = await normalizeLogo(change).catch(() => error(422, "Neplatné logo."));
+          doc.logoPng = png.toString("base64");
+        }
+        return renderInvoicePdf(doc);
       }
       const input = invoicePreviewInput.safeParse(payload);
       if (!input.success || input.data.organizationId !== organizationId)

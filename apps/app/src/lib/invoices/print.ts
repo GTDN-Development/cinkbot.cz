@@ -4,14 +4,13 @@ import { invoiceHref, viewHref } from "../navigation.ts";
 
 type Document =
   | { draft: InvoicePreviewInput }
-  | { appearance: InvoiceAppearance }
+  | { appearance: InvoiceAppearance; logoChange?: string | null }
   | { id: string; download: boolean };
 
 // Open the tab during the click, before the asynchronous PDF conversion. A blocked
 // popup falls back to a download. Never replace the editor with a PDF or error page.
 export async function showPdf(slug: string, document: Document) {
-  const payload =
-    "appearance" in document ? document.appearance : "draft" in document ? document.draft : null;
+  const payload = "appearance" in document ? document : "draft" in document ? document.draft : null;
   const target =
     "appearance" in document
       ? viewHref(slug, "appearance") + "/nahled"
@@ -38,6 +37,8 @@ export async function showPdf(slug: string, document: Document) {
     );
     if (response.status === 409)
       throw new Error("Údaje se změnily. Zkontrolujte je před dalším náhledem.");
+    if (response.status === 422 && "appearance" in document)
+      throw new Error("Logo se nepodařilo zpracovat. Vyberte jiný obrázek.");
     if (!response.ok || response.headers.get("content-type") !== "application/pdf") {
       throw new Error("PDF se nepodařilo vytvořit. Zkuste to znovu.");
     }

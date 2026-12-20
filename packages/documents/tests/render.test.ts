@@ -96,3 +96,18 @@ it("never includes a payment QR for previews, legacy invoices or ineligible tran
   expect(legacy).toContain("121\u00a0Kč");
   expect(legacy).not.toContain("121,00\u00a0Kč");
 });
+
+it("embeds the normalized logo in both templates and keeps legacy invoices unchanged", async () => {
+  const doc = issued();
+  doc.logoPng =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X2NDWQAAAABJRU5ErkJggg==";
+  const src = "data:image/png;base64," + doc.logoPng;
+  for (const template of ["classic-v1", "bold-v1"] as const) {
+    doc.invoice.appearance = { ...defaultAppearance, template };
+    const html = await renderInvoiceHtml(doc);
+    expect(html.slice(html.indexOf("<header"), html.indexOf("</header>"))).toContain(src);
+    expect(html).toContain('alt="QR platba"');
+  }
+  doc.invoice.appearance = undefined;
+  expect(await renderInvoiceHtml(doc)).not.toContain(src);
+});

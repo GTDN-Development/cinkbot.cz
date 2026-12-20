@@ -57,6 +57,23 @@ header,
   column-gap: var(--gap);
   break-inside: avoid;
 }
+.logo {
+  max-width: 56mm;
+  max-height: 19mm;
+  align-self: center;
+}
+.bold .branded {
+  column-gap: 6mm;
+}
+.bold .logo {
+  max-width: 42mm;
+  max-height: 22mm;
+  padding: 2.5mm;
+  background: white;
+}
+.bold .branded .total strong {
+  font-size: 21pt;
+}
 header {
   margin-bottom: 10mm;
   color: var(--accent);

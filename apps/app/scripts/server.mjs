@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 import { getRequest, setResponse } from "@sveltejs/kit/node";
-import { handler } from "../build/handler.js";
 import { services } from "../src/lib/server/services.ts";
+
+// Allow a 2 MiB logo with base64 and remote function framing.
+process.env.BODY_SIZE_LIMIT ??= "3M";
+const { handler } = await import("../build/handler.js");
 
 const origin = new URL(process.env.BETTER_AUTH_URL).origin;
 if (process.env.ORIGIN && new URL(process.env.ORIGIN).origin !== origin) {

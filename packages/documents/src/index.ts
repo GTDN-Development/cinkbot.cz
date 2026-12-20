@@ -20,6 +20,8 @@ export type InvoiceDocument = {
   number: string | null;
   symbol: string | null;
   sample?: boolean;
+  // Only the trusted renderer can attach a normalized image. URLs never come from the draft.
+  logoPng?: string;
 };
 
 async function template(doc: InvoiceDocument) {

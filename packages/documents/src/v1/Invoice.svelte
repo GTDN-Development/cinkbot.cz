@@ -15,6 +15,7 @@
     number,
     symbol,
     sample,
+    logoPng,
     qr,
     placeholder,
     appearance,
@@ -93,7 +94,10 @@
 
 <main class:bold style:--accent={appearanceColors[appearance.color]}>
   {#if !number}<aside>NÁHLED</aside>{/if}
-  <header>
+  <header class:branded={!!logoPng}>
+    {#if logoPng}
+      <img class="logo" src={"data:image/png;base64," + logoPng} alt={supplier.name} />
+    {/if}
     <div class="title">
       <h1>
         {#if number}
