@@ -928,3 +928,100 @@ test("record partial and final payments, review the balance and reverse an entry
   await expect(card.getByRole("listitem")).toHaveCount(2);
   await expect(add).toHaveCount(0);
 });
+
+test("an overdue reminder requires an up-to-date balance and records only the reviewed text", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.52" });
+  const list = await begin(page);
+  const recipient = "reminder-" + randomUUID() + "@example.test";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await invoke(page, "create_customer", { name: "Ateliér", email: recipient });
+  const issued = page.getByRole("textbox", { name: "Datum vystavení" });
+  await issued.clear();
+  await issued.fill("1. 3. 2020");
+  await expect(page.locator("#invoice-due-date")).toHaveText("Vychází na 15. 3. 2020");
+  await page.getByRole("combobox", { name: "Odběratel", exact: true }).click();
+  await page.getByRole("option", { name: /Ateliér/ }).click();
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Popis položky 1").fill("Návrh");
+  await page.getByLabel("Cena za jednotku 1").fill("1200");
+  await button("Vystavit fakturu").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
+  const id = page.url().split("/").at(-1);
+  const other = await page.context().newPage();
+  await installToolManager(other);
+  await other.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
+  await other.getByLabel("E-mail na faktuře").fill("billing@example.test");
+  await other.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(other.getByRole("status")).toContainText("Uloženo v");
+  await expectTools(other, true);
+  const pay = (paymentVersion: number, amountHalere: number) =>
+    invoke(other, "record_invoice_payment", {
+      id,
+      version: 1,
+      paymentVersion,
+      amountHalere,
+      paidOn: "2020-04-01",
+      method: "cash",
+      requestId: randomUUID(),
+    });
+
+  await page.goto(list + "?status=overdue");
+  await button("Akce pro 2020-001").click();
+  await page.getByRole("menuitem", { name: "Poslat upomínku" }).click();
+  const dialog = page.getByRole("dialog", { name: "Upomínka po splatnosti" });
+  const message = dialog.getByLabel("Zpráva");
+  const send = button("Odeslat upomínku");
+  await expect(message).toHaveValue(/1\s200\sKč/);
+  await expect(dialog.getByLabel("Příjemce")).toHaveValue(recipient);
+  expect(await pay(0, 40000)).toMatchObject({ amountHalere: 40000 });
+  await send.click();
+  await expect(dialog.getByRole("alert")).toContainText("Upomínka neodešla.");
+  await expect(send).toBeDisabled();
+  await dialog.getByRole("link", { name: "Načíst aktuální fakturu" }).click();
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await button("Poslat upomínku").click();
+  await expect(dialog).toContainText("Zbývá uhradit 800 Kč");
+  await expect(message).toHaveValue(/800\sKč/);
+  await expect(message).not.toHaveValue(/1\s200/);
+  await expect(dialog).toContainText("bez přílohy");
+  expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(360);
+  const title = "Doplatek za návrh";
+  const text = (await message.inputValue()) + "\nDěkujeme za první platbu.";
+  await dialog.getByLabel("Předmět").fill(title);
+  await message.fill(text);
+  await send.click();
+  await expect(dialog).toBeHidden();
+  const history = page.locator("#emaily");
+  await expect(history).toContainText("Odesláno", { timeout: 20_000 });
+  await expect(history).toContainText("Upomínka");
+  await expect(history).toContainText("800 Kč");
+  await expect(history.getByRole("link", { name: /PDF/ })).toHaveCount(0);
+
+  const mailbox = process.env.TEST_MAILPIT_URL!;
+  const inbox = await (await request.get(mailbox + "/api/v1/messages")).json();
+  const matches = inbox.messages.filter(
+    (entry: { To: { Address: string }[] }) => entry.To[0].Address === recipient
+  );
+  expect(matches).toHaveLength(1);
+  const mail = await (await request.get(mailbox + "/api/v1/message/" + matches[0].ID)).json();
+  expect(mail.Subject).toBe(title);
+  expect(mail.Text.replaceAll("\r\n", "\n").trim()).toBe(text);
+  expect(mail.Attachments ?? []).toHaveLength(0);
+  await button("Poslat upomínku").click();
+  await expect(dialog).toContainText("Poslední upomínka odešla");
+  await expect(dialog).toContainText("Celkem odesláno 1.");
+  await dialog.getByRole("button", { name: "Zrušit" }).click();
+  await page.goto(list);
+  await expect(page.getByText(/Poslední upomínka.*celkem 1/)).toBeVisible();
+  expect(await pay(1, 80000)).toMatchObject({ amountHalere: 80000 });
+  await other.close();
+  await page.goto(list + "/" + id);
+  await expect(page.locator("#emaily")).toContainText(title);
+  await expect(button("Poslat upomínku")).toHaveCount(0);
+});

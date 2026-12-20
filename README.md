@@ -45,6 +45,8 @@ Open **Přehled** to see outstanding and overdue balances across all years. Afte
 
 Set **E-mail na faktuře** in **Nastavení → Fakturační údaje** for replies. Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.
 
+For an overdue invoice, choose **Poslat upomínku** from the list or invoice detail. Check that the payment has not already arrived. Review the remaining balance, recipient and message before sending. The list shows the number of reminders sent and the latest date. The **E-maily** section keeps the reviewed text and status of each attempt.
+
 `pnpm dev:app` starts the app and the mail worker. The generated development settings point to [Mailpit](http://127.0.0.1:58025) on loopback SMTP port 51025. Mailpit captures messages locally without forwarding them. If you have configured a different SMTP server, check the target before testing.
 
 Open **Nastavení → Vzhled faktur** as the profile owner to choose a template, color and QR payment setting. Add a PNG, JPEG, WebP or self-contained SVG logo up to 2 MiB. **Náhled PDF** uses example items and your saved supplier details without saving changes. **Uložit změny** sets defaults for new invoices. Changing or removing a logo preserves it on saved drafts and issued invoices. Use **Další možnosti** in the editor to override the template, color and QR setting on a single invoice. Eligible issued bank transfers include a scannable payment code when enabled. Drafts and examples use a placeholder.
@@ -59,7 +61,7 @@ For logo uploads and branded PDFs, provision a private S3-compatible bucket with
 
 Run `pnpm db:migrate` before starting either process. Build the [worker](apps/worker) with `pnpm --filter @cinkbot/worker build` and run `pnpm --filter @cinkbot/worker start` alongside the app. Give both processes the same database, Gotenberg, logo storage and `INVOICE_MAIL_FROM` settings. The sender must be a single mailbox authorized by your provider. Only the worker needs `SMTP_HOST`, `SMTP_PORT` (default 587) and, when required, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses implicit TLS. Other non-loopback connections require STARTTLS.
 
-The worker sends one attached PDF per message. SMTP acceptance is recorded as **Odesláno**. The app does not track delivery to the inbox or later bounces. See [email operations](docs/architecture.md#invoice-email) for permissions, retries and limits.
+The worker attaches one PDF to each invoice email. Reminders use plain text without attachments. SMTP acceptance is recorded as **Odesláno**. The app does not track delivery to the inbox or later bounces. See [email operations](docs/architecture.md#invoice-email) for permissions, retries and limits.
 
 ## Run the website
 

@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
-import { catalogItem, customer, invoice, invoiceChange, supplierSettings, user } from "@cinkbot/db";
+import {
+  catalogItem,
+  customer,
+  invoice,
+  invoiceChange,
+  invoiceDelivery,
+  supplierSettings,
+  user,
+} from "@cinkbot/db";
 import {
   calculateDraftTotals,
   copyCatalogItem,
@@ -98,6 +106,30 @@ function searchText(
   );
 }
 
+// Include all revisions on the current page. Invoice readers only see the aggregate.
+async function reminderSummaries(tx: Transaction, organizationId: string, ids: string[]) {
+  const rows = ids.length
+    ? await tx
+        .select({
+          invoiceId: invoiceDelivery.invoiceId,
+          reminderCount: count(),
+          lastReminderAt: max(invoiceDelivery.sentAt),
+        })
+        .from(invoiceDelivery)
+        .where(
+          and(
+            eq(invoiceDelivery.organizationId, organizationId),
+            inArray(invoiceDelivery.invoiceId, ids),
+            eq(invoiceDelivery.kind, "reminder"),
+            eq(invoiceDelivery.status, "sent"),
+            isNotNull(invoiceDelivery.sentAt)
+          )
+        )
+        .groupBy(invoiceDelivery.invoiceId)
+    : [];
+  return new Map(rows.map((row) => [row.invoiceId, row]));
+}
+
 export const listInvoices = defineOperation({
   name: "list_invoices",
   description: "Search and filter invoices and drafts in one billing profile.",
@@ -137,12 +169,22 @@ export const listInvoices = defineOperation({
       .orderBy(desc(invoice.updatedAt), desc(invoice.id))
       .limit(input.limit)
       .offset(input.offset);
+    const reminders = await reminderSummaries(
+      tx,
+      input.organizationId,
+      rows.filter(({ row }) => row.number).map(({ row }) => row.id)
+    );
     return {
       ...counts,
-      items: rows.map(({ row, totals }) => ({
-        ...toRecord(row),
-        settlement: row.number ? settlement(row.grossHalere, totals) : null,
-      })),
+      items: rows.map(({ row, totals }) => {
+        const summary = reminders.get(row.id);
+        return {
+          ...toRecord(row),
+          settlement: row.number ? settlement(row.grossHalere, totals) : null,
+          reminderCount: summary?.reminderCount ?? 0,
+          lastReminderAt: summary?.lastReminderAt?.toISOString() ?? null,
+        };
+      }),
     };
   },
 });

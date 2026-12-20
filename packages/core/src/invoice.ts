@@ -193,7 +193,13 @@ export const invoiceListInput = z.strictObject({
 export type InvoiceListInput = z.input<typeof invoiceListInput>;
 
 export const invoiceList = z.strictObject({
-  items: z.array(invoiceRecord.extend({ settlement: invoiceSettlement.nullable() })),
+  items: z.array(
+    invoiceRecord.extend({
+      settlement: invoiceSettlement.nullable(),
+      reminderCount: z.int().nonnegative(),
+      lastReminderAt: z.iso.datetime().nullable(),
+    })
+  ),
   paidCount: z.int().nonnegative(),
   unpaidCount: z.int().nonnegative(),
   total: z.int().nonnegative(),

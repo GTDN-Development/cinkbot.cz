@@ -93,15 +93,33 @@
                     </Badge>
                   {/if}
                   {#if editable}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      class="max-md:h-11"
-                      href={invoiceHref(profile.slug, invoice.id) + "#uhrada"}
-                      aria-label={"Zapsat úhradu faktury " + invoice.number}
+                    <div
+                      class={[
+                        "flex flex-wrap items-center gap-x-3 gap-y-1",
+                        overdue && "basis-full",
+                      ]}
                     >
-                      Zapsat úhradu
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="max-md:h-11"
+                        href={invoiceHref(profile.slug, invoice.id) + "#uhrada"}
+                        aria-label={"Zapsat úhradu faktury " + invoice.number}
+                      >
+                        Zapsat úhradu
+                      </Button>
+                      {#if overdue}
+                        <Button
+                          size="sm"
+                          variant="link"
+                          class="px-0 max-md:h-11"
+                          href={invoiceHref(profile.slug, invoice.id) + "#upominka"}
+                          aria-label={"Poslat upomínku k faktuře " + invoice.number}
+                        >
+                          Poslat upomínku
+                        </Button>
+                      {/if}
+                    </div>
                   {/if}
                 </div>
               {/if}

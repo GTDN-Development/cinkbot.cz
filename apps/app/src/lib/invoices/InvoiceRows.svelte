@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Copy, Ellipsis, Eye, Pencil, Send, Wallet } from "@lucide/svelte";
+  import { BellRing, Copy, Ellipsis, Eye, Pencil, Send, Wallet } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
@@ -81,6 +81,15 @@
             {/snippet}
           </DropdownMenu.Item>
         {/if}
+        {#if isOverdue(invoice, invoice.settlement)}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={invoiceHref(profile.slug, invoice.id) + "#upominka"}>
+                <BellRing />Poslat upomínku
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
         {#if invoice.status === "issued"}
           <DropdownMenu.Item class="max-md:min-h-11">
             {#snippet child({ props })}
@@ -102,7 +111,7 @@
   {/if}
 {/snippet}
 
-{#snippet title(invoice: Invoice, mobile = false)}
+{#snippet title(invoice: Row, mobile = false)}
   <a
     href={destination(invoice)}
     class="focus-visible:ring-ring/50 block w-fit max-w-full rounded-sm font-semibold wrap-anywhere hover:underline focus-visible:ring-[3px] focus-visible:outline-none"
@@ -112,6 +121,14 @@
   {#if invoice.items[0]?.name}
     <p class="truncate text-[13px] text-muted-foreground">
       {invoice.items[0].name}
+    </p>
+  {/if}
+  {#if invoice.lastReminderAt}
+    <p class="text-[13px] text-muted-foreground">
+      Poslední upomínka <time datetime={invoice.lastReminderAt}>
+        {date(invoice.lastReminderAt)}
+      </time>
+      · celkem {invoice.reminderCount}
     </p>
   {/if}
 {/snippet}

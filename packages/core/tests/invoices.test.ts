@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { invoice as invoices, invoiceChange, member, supplierSettings } from "@cinkbot/db";
+import {
+  invoice as invoices,
+  invoiceChange,
+  invoiceDelivery,
+  member,
+  supplierSettings,
+} from "@cinkbot/db";
 import {
   createCatalogItem,
   createCustomer,
@@ -43,6 +49,8 @@ const conflict = { code: "conflict" };
 const invalid = { code: "invalid_input" };
 const missing = { code: "not_found" };
 const denied = { code: "access_denied" };
+const noReminders = { reminderCount: 0, lastReminderAt: null };
+const unpaidRow = { ...noReminders, settlement: expect.objectContaining({ status: "unpaid" }) };
 
 function write(invoice: InvoiceInput, id: string = randomUUID(), version = 0) {
   return { organizationId: invoice.organizationId, id, version, requestId: randomUUID(), invoice };
@@ -164,9 +172,7 @@ it("shares an agent draft with the editor and blocks draft writes after issuance
     organizationId,
     search: issued.variableSymbol,
   });
-  expect(bySymbol.items).toEqual([
-    { ...issued, settlement: expect.objectContaining({ status: "unpaid" }) },
-  ]);
+  expect(bySymbol.items).toEqual([{ ...issued, ...unpaidRow }]);
   await expect(execute(db, agent, issueInvoice, { ...command, invoice })).rejects.toMatchObject(
     conflict
   );
@@ -236,7 +242,7 @@ it("keeps the selected appearance on the invoice across edits, profile changes a
   const current = await execute(db, actor, readSupplierSettings, { organizationId });
   await execute(db, actor, updateSupplierSettings, { ...current, appearance });
   expect((await execute(db, agent, listInvoices, { organizationId })).items).toEqual([
-    { ...issued, settlement: expect.objectContaining({ status: "unpaid" }) },
+    { ...issued, ...unpaidRow },
   ]);
   expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
 });
@@ -306,7 +312,65 @@ it("keeps invoices issued before versioned templates on the original renderer", 
   const detail = await execute(db, actor, readInvoice, { organizationId, id });
   expect(detail.invoice.appearance).toBeUndefined();
   const list = await execute(db, actor, listInvoices, { organizationId });
-  expect(list.items).toEqual([{ ...detail.invoice, settlement: detail.settlement }]);
+  expect(list.items).toEqual([
+    { ...detail.invoice, settlement: detail.settlement, ...noReminders },
+  ]);
+});
+
+it("shows invoice readers only the count and latest send time of successful reminders across revisions", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice } = profile;
+  const reader = await delegateGrant(profile, ["invoice:read"]);
+  const overdue = { ...invoice, issueDate: "2020-01-01", dueDate: "2020-01-15" };
+  const other = await execute(db, actor, issueInvoice, write(overdue));
+  const issued = await execute(db, actor, issueInvoice, write(overdue));
+  const revised = await execute(
+    db,
+    actor,
+    correctInvoice,
+    write({ ...overdue, note: "Děkujeme." }, issued.id, issued.version)
+  );
+  const delivery = {
+    organizationId,
+    invoiceId: issued.id,
+    version: revised.version,
+    requestHash: "hash",
+    recipient: "private@example.test",
+    subject: "Private subject",
+    message: "Private message",
+    replyTo: "owner@example.test",
+    fromAddress: "sender@example.test",
+    userId: actor.userId,
+    surface: "web",
+  };
+  const reminder = {
+    ...delivery,
+    kind: "reminder",
+    paymentVersion: 0,
+    outstandingHalere: issued.totals.grossHalere,
+  } as const;
+  const latest = new Date("2020-01-23T23:15:00Z");
+  await db.insert(invoiceDelivery).values([
+    { ...reminder, requestId: randomUUID(), status: "sent", sentAt: latest },
+    {
+      ...reminder,
+      requestId: randomUUID(),
+      version: issued.version,
+      status: "sent",
+      sentAt: new Date("2020-01-16"),
+    },
+    { ...reminder, requestId: randomUUID(), status: "failed" },
+    { ...reminder, requestId: randomUUID(), status: "queued" },
+    { ...delivery, requestId: randomUUID(), status: "sent", sentAt: new Date("2020-01-25") },
+  ]);
+  const list = await execute(db, reader, listInvoices, { organizationId, status: "overdue" });
+  expect(list.items).toEqual(
+    expect.arrayContaining([
+      { ...revised, ...unpaidRow, reminderCount: 2, lastReminderAt: latest.toISOString() },
+      { ...other, ...unpaidRow },
+    ])
+  );
+  expect(list.total).toBe(2);
 });
 
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {
@@ -344,7 +408,7 @@ it("allocates a single number per successful issue and resets the series by invo
     draftCount: 1,
     unpaidCount: 4,
     paidCount: 0,
-    items: [{ ...past, settlement: expect.objectContaining({ status: "unpaid" }) }],
+    items: [{ ...past, ...unpaidRow }],
   });
   const results = await execute(db, actor, listInvoices, {
     organizationId,
@@ -692,12 +756,8 @@ it("previews and corrects amounts, VAT, dates and billing fields without renumbe
   await expect(read(5)).rejects.toMatchObject(missing);
   await expect(read(0)).rejects.toMatchObject(invalid);
   const search = (search: string) => execute(db, actor, listInvoices, { organizationId, search });
-  expect((await search("cajovna")).items).toEqual([
-    { ...final, settlement: expect.objectContaining({ status: "unpaid" }) },
-  ]);
-  expect((await search("OBJ-314")).items).toEqual([
-    { ...final, settlement: expect.objectContaining({ status: "unpaid" }) },
-  ]);
+  expect((await search("cajovna")).items).toEqual([{ ...final, ...unpaidRow }]);
+  expect((await search("OBJ-314")).items).toEqual([{ ...final, ...unpaidRow }]);
   expect((await search("pekarna")).total).toBe(0);
   expect((await execute(db, actor, readSupplierSettings, { organizationId })).nextNumber).toBe(8);
   expect((await execute(db, actor, issueInvoice, write(corrected))).number).toBe("2001-001");
