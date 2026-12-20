@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invalidate, replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { Plus, Undo2 } from "@lucide/svelte";
+  import { LoaderCircle, Plus, Undo2 } from "@lucide/svelte";
   import type {
     Invoice,
     InvoicePayment,
@@ -51,6 +51,7 @@
   let problem = $state("");
   let message = $state("");
   let refreshFailed = $state(false);
+  const updating = $derived(pending && !action);
 
   function toggle(open: boolean, reverse?: InvoicePayment) {
     if (pending) return;
@@ -126,30 +127,38 @@
 >
   <Card.Header><Card.Title><h2 id="payments-title">Úhrady</h2></Card.Title></Card.Header>
   <Card.Content class="grid min-w-0 gap-3">
-    <dl
-      class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
-    >
-      {#if settlement.paidHalere || !remaining}
-        <dt>Uhrazeno</dt>
-        <dd class={remaining || extra ? "font-medium" : "text-xl font-semibold tracking-tight"}>
-          {money(settlement.paidHalere)}
-        </dd>
-      {/if}
-      {#if remaining || extra}
-        <dt>{extra ? "Přeplatek" : "Zbývá uhradit"}</dt>
-        <dd class="text-xl font-semibold tracking-tight">{money(extra || remaining)}</dd>
-      {/if}
-    </dl>
+    {#if payments && !refreshFailed}
+      <dl
+        aria-busy={updating}
+        class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
+      >
+        {#if settlement.paidHalere || !remaining}
+          <dt>Uhrazeno</dt>
+          <dd class={remaining || extra ? "font-medium" : "text-xl font-semibold tracking-tight"}>
+            {money(settlement.paidHalere)}
+          </dd>
+        {/if}
+        {#if remaining || extra}
+          <dt>{extra ? "Přeplatek" : "Zbývá uhradit"}</dt>
+          <dd class="text-xl font-semibold tracking-tight">{money(extra || remaining)}</dd>
+        {/if}
+      </dl>
+    {/if}
     {#if !payments || refreshFailed}
-      <p role="alert">
-        Údaje se změnily. <Button
-          variant="link"
-          class="h-auto p-0 underline"
-          onclick={() => location.reload()}
+      <div role="alert">
+        <p>
+          {refreshFailed
+            ? "Aktuální zůstatek se nepodařilo načíst. Před další úhradou obnovte stránku."
+            : "Faktura se mezitím změnila. Obnovte stránku a zkontrolujte úhrady."}
+        </p>
+        <a
+          class={buttonVariants({ variant: "link", class: "px-0 underline max-md:h-11" })}
+          href={page.url.pathname}
+          data-sveltekit-reload
         >
           Obnovit stránku
-        </Button>
-      </p>
+        </a>
+      </div>
     {:else if editable && remaining}
       <Dialog.Root open={!!action && !action.reverse} onOpenChange={(open) => toggle(open)}>
         <Dialog.Trigger
@@ -162,8 +171,14 @@
           <Plus />Zapsat úhradu
         </Dialog.Trigger>
         <Dialog.Content
-          class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
-          showCloseButton={!pending}
+          class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
+          showCloseButton={false}
+          onEscapeKeydown={(event) => {
+            if (pending) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (pending) event.preventDefault();
+          }}
         >
           {#if action && !action.reverse}
             <PaymentForm
@@ -177,8 +192,15 @@
         </Dialog.Content>
       </Dialog.Root>
     {/if}
-    <p role="status" class="text-[13px] text-muted-foreground empty:hidden">{message}</p>
-    {#if payments?.length}
+    <p role="status" class="flex items-center gap-2 text-[13px] text-muted-foreground empty:hidden">
+      {#if updating}
+        <LoaderCircle class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />Aktualizuji
+        zůstatek…
+      {:else}
+        {message}
+      {/if}
+    </p>
+    {#if payments?.length && !refreshFailed}
       <ol aria-label="Historie úhrad" class="min-w-0 divide-y border-t">
         {#each payments as payment (payment.id)}
           <li class="min-w-0 space-y-1 py-3 last:pb-0">
@@ -217,7 +239,7 @@
                       úhradu {money(payment.amountHalere)} ze dne {date(payment.paidOn)}
                     </span>
                   </AlertDialog.Trigger>
-                  <AlertDialog.Content>
+                  <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
                     <AlertDialog.Header>
                       <AlertDialog.Title>Zrušit úhradu?</AlertDialog.Title>
                       <AlertDialog.Description>
@@ -237,7 +259,9 @@
                         disabled={pending}
                         onclick={() => submit({ paymentId: payment.id })}
                       >
-                        {pending ? "Ruším…" : "Zrušit úhradu"}
+                        {#if pending}<LoaderCircle
+                            class="animate-spin motion-reduce:animate-none"
+                          />Ruším…{:else}Zrušit úhradu{/if}
                       </Button>
                     </AlertDialog.Footer>
                   </AlertDialog.Content>
@@ -256,6 +280,10 @@
           </li>
         {/each}
       </ol>
+    {:else if payments && remaining && !refreshFailed && !updating}
+      <p class="text-[13px] text-muted-foreground">
+        {editable ? "Zapsat můžete i částečnou úhradu." : "Zatím není zapsaná žádná úhrada."}
+      </p>
     {/if}
   </Card.Content>
 </Card.Root>

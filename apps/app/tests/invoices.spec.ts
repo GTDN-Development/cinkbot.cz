@@ -848,6 +848,7 @@ test("record partial and final payments, review the balance and reverse an entry
   await amount.fill("0");
   await save.click();
   await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await expect(amount).toBeFocused();
   await amount.fill("9600,01");
   await expect(dialog).toContainText("Zbývá uhradit jen 9 600 Kč");
   await amount.fill("9 000,50");
@@ -856,6 +857,7 @@ test("record partial and final payments, review the balance and reverse an entry
   await date.fill("31. 12. 2999");
   await save.click();
   await expect(date).toHaveAttribute("aria-invalid", "true");
+  await expect(date).toBeFocused();
   await date.fill("15. 4. 2025");
   await dialog.getByLabel("Způsob úhrady").selectOption("bank");
   await dialog.getByLabel(/Interní poznámka/).fill("První splátka");
