@@ -64,6 +64,13 @@
       "when": 1797763382666,
       "tag": "0008_invoice_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797764580549,
+      "tag": "0009_invoice_email",
+      "breakpoints": true
     }
   ]
 }

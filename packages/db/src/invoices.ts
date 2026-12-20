@@ -3,6 +3,7 @@ import {
   bigint,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -115,5 +116,61 @@ export const invoiceChange = pgTable(
       table.invoiceId,
       table.version
     ),
+  ]
+);
+
+// Each explicit send or retry has its own receipt. Keep the approved message
+// and the exact issued revision here. The queue only needs the delivery ID.
+export const invoiceDelivery = pgTable(
+  "invoice_delivery",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: profile(),
+    requestId: uuid("request_id").notNull(),
+    requestHash: text("request_hash").notNull(),
+    invoiceId: uuid("invoice_id").notNull(),
+    version: integer("version").notNull(),
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    message: text("message").notNull(),
+    replyTo: text("reply_to").notNull(),
+    fromAddress: text("from_address").notNull(),
+    status: text("status", { enum: ["queued", "sending", "sent", "failed", "unknown"] })
+      .default("queued")
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    userId: text("user_id").notNull(),
+    surface: text("surface").notNull(),
+    retryOf: uuid("retry_of"),
+  },
+  (table) => [
+    foreignKey({
+      name: "invoice_delivery_invoice_fk",
+      columns: [table.organizationId, table.invoiceId],
+      foreignColumns: [invoice.organizationId, invoice.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "invoice_delivery_retry_fk",
+      columns: [table.retryOf],
+      foreignColumns: [table.id],
+    }),
+    check("invoice_delivery_version", sql`${table.version} > 0`),
+    check(
+      "invoice_delivery_status",
+      sql`${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown')`
+    ),
+    uniqueIndex("invoice_delivery_request_uidx").on(table.organizationId, table.requestId),
+    uniqueIndex("invoice_delivery_retry_uidx").on(table.retryOf),
+    uniqueIndex("invoice_delivery_pending_uidx")
+      .on(table.organizationId, table.invoiceId, table.version, sql`lower(${table.recipient})`)
+      .where(sql`${table.status} in ('queued', 'sending')`),
+    index("invoice_delivery_history_idx").on(
+      table.organizationId,
+      table.invoiceId,
+      table.createdAt
+    ),
+    index("invoice_delivery_rate_idx").on(table.organizationId, table.createdAt),
   ]
 );
