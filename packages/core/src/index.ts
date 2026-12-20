@@ -1,6 +1,7 @@
 export * from "./ares.ts";
 export * from "./auth.ts";
 export * from "./business.ts";
+export { readDashboard } from "./dashboard-operations.ts";
 export * from "./directory-operations.ts";
 export * from "./invoice-operations.ts";
 export * from "./invoice-email-operations.ts";

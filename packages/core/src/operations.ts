@@ -47,6 +47,7 @@ export type Permission =
   | "integration:manage"
   | "directory:read"
   | "directory:write"
+  | "dashboard:read"
   | "invoice:read"
   | "invoice:emails:read"
   | "invoice:payments:read"
@@ -61,6 +62,7 @@ export function directoryPermissions(current: z.output<typeof role>): Permission
 export function delegatedPermissions(current: z.output<typeof role>): Permission[] {
   return [
     ...directoryPermissions(current),
+    "dashboard:read",
     "invoice:read",
     "invoice:emails:read",
     "invoice:payments:read",
