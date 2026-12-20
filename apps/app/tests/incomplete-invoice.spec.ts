@@ -145,3 +145,61 @@ test("mobile setup resumes, validates VAT details and explicitly saves one billi
   await expect(tax).toHaveValue("28. 2. 2028");
   await expect(page.locator("#invoice-due-date")).toHaveText("Vychází na 18. 3. 2028");
 });
+
+test("the issue warning links to missing profile details and explicitly saves incomplete work", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.45" });
+  await page.goto("/registrace");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByLabel("Jméno a příjmení").fill("Test dodavatele");
+  await page.getByLabel("E-mail").fill("supplier-" + randomUUID() + "@example.test");
+  await page.getByLabel("Heslo").fill(randomUUID());
+  await button("Vytvořit účet").click();
+  await button("Pokračovat").click();
+  await page.getByRole("link", { name: "Nastavit později" }).click();
+  await page.getByRole("link", { name: "Nová faktura" }).click();
+  const { path } = await currentProfile(page);
+  await button("Nový odběratel").click();
+  const sheet = page.getByRole("dialog", { name: "Nový odběratel" });
+  await sheet.getByLabel("Jméno nebo název firmy").fill("Ateliér Javor");
+  await sheet.getByRole("button", { name: "Použít na faktuře" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "Odběratel" })).toContainText("Ateliér Javor");
+  await page.getByLabel("Popis položky 1").fill("Konzultace");
+  await page.getByLabel("Cena za jednotku 1").fill("5000");
+  await expect(page.getByRole("complementary", { name: "Souhrn faktury" })).toContainText(
+    "5 000 Kč"
+  );
+  await button("Vystavit fakturu").click();
+  const alert = page.getByRole("alert").filter({ hasText: "Na faktuře chybí" });
+  await expect(alert).toContainText("IČO, adresa sídla a bankovní účet");
+  await expect(alert).toContainText("jako koncept");
+  const supplier = alert.getByRole("link", { name: "Doplnit fakturační údaje" });
+  const bank = alert.getByRole("link", { name: "Doplnit bankovní účet" });
+  await expect(supplier).toHaveAttribute("href", path + "/nastaveni/fakturacni-udaje");
+  await expect(supplier).toHaveAttribute("target", "_blank");
+  await expect(bank).toHaveAttribute("href", path + "/nastaveni/banka");
+  await expect(page).toHaveURL(path + "/faktury/nova");
+  await page.setViewportSize({ width: 320, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await expect(bank).toHaveCount(0);
+  await expect(supplier).toBeVisible();
+  await page.getByLabel("Způsob úhrady").selectOption("bank");
+  const next = page.context().waitForEvent("page");
+  await bank.click();
+  const settings = await next;
+  await expect(settings).toHaveURL(path + "/nastaveni/banka");
+  await settings.close();
+  await page.bringToFront();
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Konzultace");
+  await alert.getByRole("button", { name: "Uložit jako koncept" }).click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+\/upravit$/);
+  await page.reload();
+  await expect(page.getByLabel("Popis položky 1")).toHaveValue("Konzultace");
+  await expect(page.getByRole("combobox", { name: "Odběratel" })).toContainText("Ateliér Javor");
+  await button("Vystavit fakturu").click();
+  await expect(supplier).toBeVisible();
+  await expect(alert.getByRole("button", { name: "Uložit jako koncept" })).toHaveCount(0);
+});

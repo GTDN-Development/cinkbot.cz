@@ -7,14 +7,17 @@
   import { Checkbox } from "@cinkbot/ui/checkbox";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
+  import { viewHref } from "../navigation.ts";
   import { getInvoiceSources } from "../invoice-sources.remote.ts";
   import { compareSources, displayValue, fieldLabels, mergeSources } from "./source-changes.ts";
 
   let {
+    slug,
     draft = $bindable(),
     persisted,
     disabled,
   }: {
+    slug: string;
     draft: InvoiceInput;
     persisted: InvoiceInput | null;
     disabled: boolean;
@@ -54,15 +57,15 @@
 
   async function load() {
     const request = getInvoiceSources(input);
-    if (request.ready) await request.refresh();
+    if (request.ready || request.error) await request.refresh();
     return await request;
   }
 
-  export async function check(manual = true): Promise<boolean> {
+  export async function check(manual = true): Promise<boolean | null> {
     const id = ++sequence;
     const target = scope;
     const sources = await load();
-    if (id !== sequence || scope !== target || open) return false;
+    if (id !== sequence || scope !== target || open) return null;
     loaded = { scope, sources, manual };
     if (manual) dismissed = "";
     return !!(review.groups.length || review.warnings.length);
@@ -142,6 +145,10 @@
           >
             Ponechat bez vazby na ceník
           </Button>
+        {:else}
+          <a target="_blank" rel="noopener" href={viewHref(slug, "customers") + "?archived=true"}>
+            Otevřít archiv klientů v nové kartě
+          </a>
         {/if}
       {/each}
     </Alert.Description>

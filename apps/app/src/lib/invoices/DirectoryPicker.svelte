@@ -32,9 +32,11 @@
   let offset = $state(0);
   let result = $state.raw<{ items: (Customer | CatalogItem)[]; total: number }>();
   let failed = $state(false);
+  let attempt = $state(0);
 
   $effect(() => {
     if (!open) return;
+    attempt;
     const input = { organizationId, search: query.trim(), limit, offset };
     const lookup = catalog ? findCatalogItems : findCustomers;
     result = undefined;
@@ -44,9 +46,14 @@
       async () => {
         try {
           const request = lookup(input);
-          if (request.ready) await request.refresh();
+          if (request.ready || request.error) await request.refresh();
           const matches = await request;
-          if (active) result = matches;
+          if (!active) return;
+          if (offset && offset >= matches.total) {
+            offset = Math.floor(Math.max(0, matches.total - 1) / limit) * limit;
+            return;
+          }
+          result = matches;
         } catch {
           if (active) failed = true;
         }
@@ -125,11 +132,14 @@
           }
         }
       />
-      <Command.List aria-label={catalog ? "Položky ceníku" : "Odběratelé"}>
+      <Command.List
+        aria-busy={!result && !failed}
+        aria-label={catalog ? "Položky ceníku" : "Odběratelé"}
+      >
         {#if !result || !result.items.length}
           <div role="status" class="px-3 py-5 text-center text-sm text-muted-foreground">
             {#if failed}
-              Načtení se nezdařilo. Zkuste seznam otevřít znovu.
+              Seznam se nepodařilo načíst.
             {:else if !result}
               Načítám…
             {:else if query.trim()}
@@ -139,7 +149,15 @@
             {/if}
           </div>
         {/if}
-        {#if result}
+        {#if failed}
+          <Command.Item
+            value="retry"
+            class="justify-center font-medium max-md:min-h-11"
+            onSelect={() => attempt++}
+          >
+            Zkusit znovu
+          </Command.Item>
+        {:else if result}
           <Command.Group>
             {#each result.items as record (record.id)}
               <Command.Item

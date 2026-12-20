@@ -12,6 +12,7 @@
     type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
+  import { missingSupplierFields } from "@cinkbot/core/supplier";
   import * as Alert from "@cinkbot/ui/alert";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Badge } from "@cinkbot/ui/badge";
@@ -25,6 +26,7 @@
   import Fields from "./Fields.svelte";
   import SourceChanges from "./SourceChanges.svelte";
   import Summary from "./Summary.svelte";
+  import SupplierNotice from "./SupplierNotice.svelte";
   import { money } from "./format.ts";
   import { emptyLine, isBlankLine } from "./line.ts";
   import { showPdf } from "./print.ts";
@@ -90,19 +92,27 @@
   let deleting = $state(false);
   let confirming = $state.raw<ReturnType<typeof invoiceInput.parse> | null>(null);
   let problem = $state("");
-  let conflict = $state(false);
+  let problemKind = $state<"supplier" | "duplicate" | "conflict" | null>(null);
   let message = $state("");
+  let checking = $state(false);
   let errorArea: HTMLDivElement;
   let leaving = false;
   let decide = $state<((discard: boolean) => void) | null>(null);
   let retry: { key: string; requestId: string } | undefined;
 
-  function report(text: string) {
+  function report(text: string, kind: typeof problemKind = null) {
+    problemKind = kind;
     problem = text;
-    if (text) tick().then(() => errorArea?.scrollIntoView({ block: "center" }));
+    if (text || kind)
+      tick().then(() => {
+        errorArea?.focus({ preventScroll: true });
+        errorArea?.scrollIntoView({ block: "center" });
+      });
   }
 
   async function checkSources(manual = false) {
+    if (checking) return;
+    if (manual) checking = true;
     message = "";
     try {
       const [changes] = await Promise.all([
@@ -111,19 +121,21 @@
           ? accounts.refresh()
           : undefined,
       ]);
-      if (manual) {
+      if (manual && changes !== null) {
         if (changes || removedAccount) errorArea.scrollIntoView({ block: "start" });
         else message = "Údaje odpovídají aktuálním záznamům.";
       }
     } catch {
       if (manual) report("Údaje nelze zkontrolovat. Zkuste to znovu.");
+    } finally {
+      if (manual) checking = false;
     }
   }
 
   function validate(issuing: boolean) {
     problem = "";
     message = "";
-    conflict = false;
+    problemKind = null;
     if (!fields.validate(issuing)) return;
     if (removedAccount && draft.bankAccountOverride !== baseline?.bankAccountOverride) {
       fields.editAccount();
@@ -136,7 +148,12 @@
     }
     const issues = issuing ? invoiceIssues(result.data) : [];
     if (issues.length) {
-      report(issues.join(" "));
+      if (
+        missingSupplierFields(result.data.supplier.fields).length ||
+        (result.data.paymentMethod === "bank" && !invoiceBankAccount(result.data))
+      ) {
+        report("", "supplier");
+      } else report(issues.join(" "));
       return;
     }
     return result.data;
@@ -190,8 +207,7 @@
       confirming = null;
       retry = undefined;
       if (!result.ok) {
-        conflict = result.reason === "conflict";
-        if (conflict || result.reason === "not_found") void checkSources();
+        if (result.reason === "conflict" || result.reason === "not_found") void checkSources();
         report(
           {
             conflict: issued
@@ -202,7 +218,8 @@
             invalid_input: "Zkontrolujte fakturační údaje a položky.",
             duplicate: "Číslo faktury je už použité. Zkontrolujte číselnou řadu.",
             rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
-          }[result.reason]
+          }[result.reason],
+          result.reason === "conflict" || result.reason === "duplicate" ? result.reason : null
         );
         return;
       }
@@ -298,10 +315,11 @@
       {/if}
     </div>
     <p
-      class="flex items-center gap-2 text-[13px] text-muted-foreground max-sm:order-last max-sm:col-span-2"
+      class="flex min-h-5 items-center gap-2 text-[13px] text-muted-foreground max-sm:order-last max-sm:col-span-2"
       role="status"
     >
       {#if pending === "save"}Ukládám…
+      {:else if checking}Kontroluji údaje…
       {:else if dirty}<span class="bg-primary size-1.5 rounded-full"></span>Neuložené změny
       {:else if savedAt && !issued}Koncept uložen v {time.format(new Date(savedAt))}{/if}
     </p>
@@ -314,7 +332,11 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end">
-        <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => void checkSources(true)}>
+        <DropdownMenu.Item
+          class="max-md:min-h-11"
+          disabled={checking}
+          onSelect={() => void checkSources(true)}
+        >
           <RefreshCw />Zkontrolovat údaje
         </DropdownMenu.Item>
         {#if version}
@@ -362,15 +384,40 @@
     onpreview={preview}
   />
   <div class="min-w-0 lg:col-start-1 lg:row-start-1">
-    <div bind:this={errorArea} class="scroll-mt-36">
-      {#if problem}
+    <div bind:this={errorArea} class="scroll-mt-36 focus:outline-none" tabindex="-1">
+      {#if problemKind === "supplier"}
+        <SupplierNotice
+          {profile}
+          {draft}
+          issued={!!issued}
+          expanded
+          {disabled}
+          save={!issued && (dirty || !version) ? () => void save() : undefined}
+        />
+      {:else if problem}
         <Alert.Root class="mb-5" variant="destructive">
           <CircleAlert /><Alert.Title>{problem}</Alert.Title>
-          {#if version && conflict}
+          {#if version && problemKind === "conflict"}
             <Alert.Description class="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" href={detail} target="_blank" rel="noopener">
                 Otevřít uloženou verzi
               </Button>
+            </Alert.Description>
+          {:else if problemKind === "duplicate"}
+            <Alert.Description class="text-foreground!">
+              {#if profile.role === "owner"}
+                <a
+                  target="_blank"
+                  rel="noopener"
+                  href={viewHref(profile.slug, "supplier") + "#numbering"}
+                >
+                  Upravit číslování v nové kartě
+                </a>
+              {:else}
+                O úpravu číslování požádejte vlastníka profilu.
+              {/if}
+              {#if !issued && (dirty || !version)}Rozpracovanou fakturu si nejdřív uložte jako
+                koncept.{/if}
             </Alert.Description>
           {/if}
         </Alert.Root>
@@ -386,12 +433,25 @@
             {#if draft.bankAccountOverride === baseline?.bankAccountOverride}
               Na tomto dokladu ho můžete ponechat. Zkontrolujte, že je stále platný.
             {:else}
-              Před uložením vyberte jiný účet v dalších možnostech.
+              Před uložením vyberte jiný účet. <Button
+                variant="link"
+                class="h-auto p-0 underline"
+                {disabled}
+                onclick={() => fields.editAccount()}
+              >
+                Vybrat účet
+              </Button>
             {/if}
           </Alert.Description>
         </Alert.Root>
       {/if}
-      <SourceChanges bind:draft {disabled} persisted={baseline} bind:this={sources} />
+      <SourceChanges
+        slug={profile.slug}
+        bind:draft
+        {disabled}
+        persisted={baseline}
+        bind:this={sources}
+      />
     </div>
     <Fields
       {accounts}

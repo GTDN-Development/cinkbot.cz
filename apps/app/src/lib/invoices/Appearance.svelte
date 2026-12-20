@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, QrCode } from "@lucide/svelte";
+  import { Check, ExternalLink, QrCode } from "@lucide/svelte";
   import { appearanceColors, type InvoiceAppearance } from "@cinkbot/core/supplier";
   import { czechIban } from "@cinkbot/core/invoice";
   import * as Field from "@cinkbot/ui/field";
@@ -11,6 +11,7 @@
     value,
     onchange,
     account,
+    bankHref,
     transfer = true,
     compact = false,
     ready = true,
@@ -19,6 +20,7 @@
     value: InvoiceAppearance;
     onchange: (appearance: InvoiceAppearance) => void;
     account: string;
+    bankHref?: string;
     transfer?: boolean;
     compact?: boolean;
     ready?: boolean;
@@ -188,6 +190,22 @@
           Odběratel zadá platební údaje ručně.
         {:else}
           QR kód se zobrazí ve výsledném PDF při platbě převodem.
+        {/if}
+        {#if value.qrPayment && !czechIban(account)}
+          {#if bankHref}
+            <a
+              class="inline-flex items-baseline gap-1 font-medium underline underline-offset-2"
+              href={bankHref}
+              target="_blank"
+              rel="noopener"
+              title="Otevřít v nové kartě"
+            >
+              {account ? "Zkontrolovat účty" : "Doplnit účet"}
+              <ExternalLink class="size-3" aria-hidden="true" />
+            </a>
+          {:else}
+            O úpravu účtu požádejte vlastníka profilu.
+          {/if}
         {/if}
       </Field.Description>
     </Field.Content>

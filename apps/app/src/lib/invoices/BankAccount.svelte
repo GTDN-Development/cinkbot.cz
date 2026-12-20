@@ -61,8 +61,13 @@
   <Field.Description id="invoice-account-note" class="text-[13px]">
     {#if accounts.error}
       Účty se nepodařilo načíst.
-      <Button variant="link" class="h-auto p-0 text-[13px] underline" onclick={refresh}>
-        Zkusit znovu
+      <Button
+        variant="link"
+        class="h-auto p-0 text-[13px] underline"
+        disabled={accounts.loading}
+        onclick={refresh}
+      >
+        {accounts.loading ? "Načítám…" : "Zkusit znovu"}
       </Button>
     {:else if !current}
       Načítám účty…

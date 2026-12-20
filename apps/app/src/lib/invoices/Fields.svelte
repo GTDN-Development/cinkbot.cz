@@ -20,6 +20,7 @@
   import DirectoryPicker from "./DirectoryPicker.svelte";
   import LineRow from "./LineRow.svelte";
   import type { getInvoiceBankAccounts } from "../invoices.remote.ts";
+  import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import DatePicker from "../components/DatePicker.svelte";
   import DueTerm from "./DueTerm.svelte";
@@ -339,6 +340,7 @@
           compact
           value={draft.appearance ?? defaultAppearance}
           {account}
+          bankHref={profile.role === "owner" ? viewHref(profile.slug, "bank") : undefined}
           transfer={draft.paymentMethod === "bank"}
           onchange={(appearance) => (draft.appearance = appearance)}
         />

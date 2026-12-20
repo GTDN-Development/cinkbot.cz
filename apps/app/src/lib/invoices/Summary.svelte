@@ -1,13 +1,12 @@
 <script lang="ts">
   import { ExternalLink, FileCheck, Settings2 } from "@lucide/svelte";
   import {
-    invoiceBankAccount,
     totalsByVatRate,
     calculateDraftTotals,
     type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
-  import { missingSupplierFields } from "@cinkbot/core/supplier";
+  import SupplierNotice from "./SupplierNotice.svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import { Separator } from "@cinkbot/ui/separator";
@@ -48,8 +47,6 @@
       .toUpperCase()
   );
   const payer = $derived(supplier.vatStatus === "payer");
-  const missingAddress = $derived(missingSupplierFields(supplier).length > 0);
-  const missingBank = $derived(draft.paymentMethod === "bank" && !invoiceBankAccount(draft));
   const totals = $derived.by(() => {
     try {
       return calculateDraftTotals(draft.items);
@@ -108,34 +105,7 @@
           </Button>
         {/if}
       </div>
-      {#if missingAddress || missingBank}
-        <p class="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-          {#if profile.role === "owner"}
-            {issued ? "Před uložením doplňte" : "Koncept můžete uložit. Před vystavením doplňte"}
-            {#if missingAddress}<a
-                class="font-medium underline underline-offset-2"
-                href={viewHref(profile.slug, "supplier")}
-                target="_blank"
-                rel="noopener"
-              >
-                fakturační údaje
-              </a>{/if}{missingAddress && missingBank ? " a " : ""}{#if missingBank}<a
-                class="font-medium underline underline-offset-2"
-                href={viewHref(profile.slug, "bank")}
-                target="_blank"
-                rel="noopener"
-              >
-                účet pro převod
-              </a>{/if}.
-          {:else}
-            Požádejte vlastníka profilu o doplnění {missingAddress
-              ? "fakturačních údajů"
-              : ""}{missingAddress && missingBank ? " a " : ""}{missingBank
-              ? "účtu pro převod"
-              : ""}.
-          {/if}
-        </p>
-      {/if}
+      <SupplierNotice {profile} {draft} issued={!!issued} />
     </Card.Content>
     <Separator class="max-lg:hidden" />
     <Card.Content
