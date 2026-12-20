@@ -121,10 +121,12 @@ export function accountLoad(mode: "login" | "register" | "invite" | "create") {
     }
     return {
       user: current?.user ?? null,
+      recovered: (mode === "login" || mode === "invite") && query.get("heslo") === "obnoveno",
       register: mode === "register",
       invite,
+      requiresVerification: !!invite && current?.emailVerified === false,
       preview:
-        current && invite
+        current?.emailVerified && invite
           ? await readInvitationPreview(services().auth, request.headers, invite)
           : null,
       profile,

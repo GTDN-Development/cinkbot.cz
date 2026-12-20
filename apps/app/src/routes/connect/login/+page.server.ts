@@ -2,6 +2,7 @@ import { fail } from "@sveltejs/kit";
 import { z } from "zod";
 import { signedQuery, continueOAuth } from "../../../lib/server/oauth-form.ts";
 import { authRequest } from "../../../lib/server/credentials.ts";
+import { beginVerification, needsVerification } from "../../../lib/server/email-challenge.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async (event) => {
@@ -24,6 +25,7 @@ export const actions: Actions = {
       password,
       oauth_query: query.toString(),
     });
+    if (await needsVerification(result)) return beginVerification(event, email, { oauth: query });
     if (!result.ok)
       return fail(result.status === 429 ? 429 : 400, {
         email,

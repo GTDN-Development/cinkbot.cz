@@ -22,7 +22,20 @@
         </Card.Header>
         <Card.Content class="grid gap-5">
           {@render feedback()}
-          {#if data.preview}
+          {#if data.requiresVerification}
+            <p class="text-sm text-muted-foreground">
+              Než pozvánku otevřete, ověřte svůj e-mail. Po zadání kódu se sem vrátíte.
+            </p>
+            <form method="POST" action="?/verifyInvitationEmail" use:enhance={submit}>
+              <Button type="submit" class="w-full max-md:h-11" disabled={!!pending}>
+                {#if pending === "submit"}
+                  <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Odesílám kód…
+                {:else}
+                  Poslat ověřovací kód
+                {/if}
+              </Button>
+            </form>
+          {:else if data.preview}
             <div class="flex items-center justify-between gap-3 rounded-lg bg-muted p-4">
               <strong class="font-medium">{data.preview.name}</strong>
               <Badge variant="outline">{roles[data.preview.role]}</Badge>

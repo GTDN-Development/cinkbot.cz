@@ -2,7 +2,8 @@ import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
 import { isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { manageOrganization, OperationError, type organizationCommand } from "@cinkbot/core";
-import { credentials } from "./credentials.ts";
+import { authRequest } from "./credentials.ts";
+import { beginVerification, needsVerification } from "./email-challenge.ts";
 import { services } from "./services.ts";
 import { goToBusiness, invitationPath, returnPath, profileForAction } from "./profiles.ts";
 import { routeView } from "../navigation.ts";
@@ -39,12 +40,23 @@ async function authenticate(event: RequestEvent, action: "signUp" | "signIn" | "
       return invalid(action, "Heslo musí mít 10 až 128 znaků.", { email, name, field: "password" });
     }
   }
-  const status =
+  const response =
     action === "signOut"
-      ? await credentials(event, "sign-out", {})
+      ? await authRequest(event, "sign-out", {})
       : action === "signUp"
-        ? await credentials(event, "sign-up/email", { name, email, password })
-        : await credentials(event, "sign-in/email", { email, password });
+        ? await authRequest(event, "sign-up/email", { name, email, password })
+        : await authRequest(event, "sign-in/email", { email, password });
+  const { status } = response;
+  if (action === "signUp" && response.ok) {
+    const { user } = await response.json();
+    return beginVerification(event, email, {
+      registrationId: user.id,
+      next: returnPath(data.get("next")),
+    });
+  }
+  if (action === "signIn" && (await needsVerification(response))) {
+    return beginVerification(event, email, { next: returnPath(data.get("next")) });
+  }
   if (status >= 400) {
     const message =
       status === 429

@@ -3,6 +3,7 @@
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import { Button } from "@cinkbot/ui/button";
+  import PasswordField from "#lib/components/PasswordField.svelte";
   import type { PageProps } from "./$types";
   let { form }: PageProps = $props();
 </script>
@@ -28,17 +29,7 @@
           value={form?.email ?? ""}
         />
       </Field.Field>
-      <Field.Field>
-        <Field.Label for="password">Heslo</Field.Label>
-        <Input
-          type="password"
-          id="password"
-          name="password"
-          autocomplete="current-password"
-          maxlength={128}
-          required
-        />
-      </Field.Field>
+      <PasswordField pending={false} forgot="/zapomenute-heslo" newTab />
       {#if form?.message}<Field.Error role="alert">{form.message}</Field.Error>{/if}
       <Button type="submit">Přihlásit se</Button>
     </Field.Group>

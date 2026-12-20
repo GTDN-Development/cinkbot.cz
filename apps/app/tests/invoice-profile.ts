@@ -6,10 +6,10 @@ import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
-export async function prepareInvoiceProfile(page: Page) {
+export async function prepareInvoiceProfile(page: Page, mailbox?: string) {
   await installToolManager(page);
   await page.goto("/registrace");
-  await register(page, "Test faktur", `invoice-tools-${randomUUID()}@example.test`);
+  await register(page, "Test faktur", `invoice-tools-${randomUUID()}@example.test`, mailbox);
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByLabel("IČO", { exact: true }).fill("12345678");
   await page.getByLabel("Ulice a číslo").fill("Příkladná 7");

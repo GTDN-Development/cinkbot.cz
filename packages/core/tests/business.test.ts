@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, expect, it } from "vitest";
-import { createDatabase, invitation } from "@cinkbot/db";
+import { createDatabase, invitation, user, verification } from "@cinkbot/db";
 import {
   createAuth,
   execute,
@@ -18,13 +18,25 @@ import { defaultSupplierSettings } from "@cinkbot/core/supplier";
 if (process.env.CINKBOT_TEST_DB !== "1")
   throw new Error("Run pnpm test from the workspace root with Docker running.");
 const db = createDatabase(process.env.DATABASE_URL!);
-const auth = createAuth(db, process.env.BETTER_AUTH_URL!, process.env.BETTER_AUTH_SECRET!);
+const codes = new Map<string, string>();
+const auth = createAuth(
+  db,
+  process.env.BETTER_AUTH_URL!,
+  process.env.BETTER_AUTH_SECRET!,
+  async ({ kind, email, otp }) => {
+    codes.set(kind + email, otp);
+  }
+);
 afterAll(() => db.$client.end());
 
 async function register() {
   const email = randomUUID() + "@example.test";
-  const result = await auth.api.signUpEmail({
+  const registration = await auth.api.signUpEmail({
     body: { name: "Test User", email, password: randomUUID() },
+  });
+  expect(registration.token).toBeNull();
+  const result = await auth.api.verifyEmailOTP({
+    body: { email, otp: codes.get("verify" + email)! },
     returnHeaders: true,
   });
   const headers = new Headers({
@@ -346,4 +358,81 @@ it("allows only one outcome if the recipient accepts while the owner cancels", a
   expect(team.members.some((item) => item.email === invited.email)).toBe(
     accept.status === "fulfilled"
   );
+});
+
+it("requires a legacy session to verify its mailbox before joining a team", async () => {
+  const owner = await register();
+  const guest = await register();
+  const organizationId = await owner.create("Company");
+  const { invite } = await owner.command({
+    action: "inviteMember",
+    email: guest.email,
+    role: "accountant",
+    organizationId,
+  });
+  await db.update(user).set({ emailVerified: false }).where(eq(user.id, guest.actor.userId));
+  const accept = () => guest.command({ action: "acceptInvitation", invite });
+  await expect(guest.current()).resolves.toMatchObject({ user: { emailVerified: false } });
+  await expect(readInvitationPreview(auth, guest.headers, invite!)).resolves.toBeNull();
+  await expect(accept()).rejects.toMatchObject({
+    body: { code: "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION" },
+  });
+  const email = guest.email;
+  await auth.api.sendVerificationEmail({ headers: guest.headers, body: { email } });
+  await auth.api.verifyEmailOTP({
+    headers: guest.headers,
+    body: { email, otp: codes.get("verify" + email)! },
+  });
+  await expect(accept()).resolves.toMatchObject({ organizationId });
+});
+
+it("rotates recovery codes, consumes them once and revokes existing sessions", async () => {
+  const { headers, email } = await register();
+  const request = () => auth.api.requestPasswordResetEmailOTP({ body: { email } });
+  await request();
+  const old = codes.get("reset" + email)!;
+  await request();
+  const password = randomUUID();
+  const reset = (otp: string) => auth.api.resetPasswordEmailOTP({ body: { email, otp, password } });
+  const otp = codes.get("reset" + email)!;
+  expect(otp).toMatch(/^\d{6}$/);
+  if (old !== otp) await expect(reset(old)).rejects.toThrow();
+  expect(await auth.api.getSession({ headers })).toBeTruthy();
+  await reset(otp);
+  await expect(reset(otp)).rejects.toThrow();
+  expect(await auth.api.getSession({ headers })).toBeNull();
+  expect((await auth.api.signInEmail({ body: { email, password } })).token).toBeTruthy();
+});
+
+it("requires mailbox verification even with valid credentials and rejects expired codes", async () => {
+  const email = randomUUID() + "@example.test";
+  const password = randomUUID();
+  await auth.api.signUpEmail({ body: { email, password, name: "New user" } });
+  await expect(auth.api.signInEmail({ body: { email, password } })).rejects.toMatchObject({
+    body: { code: "EMAIL_NOT_VERIFIED" },
+  });
+  const otp = codes.get("verify" + email)!;
+  const [record] = await db
+    .select()
+    .from(verification)
+    .where(eq(verification.identifier, "email-verification-otp-" + email));
+  expect(record!.value.split(":")[0]).not.toBe(otp);
+  await db
+    .update(verification)
+    .set({ expiresAt: new Date(0) })
+    .where(eq(verification.id, record!.id));
+  await expect(auth.api.verifyEmailOTP({ body: { email, otp } })).rejects.toThrow();
+});
+
+it("does not allow a pending sign-up code to sign in after a password reset", async () => {
+  const email = randomUUID() + "@example.test";
+  await auth.api.signUpEmail({ body: { email, password: randomUUID(), name: "Pending user" } });
+  const otp = codes.get("verify" + email)!;
+  await auth.api.requestPasswordResetEmailOTP({ body: { email } });
+  const password = randomUUID();
+  await auth.api.resetPasswordEmailOTP({
+    body: { email, otp: codes.get("reset" + email)!, password },
+  });
+  await expect(auth.api.verifyEmailOTP({ body: { email, otp } })).rejects.toThrow();
+  expect((await auth.api.signInEmail({ body: { email, password } })).token).toBeTruthy();
 });

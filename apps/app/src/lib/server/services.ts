@@ -28,6 +28,7 @@ export async function identity(headers: Headers) {
   const { id, email, name } = result.user;
   return {
     user: { id, email, name },
+    emailVerified: result.user.emailVerified,
     actor: { userId: id, sessionId: result.session.id },
     active: result.session.activeOrganizationId,
   };

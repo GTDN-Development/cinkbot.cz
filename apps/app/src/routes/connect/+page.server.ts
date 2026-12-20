@@ -7,7 +7,7 @@ import {
   oauthScopes,
 } from "@cinkbot/core";
 import { identity, services } from "../../lib/server/services.ts";
-import { authRequest, credentials } from "../../lib/server/credentials.ts";
+import { authRequest } from "../../lib/server/credentials.ts";
 import { signedQuery, invalidRequest, continueOAuth } from "../../lib/server/oauth-form.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -52,7 +52,7 @@ export const actions: Actions = {
       error(409, "Přihlášený účet se změnil. Zkontrolujte připojení znovu.");
     const decision = form.get("decision");
     if (decision === "switch") {
-      if ((await credentials(event, "sign-out", {})) >= 400)
+      if (!(await authRequest(event, "sign-out", {})).ok)
         return fail(503, { message: "Účet se nepodařilo přepnout." });
       redirect(303, "/connect/login?" + query);
     }

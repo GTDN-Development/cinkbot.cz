@@ -4,17 +4,17 @@ import { services } from "./services.ts";
 
 // Keep the provider's raw organization routes private. Account and authorization
 // forms share the same origin checks, rate limits and cookie handling.
-export async function credentials(
-  event: RequestEvent,
-  path: "sign-in/email" | "sign-up/email" | "sign-out",
-  body: Record<string, string>
-) {
-  return (await authRequest(event, path, body)).status;
-}
-
 export async function authRequest(
   event: RequestEvent,
-  path: "sign-in/email" | "sign-up/email" | "sign-out" | "oauth2/consent",
+  path:
+    | "sign-in/email"
+    | "sign-up/email"
+    | "sign-out"
+    | "send-verification-email"
+    | "email-otp/verify-email"
+    | "email-otp/request-password-reset"
+    | "email-otp/reset-password"
+    | "oauth2/consent",
   body: Record<string, string | boolean>
 ) {
   const { auth, origin } = services();

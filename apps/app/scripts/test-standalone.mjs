@@ -84,7 +84,7 @@ try {
   run("stop", "worker");
   browser = await chromium.launch();
   const page = await browser.newPage({ baseURL: env.CINKBOT_ORIGIN });
-  const fixture = await prepareInvoiceProfile(page);
+  const fixture = await prepareInvoiceProfile(page, mailbox);
   await page.goto(fixture.path + "/nastaveni/vzhled-faktur");
   await expectTools(page, true);
   await page.locator("input[name=logo]").setInputFiles({
