@@ -160,7 +160,7 @@
         bind:value={query}
         type="search"
         placeholder="Název, IČO, číslo faktury…"
-        aria-label="Hledat stránku, fakturu, klienta nebo položku"
+        aria-label="Hledat stránku, fakturu, kontakt nebo položku"
         maxlength={200}
         autocomplete="off"
         onkeydown={move}

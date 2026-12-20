@@ -32,7 +32,7 @@
 >
   <Card.Header class="flex flex-wrap items-baseline justify-between gap-2">
     <Card.Title>
-      <h2 id="top-customers" class="text-base font-semibold">Největší odběratelé</h2>
+      <h2 id="top-customers" class="text-base font-semibold">Kontakty podle obratu</h2>
     </Card.Title>
     <Card.Description class="text-[13px]">letos</Card.Description>
   </Card.Header>
@@ -73,14 +73,14 @@
         <Empty.Media variant="icon"><Users /></Empty.Media>
         <Empty.Title>Letos zatím bez faktur</Empty.Title>
         <Empty.Description>
-          Po vystavení první faktury tu uvidíte odběratele podle vyfakturované částky.
+          Po vystavení první faktury tu uvidíte kontakty podle vyfakturované částky.
         </Empty.Description>
       </Empty.Header>
     </Empty.Root>
   {/if}
   <Card.Footer class="mt-auto">
     <Button {href} variant="link" size="sm" class="h-auto px-0 max-md:min-h-11">
-      Všichni klienti <ChevronRight />
+      Všechny kontakty <ChevronRight />
     </Button>
   </Card.Footer>
 </Card.Root>

@@ -50,7 +50,7 @@
   const organizationId = $derived(profile.id);
   const editable = $derived(profile.role !== "accountant");
   const customers = $derived(view === "customers");
-  const createLabel = $derived(customers ? "Nový klient" : "Přidat položku");
+  const createLabel = $derived(customers ? "Nový kontakt" : "Přidat položku");
   const limit = 25;
   // SvelteKit keeps page.url at the loaded route during shallow history changes.
   const url = $derived(page.shallow?.url ?? page.url);
@@ -247,7 +247,7 @@
     </h1>
     <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
       {#if customers}
-        Odběratelé profilu {profile.name}
+        Lidé a firmy v profilu {profile.name}
       {:else}
         <span class="sm:hidden">Položky profilu {profile.name}</span>
         <span class="max-sm:hidden">
@@ -284,7 +284,7 @@
 <Tabs.Root value={tab} onValueChange={selectTab} class="min-w-0 gap-3 noscript:hidden">
   <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
     <Tabs.List
-      aria-label={customers ? "Stav klientů" : "Stav položek"}
+      aria-label={customers ? "Stav kontaktů" : "Stav položek"}
       class="max-md:h-11 max-sm:w-full"
     >
       <Tabs.Trigger value="active" class="px-3">
@@ -312,7 +312,7 @@
         maxlength={200}
         autocomplete="off"
         placeholder={customers ? "Název, IČO nebo e-mail" : "Hledat položku"}
-        aria-label={customers ? "Hledat klienta" : "Hledat položku"}
+        aria-label={customers ? "Hledat kontakt" : "Hledat položku"}
       />
       <InputGroup.Addon>
         {#if searching}<LoaderCircle
@@ -324,7 +324,7 @@
   {#if cancelLink}
     <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
       <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />{customers
-        ? "Načítám klienta…"
+        ? "Načítám kontakt…"
         : "Načítám položku…"}
     </p>
   {/if}
@@ -429,16 +429,16 @@
                   : archived
                     ? "Archiv je prázdný"
                     : customers
-                      ? "Zatím tu nejsou žádní klienti"
+                      ? "Zatím tu nejsou žádné kontakty"
                       : "Ceník je zatím prázdný"}
               </Empty.Title>
               <Empty.Description>
                 {#if search}Zkuste jiný výraz nebo vymažte hledání.
-                {:else if archived}Tady najdete archivované {customers ? "klienty" : "položky"}.
+                {:else if archived}Tady najdete archivované {customers ? "kontakty" : "položky"}.
                   Kdykoli je můžete obnovit.
                 {:else if !editable}Máte přístup ke čtení. Nové záznamy může přidat vlastník nebo
                   fakturant.
-                {:else if customers}Zadejte údaje ručně nebo vyhledejte klienta podle IČO v ARESu.
+                {:else if customers}Zadejte údaje ručně nebo vyhledejte kontakt podle IČO v ARESu.
                 {:else}Uložte si služby a zboží, které fakturujete opakovaně.
                 {/if}
               </Empty.Description>
@@ -475,7 +475,7 @@
         <Dialog.Header>
           <Dialog.Title class="pr-6">{selected.name}</Dialog.Title>
           <Dialog.Description>
-            {customers ? "Údaje klienta" : "Údaje položky"} · {profile.name} · Jen pro čtení
+            {customers ? "Údaje kontaktu" : "Údaje položky"} · {profile.name} · Jen pro čtení
           </Dialog.Description>
         </Dialog.Header>
         <DirectoryDetails row={selected} />

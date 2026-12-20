@@ -60,8 +60,8 @@
   const permissions = [
     { label: "Spravovat přístupy", allowed: ["owner"] },
     { label: "Upravovat profil a účet pro platby", allowed: ["owner"] },
-    { label: "Prohlížet a exportovat klienty a ceník", allowed: ["owner", "clerk", "accountant"] },
-    { label: "Upravovat klienty a ceník", allowed: ["owner", "clerk"] },
+    { label: "Prohlížet a exportovat kontakty a ceník", allowed: ["owner", "clerk", "accountant"] },
+    { label: "Upravovat kontakty a ceník", allowed: ["owner", "clerk"] },
     { label: "Prohlížet faktury a stahovat PDF", allowed: ["owner", "clerk", "accountant"] },
     { label: "Prohlížet úhrady včetně poznámek", allowed: ["owner", "clerk", "accountant"] },
     { label: "Zapisovat a rušit úhrady faktur", allowed: ["owner", "clerk"] },
@@ -169,10 +169,10 @@
               <Field.Error id="invite-error" class="col-span-full">{inviteError}</Field.Error>
             {/if}
             <Field.Description id="roles-hint" class="col-span-full">
-              Obě role uvidí kontakty a poznámky u klientů profilu <strong>
+              Obě role uvidí všechny kontakty včetně poznámek v profilu <strong>
                 {data.profile?.name}
-              </strong>. Uvidí i starší faktury a mohou exportovat klienty a ceník. Fakturant může
-              upravovat klienty a ceník, spravovat koncepty a vystavovat faktury.
+              </strong>. Uvidí i starší faktury a mohou exportovat kontakty a ceník. Fakturant může
+              upravovat kontakty a ceník, spravovat koncepty a vystavovat faktury.
             </Field.Description>
             <Button
               type="submit"
@@ -312,19 +312,19 @@
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.owner}</dt>
           <dd class="text-muted-foreground">
-            Spravuje tým, fakturační údaje a bankovní účet. Může upravovat i exportovat klienty a
+            Spravuje tým, fakturační údaje a bankovní účet. Může upravovat i exportovat kontakty a
             ceník.
           </dd>
         </div>
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.clerk}</dt>
           <dd class="text-muted-foreground">
-            Může přidávat, upravovat a exportovat klienty a položky ceníku.
+            Může přidávat, upravovat a exportovat kontakty a položky ceníku.
           </dd>
         </div>
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.accountant}</dt>
-          <dd class="text-muted-foreground">Může prohlížet a exportovat klienty a ceník.</dd>
+          <dd class="text-muted-foreground">Může prohlížet a exportovat kontakty a ceník.</dd>
         </div>
       </dl>
       <div class="hidden min-w-0 overflow-hidden rounded-xl border @lg/team:block">

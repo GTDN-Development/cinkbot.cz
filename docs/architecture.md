@@ -35,6 +35,8 @@ The [web forms](../apps/app/src/lib/directory.remote.ts) and [interface registry
 
 ## Directory interfaces
 
+In the Czech interface, use **Kontakty** for the directory, navigation and dashboard. On invoices, including the editor, history and PDF, **Odběratel** and **Dodavatel** identify the two parties. **Kontaktní údaje** means email and phone. The API uses `customer` for both a directory record and the customer snapshot on an invoice.
+
 The public contract at `GET /api/v1/openapi.json` describes customers, catalog items and invoices. REST derives the profile from the OAuth grant. MCP and WebMCP advertise it as a constant `organizationId` and the server checks it on every call.
 
 | Action                                                   | REST path under `/api/v1`                                                          |

@@ -162,6 +162,7 @@ test("the issue warning links to missing profile details and explicitly saves in
   const { path } = await currentProfile(page);
   await button("Nový odběratel").click();
   const sheet = page.getByRole("dialog", { name: "Nový odběratel" });
+  await expect(sheet).toHaveAccessibleDescription(/Odběratele uložíme do kontaktů/);
   await sheet.getByLabel("Jméno nebo název firmy").fill("Ateliér Javor");
   await sheet.getByRole("button", { name: "Použít na faktuře" }).click();
   await expect(sheet).toBeHidden();

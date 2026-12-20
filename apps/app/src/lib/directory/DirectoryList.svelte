@@ -27,7 +27,7 @@
   } = $props();
 
   const compact = new MediaQuery("(width < 40rem)");
-  const label = $derived(customers ? "Klienti" : "Ceník");
+  const label = $derived(customers ? "Kontakty" : "Ceník");
 </script>
 
 {#snippet title(row: Row)}
@@ -93,9 +93,9 @@
     <Table.Root class="table-fixed" aria-label={label}>
       <Table.Header>
         <Table.Row class="hover:bg-transparent">
-          <Table.Head scope="col" class="pl-4">{customers ? "Klient" : "Položka"}</Table.Head>
+          <Table.Head scope="col" class="pl-4">{customers ? "Kontakt" : "Položka"}</Table.Head>
           {#if customers}
-            <Table.Head scope="col" class="w-[30%]">Kontakt</Table.Head>
+            <Table.Head scope="col" class="w-[30%]">Kontaktní údaje</Table.Head>
             <Table.Head scope="col" class="hidden w-[26%] md:table-cell">Adresa</Table.Head>
             <Table.Head scope="col" class="hidden w-[20%] lg:table-cell">Poznámka</Table.Head>
           {:else}

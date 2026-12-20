@@ -7,7 +7,7 @@ test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.3" } });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-async function openDirectory(page: Page, section: "Klienti" | "Ceník") {
+async function openDirectory(page: Page, section: "Kontakty" | "Ceník") {
   await page.goto("/registrace");
   await page.getByLabel("Jméno a příjmení").fill("Eva Testová");
   await page.getByLabel("E-mail").fill(`directory-${randomUUID()}@example.test`);
@@ -21,7 +21,7 @@ async function openDirectory(page: Page, section: "Klienti" | "Ceník") {
     .click();
   await expect(page.getByRole("tab", { name: /Aktivní\s*0/ })).toBeVisible();
   const { path } = await currentProfile(page);
-  await expect(page).toHaveURL(path + (section === "Klienti" ? "/klienti" : "/cenik"));
+  await expect(page).toHaveURL(path + (section === "Kontakty" ? "/kontakty" : "/cenik"));
 }
 
 async function archiveAndRestore(page: Page, name: string) {
@@ -58,13 +58,13 @@ async function archiveAndRestore(page: Page, name: string) {
 test("manual customer entry works without ARES, and stale edits never overwrite newer details", async ({
   page,
 }) => {
-  await openDirectory(page, "Klienti");
+  await openDirectory(page, "Kontakty");
   const name = "Železářství U Klíče";
   const record = button(page, name);
   const dialog = page.getByRole("dialog");
-  const search = page.getByRole("searchbox", { name: "Hledat klienta" });
+  const search = page.getByRole("searchbox", { name: "Hledat kontakt" });
 
-  await button(page, "Nový klient").click();
+  await button(page, "Nový kontakt").click();
   await dialog.getByLabel("IČO").fill("12345678");
   await button(page, "Načíst z ARESu").click();
   await expect(dialog).toContainText("Údaje z ARESu se nepodařilo načíst");
@@ -76,10 +76,10 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await page.keyboard.press("Escape");
   await button(page, "Pokračovat v úpravách").click();
   await expect(dialog.getByLabel("Obec")).toHaveValue("Plzeň");
-  await button(page, "Uložit klienta").click();
+  await button(page, "Uložit kontakt").click();
   await expect(record).toBeVisible();
   await page.setViewportSize({ width: 320, height: 760 });
-  const contacts = page.getByRole("list", { name: "Klienti" });
+  const contacts = page.getByRole("list", { name: "Kontakty" });
   await expect(contacts.getByRole("link", { name: "objednavky@example.test" })).toHaveAttribute(
     "href",
     "mailto:objednavky@example.test"
@@ -92,7 +92,8 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await expect(page.getByRole("table")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.setViewportSize({ width: 1280, height: 840 });
-  await expect(page.getByRole("table", { name: "Klienti" })).toContainText(name);
+  await expect(page.getByRole("table", { name: "Kontakty" })).toContainText(name);
+  await expect(page.getByRole("columnheader", { name: "Kontaktní údaje" })).toBeVisible();
   await page.reload();
   await expect(button(page, "Hledat v aplikaci")).toBeVisible();
   await expect(record).toBeVisible();
@@ -106,18 +107,18 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await expect(search).toHaveValue("zelezarstvi");
   await search.clear();
   await expect(page).toHaveURL(directory);
-  await button(page, "Nový klient").click();
+  await button(page, "Nový kontakt").click();
   await dialog.getByLabel("IČO").fill("12345678");
-  await dialog.getByLabel("Jméno nebo název firmy").fill("Tentýž klient");
+  await dialog.getByLabel("Jméno nebo název firmy").fill("Tentýž kontakt");
   await expect(dialog.getByRole("link", { name: /Železářství U Klíče/ })).toHaveAttribute(
     "href",
-    /\/klienti\?search=12345678&archived=false/
+    /\/kontakty\?search=12345678&archived=false/
   );
-  await button(page, "Uložit klienta").click();
-  await expect(dialog.getByRole("alert")).toContainText("Klient s tímto IČO už v adresáři je");
+  await button(page, "Uložit kontakt").click();
+  await expect(dialog.getByRole("alert")).toContainText("Toto IČO už je v kontaktech");
   await button(page, "Zrušit").click();
   await button(page, "Zahodit změny").click();
-  await expect(button(page, "Nový klient")).toBeFocused();
+  await expect(button(page, "Nový kontakt")).toBeFocused();
 
   const stale = await page.context().newPage();
   try {
@@ -171,7 +172,7 @@ test("a delayed quick search result cannot replace a new form, and the directory
   browser,
 }) => {
   await installToolManager(page);
-  await openDirectory(page, "Klienti");
+  await openDirectory(page, "Kontakty");
   await expectTools(page, true);
   const name = "Půjčovna lodí";
   const { id } = (await invoke(page, "create_customer", { name, phone: "+420 123 456 789" })) as {
@@ -189,15 +190,15 @@ test("a delayed quick search result cannot replace a new form, and the directory
   const link = page.url() + "?record=" + id;
   await page.goto(link);
   await ready.promise;
-  await button(page, "Nový klient").click();
+  await button(page, "Nový kontakt").click();
   const field = page.getByRole("dialog").getByLabel("Jméno nebo název firmy");
-  await field.fill("Rozepsaný klient");
+  await field.fill("Rozepsaný kontakt");
   const result = page.waitForResponse(/\/openCustomer(\?|$)/);
   delayed.resolve();
   await result;
   await expect(page).not.toHaveURL(/record=/);
-  await expect(field).toHaveValue("Rozepsaný klient");
-  await expect(button(page, "Uložit klienta")).toBeVisible();
+  await expect(field).toHaveValue("Rozepsaný kontakt");
+  await expect(button(page, "Uložit kontakt")).toBeVisible();
 
   const native = await browser.newPage({
     storageState: await page.context().storageState(),
@@ -228,9 +229,9 @@ test.describe("phone directory", () => {
   test("ARES fills the customer form directly and keeps fields missing from the registry", async ({
     page,
   }) => {
-    await openDirectory(page, "Klienti");
+    await openDirectory(page, "Kontakty");
     await page.setViewportSize({ width: 320, height: 680 });
-    await button(page, "Nový klient").click();
+    await button(page, "Nový kontakt").click();
     const name = page.getByLabel("Jméno nebo název firmy");
     const lookup = button(page, "Načíst z ARESu");
     await page.getByLabel("IČO", { exact: true }).fill("00123456");
@@ -253,7 +254,7 @@ test.describe("phone directory", () => {
     await expect(page.getByLabel("Ulice a číslo")).toHaveValue("Jarní 12");
     await expect(page.getByLabel("DIČ", { exact: true })).toHaveValue("CZ00123456");
     await expect(page.getByLabel("E-mail")).toHaveValue("test@example.test");
-    await button(page, "Uložit klienta").click();
+    await button(page, "Uložit kontakt").click();
     await expect(button(page, "Zkušební dílna")).toBeVisible();
   });
 

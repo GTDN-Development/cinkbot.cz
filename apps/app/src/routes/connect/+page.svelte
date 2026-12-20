@@ -16,8 +16,8 @@
       : data.businesses.find((b) => b.id === selected)
   );
   const labels = {
-    "directory:read": "Číst klienty a ceník",
-    "directory:write": "Přidávat, upravovat a archivovat klienty a položky",
+    "directory:read": "Číst kontakty a ceník",
+    "directory:write": "Přidávat, upravovat a archivovat kontakty a položky ceníku",
     "dashboard:read": "Číst přehled fakturace",
     "invoice:read": "Číst faktury a koncepty",
     "invoice:emails:read": "Číst historii e-mailů s fakturami",
@@ -42,9 +42,9 @@
     offline_access: false,
   });
   const descriptions: Record<string, string> = {
-    "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky u klientů.",
+    "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky.",
     "dashboard:read":
-      "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména největších i neaktivních klientů.",
+      "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
     "invoice:read":
       "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur.",
     "invoice:emails:read":

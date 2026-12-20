@@ -259,7 +259,7 @@
         bind:value={text}
         maxlength={200}
         autocomplete="off"
-        placeholder="Číslo, klient nebo částka"
+        placeholder="Číslo, odběratel nebo částka"
         aria-label="Hledat fakturu"
       />
       <InputGroup.Addon>

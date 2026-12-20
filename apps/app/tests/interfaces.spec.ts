@@ -21,12 +21,12 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   await installToolManager(page);
   await registerProfile(page);
   const nav = page.getByRole("navigation", { name: "Hlavní navigace" });
-  await nav.getByRole("link", { name: "Klienti" }).click();
-  await expect(page.getByRole("heading", { name: "Klienti" })).toBeVisible();
+  await nav.getByRole("link", { name: "Kontakty" }).click();
+  await expect(page.getByRole("heading", { name: "Kontakty" })).toBeVisible();
   await expectTools(page, true);
   const { id: business, path } = await currentProfile(page);
   const name = "Brusírna Říčany";
-  await expect(page.getByText("Zatím tu nejsou žádní klienti")).toBeVisible();
+  await expect(page.getByText("Zatím tu nejsou žádné kontakty")).toBeVisible();
   expect(
     await invoke(page, "create_customer", { name, note: "Neexportovat", ico: "87654321" })
   ).toMatchObject({ name, version: 1 });
@@ -38,8 +38,15 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   expect(await invoke(page, "create_customer", { name: "" })).toEqual({ code: "invalid_input" });
   const customers = await page.request.get("/directory.csv?view=customers&business=" + business);
   expect(customers.status()).toBe(200);
+  expect(customers.headers()["content-disposition"]).toBe(
+    'attachment; filename="cinkbot-kontakty.csv"'
+  );
   expect(await customers.text()).toContain(name);
   expect(await customers.text()).not.toContain("Neexportovat");
+  await page.getByRole("button", { name: "Export kontaktů" }).click();
+  const contacts = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Stáhnout CSV" }).click();
+  expect((await contacts).suggestedFilename()).toBe("cinkbot-kontakty.csv");
   await nav.getByRole("link", { name: "Ceník" }).click();
   await expect(page.getByRole("heading", { name: "Ceník" })).toBeVisible();
   expect(
@@ -82,8 +89,8 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   expect(await invoke(page, "read_dashboard", { organizationId: business })).toEqual({
     code: "access_denied",
   });
-  await nav.getByRole("link", { name: "Klienti" }).click();
-  await expect(page.getByRole("heading", { name: "Klienti" })).toBeVisible();
+  await nav.getByRole("link", { name: "Kontakty" }).click();
+  await expect(page.getByRole("heading", { name: "Kontakty" })).toBeVisible();
   await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: /Přepnout fakturační profil/ }).click();
   // Hold the response until the popover and its submit button have unmounted.
@@ -109,7 +116,7 @@ test("the browser agent is bound to the displayed profile, and updates the same 
     dismissed.resolve();
   }
   await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
-  await expect(page).toHaveURL(path + "/klienti");
+  await expect(page).toHaveURL(path + "/kontakty");
   expect((await currentProfile(page)).id).toBe(business);
   await expectTools(page, true);
 });

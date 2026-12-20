@@ -121,7 +121,7 @@
         <h2 id="inactive-title" class="text-base font-semibold">Dlouho bez faktury</h2>
       </Card.Title>
       {#if data.inactiveCustomers.length}
-        <Card.Description class="text-xs">Klienti bez faktury déle než 60 dní</Card.Description>
+        <Card.Description class="text-xs">Kontakty bez faktury déle než 60 dní</Card.Description>
       {/if}
     </Card.Header>
     <Card.Content>
@@ -157,11 +157,11 @@
         </ul>
       {:else}
         <p class="text-muted-foreground">
-          Tady se zobrazí klienti, kterým jste přes 60 dní nefakturovali.
+          Tady se zobrazí kontakty, kterým jste přes 60 dní nefakturovali.
         </p>
       {/if}
     </Card.Content>
-    {@render more(customers, "Všichni klienti")}
+    {@render more(customers, "Všechny kontakty")}
   </Card.Root>
 
   <Card.Root size="sm" role="region" aria-labelledby="recent-title" class="min-w-0 gap-2">

@@ -99,7 +99,7 @@ export function compareSources(
       compare("customer", "Odběratel", buyer, sources.customer, required);
     } else if (required) {
       warnings.push({
-        text: "Odběratel už není v aktivním adresáři. Vyberte jiného nebo klienta obnovte z archivu.",
+        text: "Odběratel už není dostupný. Vyberte jiného nebo ho obnovte z archivu.",
       });
     }
   }

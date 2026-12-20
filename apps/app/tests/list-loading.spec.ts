@@ -17,10 +17,10 @@ test("tab counters and controls stay in place during slow list requests", async 
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
   await expectTools(page, true);
   const { path } = await currentProfile(page);
-  await invoke(page, "create_customer", { name: "Testovací klient" });
+  await invoke(page, "create_customer", { name: "Testovací kontakt" });
   for (const [section, query, filter, ready] of [
     ["faktury", "getInvoices", "Koncepty", /Vše\s*0/],
-    ["klienti", "findCustomers", "Archiv", /Aktivní\s*1/],
+    ["kontakty", "findCustomers", "Archiv", /Aktivní\s*1/],
     ["cenik", "findCatalogItems", "Archiv", /Aktivní\s*0/],
   ] as const) {
     await page.goto(path + "/" + section);
@@ -54,10 +54,10 @@ test("tab counters and controls stay in place during slow list requests", async 
       await expect(panel).toHaveAttribute("aria-busy", "true");
       expect(await bounds()).toEqual(before);
       expect(await tabs.allTextContents()).toEqual(counts);
-      if (section === "klienti") {
-        await expect(page.getByRole("button", { name: "Export klientů" })).toBeDisabled();
+      if (section === "kontakty") {
+        await expect(page.getByRole("button", { name: "Export kontaktů" })).toBeDisabled();
         await expect(
-          page.getByRole("button", { name: "Testovací klient", exact: true })
+          page.getByRole("button", { name: "Testovací kontakt", exact: true })
         ).toHaveCount(0);
       }
     } finally {

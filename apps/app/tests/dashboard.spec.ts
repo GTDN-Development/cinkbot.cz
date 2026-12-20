@@ -95,7 +95,7 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await expect(balances).toHaveText(["123 351,24 Kč", "350,79 Kč", "150,20 Kč", "123 000,45 Kč"]);
   await expect(due).toContainText("Část uhrazena");
   await expect(due.getByRole("link", { name: previous.customer.name })).toContainText("350,79 Kč");
-  const top = page.getByRole("region", { name: "Největší odběratelé" });
+  const top = page.getByRole("region", { name: "Kontakty podle obratu" });
   await expect(top.getByRole("link", { name: current.customer.name })).toBeVisible();
   await expect(top).not.toContainText(previous.customer.name);
 

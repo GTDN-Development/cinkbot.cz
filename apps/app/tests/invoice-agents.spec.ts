@@ -143,7 +143,7 @@ async function invoiceConsent(
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
     const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
     await expect(dashboard).not.toBeChecked();
-    await expect(dashboard).toHaveAccessibleDescription(/součty faktur a úhrad.*jména.*klientů/);
+    await expect(dashboard).toHaveAccessibleDescription(/součty faktur a úhrad.*jména.*kontaktů/);
     await expect(read).not.toBeChecked();
     await expect(history).not.toBeChecked();
     await expect(history).toHaveAccessibleDescription(/příjemce.*celé texty zpráv/);

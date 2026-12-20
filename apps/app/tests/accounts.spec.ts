@@ -108,27 +108,36 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(profileButton(page, "Nový název")).toBeVisible();
   expect(await currentProfile(page)).toEqual(first);
   await page.goto("/?business=" + first.id + "&view=customers&search=zkouska");
-  await expect(page).toHaveURL(first.path + "/klienti?search=zkouska");
-  await expect(page.getByRole("searchbox", { name: "Hledat klienta" })).toHaveValue("zkouska");
+  await expect(page).toHaveURL(first.path + "/kontakty?search=zkouska");
+  await expect(page.getByRole("searchbox", { name: "Hledat kontakt" })).toHaveValue("zkouska");
   expect(await currentProfile(page)).toEqual(first);
   await page.goto(second.path);
   await expect(page).toHaveURL(second.path);
   expect(await currentProfile(page)).toEqual(second);
 
-  await page.context().clearCookies();
-  await page.goto(first.path + "/cenik");
-  await page.getByLabel("E-mail").fill(email);
-  await page.getByLabel("Heslo").fill(password);
-  await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
+  const filters = "?search=A%26B&archived=true&offset=25&record=" + randomUUID();
+  const legacy = await page.request.get(first.path + "/klienti" + filters, { maxRedirects: 0 });
+  expect(legacy.status()).toBe(308);
+  expect(legacy.headers().location).toBe(first.path + "/kontakty" + filters);
+
+  async function signInFrom(url: string) {
+    await page.context().clearCookies();
+    await page.goto(url);
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByLabel("Heslo").fill(password);
+    await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
+  }
+
+  await signInFrom(first.path + "/cenik");
   await expect(page).toHaveURL(first.path + "/cenik");
   await expect(page.getByRole("heading", { name: "Ceník" })).toBeVisible();
   expect(await currentProfile(page)).toEqual(first);
-  await page.context().clearCookies();
-  await page.goto("/?business=" + second.id + "&view=customers&archived=true");
-  await page.getByLabel("E-mail").fill(email);
-  await page.getByLabel("Heslo").fill(password);
-  await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
-  await expect(page).toHaveURL(second.path + "/klienti?archived=true");
+  await signInFrom(first.path + "/klienti?search=A%26B&archived=true");
+  await expect(page).toHaveURL(first.path + "/kontakty?search=A%26B&archived=true");
+  await expect(page.getByRole("searchbox")).toHaveValue("A&B");
+  expect(await currentProfile(page)).toEqual(first);
+  await signInFrom("/?business=" + second.id + "&view=customers&archived=true");
+  await expect(page).toHaveURL(second.path + "/kontakty?archived=true");
   expect(await currentProfile(page)).toEqual(second);
 
   // With scripting enabled, the server-rendered settings should already look
@@ -153,7 +162,7 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   const changeAddress = page.getByRole("button", { name: "Změnit adresu" });
   await expect(address).toHaveValue(first.slug);
   await address.fill("nedokoncena-zmena");
-  await page.getByRole("link", { name: "Klienti", exact: true }).click();
+  await page.getByRole("link", { name: "Kontakty", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Zůstat" }).click();
   await expect(page).toHaveURL(bookmark);
   await expect(address).toHaveValue("nedokoncena-zmena");
@@ -171,7 +180,7 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
   await expect(address).toHaveValue(slug);
   await page.goto(first.path + "/klienti?search=zkouska&archived=true");
-  await expect(page).toHaveURL(path + "/klienti?search=zkouska&archived=true");
+  await expect(page).toHaveURL(path + "/kontakty?search=zkouska&archived=true");
   expect(await currentProfile(page)).toEqual({ id: first.id, path, slug });
   await page.goto("/novy-profil/" + first.slug);
   await expect(page).toHaveURL("/novy-profil/" + slug);
@@ -236,8 +245,8 @@ test("membership is limited to the invited business and ends on the next request
   const memberEmail = `member-${id}@example.test`;
   const shared = `Tiskárna ${id}`;
   const other = "Jana Majitelka";
-  const sharedCustomer = "Klient tiskárny";
-  const privateCustomer = "Osobní klient";
+  const sharedCustomer = "Kontakt tiskárny";
+  const privateCustomer = "Osobní kontakt";
 
   await installToolManager(owner);
   await owner.goto("/registrace");
@@ -315,7 +324,7 @@ test("membership is limited to the invited business and ends on the next request
     await expect(member.getByRole("heading", { name: "Pozvánka k fakturaci" })).toBeVisible();
     await expect(member.getByText(shared, { exact: true })).toBeVisible();
     await expect(member.getByText("Účetní", { exact: true })).toBeVisible();
-    await expect(member.getByText(/Klienty a ceník můžete prohlížet a exportovat/)).toBeVisible();
+    await expect(member.getByText(/Kontakty a ceník můžete prohlížet a exportovat/)).toBeVisible();
     await member.getByRole("button", { name: "Přijmout pozvánku" }).click();
     await expect(profileButton(member, shared)).toBeVisible();
     await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
@@ -334,6 +343,7 @@ test("membership is limited to the invited business and ends on the next request
     });
     expect(sample.status()).toBe(403);
     for (const url of [
+      personal.path + "/kontakty",
       personal.path + "/klienti",
       "/?business=" + personal.id + "&view=customers",
     ]) {
@@ -346,9 +356,9 @@ test("membership is limited to the invited business and ends on the next request
       total: 1,
       items: [{ name: sharedCustomer }],
     });
-    await member.getByRole("main").getByRole("link", { name: "Klienti", exact: true }).click();
-    await expect(member.getByRole("heading", { name: "Klienti" })).toBeVisible();
-    await expect(member.getByRole("button", { name: "Nový klient" })).toHaveCount(0);
+    await member.getByRole("main").getByRole("link", { name: "Kontakty", exact: true }).click();
+    await expect(member.getByRole("heading", { name: "Kontakty" })).toBeVisible();
+    await expect(member.getByRole("button", { name: "Nový kontakt" })).toHaveCount(0);
     await member.getByRole("button", { name: sharedCustomer, exact: true }).click();
     const details = member.getByRole("dialog", { name: sharedCustomer });
     await expect(details).toContainText("Jen pro čtení");
@@ -384,7 +394,7 @@ test("membership is limited to the invited business and ends on the next request
     await member.reload();
     await expect(member.getByText("Fakturant", { exact: true }).first()).toBeVisible();
     await expectTools(member, true);
-    expect(await invoke(member, "create_customer", { name: "Klient fakturanta" })).toMatchObject({
+    expect(await invoke(member, "create_customer", { name: "Kontakt fakturanta" })).toMatchObject({
       version: 1,
     });
     await teammate.getByRole("button", { name: "Odebrat přístup" }).click();
@@ -530,9 +540,9 @@ async function checkMobileSharing(page: Page) {
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await trigger.click();
-  await menu.getByRole("link", { name: "Klienti" }).click();
+  await menu.getByRole("link", { name: "Kontakty" }).click();
   await expect(menu).toBeHidden();
-  await expect(page).toHaveURL(/\/p\/[a-z0-9-]+\/klienti$/);
+  await expect(page).toHaveURL(/\/p\/[a-z0-9-]+\/kontakty$/);
   await trigger.click();
   await menu.getByRole("link", { name: "Nastavení" }).click();
   await expect(menu).toBeHidden();

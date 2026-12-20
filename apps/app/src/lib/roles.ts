@@ -5,8 +5,8 @@ export const roles = {
 } as const;
 
 export const directoryAccess = {
-  owner: "Spravujete klienty, ceník i přístupy k profilu.",
-  clerk: "Klienty a položky ceníku můžete přidávat, upravovat, archivovat a exportovat.",
+  owner: "Spravujete kontakty, ceník i přístupy k profilu.",
+  clerk: "Kontakty a položky ceníku můžete přidávat, upravovat, archivovat a exportovat.",
   accountant:
-    "Klienty a ceník můžete prohlížet a exportovat. Úpravy provádí vlastník nebo fakturant.",
+    "Kontakty a ceník můžete prohlížet a exportovat. Úpravy provádí vlastník nebo fakturant.",
 } as const;

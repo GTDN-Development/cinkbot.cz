@@ -33,7 +33,7 @@ const contacts: Record<string, string> = {
   registry: "Zápis v rejstříku",
   vatStatus: "Režim DPH",
   bankAccount: "Výchozí účet",
-  sourceId: "Kontakt v adresáři",
+  sourceId: "Záznam v kontaktech",
 };
 const lines: Record<string, string> = {
   name: "Název",

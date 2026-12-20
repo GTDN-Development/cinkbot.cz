@@ -12,7 +12,7 @@
 
   const errors = {
     invalid_input: "Zkontrolujte zadané údaje.",
-    duplicate: "Klient s tímto IČO už v adresáři je. Podívejte se také do archivu.",
+    duplicate: "Toto IČO už je v kontaktech. Podívejte se také do archivu.",
     conflict: "Údaje mezitím někdo změnil. Před uložením je porovnejte.",
     not_found: "Záznam už není dostupný. Po zavření okna se seznam obnoví.",
     access_denied: "K úpravám v tomto profilu nemáte oprávnění.",

@@ -88,7 +88,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     throw cause;
   }
 
-  const name = "cinkbot-" + (customers ? "klienti" : "cenik") + (query.archived ? "-archiv" : "");
+  const name = "cinkbot-" + (customers ? "kontakty" : "cenik") + (query.archived ? "-archiv" : "");
   return new Response(new Blob(chunks), {
     headers: {
       "content-type": "text/csv; charset=utf-8",

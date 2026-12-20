@@ -16,7 +16,7 @@ export function count(n: number, one: string, few: string, many: string) {
 }
 
 export const invoices = (n: number) => count(n, "faktura", "faktury", "faktur");
-export const customers = (n: number) => count(n, "klient", "klienti", "klientů");
+export const customers = (n: number) => count(n, "kontakt", "kontakty", "kontaktů");
 export const payments = (n: number) => count(n, "úhrada", "úhrady", "úhrad");
 
 export function sum(rows: DashboardPeriod[]) {

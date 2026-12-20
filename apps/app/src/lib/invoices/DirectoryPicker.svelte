@@ -107,7 +107,7 @@
               <span class="ml-auto text-muted-foreground">IČO {customer.fields.ico}</span>
             {/if}
           {:else}
-            <span class="truncate text-muted-foreground">Vybrat z adresáře…</span>
+            <span class="truncate text-muted-foreground">Vybrat z kontaktů…</span>
           {/if}
           <ChevronDown class="text-muted-foreground" />
         {/if}
@@ -145,7 +145,7 @@
             {:else if query.trim()}
               Žádné výsledky. Zkuste jiný výraz.
             {:else}
-              {catalog ? "Ceník je zatím prázdný." : "Adresář je zatím prázdný."}
+              {catalog ? "Ceník je zatím prázdný." : "Zatím tu nejsou žádné kontakty."}
             {/if}
           </div>
         {/if}

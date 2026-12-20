@@ -40,7 +40,7 @@
     });
     const filename =
       "cinkbot-" +
-      (view === "customers" ? "klienti" : "cenik") +
+      (view === "customers" ? "kontakty" : "cenik") +
       (archived ? "-archiv" : "") +
       ".csv";
     try {
@@ -73,7 +73,7 @@
     disabled={exporting || searching || !total}
     title={!searching && !total ? "Ve výběru nejsou žádné záznamy k exportu." : undefined}
     aria-busy={exporting}
-    aria-label={view === "customers" ? "Export klientů" : "Export ceníku"}
+    aria-label={view === "customers" ? "Export kontaktů" : "Export ceníku"}
   >
     {#if exporting}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Download
         class="sm:hidden"

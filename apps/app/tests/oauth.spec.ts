@@ -107,7 +107,7 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
     }
     const permission = page.getByRole("switch", { name: /Přidávat/ });
     await expect(permission).toBeVisible();
-    await expect(page.getByRole("switch", { name: /Číst klienty/ })).toHaveAccessibleDescription(
+    await expect(page.getByRole("switch", { name: /Číst kontakty/ })).toHaveAccessibleDescription(
       /kontaktní údaje a poznámky/
     );
     const selector = page.getByRole("combobox", { name: "Fakturační profil" });

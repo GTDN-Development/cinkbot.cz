@@ -160,9 +160,8 @@
         archived: String(duplicate.archived),
       })}
       <Field.Description id="existing-customer" role="status">
-        {duplicate.archived
-          ? "Toto IČO už má klient v archivu."
-          : "Toto IČO už má klient v adresáři."}
+        Toto IČO už máte uložené
+        {duplicate.archived ? "v archivu." : "v kontaktech."}
         <a
           href={viewHref(page.params.slug!, "customers") + "?" + query}
           target="_blank"
@@ -181,11 +180,11 @@
 <EditorDialog
   wide
   sheet={invoice}
-  title={invoice ? "Nový odběratel" : customer ? "Upravit klienta" : "Nový klient"}
+  title={invoice ? "Nový odběratel" : customer ? "Upravit kontakt" : "Nový kontakt"}
   description={invoice
-    ? "Klienta uložíme do adresáře a doplníme do faktury."
+    ? "Odběratele uložíme do kontaktů a doplníme na fakturu."
     : "Stačí jméno nebo název firmy. Další údaje můžete doplnit později."}
-  submitLabel={invoice ? "Použít na faktuře" : customer ? "Uložit změny" : "Uložit klienta"}
+  submitLabel={invoice ? "Použít na faktuře" : customer ? "Uložit změny" : "Uložit kontakt"}
   {dirty}
   {save}
   {compare}
@@ -217,7 +216,7 @@
           id="customer-note"
           name="note"
           maxlength={2000}
-          placeholder="Poznámku uvidí i aplikace s přístupem ke klientům."
+          placeholder="Poznámku uvidí i aplikace s přístupem ke kontaktům."
           bind:value={draft.note}
           aria-invalid={invalid.includes("note")}
           aria-describedby={invalid.includes("note") ? "customer-note-error" : undefined}

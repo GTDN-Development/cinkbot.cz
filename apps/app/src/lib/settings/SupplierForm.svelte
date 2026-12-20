@@ -289,7 +289,7 @@
   {:else if view === "bank"}
     <div>
       <h2 class="text-lg font-semibold tracking-tight">Banka a platby</h2>
-      <p class="text-sm text-muted-foreground">Kam vám mají klienti posílat platby.</p>
+      <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
     </div>
     <Field.Set class="min-w-0 gap-4">
       <Field.Legend class="sr-only">Bankovní účty v českých korunách</Field.Legend>

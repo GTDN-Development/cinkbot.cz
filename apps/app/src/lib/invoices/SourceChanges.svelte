@@ -147,7 +147,7 @@
           </Button>
         {:else}
           <a target="_blank" rel="noopener" href={viewHref(slug, "customers") + "?archived=true"}>
-            Otevřít archiv klientů v nové kartě
+            Otevřít archiv v nové kartě
           </a>
         {/if}
       {/each}

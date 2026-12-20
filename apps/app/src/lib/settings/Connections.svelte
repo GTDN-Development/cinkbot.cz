@@ -117,7 +117,7 @@
               <Item.Description class="line-clamp-none">
                 {detail}<br />
                 {#if read || write}
-                  {read && write ? "Čtení a úpravy" : read ? "Čtení" : "Úpravy"} klientů a ceníku
+                  {read && write ? "Čtení a úpravy" : read ? "Čtení" : "Úpravy"} kontaktů a ceníku
                 {/if}
                 {#if billingPermissions}
                   {#if read || write}<br />{/if}
