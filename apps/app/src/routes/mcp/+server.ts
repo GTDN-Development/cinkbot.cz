@@ -20,7 +20,7 @@ function transport(actor: OAuthActor) {
           annotations: {
             readOnlyHint: item.readOnly,
             idempotentHint: item.readOnly,
-            openWorldHint: item.name === "lookup_customer_in_ares",
+            openWorldHint: item.openWorld,
           },
         })),
       }));

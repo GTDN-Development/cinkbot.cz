@@ -19,31 +19,39 @@
     "directory:read": "Číst klienty a ceník",
     "directory:write": "Přidávat, upravovat a archivovat klienty a položky",
     "invoice:read": "Číst faktury a koncepty",
+    "invoice:emails:read": "Číst historii e-mailů s fakturami",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     "invoice:corrections:write": "Opravovat vystavené faktury",
+    "invoice:send": "Odesílat faktury e-mailem",
     offline_access: "Obnovovat přístup bez dalšího přihlášení",
   };
   const enabled = $state({
     "directory:read": true,
     "directory:write": false,
     "invoice:read": false,
+    "invoice:emails:read": false,
     "invoice:write": false,
     "invoice:corrections:write": false,
+    "invoice:send": false,
     offline_access: false,
   });
   const descriptions: Record<string, string> = {
     "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky u klientů.",
     "invoice:read":
       "Aplikace uvidí fakturační údaje a částky včetně starších verzí dokladů v tomto profilu.",
+    "invoice:emails:read":
+      "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání e-mailů s fakturami.",
     "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
     "invoice:corrections:write":
       "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
+    "invoice:send":
+      "Aplikace uvidí předvyplněný e-mail a může bez dalšího potvrzení odeslat fakturu v PDF i na jinou adresu, než má odběratel.",
   };
+  function blockedForProfile(scope: (typeof data.scopes)[number]) {
+    return scope !== "offline_access" && !!profile && !profile.permissions.includes(scope);
+  }
   const available = $derived(
-    data.scopes.filter(
-      (scope) =>
-        scope !== "offline_access" && !(scope.endsWith(":write") && profile?.role === "accountant")
-    )
+    data.scopes.filter((scope) => scope !== "offline_access" && !blockedForProfile(scope))
   );
   const allowed = $derived(available.some((scope) => enabled[scope]));
   let mounted = $state(false);
@@ -83,7 +91,7 @@
         <Field.Legend>Co může aplikace dělat?</Field.Legend>
         <Field.Group class="gap-4">
           {#each data.scopes as scope}
-            {@const blocked = scope.endsWith(":write") && profile?.role === "accountant"}
+            {@const blocked = blockedForProfile(scope)}
             {@const description = blocked ? "Vaše role umožňuje jen čtení." : descriptions[scope]}
             {@const describedBy = description ? scope + "-details" : undefined}
             <Field.Field orientation="horizontal" class="justify-between">

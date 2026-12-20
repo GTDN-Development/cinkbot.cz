@@ -5,7 +5,7 @@ type Tool = {
   name: string;
   naturalLanguageProperties: {
     inputSchema: { properties: { organizationId: { const: string } } };
-    annotations: { readOnlyHint: boolean };
+    annotations: { readOnlyHint: boolean; consequentialHint: boolean };
   };
   execute(input: object): Promise<unknown>;
 };
@@ -41,16 +41,35 @@ export async function expectTools(page: Page, writer: boolean) {
     .poll(() =>
       page.evaluate(() => {
         const list = window.testTools.get("list_customers");
-        return [
-          list?.naturalLanguageProperties.inputSchema.properties.organizationId.const,
-          list?.naturalLanguageProperties.annotations.readOnlyHint,
-          window.testTools.has("create_customer"),
-          window.testTools.has("correct_invoice"),
-          window.testTools.has("preview_invoice_correction"),
-        ];
+        return {
+          organizationId:
+            list?.naturalLanguageProperties.inputSchema.properties.organizationId.const,
+          readOnly: list?.naturalLanguageProperties.annotations.readOnlyHint,
+          create: window.testTools.has("create_customer"),
+          correct: window.testTools.has("correct_invoice"),
+          previewCorrection: window.testTools.has("preview_invoice_correction"),
+          history: window.testTools.has("list_invoice_emails"),
+          prepare: window.testTools.has("prepare_invoice_email"),
+          send:
+            window.testTools.get("send_invoice_email")?.naturalLanguageProperties.annotations ??
+            null,
+          retry:
+            window.testTools.get("retry_invoice_email")?.naturalLanguageProperties.annotations ??
+            null,
+        };
       })
     )
-    .toEqual([organizationId, true, writer, writer, writer]);
+    .toMatchObject({
+      organizationId,
+      readOnly: true,
+      create: writer,
+      correct: writer,
+      previewCorrection: writer,
+      history: true,
+      prepare: writer,
+      send: writer ? { readOnlyHint: false, consequentialHint: true } : null,
+      retry: writer ? { readOnlyHint: false, consequentialHint: true } : null,
+    });
 }
 
 export function invoke(page: Page, name: string, fields: object = {}) {

@@ -149,6 +149,10 @@ test("REST advertises directory and invoice contracts, and rejects cookies witho
 }) => {
   const response = await request.get("/api/v1/openapi.json");
   expect(response.status()).toBe(200);
+  const resource = await request.get("/.well-known/oauth-protected-resource/api/v1");
+  expect((await resource.json()).scopes_supported).toEqual(
+    expect.arrayContaining(["invoice:send", "invoice:emails:read"])
+  );
   const api = await response.json();
   const create = api.paths["/customers"].post;
   expect(create.operationId).toBe("create_customer");
@@ -178,6 +182,40 @@ test("REST advertises directory and invoice contracts, and rejects cookies witho
     expect.objectContaining({ name: "version", in: "query", required: false })
   );
   expect(read.responses["200"].content["application/pdf"]).toBeDefined();
+  const prepare = api.paths["/invoices/{id}/email"].get;
+  const emails = api.paths["/invoices/{id}/emails"];
+  const retry = api.paths["/invoices/{id}/emails/retry"].post;
+  expect(prepare).toMatchObject({
+    operationId: "prepare_invoice_email",
+    "x-required-scope": "invoice:send",
+  });
+  expect(emails.get).toMatchObject({
+    operationId: "list_invoice_emails",
+    "x-required-scope": "invoice:emails:read",
+  });
+  expect(emails.post).toMatchObject({
+    operationId: "send_invoice_email",
+    "x-required-scope": "invoice:send",
+  });
+  const send = emails.post.requestBody.content["application/json"].schema;
+  expect(send.required.sort()).toEqual([
+    "expectedFromAddress",
+    "message",
+    "recipient",
+    "replyTo",
+    "requestId",
+    "subject",
+    "version",
+  ]);
+  expect(send.properties).not.toHaveProperty("fromAddress");
+  expect(emails.post.responses["201"].content["application/json"]).toBeDefined();
+  expect(retry).toMatchObject({
+    operationId: "retry_invoice_email",
+    "x-required-scope": "invoice:send",
+  });
+  expect(
+    Object.keys(retry.requestBody.content["application/json"].schema.properties).sort()
+  ).toEqual(["deliveryId", "requestId"]);
   expect((await request.get("/api/v1/customers")).status()).toBe(401);
   expect((await request.get("/api/webmcp?business=unknown")).status()).toBe(401);
   expect((await request.get("/directory.csv?business=unknown&view=catalog")).status()).toBe(401);

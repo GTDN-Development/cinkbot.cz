@@ -1,5 +1,11 @@
 import { error, fail, redirect, type RequestEvent } from "@sveltejs/kit";
-import { approveIntegration, listBusinesses, OperationError, oauthScopes } from "@cinkbot/core";
+import {
+  approveIntegration,
+  delegatedPermissions,
+  listBusinesses,
+  OperationError,
+  oauthScopes,
+} from "@cinkbot/core";
 import { identity, services } from "../../lib/server/services.ts";
 import { authRequest, credentials } from "../../lib/server/credentials.ts";
 import { signedQuery, invalidRequest, continueOAuth } from "../../lib/server/oauth-form.ts";
@@ -27,7 +33,10 @@ async function details(event: RequestEvent) {
       redirectUri: query.get("redirect_uri")!,
       resource: query.get("resource") === origin + "/mcp" ? "MCP" : "REST API",
       scopes: oauthScopes.filter((scope) => requested.includes(scope)),
-      businesses,
+      businesses: businesses.map((business) => ({
+        ...business,
+        permissions: delegatedPermissions(business.role),
+      })),
     },
     query: query.toString(),
   };

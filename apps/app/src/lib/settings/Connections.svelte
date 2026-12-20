@@ -79,15 +79,20 @@
       {#each connections.current.grants as grant (grant.id)}
         {@const read = grant.scopes.includes("directory:read")}
         {@const restricted =
-          !connections.current.canWrite && grant.scopes.some((scope) => scope.endsWith(":write"))}
+          !connections.current.canWrite &&
+          grant.scopes.some((scope) => scope.endsWith(":write") || scope === "invoice:send")}
         {@const write = grant.scopes.includes("directory:write") && !restricted}
         {@const invoices = grant.scopes.includes("invoice:read")}
+        {@const emails = grant.scopes.includes("invoice:emails:read")}
         {@const issue = grant.scopes.includes("invoice:write") && !restricted}
         {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
+        {@const send = grant.scopes.includes("invoice:send") && !restricted}
         {@const invoicePermissions = [
           invoices && "Čtení faktur a konceptů",
+          emails && "Čtení historie e-mailů s fakturami",
           issue && "Správa konceptů a vystavování faktur",
           correct && "Opravy vystavených faktur",
+          send && "Odesílání faktur e-mailem",
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -118,7 +123,7 @@
                   Aktuálně bez přístupu
                 {/if}
                 {#if restricted}
-                  <br />Vaše role účetní neumožňuje aplikaci provádět úpravy.
+                  <br />Vaše role účetní umožňuje aplikaci pouze čtení.
                 {/if}
               </Item.Description>
             </Item.Content>

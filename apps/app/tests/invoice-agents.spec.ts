@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { customerRecord } from "@cinkbot/core/directory";
 import { copyCustomer, invoiceInput, invoiceRecord } from "@cinkbot/core/invoice";
+import { invoiceDelivery, invoiceEmailForm } from "@cinkbot/core/invoice-email";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test } from "@playwright/test";
 import { currentProfile } from "./profile.ts";
@@ -10,7 +11,7 @@ import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.9" } });
 
-test("WebMCP and REST issue and correct invoices with separate grants while MCP reads revisions", async ({
+test("REST, MCP and WebMCP separate invoice creation, corrections, email and read access", async ({
   page,
   request,
   baseURL,
@@ -33,6 +34,12 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
   await page.getByRole("button", { name: "Uložit profil" }).click();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
   const { id: organizationId, path } = await currentProfile(page);
+  const replyTo = "billing@example.test";
+  const recipient = "invoice-agent-" + randomUUID() + "@example.test";
+  await page.goto(path + "/nastaveni/fakturacni-udaje");
+  await page.getByLabel("E-mail na faktuře").fill(replyTo);
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
   await page.goto(path + "/faktury");
   await expectTools(page, true);
 
@@ -40,6 +47,7 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
   const customer = customerRecord.parse(
     await invoke(page, "create_customer", {
       name: "Šicí dílna",
+      email: recipient,
       note: "Soukromá poznámka",
     })
   );
@@ -79,6 +87,7 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
     "href",
     path + "/faktury/" + id + "/upravit"
   );
+  expect(await invoke(page, "prepare_invoice_email", { id })).toMatchObject({ code: "conflict" });
 
   // Give separate integrations distinct invoice permissions through the real consent screen.
   await using callback = createServer((_request, response) => response.end("OK"));
@@ -88,9 +97,14 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
   if (!address || typeof address === "string") throw new Error("Missing callback address");
   const redirect_uri = "http://127.0.0.1:" + address.port + "/callback";
   const consent = await page.context().newPage();
-  const scope = "invoice:read invoice:write invoice:corrections:write";
+  const scope =
+    "invoice:read invoice:emails:read invoice:write invoice:corrections:write invoice:send";
+  type Access = "read" | "history" | "issue" | "correct" | "send";
+  const clients = new Map<Access, string>();
 
-  async function connect(resource: string, access: "read" | "issue" | "correct") {
+  async function register(access: Access) {
+    const existing = clients.get(access);
+    if (existing) return existing;
     const registration = await request.post("/api/auth/oauth2/register", {
       data: {
         client_name: "Invoice " + access,
@@ -103,7 +117,13 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
       },
     });
     expect(registration.ok()).toBeTruthy();
-    const { client_id } = await registration.json();
+    const { client_id }: { client_id: string } = await registration.json();
+    clients.set(access, client_id);
+    return client_id;
+  }
+
+  async function connect(resource: string, access: Access) {
+    const client_id = await register(access);
     const code_verifier = randomBytes(32).toString("base64url");
     const state = randomUUID();
     const query = new URLSearchParams({
@@ -118,13 +138,21 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
     });
     await consent.goto("/api/auth/oauth2/authorize?" + query);
     const read = consent.getByRole("switch", { name: /Číst faktury/ });
+    const history = consent.getByRole("switch", { name: "Číst historii e-mailů s fakturami" });
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
+    const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
     await expect(read).not.toBeChecked();
+    await expect(history).not.toBeChecked();
+    await expect(history).toHaveAccessibleDescription(/příjemce.*celé texty zpráv/);
     await expect(issue).not.toBeChecked();
     await expect(correct).not.toBeChecked();
+    await expect(email).not.toBeChecked();
+    await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
     await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
-    await read.click();
+    if (access === "send") await email.click();
+    else if (access === "history") await history.click();
+    else await read.click();
     if (access === "issue") await issue.click();
     if (access === "correct") await correct.click();
     await consent.getByRole("button", { name: "Povolit přístup" }).click();
@@ -145,8 +173,10 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
     const token = await exchange.json();
     const granted = {
       read: "invoice:read",
+      history: "invoice:emails:read",
       issue: "invoice:read invoice:write",
       correct: "invoice:read invoice:corrections:write",
+      send: "invoice:send",
     };
     expect(token.scope).toBe(granted[access]);
     return token.access_token as string;
@@ -281,6 +311,87 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
     expect((await request.get(url + query, { headers })).status()).toBe(400);
   }
 
+  const email = url + "/email";
+  const emails = url + "/emails";
+  const sendHeaders = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "send")) };
+  const defaults = await request.get(email, { headers: sendHeaders });
+  expect(defaults.status()).toBe(200);
+  const prepared = invoiceEmailForm.parse(await defaults.json());
+  expect(prepared).toMatchObject({
+    version: amended.version,
+    recipient,
+    replyTo,
+    fromAddress: "invoices@example.test",
+  });
+  expect(await invoke(page, "prepare_invoice_email", { id })).toEqual(prepared);
+  const mail = {
+    version: amended.version,
+    expectedFromAddress: prepared.fromAddress,
+    recipient,
+    replyTo,
+    subject: "Faktura " + amended.number,
+    message: "V příloze posíláme fakturu. Děkujeme.",
+    requestId: randomUUID(),
+  };
+  await test.step("invoice creation and correction grants never authorize email", async () => {
+    for (const grant of [headers, correctHeaders]) {
+      expect((await request.get(email, { headers: grant })).status()).toBe(403);
+      expect((await request.get(emails, { headers: grant })).status()).toBe(403);
+      expect((await request.post(emails, { headers: grant, data: mail })).status()).toBe(403);
+      const retry = await request.post(emails + "/retry", {
+        headers: grant,
+        data: { deliveryId: randomUUID(), requestId: randomUUID() },
+      });
+      expect(retry.status()).toBe(403);
+    }
+  });
+  await test.step("sending is independent of reading and cannot override sender identity", async () => {
+    expect((await request.get(url, { headers: sendHeaders })).status()).toBe(403);
+    expect((await request.get(emails, { headers: sendHeaders })).status()).toBe(403);
+    const submit = (data: object) => request.post(emails, { headers: sendHeaders, data });
+    expect((await submit({ ...mail, version: corrected.version })).status()).toBe(409);
+    expect((await submit({ ...mail, replyTo: "someone-else@example.test" })).status()).toBe(409);
+    expect((await submit({ ...mail, fromAddress: "forged@example.test" })).status()).toBe(400);
+    expect(await invoke(page, "list_invoice_emails", { id })).toEqual({ items: [] });
+  });
+  // The isolated test worker delivers only to the local mail capture service.
+  const queue = () => request.post(emails, { headers: sendHeaders, data: mail });
+  const queued = await queue();
+  expect(queued.status()).toBe(201);
+  const delivery = invoiceDelivery.parse(await queued.json());
+  expect(delivery).toMatchObject({
+    status: "queued",
+    actor: expect.stringContaining("REST"),
+    invoiceId: id,
+    version: amended.version,
+    subject: mail.subject,
+    recipient,
+    replyTo,
+    fromAddress: prepared.fromAddress,
+  });
+  expect(await (await queue()).json()).toMatchObject({ id: delivery.id });
+  const retry = { deliveryId: delivery.id, requestId: randomUUID() };
+  expect(
+    (await request.post(emails + "/retry", { headers: sendHeaders, data: retry })).status()
+  ).toBe(409);
+  const history = {
+    items: [{ id: delivery.id, recipient, message: mail.message, version: amended.version }],
+  };
+  await test.step("invoice read access does not expose private messages", async () => {
+    const reader = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "read")) };
+    const invoice = await request.get(url, { headers: reader });
+    expect(invoice.status()).toBe(200);
+    expect(await invoice.text()).not.toContain(mail.message);
+    expect((await request.get(emails, { headers: reader })).status()).toBe(403);
+    const messages = {
+      authorization: "Bearer " + (await connect(baseURL + "/api/v1", "history")),
+    };
+    expect(await (await request.get(emails, { headers: messages })).json()).toMatchObject(history);
+    expect((await request.get(url, { headers: messages })).status()).toBe(403);
+    expect((await request.get(email, { headers: messages })).status()).toBe(403);
+  });
+  expect(await invoke(page, "list_invoice_emails", { id })).toMatchObject(history);
+
   const mcp = new URL("/mcp", baseURL);
   const token = await connect(mcp.href, "read");
   const reader = new Client({ name: "reader", version: "0.1.0" });
@@ -290,6 +401,16 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
     );
     const { tools } = await reader.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(["list_invoices", "read_invoice"]);
+    const sent = await reader.callTool({
+      name: "list_invoice_emails",
+      arguments: { organizationId, id },
+    });
+    expect(sent.structuredContent).toMatchObject({ error: { code: "access_denied" } });
+    const forbiddenEmail = await reader.callTool({
+      name: "send_invoice_email",
+      arguments: { organizationId, id, ...mail, requestId: randomUUID() },
+    });
+    expect(forbiddenEmail.structuredContent).toMatchObject({ error: { code: "access_denied" } });
     const read = await reader.callTool({ name: "read_invoice", arguments: { organizationId, id } });
     expect(read.structuredContent).toMatchObject({
       invoice: amended,
@@ -339,4 +460,45 @@ test("WebMCP and REST issue and correct invoices with separate grants while MCP 
   } finally {
     await reader.close();
   }
+
+  const sendToken = await connect(mcp.href, "send");
+  const sender = new Client({ name: "sender", version: "0.1.0" });
+  try {
+    await sender.connect(
+      new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => sendToken } })
+    );
+    const { tools } = await sender.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "prepare_invoice_email",
+      "retry_invoice_email",
+      "send_invoice_email",
+    ]);
+    for (const tool of tools) {
+      const prepare = tool.name === "prepare_invoice_email";
+      expect(tool.annotations).toMatchObject({ readOnlyHint: prepare, openWorldHint: !prepare });
+    }
+    const draftEmail = await sender.callTool({
+      name: "prepare_invoice_email",
+      arguments: { organizationId, id },
+    });
+    expect(draftEmail.structuredContent).toEqual(prepared);
+    const stale = await sender.callTool({
+      name: "send_invoice_email",
+      arguments: {
+        organizationId,
+        id,
+        ...mail,
+        version: corrected.version,
+        requestId: randomUUID(),
+      },
+    });
+    expect(stale.structuredContent).toMatchObject({ error: { code: "conflict" } });
+  } finally {
+    await sender.close();
+  }
+  await page.goto(path + "/nastaveni/propojene-aplikace");
+  await expect(page.getByText("Odesílání faktur e-mailem", { exact: false })).toHaveCount(2);
+  await expect(page.getByText("Čtení historie e-mailů s fakturami", { exact: false })).toHaveCount(
+    1
+  );
 });

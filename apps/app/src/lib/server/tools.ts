@@ -9,6 +9,10 @@ import {
   correctInvoice,
   previewInvoice,
   previewInvoiceCorrection,
+  prepareInvoiceEmail,
+  sendInvoiceEmail,
+  retryInvoiceEmail,
+  listInvoiceEmails,
   saveInvoiceDraft,
   deleteInvoiceDraft,
   createCustomer,
@@ -55,6 +59,10 @@ export const routes = [
   ["POST", "invoices/{id}/issue", issueInvoice],
   ["POST", "invoices/{id}/corrections", correctInvoice],
   ["POST", "invoices/{id}/corrections/preview", previewInvoiceCorrection],
+  ["GET", "invoices/{id}/email", prepareInvoiceEmail],
+  ["GET", "invoices/{id}/emails", listInvoiceEmails],
+  ["POST", "invoices/{id}/emails", sendInvoiceEmail],
+  ["POST", "invoices/{id}/emails/retry", retryInvoiceEmail],
 ] as const;
 
 const operations: Parameters<typeof execute>[2][] = routes.map(([, , operation]) => operation);
@@ -75,6 +83,8 @@ export async function listTools(actor: Actor, organizationId: string) {
         name: op.name,
         description: op.description,
         readOnly: op.kind === "read",
+        openWorld:
+          op === lookupCustomerInAres || op === sendInvoiceEmail || op === retryInvoiceEmail,
         inputSchema: {
           ...inputSchema,
           properties: {
