@@ -78,6 +78,10 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   expect(await invoke(page, "list_customers", { organizationId: business })).toEqual({
     code: "access_denied",
   });
+  expect(await invoke(page, "read_dashboard")).toMatchObject({ customerCount: 0 });
+  expect(await invoke(page, "read_dashboard", { organizationId: business })).toEqual({
+    code: "access_denied",
+  });
   await nav.getByRole("link", { name: "Klienti" }).click();
   await expect(page.getByRole("heading", { name: "Klienti" })).toBeVisible();
   await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -144,7 +148,7 @@ test("connection addresses fit on a phone and stay selectable when clipboard per
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test("REST advertises directory and invoice contracts, and rejects cookies without OAuth", async ({
+test("REST advertises dashboard, directory and invoice contracts, and rejects cookies without OAuth", async ({
   request,
 }) => {
   const response = await request.get("/api/v1/openapi.json");
@@ -152,6 +156,7 @@ test("REST advertises directory and invoice contracts, and rejects cookies witho
   const resource = await request.get("/.well-known/oauth-protected-resource/api/v1");
   expect((await resource.json()).scopes_supported).toEqual(
     expect.arrayContaining([
+      "dashboard:read",
       "invoice:send",
       "invoice:emails:read",
       "invoice:payments:read",
@@ -159,6 +164,20 @@ test("REST advertises directory and invoice contracts, and rejects cookies witho
     ])
   );
   const api = await response.json();
+  const dashboard = api.paths["/dashboard"].get;
+  expect(dashboard).toMatchObject({
+    operationId: "read_dashboard",
+    "x-required-scope": "dashboard:read",
+    parameters: [],
+  });
+  expect(dashboard).not.toHaveProperty("requestBody");
+  expect(dashboard.responses["200"].content["application/json"].schema.properties).toMatchObject({
+    today: { type: "string" },
+    draftCount: { type: "integer" },
+    outstanding: { properties: { amountHalere: { type: "string" } } },
+    recent: { type: "array" },
+  });
+  expect((await request.get("/api/v1/dashboard")).status()).toBe(401);
   const create = api.paths["/customers"].post;
   expect(create.operationId).toBe("create_customer");
   const schema = create.requestBody.content["application/json"].schema;

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
+import { dashboard as dashboardSchema } from "@cinkbot/core/dashboard";
 import { customerRecord } from "@cinkbot/core/directory";
 import { copyCustomer, invoiceInput, invoicePayment, invoiceRecord } from "@cinkbot/core/invoice";
 import { invoiceDelivery, invoiceEmailForm } from "@cinkbot/core/invoice-email";
@@ -9,7 +10,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.9" } });
+const invoiceClient = { "x-test-client": "127.0.0.9" };
+test.use({ extraHTTPHeaders: invoiceClient });
 
 async function prepareInvoiceProfile(page: Page) {
   await installToolManager(page);
@@ -32,6 +34,7 @@ async function prepareInvoiceProfile(page: Page) {
   const replyTo = "billing@example.test";
   const recipient = "invoice-agent-" + randomUUID() + "@example.test";
   await page.goto(path + "/nastaveni/fakturacni-udaje");
+  await expectTools(page, true);
   await page.getByLabel("E-mail na faktuře").fill(replyTo);
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
@@ -68,7 +71,13 @@ async function prepareInvoiceProfile(page: Page) {
   return { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo };
 }
 
-async function invoiceConsent(page: Page, request: APIRequestContext, callback: Server) {
+// Keep the standalone API request fixture on the same simulated client as its browser.
+async function invoiceConsent(
+  page: Page,
+  request: APIRequestContext,
+  callback: Server,
+  headers: typeof invoiceClient
+) {
   callback.listen(0, "127.0.0.1");
   await once(callback, "listening");
   const address = callback.address();
@@ -76,6 +85,7 @@ async function invoiceConsent(page: Page, request: APIRequestContext, callback: 
   const redirect_uri = "http://127.0.0.1:" + address.port + "/callback";
   const consent = await page.context().newPage();
   const grants = {
+    dashboard: "dashboard:read",
     read: "invoice:read",
     history: "invoice:emails:read",
     payments: "invoice:payments:read",
@@ -92,6 +102,7 @@ async function invoiceConsent(page: Page, request: APIRequestContext, callback: 
     const existing = clients.get(access);
     if (existing) return existing;
     const registration = await request.post("/api/auth/oauth2/register", {
+      headers,
       data: {
         client_name: "Invoice " + access,
         application_type: "native",
@@ -123,6 +134,7 @@ async function invoiceConsent(page: Page, request: APIRequestContext, callback: 
       code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
     });
     await consent.goto("/api/auth/oauth2/authorize?" + query);
+    const dashboard = consent.getByRole("switch", { name: "Číst přehled fakturace" });
     const read = consent.getByRole("switch", { name: /Číst faktury/ });
     const history = consent.getByRole("switch", { name: "Číst historii e-mailů s fakturami" });
     const payments = consent.getByRole("switch", { name: "Číst jednotlivé úhrady faktur" });
@@ -130,6 +142,8 @@ async function invoiceConsent(page: Page, request: APIRequestContext, callback: 
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
     const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
+    await expect(dashboard).not.toBeChecked();
+    await expect(dashboard).toHaveAccessibleDescription(/součty faktur a úhrad.*jména.*klientů/);
     await expect(read).not.toBeChecked();
     await expect(history).not.toBeChecked();
     await expect(history).toHaveAccessibleDescription(/příjemce.*celé texty zpráv/);
@@ -143,13 +157,14 @@ async function invoiceConsent(page: Page, request: APIRequestContext, callback: 
     await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
     await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
     if (access === "issue" || access === "correct") await read.click();
-    const choices = { read, history, payments, record, issue, correct, send: email };
+    const choices = { dashboard, read, history, payments, record, issue, correct, send: email };
     await choices[access].click();
     await consent.getByRole("button", { name: "Povolit přístup" }).click();
     await consent.waitForURL((url) => url.href.startsWith(redirect_uri + "?"));
     const result = new URL(consent.url()).searchParams;
     expect(result.get("state")).toBe(state);
     const exchange = await request.post("/api/auth/oauth2/token", {
+      headers,
       form: {
         client_id,
         grant_type: "authorization_code",
@@ -198,7 +213,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
 
   // Give separate integrations distinct invoice permissions through the real consent screen.
   await using callback = createServer((_request, response) => response.end("OK"));
-  const connect = await invoiceConsent(page, request, callback);
+  const connect = await invoiceConsent(page, request, callback, invoiceClient);
   const headers = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "issue")) };
   const url = "/api/v1/invoices/" + id;
   expect((await request.get("/api/v1/customers", { headers })).status()).toBe(403);
@@ -401,6 +416,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     expect(invoice.status()).toBe(200);
     expect(await invoice.text()).not.toContain(mail.message);
     expect((await request.get(emails, { headers: reader })).status()).toBe(403);
+    expect((await request.get("/api/v1/dashboard", { headers: reader })).status()).toBe(403);
     const messages = {
       authorization: "Bearer " + (await connect(baseURL + "/api/v1", "history")),
     };
@@ -419,6 +435,11 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     );
     const { tools } = await reader.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(["list_invoices", "read_invoice"]);
+    const dashboard = await reader.callTool({
+      name: "read_dashboard",
+      arguments: { organizationId },
+    });
+    expect(dashboard.structuredContent).toMatchObject({ error: { code: "access_denied" } });
     const sent = await reader.callTool({
       name: "list_invoice_emails",
       arguments: { organizationId, id },
@@ -527,7 +548,8 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
 });
 
 test.describe("manual invoice payments", () => {
-  test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.39" } });
+  const paymentClient = { "x-test-client": "127.0.0.39" };
+  test.use({ extraHTTPHeaders: paymentClient });
 
   test("invoice totals, payment notes and payment changes require distinct grants", async ({
     page,
@@ -553,7 +575,7 @@ test.describe("manual invoice payments", () => {
       settlement: initial,
     });
     await using callback = createServer((_request, response) => response.end("OK"));
-    const connect = await invoiceConsent(page, request, callback);
+    const connect = await invoiceConsent(page, request, callback, paymentClient);
     const api = baseURL + "/api/v1";
     const invoices = { authorization: "Bearer " + (await connect(api, "issue")) };
     const reader = { authorization: "Bearer " + (await connect(api, "payments")) };
@@ -571,6 +593,7 @@ test.describe("manual invoice payments", () => {
       note: "Soukromá poznámka k úhradě",
     };
 
+    expect((await request.get(api + "/dashboard", { headers: reader })).status()).toBe(403);
     for (const headers of [invoices, reader]) {
       expect((await request.post(payments, { headers, data: payment })).status()).toBe(403);
     }
@@ -682,5 +705,90 @@ test.describe("manual invoice payments", () => {
     await page.goto(path + "/nastaveni/propojene-aplikace");
     await expect(page.getByText("Čtení jednotlivých úhrad faktur")).toHaveCount(1);
     await expect(page.getByText("Zápis a rušení úhrad faktur")).toHaveCount(2);
+  });
+});
+
+test.describe("dashboard access", () => {
+  const dashboardClient = { "x-test-client": "127.0.0.40" };
+  test.use({ extraHTTPHeaders: dashboardClient });
+
+  test("a dashboard grant exposes the same summary across transports without underlying records", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000);
+    const { organizationId, path, id, invoice, customer, recipient, replyTo, bankAccount } =
+      await prepareInvoiceProfile(page);
+    const issued = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() })
+    );
+    const paymentNote = "Interní poznámka k převodu";
+    await invoke(page, "record_invoice_payment", {
+      id,
+      version: issued.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: 5002,
+      paidOn: issued.issueDate,
+      method: "bank",
+      note: paymentNote,
+    });
+    const expected = dashboardSchema.parse(await invoke(page, "read_dashboard"));
+    expect(expected).toMatchObject({
+      today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      customerCount: 1,
+      draftCount: 0,
+      outstanding: { count: 1, amountHalere: "10000" },
+      overdue: { count: 0, amountHalere: "0", oldestDueDate: null },
+      recent: [{ id, customerName: customer.name, paidHalere: 5002, outstandingHalere: 10000 }],
+    });
+    const period = {
+      invoicedHalere: "15002",
+      receivedHalere: "5002",
+      invoiceCount: 1,
+      paymentCount: 1,
+    };
+    expect(expected.months).toContainEqual({ ...period, period: issued.issueDate.slice(0, 7) });
+    expect(expected.years).toContainEqual({ ...period, period: issued.issueDate.slice(0, 4) });
+    const serialized = JSON.stringify(expected);
+    for (const privateValue of [paymentNote, customer.note, recipient, replyTo, bankAccount]) {
+      expect(serialized).not.toContain(privateValue);
+    }
+
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, dashboardClient);
+    const api = baseURL + "/api/v1";
+    const headers = { authorization: "Bearer " + (await connect(api, "dashboard")) };
+    const response = await request.get(api + "/dashboard", { headers });
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual(expected);
+    for (const resource of ["/customers", "/invoices", "/invoices/" + id + "/payments"]) {
+      expect((await request.get(api + resource, { headers })).status()).toBe(403);
+    }
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "dashboard");
+    const client = new Client({ name: "dashboard", version: "0.1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await client.listTools();
+      expect(tools).toMatchObject([
+        {
+          name: "read_dashboard",
+          annotations: { readOnlyHint: true, openWorldHint: false },
+        },
+      ]);
+      const summary = await client.callTool({
+        name: "read_dashboard",
+        arguments: { organizationId },
+      });
+      expect(summary.structuredContent).toEqual(expected);
+    } finally {
+      await client.close();
+    }
+    await page.goto(path + "/nastaveni/propojene-aplikace");
+    await expect(page.getByText("Čtení přehledu fakturace")).toHaveCount(2);
   });
 });

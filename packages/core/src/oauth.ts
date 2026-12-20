@@ -21,6 +21,7 @@ import {
 export const oauthScopes = [
   "directory:read",
   "directory:write",
+  "dashboard:read",
   "invoice:read",
   "invoice:emails:read",
   "invoice:payments:read",

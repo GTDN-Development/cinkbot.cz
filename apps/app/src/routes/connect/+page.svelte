@@ -18,6 +18,7 @@
   const labels = {
     "directory:read": "Číst klienty a ceník",
     "directory:write": "Přidávat, upravovat a archivovat klienty a položky",
+    "dashboard:read": "Číst přehled fakturace",
     "invoice:read": "Číst faktury a koncepty",
     "invoice:emails:read": "Číst historii e-mailů s fakturami",
     "invoice:payments:read": "Číst jednotlivé úhrady faktur",
@@ -30,6 +31,7 @@
   const enabled = $state({
     "directory:read": true,
     "directory:write": false,
+    "dashboard:read": false,
     "invoice:read": false,
     "invoice:emails:read": false,
     "invoice:payments:read": false,
@@ -41,6 +43,8 @@
   });
   const descriptions: Record<string, string> = {
     "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky u klientů.",
+    "dashboard:read":
+      "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména největších i neaktivních klientů.",
     "invoice:read":
       "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur.",
     "invoice:emails:read":

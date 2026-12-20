@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  readDashboard,
   listInvoices,
   listInvoiceBankAccounts,
   prepareInvoice,
@@ -39,6 +40,7 @@ import { services } from "./services.ts";
 
 // This is the explicit public surface. Session management and invitations stay outside it.
 export const routes = [
+  ["GET", "dashboard", readDashboard],
   ["GET", "customers", listCustomers],
   ["POST", "customers", createCustomer],
   ["POST", "customers/ares", lookupCustomerInAres],

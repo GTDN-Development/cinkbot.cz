@@ -82,6 +82,7 @@
           !connections.current.canWrite &&
           grant.scopes.some((scope) => scope.endsWith(":write") || scope === "invoice:send")}
         {@const write = grant.scopes.includes("directory:write") && !restricted}
+        {@const dashboard = grant.scopes.includes("dashboard:read")}
         {@const invoices = grant.scopes.includes("invoice:read")}
         {@const emails = grant.scopes.includes("invoice:emails:read")}
         {@const payments = grant.scopes.includes("invoice:payments:read")}
@@ -89,7 +90,8 @@
         {@const issue = grant.scopes.includes("invoice:write") && !restricted}
         {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
         {@const send = grant.scopes.includes("invoice:send") && !restricted}
-        {@const invoicePermissions = [
+        {@const billingPermissions = [
+          dashboard && "Čtení přehledu fakturace",
           invoices && "Čtení faktur a konceptů",
           emails && "Čtení historie e-mailů s fakturami",
           payments && "Čtení jednotlivých úhrad faktur",
@@ -117,11 +119,11 @@
                 {#if read || write}
                   {read && write ? "Čtení a úpravy" : read ? "Čtení" : "Úpravy"} klientů a ceníku
                 {/if}
-                {#if invoicePermissions}
+                {#if billingPermissions}
                   {#if read || write}<br />{/if}
-                  {invoicePermissions}
+                  {billingPermissions}
                 {/if}
-                {#if read || write || invoicePermissions}
+                {#if read || write || billingPermissions}
                   {grant.scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
                 {:else}
                   Aktuálně bez přístupu

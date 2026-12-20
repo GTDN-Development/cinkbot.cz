@@ -47,6 +47,7 @@ export async function expectTools(page: Page, writer: boolean) {
           organizationId:
             list?.naturalLanguageProperties.inputSchema.properties.organizationId.const,
           readOnly: list?.naturalLanguageProperties.annotations.readOnlyHint,
+          dashboard: annotations("read_dashboard"),
           create: window.testTools.has("create_customer"),
           correct: window.testTools.has("correct_invoice"),
           previewCorrection: window.testTools.has("preview_invoice_correction"),
@@ -63,6 +64,7 @@ export async function expectTools(page: Page, writer: boolean) {
     .toMatchObject({
       organizationId,
       readOnly: true,
+      dashboard: { readOnlyHint: true, consequentialHint: false },
       create: writer,
       correct: writer,
       previewCorrection: writer,
