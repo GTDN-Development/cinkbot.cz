@@ -62,11 +62,11 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
     }
     const source = mode === "new" ? null : (await detail(organizationId, params.id)).invoice;
     if (source && mode === "edit") {
-      if (source.status === "issued") redirect(303, invoiceHref(profile.slug, source.id));
       return {
         id: source.id,
         version: source.version,
         updatedAt: source.updatedAt,
+        issued: source.status === "issued" ? source : null,
         draft: editable(source),
         copy: false,
         warning: "",
@@ -92,6 +92,14 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         else draft.customer = copyCustomer(organizationId, customer);
       }
     }
-    return { id: randomUUID(), version: 0, updatedAt: "", draft, copy: !!source, warning };
+    return {
+      id: randomUUID(),
+      version: 0,
+      updatedAt: "",
+      issued: null,
+      draft,
+      copy: !!source,
+      warning,
+    };
   };
 }

@@ -5,6 +5,7 @@ import {
   listInvoices,
   listInvoiceBankAccounts,
   deleteInvoiceDraft,
+  correctInvoice,
   issueInvoice,
   saveInvoiceDraft,
 } from "@cinkbot/core";
@@ -20,6 +21,7 @@ export const getInvoiceDefaults = query(prepareInvoice.input, (input) =>
 );
 export const saveDraft = command(saveInvoiceDraft.input, (input) => write(saveInvoiceDraft, input));
 export const issue = command(issueInvoice.input, (input) => write(issueInvoice, input));
+export const correct = command(correctInvoice.input, (input) => write(correctInvoice, input));
 export const deleteDraft = command(deleteInvoiceDraft.input, (input) =>
   write(deleteInvoiceDraft, input)
 );

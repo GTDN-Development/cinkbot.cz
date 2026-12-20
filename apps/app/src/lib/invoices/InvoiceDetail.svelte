@@ -109,8 +109,21 @@
         {/if}
       </p>
     </div>
-    <div class="flex flex-wrap items-center gap-2 max-sm:w-full" aria-busy={busy}>
+    <div
+      class={[
+        "flex flex-wrap items-center gap-2 max-sm:w-full",
+        !draft && editable && "max-sm:grid max-sm:grid-cols-2",
+      ]}
+      aria-busy={busy}
+    >
       {#if !draft && editable}
+        <Button
+          href={invoiceHref(profile.slug, invoice.id, "edit")}
+          variant="outline"
+          class="max-md:h-11"
+        >
+          <Pencil />Upravit
+        </Button>
         <Button
           href={invoiceHref(profile.slug, invoice.id, "copy")}
           variant="outline"

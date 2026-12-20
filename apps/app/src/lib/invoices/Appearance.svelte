@@ -187,7 +187,7 @@
         {:else if !value.qrPayment}
           Odběratel zadá platební údaje ručně.
         {:else}
-          QR kód se zobrazí až na vystavené faktuře s platbou převodem.
+          QR kód se zobrazí ve výsledném PDF při platbě převodem.
         {/if}
       </Field.Description>
     </Field.Content>

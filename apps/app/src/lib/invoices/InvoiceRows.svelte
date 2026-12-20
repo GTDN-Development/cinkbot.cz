@@ -63,13 +63,13 @@
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
           {/snippet}
         </DropdownMenu.Item>
-        {#if invoice.status === "draft"}
-          <DropdownMenu.Item class="max-md:min-h-11">
-            {#snippet child({ props })}
-              <a {...props} href={destination(invoice)}><Pencil />Upravit koncept</a>
-            {/snippet}
-          </DropdownMenu.Item>
-        {/if}
+        <DropdownMenu.Item class="max-md:min-h-11">
+          {#snippet child({ props })}
+            <a {...props} href={invoiceHref(profile.slug, invoice.id, "edit")}>
+              <Pencil />{invoice.status === "draft" ? "Upravit koncept" : "Upravit fakturu"}
+            </a>
+          {/snippet}
+        </DropdownMenu.Item>
         <DropdownMenu.Item class="max-md:min-h-11">
           {#snippet child({ props })}
             <a {...props} href={invoiceHref(profile.slug, invoice.id, "copy")}>

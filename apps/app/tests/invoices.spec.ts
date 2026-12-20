@@ -508,3 +508,130 @@ test("preview, replace and remove a private logo without changing an issued invo
   expect(original.status()).toBe(200);
   expect((await original.body()).subarray(0, 5).toString()).toBe("%PDF-");
 });
+
+test("edit an issued invoice in place and compare its revisions on a phone", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.27" });
+  await begin(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const edit = page.getByRole("link", { name: "Upravit", exact: true });
+  await invoke(page, "create_customer", { name: "Dílna" });
+  await invoke(page, "create_customer", { name: "Studio" });
+  const buyer = page.getByRole("combobox", { name: "Odběratel", exact: true });
+  await buyer.click();
+  await page.getByRole("option", { name: /Dílna/ }).click();
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Popis položky 1").fill("Školení");
+  const price = page.getByLabel("Cena za jednotku 1");
+  await price.fill("700");
+  await page.getByLabel("Počet 1").fill("18");
+  await button("Vystavit fakturu").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
+  const url = page.url();
+  const id = url.split("/").at(-1);
+  const title = page.getByRole("heading", { name: /^Faktura \d{4}-001$/ });
+  const number = await title.innerText();
+  await edit.click();
+  await expect(page).toHaveURL(url + "/upravit");
+  await expect(page.getByRole("heading", { name: /Upravit fakturu/ })).toBeVisible();
+  await expect(button("Uložit změny")).toBeDisabled();
+  await expect(button("Vystavit fakturu")).toHaveCount(0);
+  await expect(button("Uložit koncept")).toHaveCount(0);
+  await button("Další akce").click();
+  await expect(page.getByRole("menuitem", { name: "Detail faktury" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Smazat koncept" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await price.fill("800");
+  const summary = page.getByRole("complementary", { name: "Souhrn faktury" });
+  await expect(summary).toContainText("12 600 Kč");
+  await expect(summary).toContainText("14 400 Kč");
+  await buyer.click();
+  await page.getByRole("option", { name: /Studio/ }).click();
+  await page.getByLabel("Poznámka").fill("Po dohodě se zákazníkem.");
+  const response = page.waitForResponse((r) => r.url().endsWith("/nahled"));
+  const preview = page.waitForEvent("popup");
+  await button("Náhled").click();
+  const pdf = await response;
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-disposition"]).toContain("nahled-faktura-");
+  await (await preview).close();
+  expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+    invoice: { version: 1, totals: { grossHalere: 1260000 } },
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button("Uložit změny").click();
+  await expect(page).toHaveURL(url);
+  await expect(title).toHaveText(number);
+  const history = page.locator("#historie");
+  await expect(history).toContainText("Faktura upravena");
+  await expect(history).toContainText("12 600 Kč");
+  await expect(history).toContainText("14 400 Kč");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button("Zobrazit změny").click();
+  const dialog = page.getByRole("dialog", { name: /Změny faktury/ });
+  await expect(dialog).toContainText("Dílna");
+  await expect(dialog).toContainText("Studio");
+  await expect(dialog).toContainText("Cena za jednotku");
+  await expect(dialog).toContainText("Po dohodě se zákazníkem.");
+  await expect(dialog.getByRole("link", { name: /Před úpravou/ })).toHaveAttribute(
+    "href",
+    /pdf\?version=1$/
+  );
+  await expect(dialog.getByRole("link", { name: /Po úpravě/ })).toHaveAttribute(
+    "href",
+    /pdf\?version=2$/
+  );
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  const pdfUrl = (await history.getByRole("link", { name: "Původní PDF" }).getAttribute("href"))!;
+  const original = await page.request.get(pdfUrl);
+  expect(original.status()).toBe(200);
+  expect(original.headers()["content-disposition"]).toContain("-v1.pdf");
+  expect((await page.request.get(url + "/pdf?version=3")).status()).toBe(404);
+  expect((await page.request.get(url + "/pdf?version=abc")).status()).toBe(400);
+  expect((await page.request.get(url + "/pdf?version=1&version=2")).status()).toBe(400);
+
+  await edit.click();
+  await expect(price).toHaveValue("800");
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByLabel("Poznámka").fill("Rozpracovaná úprava");
+  await button("Odebrat položku 1").click();
+  await button("Přidat položku").click();
+  await page.getByLabel("Popis položky 1").fill("Workshop");
+  await price.fill("14400");
+  await page.getByLabel("Poznámka").fill("Nová poznámka");
+  await page.keyboard.press("Control+s");
+  await expect(page).toHaveURL(url);
+  await expect(button("Zobrazit změny")).toHaveCount(2);
+  await expect(history).toContainText("Poznámka");
+  await button("Zobrazit změny").first().click();
+  await expect(dialog.locator("dt")).toHaveText([
+    "Poznámka",
+    "Přidaná položka 1",
+    "Odebraná položka 1",
+  ]);
+  await expect(dialog).toContainText("Workshop");
+  await expect(dialog).toContainText("1 ks × 14 400 Kč");
+  await expect(dialog).toContainText("Školení");
+  await expect(dialog).toContainText("18 ks × 800 Kč");
+  await button("Zavřít").click();
+  await expect(dialog).toBeHidden();
+  await other.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(other.getByText(/mezitím změnily/)).toBeVisible();
+  await expect(other.getByLabel("Poznámka")).toHaveValue("Rozpracovaná úprava");
+  await other.close();
+  await expectTools(page, true);
+  expect(await invoke(page, "read_invoice", { id, version: 2 })).toMatchObject({
+    latestVersion: 3,
+    invoice: { note: "Po dohodě se zákazníkem.", version: 2 },
+  });
+  expect(await invoke(page, "list_invoices")).toMatchObject({
+    total: 1,
+    items: [{ id, version: 3, note: "Nová poznámka" }],
+  });
+});

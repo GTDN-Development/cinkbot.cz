@@ -4,6 +4,7 @@
     invoiceBankAccount,
     totalsByVatRate,
     calculateDraftTotals,
+    type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
   import { missingSupplierFields } from "@cinkbot/core/supplier";
@@ -17,6 +18,7 @@
   let {
     profile,
     draft,
+    issued,
     pending,
     unchanged,
     onsave,
@@ -25,6 +27,7 @@
   }: {
     profile: WorkspaceData["profile"];
     draft: InvoiceInput;
+    issued: Invoice | null;
     pending: "save" | "issue" | "preview" | null;
     unchanged: boolean;
     onsave: () => void;
@@ -52,6 +55,16 @@
       return null;
     }
   });
+  const showTax = $derived(payer || issued?.supplier.fields.vatStatus === "payer");
+  const amountsChanged = $derived(
+    issued &&
+      totals &&
+      (issued.totals.grossHalere !== totals.grossHalere ||
+        issued.totals.vatHalere !== totals.vatHalere ||
+        (showTax &&
+          JSON.stringify(totalsByVatRate(issued.items)) !==
+            JSON.stringify(totalsByVatRate(draft.items))))
+  );
 </script>
 
 <aside
@@ -96,7 +109,7 @@
       {#if missingAddress || missingBank}
         <p class="mt-1 text-[13px] leading-relaxed text-muted-foreground">
           {#if profile.role === "owner"}
-            Koncept můžete uložit. Před vystavením doplňte
+            {issued ? "Před uložením doplňte" : "Koncept můžete uložit. Před vystavením doplňte"}
             {#if missingAddress}<a
                 class="font-medium underline underline-offset-2"
                 href={viewHref(profile.slug, "supplier")}
@@ -138,38 +151,62 @@
           {/each}
         </dl>
       {/if}
-      <div class="min-w-0">
-        <p class="text-xs text-muted-foreground">Celkem k úhradě</p>
+      {#if issued && amountsChanged}
+        <div class="min-w-0 wrap-anywhere tabular-nums">
+          <p class="text-xs text-muted-foreground">Původně</p>
+          <p class="text-xl font-medium tracking-tight lg:mt-1">
+            {money(issued.totals.grossHalere)}
+          </p>
+          {#if showTax}
+            <p class="text-xs text-muted-foreground">DPH {money(issued.totals.vatHalere)}</p>
+          {/if}
+        </div>
+      {/if}
+      <div class={["min-w-0 wrap-anywhere", issued && !amountsChanged && "max-lg:col-span-2"]}>
+        <p class="text-xs text-muted-foreground">
+          {amountsChanged ? "Po úpravě" : "Celkem k úhradě"}
+        </p>
         <p
           class="text-xl font-semibold tracking-tight wrap-anywhere tabular-nums lg:mt-1 lg:text-3xl"
         >
           {totals ? money(totals.grossHalere) : "—"}
         </p>
-        {#if totals && payer}
+        {#if totals && amountsChanged && showTax}
+          <p class="text-xs text-muted-foreground">DPH {money(totals.vatHalere)}</p>
+        {:else if totals && payer}
           <p class="text-xs text-muted-foreground lg:hidden">DPH {money(totals.vatHalere)}</p>
         {/if}
       </div>
-      <Button size="lg" class="h-11 max-sm:px-1.5" disabled={!!pending} onclick={onissue}>
-        <FileCheck class="max-[23rem]:hidden" />{pending === "issue"
-          ? "Vystavuji…"
-          : "Vystavit fakturu"}
-      </Button>
-      <div class="grid grid-cols-2 gap-2 max-lg:col-span-2 lg:-mt-2">
+      {#if amountsChanged}
+        <p role="status" class="text-xs leading-relaxed text-muted-foreground max-lg:col-span-2">
+          Při změně částky nebo DPH může být potřeba opravný doklad.
+        </p>
+      {/if}
+      {#if !issued}
+        <Button size="lg" class="h-11 max-sm:px-1.5" disabled={!!pending} onclick={onissue}>
+          <FileCheck class="max-[23rem]:hidden" />{pending === "issue"
+            ? "Vystavuji…"
+            : "Vystavit fakturu"}
+        </Button>
+      {/if}
+      <div class={["grid grid-cols-2 gap-2 max-lg:col-span-2", !issued && "lg:-mt-2"]}>
         <Button
           class="max-lg:h-11"
-          variant="outline"
+          variant={issued ? "default" : "outline"}
           aria-keyshortcuts="Control+s Meta+s"
           onclick={onsave}
           disabled={!!pending || unchanged}
         >
-          {pending === "save" ? "Ukládám…" : "Uložit koncept"}
+          {pending === "save" ? "Ukládám…" : issued ? "Uložit změny" : "Uložit koncept"}
         </Button>
         <Button class="max-lg:h-11" variant="outline" onclick={onpreview} disabled={!!pending}>
           {pending === "preview" ? "Připravuji…" : "Náhled"}<ExternalLink />
         </Button>
       </div>
       <p class="text-xs leading-relaxed text-muted-foreground max-lg:hidden">
-        Číslo dostane faktura až při vystavení. Potom si ji můžete stáhnout jako PDF.
+        {issued
+          ? "Předchozí verze zůstane dostupná v historii faktury."
+          : "Číslo dostane faktura až při vystavení. Potom si ji můžete stáhnout jako PDF."}
       </p>
     </Card.Content>
   </Card.Root>

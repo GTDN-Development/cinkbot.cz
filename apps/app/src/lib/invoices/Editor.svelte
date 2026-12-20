@@ -5,9 +5,11 @@
   import {
     calculateDraftTotals,
     invoiceBankAccount,
+    invoiceChanges,
     invoiceInput,
     invoiceIssues,
     paymentQrPayload,
+    type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
   import * as Alert from "@cinkbot/ui/alert";
@@ -16,7 +18,7 @@
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import { watchSupplierChanges } from "../settings/supplier-events.ts";
-  import { getInvoiceBankAccounts, issue, saveDraft } from "../invoices.remote.ts";
+  import { correct, getInvoiceBankAccounts, issue, saveDraft } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import DeleteDraft from "./DeleteDraft.svelte";
@@ -35,6 +37,7 @@
     initial: {
       id: string;
       version: number;
+      issued: Invoice | null;
       draft: InvoiceInput;
       updatedAt: string;
       warning: string;
@@ -45,7 +48,7 @@
   const workspace = getWorkspace();
   // This component is keyed by document ID. A remote refresh must not replace ongoing edits.
   const start = untrack(() => initial);
-  const { id } = start;
+  const { id, issued } = start;
   const organizationId = $derived(profile.id);
   const detail = $derived(invoiceHref(profile.slug, id));
   const copy = structuredClone(start.draft);
@@ -75,14 +78,16 @@
     minute: "2-digit",
     timeZone: "Europe/Prague",
   });
-  const title = $derived(version ? "Upravit koncept" : "Nová faktura");
+  const title = $derived(
+    issued ? "Upravit fakturu " + issued.number : version ? "Upravit koncept" : "Nová faktura"
+  );
 
   let pending = $state<"save" | "issue" | "preview" | null>(null);
   const disabled = $derived(!!pending);
   let fields: Fields;
   let sources: SourceChanges;
   let deleting = $state(false);
-  let confirming = $state.raw<InvoiceInput | null>(null);
+  let confirming = $state.raw<ReturnType<typeof invoiceInput.parse> | null>(null);
   let problem = $state("");
   let conflict = $state(false);
   let message = $state("");
@@ -143,7 +148,7 @@
     pending = "preview";
     try {
       const failure = await showPdf(profile.slug, {
-        draft: { organizationId, id, version, invoice },
+        draft: { organizationId, id, version, invoice, correction: !!issued },
       });
       if (failure) report(failure);
     } finally {
@@ -157,9 +162,15 @@
 
   async function save(issuing = false) {
     if (pending || (!issuing && version && !dirty)) return;
-    const invoice = issuing ? confirming : validate(false);
+    const invoice = issuing ? confirming : validate(!!issued);
     if (!invoice) return;
     const current = signature;
+    // Whitespace and source-version changes alone don't create a revision.
+    if (issued && !invoiceChanges(issued, { ...issued, ...invoice }).length) {
+      saved = current;
+      message = "Údaje se oproti uložené verzi nezměnily.";
+      return;
+    }
     const key = JSON.stringify([issuing, version, invoice]);
     // Reuse a receipt if the server response was lost. Never retry a write automatically.
     if (retry?.key !== key) retry = { key, requestId: crypto.randomUUID() };
@@ -167,7 +178,8 @@
     problem = "";
     const firstSave = !version;
     try {
-      const result = await (issuing ? issue : saveDraft)({
+      const submit = issued ? correct : issuing ? issue : saveDraft;
+      const result = await submit({
         organizationId,
         id,
         version,
@@ -181,10 +193,11 @@
         if (conflict || result.reason === "not_found") void checkSources();
         report(
           {
-            conflict:
-              "Koncept nebo jeho zdrojové údaje se mezitím změnily. Zkontrolujte změny před dalším uložením.",
+            conflict: issued
+              ? "Faktura nebo její zdrojové údaje se mezitím změnily. Zkontrolujte uloženou verzi."
+              : "Koncept nebo jeho zdrojové údaje se mezitím změnily. Zkontrolujte změny před dalším uložením.",
             access_denied: "K úpravě tohoto dokladu už nemáte oprávnění.",
-            not_found: "Koncept, odběratel nebo položka už nejsou dostupné. Zkontrolujte výběr.",
+            not_found: "Doklad, odběratel nebo položka už nejsou dostupné. Zkontrolujte výběr.",
             invalid_input: "Zkontrolujte fakturační údaje a položky.",
             duplicate: "Číslo faktury je už použité. Zkontrolujte číselnou řadu.",
           }[result.reason]
@@ -202,9 +215,9 @@
     } finally {
       pending = null;
     }
-    if (issuing) {
+    if (issuing || issued) {
       leaving = true;
-      await goto(detail, { replace: true });
+      await goto(detail, { replace: true, refreshAll: true });
     } else if (firstSave) {
       await goto(invoiceHref(profile.slug, id, "edit"), { replace: true, reset: false });
     }
@@ -266,17 +279,21 @@
 
 <header class="mb-6">
   <Button
-    href={viewHref(profile.slug, "invoices")}
+    href={issued ? detail : viewHref(profile.slug, "invoices")}
     variant="ghost"
     size="sm"
     class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
   >
-    <ArrowLeft />Faktury
+    <ArrowLeft />{issued ? "Detail faktury" : "Faktury"}
   </Button>
   <div class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[1fr_auto_auto]">
-    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-      <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-      <Badge variant="outline" class="border-dashed">Koncept</Badge>
+    <div class="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+      <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
+      {#if issued}
+        <Badge variant="secondary">Vystavená</Badge>
+      {:else}
+        <Badge variant="outline" class="border-dashed">Koncept</Badge>
+      {/if}
     </div>
     <p
       class="flex items-center gap-2 text-[13px] text-muted-foreground max-sm:order-last max-sm:col-span-2"
@@ -284,7 +301,7 @@
     >
       {#if pending === "save"}Ukládám…
       {:else if dirty}<span class="bg-primary size-1.5 rounded-full"></span>Neuložené změny
-      {:else if savedAt}Koncept uložen v {time.format(new Date(savedAt))}{/if}
+      {:else if savedAt && !issued}Koncept uložen v {time.format(new Date(savedAt))}{/if}
     </p>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
@@ -301,9 +318,13 @@
         {#if version}
           <DropdownMenu.Item class="max-md:min-h-11">
             {#snippet child({ props })}
-              <a {...props} href={detail}><FileText />Detail konceptu</a>
+              <a {...props} href={detail}>
+                <FileText />{issued ? "Detail faktury" : "Detail konceptu"}
+              </a>
             {/snippet}
           </DropdownMenu.Item>
+        {/if}
+        {#if version && !issued}
           <DropdownMenu.Separator />
           <DropdownMenu.Item
             variant="destructive"
@@ -316,6 +337,11 @@
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   </div>
+  {#if issued}
+    <p class="mt-2 text-sm text-muted-foreground">
+      Číslo faktury zůstane stejné. Pokud už fakturu má odběratel, pošlete mu po úpravě novou verzi.
+    </p>
+  {/if}
 </header>
 
 <div
@@ -325,6 +351,7 @@
   <Summary
     {profile}
     {draft}
+    {issued}
     {pending}
     unchanged={!!version && !dirty}
     onsave={() => void save()}
@@ -354,7 +381,7 @@
           <Alert.Title>Účet {draft.bankAccountOverride} už v profilu není</Alert.Title>
           <Alert.Description>
             {#if draft.bankAccountOverride === baseline?.bankAccountOverride}
-              Na uloženém konceptu ho můžete ponechat. Před vystavením ho zkontrolujte.
+              Na tomto dokladu ho můžete ponechat. Zkontrolujte, že je stále platný.
             {:else}
               Před uložením vyberte jiný účet v dalších možnostech.
             {/if}
@@ -365,6 +392,7 @@
     </div>
     <Fields
       {accounts}
+      {issued}
       bind:draft
       {profile}
       savedAccount={baseline?.bankAccountOverride}
@@ -374,39 +402,51 @@
   </div>
 </div>
 
-<AlertDialog.Root
-  open={!!confirming}
-  onOpenChange={(open) => {
-    if (!open && !pending) confirming = null;
-  }}
->
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Vystavit fakturu?</AlertDialog.Title>
-      <AlertDialog.Description class="wrap-anywhere">
-        {#if confirming}
-          {@const total = calculateDraftTotals(confirming.items).grossHalere}
-          Odběratel <strong>{confirming.customer?.fields.name}</strong>, celkem
-          <strong>{money(total)}</strong>.
-          {#if confirming.paymentMethod === "bank"}
-            {@const account = invoiceBankAccount(confirming)}
-            Platba na účet <strong>{account}</strong>.
-            {#if confirming.appearance?.qrPayment && !paymentQrPayload(account, total, null)}
-              <strong>Pro tento účet nebo částku nelze vytvořit QR kód.</strong>
+{#if !issued}
+  <AlertDialog.Root
+    open={!!confirming}
+    onOpenChange={(open) => {
+      if (!open && !pending) confirming = null;
+    }}
+  >
+    <AlertDialog.Content>
+      <AlertDialog.Header>
+        <AlertDialog.Title>Vystavit fakturu?</AlertDialog.Title>
+        <AlertDialog.Description class="wrap-anywhere">
+          {#if confirming}
+            {@const total = calculateDraftTotals(confirming.items).grossHalere}
+            Odběratel <strong>{confirming.customer?.fields.name}</strong>, celkem
+            <strong>{money(total)}</strong>.
+            {#if confirming.paymentMethod === "bank"}
+              {@const account = invoiceBankAccount(confirming)}
+              Platba na účet <strong>{account}</strong>.
+              {#if confirming.appearance?.qrPayment && !paymentQrPayload(account, total, null)}
+                <strong>Pro tento účet nebo částku nelze vytvořit QR kód.</strong>
+              {/if}
             {/if}
           {/if}
-        {/if}
-        Faktura dostane číslo a její obsah už nepůjde upravit. Odběrateli se automaticky neodešle.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel class="max-md:h-11" {disabled}>Zrušit</AlertDialog.Cancel>
-      <Button class="max-md:h-11" {disabled} onclick={() => void save(true)}>
-        {pending ? "Vystavuji…" : "Vystavit fakturu"}
-      </Button>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+          Faktura dostane číslo. Pozdější úpravy uvidíte v historii. Odběrateli se automaticky neodešle.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel class="max-md:h-11" {disabled}>Zrušit</AlertDialog.Cancel>
+        <Button class="max-md:h-11" {disabled} onclick={() => void save(true)}>
+          {pending ? "Vystavuji…" : "Vystavit fakturu"}
+        </Button>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+  <DeleteDraft
+    bind:open={deleting}
+    {organizationId}
+    {id}
+    {version}
+    onremoved={() => {
+      leaving = true;
+      void goto(viewHref(profile.slug, "invoices"), { replace: true });
+    }}
+  />
+{/if}
 <AlertDialog.Root
   open={!!decide}
   onOpenChange={(open) => {
@@ -428,13 +468,3 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
-<DeleteDraft
-  bind:open={deleting}
-  {organizationId}
-  {id}
-  {version}
-  onremoved={() => {
-    leaving = true;
-    void goto(viewHref(profile.slug, "invoices"), { replace: true });
-  }}
-/>

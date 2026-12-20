@@ -69,7 +69,7 @@
     {:else if removed}
       {override && override !== saved
         ? "Tento účet už v profilu není. Vyberte jiný."
-        : "Tento účet už v profilu není. Před vystavením ho zkontrolujte."}
+        : "Tento účet už v profilu není. Zkontrolujte, že je stále platný."}
     {:else if !available.length}
       {profile.role === "owner"
         ? "Přidejte účet v nastavení profilu."

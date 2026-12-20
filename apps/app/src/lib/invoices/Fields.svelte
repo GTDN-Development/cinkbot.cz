@@ -8,6 +8,7 @@
     copyCustomer,
     invoiceInput,
     invoiceBankAccount,
+    type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
@@ -28,12 +29,14 @@
 
   let {
     draft = $bindable(),
+    issued,
     disabled,
     profile,
     accounts,
     savedAccount,
   }: {
     draft: InvoiceInput;
+    issued: Invoice | null;
     disabled: boolean;
     profile: WorkspaceData["profile"];
     accounts: ReturnType<typeof getInvoiceBankAccounts>;
@@ -229,7 +232,12 @@
       />
       {#if issueError}<Field.Error id="invoice-issued-error">
           Zadejte platné datum vystavení.
-        </Field.Error>{/if}
+        </Field.Error>
+      {:else if issued && validIssueDate && draft.issueDate.slice(0, 4) !== issued.issueDate.slice(0, 4)}
+        <Field.Description class="text-[13px]">
+          Změnou roku se číslo faktury ani číselná řada nezmění.
+        </Field.Description>
+      {/if}
     </Field.Field>
     <DueTerm {days} dueDate={draft.dueDate} error={dueError} onchange={updateDueDate} />
     {#if vat}
@@ -312,13 +320,38 @@
       </Field.Field>
     </div>
     <div class="mt-4 grid min-w-0 items-start gap-4 @lg/editor:grid-cols-2">
-      <Appearance
-        compact
-        value={draft.appearance ?? defaultAppearance}
-        {account}
-        transfer={draft.paymentMethod === "bank"}
-        onchange={(appearance) => (draft.appearance = appearance)}
-      />
+      {#if issued && !draft.appearance}
+        <Field.Field class="col-span-full items-start gap-2">
+          <Field.Title>Původní vzhled faktury</Field.Title>
+          <Field.Description>
+            Tato faktura vznikla před zavedením šablon. Při úpravě se její vzhled zachová.
+          </Field.Description>
+          <Button
+            variant="outline"
+            class="max-md:h-11"
+            onclick={() => (draft.appearance = { ...defaultAppearance })}
+          >
+            Vybrat novou šablonu
+          </Button>
+        </Field.Field>
+      {:else}
+        <Appearance
+          compact
+          value={draft.appearance ?? defaultAppearance}
+          {account}
+          transfer={draft.paymentMethod === "bank"}
+          onchange={(appearance) => (draft.appearance = appearance)}
+        />
+        {#if issued && !issued.appearance}
+          <Button
+            variant="outline"
+            class="max-md:h-11"
+            onclick={() => (draft.appearance = undefined)}
+          >
+            Vrátit původní vzhled
+          </Button>
+        {/if}
+      {/if}
     </div>
   </details>
 

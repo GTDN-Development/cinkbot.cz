@@ -3,7 +3,7 @@ import type { InvoicePreviewInput } from "@cinkbot/core/invoice";
 import { invoiceHref, viewHref } from "../navigation.ts";
 
 type Document =
-  | { draft: InvoicePreviewInput }
+  | { draft: InvoicePreviewInput & { correction: boolean } }
   | { appearance: InvoiceAppearance; logoChange?: string | null }
   | { id: string; download: boolean; version?: number };
 
