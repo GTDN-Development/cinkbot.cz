@@ -4,7 +4,15 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["DATABASE_URL", "BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "S3_*"]
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "BETTER_AUTH_SECRET",
+        "BETTER_AUTH_URL",
+        "S3_*",
+        "GOTENBERG_URL",
+        "SMTP_*",
+        "INVOICE_MAIL_FROM"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]

@@ -13,6 +13,12 @@ function localStorage() {
   ];
 }
 
+const localMail = [
+  "INVOICE_MAIL_FROM=faktury@cinkbot.cz",
+  "SMTP_HOST=127.0.0.1",
+  "SMTP_PORT=51025",
+];
+
 if (!existsSync(".env")) {
   const password = randomBytes(24).toString("hex");
   writeFileSync(
@@ -23,6 +29,7 @@ if (!existsSync(".env")) {
       "BETTER_AUTH_URL=http://127.0.0.1:5174",
       `BETTER_AUTH_SECRET=${randomBytes(48).toString("hex")}`,
       ...localStorage(),
+      ...localMail,
       "",
     ].join("\n"),
     { flag: "wx", mode: 0o600 }
@@ -32,5 +39,8 @@ if (!existsSync(".env")) {
   const keys = Object.keys(parseEnv(readFileSync(".env", "utf8")));
   if (!keys.some((key) => key.startsWith("S3_"))) {
     appendFileSync(".env", ["", ...localStorage(), ""].join("\n"));
+  }
+  if (!keys.some((key) => key.startsWith("SMTP_") || key === "INVOICE_MAIL_FROM")) {
+    appendFileSync(".env", ["", ...localMail, ""].join("\n"));
   }
 }
