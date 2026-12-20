@@ -1,0 +1,381 @@
+<script lang="ts">
+  import { onMount, tick } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
+  import { ExternalLink, Paperclip, RefreshCw, Send, X } from "@lucide/svelte";
+  import type { Invoice } from "@cinkbot/core/invoice";
+  import {
+    invoiceEmailInput,
+    type InvoiceDelivery,
+    type InvoiceEmailForm,
+  } from "@cinkbot/core/invoice-email";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
+  import * as Dialog from "@cinkbot/ui/dialog";
+  import * as Field from "@cinkbot/ui/field";
+  import { Input } from "@cinkbot/ui/input";
+  import { Textarea } from "@cinkbot/ui/textarea";
+  import { getInvoiceEmailForm, sendEmail } from "../invoices.remote.ts";
+  import { invoiceHref, viewHref } from "../navigation.ts";
+  import { watchSupplierChanges } from "../settings/supplier-events.ts";
+  import type { WorkspaceData } from "../workspace.ts";
+  import { emailError, isPending, uncertain } from "./InvoiceEmails.svelte";
+
+  let {
+    profile,
+    invoice,
+    deliveries,
+    refresh,
+  }: {
+    profile: WorkspaceData["profile"];
+    invoice: Invoice;
+    deliveries: InvoiceDelivery[];
+    refresh: () => Promise<void> | undefined;
+  } = $props();
+
+  let open = $state(false);
+  let loading = $state(false);
+  let pending = $state(false);
+  let problem = $state("");
+  let submitted = $state(false);
+  let form = $state<InvoiceEmailForm>();
+  let latestVersion = $state<number>();
+  let sequence = 0;
+  let attempt: { key: string; id: string } | undefined;
+
+  const path = $derived(invoiceHref(profile.slug, invoice.id));
+  const stale = $derived(
+    form && (form.version !== invoice.version || form.version !== latestVersion)
+  );
+  const missingReplyTo = $derived(
+    form && !invoiceEmailInput.shape.replyTo.safeParse(form.replyTo).success
+  );
+  const previous = $derived.by(() => {
+    if (!form) return;
+    const { recipient, version } = form;
+    return deliveries.find(
+      (item) =>
+        item.version === version && item.recipient.toLowerCase() === recipient.trim().toLowerCase()
+    );
+  });
+  const blocked = $derived(
+    loading ||
+      pending ||
+      !form?.fromAddress ||
+      missingReplyTo ||
+      stale ||
+      (previous && isPending(previous))
+  );
+  const invalidRecipient = $derived(
+    submitted && !invoiceEmailInput.shape.recipient.safeParse(form?.recipient).success
+  );
+  const invalidSubject = $derived(
+    submitted && !invoiceEmailInput.shape.subject.safeParse(form?.subject).success
+  );
+  const invalidMessage = $derived(
+    submitted && !invoiceEmailInput.shape.message.safeParse(form?.message).success
+  );
+
+  async function prepare() {
+    const current = ++sequence;
+    problem = "";
+    loading = true;
+    try {
+      const request = getInvoiceEmailForm({ organizationId: profile.id, id: invoice.id });
+      if (request.ready || request.error) await request.refresh();
+      const data = await request;
+      if (current !== sequence) return;
+      latestVersion = data.version;
+      if (form) {
+        // Refresh sender settings without replacing the user's edits.
+        form.fromAddress = data.fromAddress;
+        form.replyTo = data.replyTo;
+      } else {
+        form = { ...data };
+      }
+    } catch {
+      if (current === sequence) problem = "E-mail se nepodařilo připravit. Zkuste to znovu.";
+    } finally {
+      if (current === sequence) loading = false;
+    }
+  }
+
+  function toggle(value: boolean) {
+    if (pending) return;
+    open = value;
+    if (open) {
+      form = undefined;
+      submitted = false;
+      void prepare();
+      void refresh();
+    } else {
+      ++sequence;
+    }
+  }
+
+  // The invoice list can open the same composer. A reload must not reopen it.
+  onMount(() => {
+    if (page.url.hash === "#odeslat") {
+      replaceState(page.url.pathname + page.url.search, page.state);
+      toggle(true);
+    }
+  });
+
+  $effect(() => {
+    if (open && missingReplyTo) return watchSupplierChanges(profile.id, () => void prepare());
+  });
+
+  async function send(event: SubmitEvent) {
+    event.preventDefault();
+    if (!open || !form || blocked) return;
+    submitted = true;
+    problem = "";
+    const { recipient, subject, message, replyTo } = form;
+    const parsed = invoiceEmailInput.safeParse({ recipient, subject, message, replyTo });
+    if (!parsed.success) {
+      await tick();
+      document
+        .getElementById(
+          invalidRecipient ? "mail-recipient" : invalidSubject ? "mail-subject" : "mail-message"
+        )
+        ?.focus();
+      return;
+    }
+
+    pending = true;
+    const input = {
+      organizationId: profile.id,
+      id: invoice.id,
+      version: form.version,
+      expectedFromAddress: form.fromAddress,
+      ...parsed.data,
+    };
+    try {
+      // An interrupted response may still have queued this exact message.
+      const key = JSON.stringify(input);
+      if (attempt?.key !== key) attempt = { key, id: crypto.randomUUID() };
+      const result = await sendEmail({ ...input, requestId: attempt.id });
+      attempt = undefined;
+      if (result.ok) {
+        open = false;
+      } else if (result.reason === "conflict" || result.reason === "invalid_input") {
+        await prepare();
+        if (!problem && !stale && !missingReplyTo && form.fromAddress) {
+          problem =
+            form.replyTo !== replyTo || form.fromAddress !== input.expectedFromAddress
+              ? "Údaje odesílatele se změnily. Před odesláním je zkontrolujte."
+              : emailError(result.reason);
+        }
+      } else {
+        problem = emailError(result.reason);
+      }
+    } catch {
+      problem = uncertain;
+    } finally {
+      await refresh();
+      pending = false;
+    }
+  }
+</script>
+
+<Dialog.Root {open} onOpenChange={toggle}>
+  <Dialog.Trigger
+    disabled={pending}
+    class={buttonVariants({ class: "max-md:h-11 max-sm:col-span-2 noscript:hidden" })}
+  >
+    <Send />Odeslat e-mailem
+  </Dialog.Trigger>
+  <Dialog.Content
+    showCloseButton={false}
+    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
+    onEscapeKeydown={(event) => {
+      if (pending) event.preventDefault();
+    }}
+    onInteractOutside={(event) => {
+      if (pending) event.preventDefault();
+    }}
+  >
+    <form
+      method="post"
+      novalidate
+      aria-busy={pending || loading}
+      onsubmit={send}
+      class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
+    >
+      <div class="grid min-w-0 content-start gap-4 overflow-y-auto p-4 sm:p-6">
+        <Dialog.Header class="pr-8 text-left">
+          <Dialog.Title>Odeslat fakturu e-mailem</Dialog.Title>
+          <Dialog.Description class="wrap-anywhere">
+            Faktura {invoice.number} · {invoice.customer?.fields.name}
+          </Dialog.Description>
+        </Dialog.Header>
+        {#if form}
+          <dl
+            class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted/50 p-3 text-[13px] wrap-anywhere [&>dt]:text-muted-foreground"
+          >
+            <dt>Odesílatel</dt>
+            <dd>
+              {form.fromAddress
+                ? invoice.supplier.fields.name + " přes Cinkbot <" + form.fromAddress + ">"
+                : "Nenastaveno"}
+            </dd>
+            <dt>Odpovědi na</dt>
+            <dd>{form.replyTo || "Chybí e-mail dodavatele"}</dd>
+          </dl>
+          {#if stale}
+            <p role="alert" class="text-destructive">
+              Faktura se mezitím změnila. <a
+                href={path}
+                data-sveltekit-reload
+                class="underline underline-offset-2"
+              >
+                Načíst aktuální fakturu
+              </a>
+            </p>
+          {:else}
+            {#if !form.fromAddress}
+              <p role="alert">
+                Odesílání e-mailů zatím není nastavené. Obraťte se na správce aplikace.
+              </p>
+            {/if}
+            {#if missingReplyTo}
+              <div class="grid gap-1">
+                <p>Aby mohl příjemce odpovědět, potřebujeme platný e-mail dodavatele.</p>
+                {#if profile.role === "owner"}
+                  <a
+                    href={viewHref(profile.slug, "supplier")}
+                    target="_blank"
+                    rel="noopener"
+                    class="inline-flex min-h-8 w-fit items-center gap-1 font-medium underline underline-offset-2 max-md:min-h-11"
+                  >
+                    Doplnit e-mail v nastavení <ExternalLink class="size-3.5 shrink-0" />
+                  </a>
+                {:else}
+                  <p>Požádejte vlastníka profilu o doplnění e-mailu ve fakturačních údajích.</p>
+                {/if}
+              </div>
+            {/if}
+            {#if missingReplyTo || !form.fromAddress}
+              <Button
+                variant="outline"
+                class="w-fit max-md:h-11"
+                disabled={loading}
+                onclick={prepare}
+              >
+                <RefreshCw />Zkontrolovat znovu
+              </Button>
+            {/if}
+            <Field.Field data-invalid={invalidRecipient} class="min-w-0 gap-2">
+              <Field.Label for="mail-recipient">Příjemce</Field.Label>
+              <Input
+                id="mail-recipient"
+                type="email"
+                autocomplete="off"
+                placeholder="jmeno@firma.cz"
+                bind:value={form.recipient}
+                required
+                maxlength={254}
+                disabled={pending}
+                class="max-md:h-11"
+                aria-invalid={invalidRecipient}
+                aria-describedby="mail-recipient-hint"
+              />
+              {#if invalidRecipient}
+                <Field.Error id="mail-recipient-hint">
+                  Zadejte jednu platnou e-mailovou adresu.
+                </Field.Error>
+              {:else}
+                <Field.Description id="mail-recipient-hint" class="text-[13px]">
+                  Změna adresy platí jen pro tento e-mail.
+                </Field.Description>
+              {/if}
+            </Field.Field>
+            <Field.Field data-invalid={invalidSubject} class="min-w-0 gap-2">
+              <Field.Label for="mail-subject">Předmět</Field.Label>
+              <Input
+                id="mail-subject"
+                bind:value={form.subject}
+                required
+                maxlength={200}
+                disabled={pending}
+                class="max-md:h-11"
+                aria-invalid={invalidSubject}
+                aria-describedby={invalidSubject ? "mail-subject-error" : undefined}
+              />
+              {#if invalidSubject}
+                <Field.Error id="mail-subject-error">
+                  Zadejte předmět na jednom řádku, nejvýše 200 znaků.
+                </Field.Error>
+              {/if}
+            </Field.Field>
+            <Field.Field data-invalid={invalidMessage} class="min-w-0 gap-2">
+              <Field.Label for="mail-message">Zpráva</Field.Label>
+              <Textarea
+                id="mail-message"
+                bind:value={form.message}
+                required
+                maxlength={10000}
+                disabled={pending}
+                class="max-h-60 min-h-36 resize-y"
+                aria-invalid={invalidMessage}
+                aria-describedby={invalidMessage ? "mail-message-error" : undefined}
+              />
+              {#if invalidMessage}
+                <Field.Error id="mail-message-error">
+                  Napište zprávu o délce nejvýše 10 000 znaků.
+                </Field.Error>
+              {/if}
+            </Field.Field>
+            <a
+              href={path + "/pdf?version=" + form.version}
+              target="_blank"
+              rel="noopener"
+              class={buttonVariants({ variant: "outline", class: "w-fit max-md:h-11" })}
+            >
+              <Paperclip />PDF · verze {form.version}<ExternalLink class="size-3.5" />
+            </a>
+            {#if previous && isPending(previous)}
+              <p role="status">Tuto verzi už na stejnou adresu odesíláme.</p>
+            {:else if previous?.status === "sent"}
+              <p role="status">
+                Tuto verzi jsme už na stejnou adresu odeslali. Můžete ji poslat znovu.
+              </p>
+            {:else if previous?.status === "unknown"}
+              <p role="status">Předchozí e-mail už mohl odejít. Ověřte to nejdřív u příjemce.</p>
+            {/if}
+          {/if}
+        {:else if loading}
+          <p role="status" class="text-muted-foreground">Připravuji e-mail…</p>
+        {:else}
+          <Button variant="outline" class="w-fit max-md:h-11" onclick={prepare}>
+            Načíst znovu
+          </Button>
+        {/if}
+      </div>
+      <div class="grid gap-3 border-t p-4 sm:px-6">
+        {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
+        <Dialog.Footer class="flex-row justify-end">
+          <Dialog.Close
+            disabled={pending}
+            class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
+          >
+            Zrušit
+          </Dialog.Close>
+          <Button type="submit" class="max-md:h-11" disabled={!!blocked}>
+            <Send />{pending ? "Odesílám…" : "Odeslat e-mail"}
+          </Button>
+        </Dialog.Footer>
+      </div>
+      <Dialog.Close
+        disabled={pending}
+        aria-label="Zavřít"
+        class={buttonVariants({
+          variant: "ghost",
+          size: "icon-sm",
+          class: "absolute top-2 right-2 max-md:size-11 md:top-4 md:right-4",
+        })}
+      >
+        <X />
+      </Dialog.Close>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>

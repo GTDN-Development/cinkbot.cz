@@ -635,3 +635,149 @@ test("edit an issued invoice in place and compare its revisions on a phone", asy
     items: [{ id, version: 3, note: "Nová poznámka" }],
   });
 });
+
+test("send a specific invoice PDF to a one-off recipient and keep the email after a correction", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.28" });
+  const list = await begin(page);
+  const mailbox = process.env.TEST_MAILPIT_URL!;
+  const recipient = "customer-" + randomUUID() + "@example.test";
+  const billing = "billing@example.test";
+  const original = "team@example.test";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await invoke(page, "create_customer", { name: "Studio", email: original });
+  await page.getByRole("combobox", { name: "Odběratel", exact: true }).click();
+  await page.getByRole("option", { name: /Studio/ }).click();
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Popis položky 1").fill("Kurz");
+  await page.getByLabel("Cena za jednotku 1").fill("1200");
+  await button("Vystavit fakturu").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
+  const detail = page.url();
+  const id = detail.split("/").at(-1);
+  const number = (
+    await page.getByRole("heading", { name: /^Faktura \d{4}-001$/ }).innerText()
+  ).slice(8);
+  const open = button("Odeslat e-mailem");
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Odeslat fakturu e-mailem" });
+  const to = dialog.getByLabel("Příjemce");
+  const subject = dialog.getByLabel("Předmět");
+  const message = dialog.getByLabel("Zpráva");
+  const send = button("Odeslat e-mail");
+  await expect(to).toHaveValue(original);
+  await expect(subject).toHaveValue("Faktura " + number + " – Lenka Příkladová");
+  await expect(message).toHaveValue(/1\s200\sKč/);
+  await expect(dialog).toContainText("invoices@example.test");
+  await expect(send).toBeDisabled();
+  await expect(dialog.getByRole("link", { name: /Doplnit e-mail v nastavení/ })).toHaveAttribute(
+    "href",
+    list.replace("/faktury", "/nastaveni/fakturacni-udaje")
+  );
+  await to.fill(recipient);
+  const settings = await page.context().newPage();
+  await settings.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
+  await settings.getByLabel("E-mail na faktuře").fill(billing);
+  await settings
+    .getByLabel("Text e-mailu s fakturou")
+    .fill("Doklad {číslo} na {částka}, splatnost {splatnost}.");
+  await settings.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(settings.getByRole("status")).toContainText("Uloženo v");
+  await settings.close();
+  await expect(dialog).toContainText(billing);
+  await expect(to).toHaveValue(recipient);
+  await expect(dialog.getByRole("link", { name: "PDF · verze 1" })).toHaveAttribute(
+    "href",
+    /pdf\?version=1$/
+  );
+  await expect(send).toBeEnabled();
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await to.fill("a@example.test, b@example.test");
+  await send.click();
+  await expect(to).toHaveAttribute("aria-invalid", "true");
+  expect(await invoke(page, "list_invoice_emails", { id })).toEqual({ items: [] });
+  await to.fill(recipient);
+  const title = "Faktura za školení";
+  const text = "Dobrý den,\n\nposílám slíbený doklad.\nLenka";
+  await subject.fill(title);
+  await message.fill(text);
+  await send.click();
+  await expect(dialog).toBeHidden();
+  const history = page.locator("#emaily");
+  await expect(history).toContainText("Odesláno", { timeout: 20_000 });
+  await expect(history).toContainText(recipient);
+  await history.getByText("Zobrazit e-mail").click();
+  await expect(history).toContainText(billing);
+  await expect(history).toContainText(title);
+  await expect(history).toContainText(text);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const inbox = await (await request.get(mailbox + "/api/v1/messages")).json();
+  const matches = inbox.messages.filter(
+    (entry: { To: { Address: string }[] }) => entry.To[0].Address === recipient
+  );
+  expect(matches).toHaveLength(1);
+  const mailUrl = mailbox + "/api/v1/message/" + matches[0].ID;
+  const mail = await (await request.get(mailUrl)).json();
+  expect(mail).toMatchObject({
+    From: { Address: "invoices@example.test" },
+    ReplyTo: [{ Address: billing }],
+    To: [{ Address: recipient }],
+    Subject: title,
+    Attachments: [{ ContentType: "application/pdf", FileName: "faktura-" + number + ".pdf" }],
+  });
+  expect(mail.Text.replaceAll("\r\n", "\n").trim()).toBe(text);
+  const attachment = await request.get(mailUrl + "/part/" + mail.Attachments[0].PartID);
+  expect((await attachment.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.getByRole("link", { name: "Upravit", exact: true }).click();
+  await page.getByLabel("Cena za jednotku 1").fill("1400");
+  await button("Uložit změny").click();
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByText("Faktura se od posledního odeslání změnila.")).toBeVisible();
+  await expect(history.getByRole("link", { name: "PDF · verze 1" })).toHaveAttribute(
+    "href",
+    /pdf\?version=1$/
+  );
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto(list);
+  await button("Akce pro " + number).click();
+  await page.getByRole("menuitem", { name: "Odeslat e-mailem" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(detail);
+  await expect(to).toHaveValue(original);
+  await expect(message).toHaveValue(
+    /Doklad \d{4}-001 na 1\s400\sKč, splatnost \d{1,2}\. \d{1,2}\. \d{4}\./
+  );
+  await expect(dialog.getByRole("link", { name: "PDF · verze 2" })).toHaveAttribute(
+    "href",
+    /pdf\?version=2$/
+  );
+  // The isolated SMTP server explicitly rejects this recipient.
+  await to.fill("reject@example.invalid");
+  await send.click();
+  await expect(dialog).toBeHidden();
+  await expect(history.getByText("Odeslání selhalo", { exact: true })).toHaveCount(1, {
+    timeout: 15000,
+  });
+  await button("Zkusit znovu").click();
+  await expect(history.getByText("Odeslání selhalo", { exact: true })).toHaveCount(2, {
+    timeout: 15000,
+  });
+  await expect(button("Zkusit znovu")).toHaveCount(1);
+  expect(await invoke(page, "list_invoice_emails", { id })).toMatchObject({
+    items: [
+      {
+        recipient: "reject@example.invalid",
+        status: "failed",
+        version: 2,
+        retryOf: expect.any(String),
+      },
+      { recipient: "reject@example.invalid", status: "failed", version: 2, retryOf: null },
+      { recipient, status: "sent", version: 1 },
+    ],
+  });
+});

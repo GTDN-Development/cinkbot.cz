@@ -8,6 +8,10 @@ import {
   correctInvoice,
   issueInvoice,
   saveInvoiceDraft,
+  listInvoiceEmails,
+  prepareInvoiceEmail,
+  sendInvoiceEmail,
+  retryInvoiceEmail,
 } from "@cinkbot/core";
 import { read, write } from "./server/run.ts";
 
@@ -24,4 +28,14 @@ export const issue = command(issueInvoice.input, (input) => write(issueInvoice, 
 export const correct = command(correctInvoice.input, (input) => write(correctInvoice, input));
 export const deleteDraft = command(deleteInvoiceDraft.input, (input) =>
   write(deleteInvoiceDraft, input)
+);
+export const getInvoiceEmails = query(listInvoiceEmails.input, (input) =>
+  read(listInvoiceEmails, input)
+);
+export const getInvoiceEmailForm = query(prepareInvoiceEmail.input, (input) =>
+  read(prepareInvoiceEmail, input)
+);
+export const sendEmail = command(sendInvoiceEmail.input, (input) => write(sendInvoiceEmail, input));
+export const retryEmail = command(retryInvoiceEmail.input, (input) =>
+  write(retryInvoiceEmail, input)
 );

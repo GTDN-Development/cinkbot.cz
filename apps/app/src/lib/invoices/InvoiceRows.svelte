@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Copy, Ellipsis, Eye, Pencil } from "@lucide/svelte";
+  import { Copy, Ellipsis, Eye, Pencil, Send } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { Invoice } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
@@ -57,7 +57,7 @@
           </Button>
         {/snippet}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-44">
+      <DropdownMenu.Content align="end" class="w-48">
         <DropdownMenu.Item class="max-md:min-h-11">
           {#snippet child({ props })}
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
@@ -70,6 +70,15 @@
             </a>
           {/snippet}
         </DropdownMenu.Item>
+        {#if invoice.status === "issued"}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={invoiceHref(profile.slug, invoice.id) + "#odeslat"}>
+                <Send />Odeslat e-mailem
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
         <DropdownMenu.Item class="max-md:min-h-11">
           {#snippet child({ props })}
             <a {...props} href={invoiceHref(profile.slug, invoice.id, "copy")}>

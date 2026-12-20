@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     ArrowLeft,
     Copy,
@@ -6,6 +7,7 @@
     Ellipsis,
     Eye,
     History,
+    Mail,
     Pencil,
     Trash2,
   } from "@lucide/svelte";
@@ -13,10 +15,13 @@
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
+  import { getInvoiceEmails } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date, today } from "./format.ts";
   import InvoiceHistory from "./InvoiceHistory.svelte";
+  import InvoiceEmailDialog from "./InvoiceEmailDialog.svelte";
+  import InvoiceEmails, { emailStatus, isPending } from "./InvoiceEmails.svelte";
   import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
   import InvoiceStatus from "./InvoiceStatus.svelte";
 
@@ -49,6 +54,32 @@
     timeStyle: "short",
   });
   const corrected = $derived(detail.events.some((event) => event.type === "corrected"));
+  const emails = $derived(
+    draft ? undefined : getInvoiceEmails({ organizationId: profile.id, id: invoice.id })
+  );
+  const deliveries = $derived(emails && !emails.error ? (emails.current?.items ?? []) : []);
+  const latest = $derived(deliveries[0]);
+  const changedSinceSend = $derived(
+    deliveries.some((item) => item.status === "sent") &&
+      !deliveries.some((item) => item.status === "sent" && item.version === invoice.version)
+  );
+
+  function refreshEmails() {
+    return emails?.refresh().catch(() => {
+      // The detail offers an explicit retry if the history cannot be loaded.
+    });
+  }
+
+  $effect(() => {
+    const request = emails;
+    if (request && untrack(() => request.ready)) untrack(() => void refreshEmails());
+  });
+
+  $effect(() => {
+    if (!emails || emails.loading || !deliveries.some(isPending)) return;
+    const timer = setTimeout(refreshEmails, 2500);
+    return () => clearTimeout(timer);
+  });
 </script>
 
 {#snippet address(fields: Party)}
@@ -181,15 +212,57 @@
         </Button>
       {:else if !draft}
         <Button
+          variant={editable ? "outline" : "default"}
           class="max-md:h-11 max-sm:w-full noscript:hidden"
           onclick={ondownload}
           disabled={busy}
         >
           <Download />Stáhnout PDF
         </Button>
+        {#if editable}
+          {#key invoice.id}
+            <InvoiceEmailDialog {profile} {invoice} {deliveries} refresh={refreshEmails} />
+          {/key}
+        {/if}
       {/if}
     </div>
   </div>
+  <div role="status" class="empty:hidden">
+    {#if latest}
+      <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+        <a
+          href="#emaily"
+          class={[
+            "inline-flex items-center gap-1.5 underline underline-offset-2 hover:text-foreground max-md:min-h-11",
+            latest.status === "failed" || latest.status === "unknown"
+              ? "text-destructive"
+              : "text-muted-foreground",
+          ]}
+        >
+          <Mail class="size-3.5" />E-mail · {emailStatus[latest.status]}
+          {#if latest.version !== invoice.version}
+            · verze {latest.version}{/if}
+        </a>
+        {#if changedSinceSend}
+          <span class="font-medium">Faktura se od posledního odeslání změnila.</span>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#if emails?.error}
+    <div role="alert" class="text-destructive mt-2 flex flex-wrap items-center gap-2 text-sm">
+      Historii e-mailů se nepodařilo načíst.
+      <Button
+        variant="outline"
+        size="sm"
+        class="max-md:h-11"
+        disabled={emails.loading}
+        onclick={refreshEmails}
+      >
+        Načíst znovu
+      </Button>
+    </div>
+  {/if}
   {#if busy}
     <p role="status" class="mt-2 text-sm text-muted-foreground sm:text-right">Připravuji PDF…</p>
   {/if}
@@ -263,6 +336,11 @@
         <Card.Header><Card.Title><h2>Poznámka na faktuře</h2></Card.Title></Card.Header>
         <Card.Content class="wrap-anywhere whitespace-pre-line">{invoice.note}</Card.Content>
       </Card.Root>
+    {/if}
+    {#if latest}
+      {#key invoice.id}
+        <InvoiceEmails {profile} {invoice} {deliveries} refresh={refreshEmails} />
+      {/key}
     {/if}
   </div>
 
