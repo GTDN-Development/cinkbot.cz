@@ -209,6 +209,39 @@ export const invoiceList = z.strictObject({
 });
 export type InvoiceList = z.output<typeof invoiceList>;
 
+const exportDate = z.iso.date().regex(/^[1-9]/);
+const exportSnapshot = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const invoiceExportInput = z
+  .strictObject({
+    organizationId,
+    from: exportDate.describe("First calendar day of the period, inclusive."),
+    to: exportDate.describe("Last calendar day of the period, inclusive."),
+    dateBy: z
+      .enum(["issue", "tax"])
+      .default("issue")
+      .describe("Use the issue date or the tax date, falling back to the issue date when absent."),
+    search: invoiceListInput.shape.search,
+    status: z.enum(["issued", "unpaid", "paid", "overdue"]).default("issued"),
+    offset: invoiceListInput.shape.offset,
+    limit: z.int().min(1).max(100).default(50),
+    snapshot: exportSnapshot
+      .optional()
+      .describe("Pass the first page's snapshot on later requests to reject a changed selection."),
+  })
+  .refine(({ from, to }) => from <= to, { path: ["to"], message: "Invalid date range." });
+
+export const invoiceExport = z.strictObject({
+  items: z.array(invoiceRecord.extend({ settlement: invoiceSettlement })),
+  total: z.int().nonnegative().describe("Issued invoices across all matching pages."),
+  grossHalere: z
+    .string()
+    .regex(/^\d+$/)
+    .describe("Exact gross total of all matching invoices in integer haléře, before payments."),
+  snapshot: exportSnapshot,
+});
+export type InvoiceExport = z.output<typeof invoiceExport>;
+
 export function invoiceBankAccount(invoice: InvoiceInput): string {
   return invoice.bankAccountOverride ?? invoice.supplier.fields.bankAccount;
 }

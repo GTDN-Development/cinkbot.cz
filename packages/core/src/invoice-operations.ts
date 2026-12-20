@@ -1,6 +1,18 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
+import {
+  and,
+  between,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  max,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import {
   catalogItem,
@@ -20,6 +32,8 @@ import {
   invoiceChanges,
   invoiceCorrection,
   invoiceDetail,
+  invoiceExport,
+  invoiceExportInput,
   invoiceInput,
   invoiceIssues,
   invoiceList,
@@ -130,6 +144,21 @@ async function reminderSummaries(tx: Transaction, organizationId: string, ids: s
   return new Map(rows.map((row) => [row.invoiceId, row]));
 }
 
+function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
+  const matches = and(
+    eq(invoice.organizationId, input.organizationId),
+    input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
+  );
+  const issued = isNotNull(invoice.number);
+  const draft = isNull(invoice.number);
+  const { source, fields: totals } = paymentTotals(tx, input.organizationId);
+  const unpaid = and(issued, sql`${invoice.grossHalere} > ${totals.paidHalere}`);
+  const paid = and(issued, sql`${invoice.grossHalere} <= ${totals.paidHalere}`);
+  const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
+  const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
+  return { matches, source, totals, issued, draft, overdue, unpaid, paid, filter };
+}
+
 export const listInvoices = defineOperation({
   name: "list_invoices",
   description: "Search and filter invoices and drafts in one billing profile.",
@@ -138,17 +167,8 @@ export const listInvoices = defineOperation({
   input: invoiceListInput,
   output: invoiceList,
   async run({ tx }, input) {
-    const matches = and(
-      eq(invoice.organizationId, input.organizationId),
-      input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
-    );
-    const issued = isNotNull(invoice.number);
-    const draft = isNull(invoice.number);
-    const { source, fields: totals } = paymentTotals(tx, input.organizationId);
-    const unpaid = and(issued, sql`${invoice.grossHalere} > ${totals.paidHalere}`);
-    const paid = and(issued, sql`${invoice.grossHalere} <= ${totals.paidHalere}`);
-    const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
-    const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
+    const { matches, source, totals, issued, draft, overdue, unpaid, paid, filter } =
+      invoiceSelection(tx, input);
     const [counts] = await tx
       .select({
         total: sql`count(*) filter (where ${filter ?? sql`true`})`.mapWith(Number),
@@ -185,6 +205,69 @@ export const listInvoices = defineOperation({
           lastReminderAt: summary?.lastReminderAt?.toISOString() ?? null,
         };
       }),
+    };
+  },
+});
+
+export const exportInvoices = defineOperation({
+  name: "export_invoices",
+  description:
+    "Export current issued revisions for an inclusive billing period, ordered by date and number. Include current settlement summaries. For later pages, keep the same filters and snapshot. Restart after a conflict.",
+  permission: "invoice:read",
+  kind: "read",
+  input: invoiceExportInput,
+  output: invoiceExport,
+  async run({ tx }, input) {
+    const { matches, source, totals, filter } = invoiceSelection(tx, input);
+    const { limit, offset, snapshot: expected, ...selection } = input;
+    // Match the date printed on the issued document. The editor can retain a
+    // hidden tax date after switching the supplier to a non-payer.
+    const taxDate = sql<
+      string | null
+    >`case when ${invoice.supplier}->'fields'->>'vatStatus' = 'payer'
+      then ${invoice.taxDate} end`;
+    const day =
+      input.dateBy === "tax"
+        ? sql<string>`coalesce(${taxDate}, ${invoice.issueDate})`
+        : sql<string>`${invoice.issueDate}`;
+    const where = and(matches, filter, between(day, input.from, input.to));
+
+    // Keep the summary constant in size even for a long period. Each matching id
+    // occurs once, and both corrections and payment reversals change its checksum.
+    const [summary] = await tx
+      .select({
+        total: count(),
+        grossHalere: sql<string>`coalesce(sum(${invoice.grossHalere}), 0)::text`,
+        revisions: sql<string | null>`bit_xor(hashtextextended(
+          concat_ws(':', ${invoice.id}, ${invoice.version}, ${totals.paymentVersion}), 0
+        ))::text`,
+      })
+      .from(invoice)
+      .leftJoin(source, eq(invoice.id, source.invoiceId))
+      .where(where);
+    const snapshot = createHash("sha256")
+      .update(JSON.stringify([selection, summary]))
+      .digest("hex");
+    if (expected !== undefined && expected !== snapshot) throw new OperationError("conflict");
+
+    // execute() holds the profile's shared lock across both queries. Only the
+    // requested page needs to load line items and saved billing details.
+    const rows = await tx
+      .select({ row: invoice, totals, taxDate: sql<string | null>`${taxDate}::text` })
+      .from(invoice)
+      .leftJoin(source, eq(invoice.id, source.invoiceId))
+      .where(where)
+      .orderBy(day, invoice.number, invoice.id)
+      .limit(limit)
+      .offset(offset);
+    return {
+      snapshot,
+      total: summary.total,
+      grossHalere: summary.grossHalere,
+      items: rows.map(({ row, totals, taxDate }) => ({
+        ...toRecord({ ...row, taxDate }),
+        settlement: settlement(row.grossHalere, totals),
+      })),
     };
   },
 });
