@@ -6,6 +6,7 @@ import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./su
 
 export * from "./draft-snapshots.ts";
 export * from "./draft-totals.ts";
+export * from "./payment-qr.ts";
 
 const organizationId = supplierSettings.shape.organizationId;
 const version = supplierSettings.shape.version;
