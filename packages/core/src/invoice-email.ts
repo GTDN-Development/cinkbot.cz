@@ -31,7 +31,7 @@ export const invoiceEmailForm = z.strictObject({
 });
 export type InvoiceEmailForm = z.output<typeof invoiceEmailForm>;
 
-const status = z.enum(["queued", "sending", "sent", "failed", "unknown", "cancelled"]);
+const status = z.enum(["queued", "sending", "sent", "failed", "unknown", "cancelled", "bounced"]);
 export const invoiceReminderForm = invoiceEmailForm.extend({
   paymentVersion: z.int().nonnegative(),
   outstandingHalere: z.int().positive(),
@@ -54,6 +54,7 @@ export const invoiceDelivery = invoiceEmailInput.extend({
   createdAt: z.iso.datetime(),
   startedAt: z.iso.datetime().nullable(),
   sentAt: z.iso.datetime().nullable(),
+  bouncedAt: z.iso.datetime().optional(),
   actor: z.string(),
   retryOf: z.uuid().nullable(),
 });

@@ -1,18 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  and,
-  between,
-  count,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  max,
-  sql,
-} from "drizzle-orm";
+import { and, between, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   catalogItem,
@@ -40,6 +28,7 @@ import {
   invoiceIssues,
   invoiceList,
   invoiceListInput,
+  type InvoiceList,
   invoicePreviewInput,
   invoiceRecord,
   invoiceSources,
@@ -128,28 +117,44 @@ function searchText(
   );
 }
 
-// Include all revisions on the current page. Invoice readers only see the aggregate.
-async function reminderSummaries(tx: Transaction, organizationId: string, ids: string[]) {
-  const rows = ids.length
-    ? await tx
-        .select({
-          invoiceId: invoiceDelivery.invoiceId,
-          reminderCount: count(),
-          lastReminderAt: max(invoiceDelivery.sentAt),
-        })
-        .from(invoiceDelivery)
-        .where(
-          and(
-            eq(invoiceDelivery.organizationId, organizationId),
-            inArray(invoiceDelivery.invoiceId, ids),
-            eq(invoiceDelivery.kind, "reminder"),
-            eq(invoiceDelivery.status, "sent"),
-            isNotNull(invoiceDelivery.sentAt)
-          )
-        )
-        .groupBy(invoiceDelivery.invoiceId)
-    : [];
-  return new Map(rows.map((row) => [row.invoiceId, row]));
+// Keep addresses and message bodies behind the email-history permission.
+// A newer invoice delivery resolves its warning independently of reminders.
+async function mailSummaries(tx: Transaction, organizationId: string, ids: string[]) {
+  type Summary = Pick<
+    InvoiceList["items"][number],
+    "reminderCount" | "lastReminderAt" | "emailProblem"
+  >;
+  const summaries = new Map<string, Summary>();
+  if (!ids.length) return summaries;
+  const mail = invoiceDelivery;
+  const group = sql`partition by ${mail.invoiceId}, ${mail.kind}`;
+  const latest = await tx
+    .selectDistinctOn([mail.invoiceId, mail.kind], {
+      id: mail.invoiceId,
+      kind: mail.kind,
+      status: mail.status,
+      count:
+        sql`count(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.mapWith(
+          Number
+        ),
+      last: sql`max(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.mapWith(
+        mail.sentAt
+      ),
+    })
+    .from(mail)
+    .where(and(eq(mail.organizationId, organizationId), inArray(mail.invoiceId, ids)))
+    .orderBy(mail.invoiceId, mail.kind, desc(mail.createdAt), desc(mail.id));
+  for (const { id, kind, status, count, last } of latest) {
+    const summary: Summary = summaries.get(id) ?? { reminderCount: 0, lastReminderAt: null };
+    if (kind === "reminder") {
+      summary.reminderCount = count;
+      summary.lastReminderAt = last?.toISOString() ?? null;
+    }
+    if (status === "failed" || status === "bounced" || status === "unknown")
+      summary.emailProblem = { kind, status };
+    summaries.set(id, summary);
+  }
+  return summaries;
 }
 
 function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
@@ -203,7 +208,7 @@ export const listInvoices = defineOperation({
       .orderBy(desc(invoice.updatedAt), desc(invoice.id))
       .limit(input.limit)
       .offset(input.offset);
-    const reminders = await reminderSummaries(
+    const mail = await mailSummaries(
       tx,
       input.organizationId,
       rows.filter(({ row }) => row.number).map(({ row }) => row.id)
@@ -211,12 +216,11 @@ export const listInvoices = defineOperation({
     return {
       ...counts,
       items: rows.map(({ row, totals }) => {
-        const summary = reminders.get(row.id);
+        const summary = mail.get(row.id);
         return {
           ...toRecord(row),
           settlement: row.number ? settlement(row.grossHalere, totals) : null,
-          reminderCount: summary?.reminderCount ?? 0,
-          lastReminderAt: summary?.lastReminderAt?.toISOString() ?? null,
+          ...(summary ?? { reminderCount: 0, lastReminderAt: null }),
         };
       }),
     };

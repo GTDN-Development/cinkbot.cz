@@ -253,6 +253,12 @@ export const invoiceList = z.strictObject({
       settlement: invoiceSettlement.nullable(),
       reminderCount: z.int().nonnegative(),
       lastReminderAt: z.iso.datetime().nullable(),
+      emailProblem: z
+        .strictObject({
+          kind: z.enum(["invoice", "reminder"]),
+          status: z.enum(["bounced", "failed", "unknown"]),
+        })
+        .optional(),
     })
   ),
   paidCount: z.int().nonnegative(),

@@ -128,6 +128,7 @@
   const latest = $derived(
     delivery && (history.find((item) => item.id === delivery?.id) ?? delivery)
   );
+  let refreshedDelivery: string | undefined;
   const sending = $derived(!!latest && isPending(latest));
   $effect(() => {
     if (!latest || selection || emails?.loading) return;
@@ -135,7 +136,9 @@
       const timer = setTimeout(() => void refreshEmails(), 2500);
       return () => clearTimeout(timer);
     }
-    if (latest.kind === "reminder" && latest.status === "sent") untrack(() => void update(""));
+    if (refreshedDelivery === latest.id) return;
+    refreshedDelivery = latest.id;
+    untrack(() => void update(""));
   });
 
   function dismiss() {

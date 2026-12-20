@@ -92,6 +92,13 @@
       "when": 1797801481620,
       "tag": "0012_invoice_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797802123190,
+      "tag": "0013_invoice_bounces",
+      "breakpoints": true
     }
   ]
 }

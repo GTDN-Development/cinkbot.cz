@@ -281,7 +281,7 @@
           href="#emaily"
           class={[
             "inline-flex items-center gap-1.5 underline underline-offset-2 hover:text-foreground max-md:min-h-11",
-            latest.status === "failed" || latest.status === "unknown"
+            latest.status === "failed" || latest.status === "unknown" || latest.status === "bounced"
               ? "text-destructive"
               : "text-muted-foreground",
           ]}

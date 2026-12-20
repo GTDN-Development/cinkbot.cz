@@ -6,6 +6,7 @@
     Ellipsis,
     Eye,
     FileText,
+    MailWarning,
     Pencil,
     Send,
     Wallet,
@@ -20,6 +21,7 @@
   import { invoiceHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
+  import { emailStatus } from "./InvoiceEmails.svelte";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
   import type { QuickAction } from "./InvoiceQuickActions.svelte";
 
@@ -156,6 +158,13 @@
   {:else if invoice.items[0]?.name}
     <p class="truncate text-[13px] text-muted-foreground">
       {invoice.items[0].name}
+    </p>
+  {/if}
+  {#if invoice.emailProblem}
+    {@const problem = invoice.emailProblem}
+    <p class="text-destructive flex items-center gap-1 text-[13px]">
+      <MailWarning class="size-3.5 shrink-0" />
+      {problem.kind === "reminder" ? "Upomínka" : "E-mail"} · {emailStatus[problem.status]}
     </p>
   {/if}
   {#if invoice.credit}

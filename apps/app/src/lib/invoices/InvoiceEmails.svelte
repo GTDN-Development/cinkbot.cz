@@ -6,6 +6,7 @@
     sending: "Odesílá se",
     sent: "Odesláno",
     failed: "Odeslání selhalo",
+    bounced: "Nedoručeno",
     unknown: "Odeslání nelze ověřit",
     cancelled: "Zrušeno",
   } satisfies Record<InvoiceDelivery["status"], string>;
@@ -48,7 +49,7 @@
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import { retryEmail } from "../invoices.remote.ts";
-  import { invoiceHref } from "../navigation.ts";
+  import { customerHref, invoiceHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import InvoicePdfLink from "./InvoicePdfLink.svelte";
   import { money } from "./format.ts";
@@ -116,7 +117,7 @@
               <Badge variant="outline">Upomínka · {money(item.outstandingHalere!)}</Badge>
             {/if}
             <Badge
-              variant={failed || unknown
+              variant={failed || unknown || item.status === "bounced"
                 ? "destructive"
                 : isPending(item)
                   ? "outline"
@@ -172,7 +173,24 @@
               </span>
             {/if}
           </div>
-          {#if unknown}
+          {#if item.status === "bounced"}
+            <p class="mt-1 text-[13px]">
+              Po odeslání se zpráva vrátila jako nedoručená{item.bouncedAt
+                ? " (" + time.format(new Date(item.bouncedAt)) + ")"
+                : ""}.
+              {#if profile.role !== "accountant"}
+                Před dalším odesláním zkontrolujte adresu příjemce.
+                {#if invoice.customer}
+                  <a
+                    class="font-medium underline underline-offset-2"
+                    href={customerHref(profile.slug, invoice.customer.sourceId)}
+                  >
+                    Otevřít kontakt
+                  </a>
+                {/if}
+              {/if}
+            </p>
+          {:else if unknown}
             <p class="mt-1 text-[13px]">
               E-mail už mohl odejít. Před dalším odesláním to ověřte u příjemce.
             </p>

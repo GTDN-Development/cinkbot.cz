@@ -711,7 +711,9 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   const billing = "billing@example.test";
   const original = "team@example.test";
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await invoke(page, "create_customer", { name: "Studio", email: original });
+  const { archived: _, ...customer } = customerRecord.parse(
+    await invoke(page, "create_customer", { name: "Studio", email: original })
+  );
   await page.getByRole("combobox", { name: "Odběratel", exact: true }).click();
   await page.getByRole("option", { name: /Studio/ }).click();
   await page.getByLabel("Způsob úhrady").selectOption("cash");
@@ -811,12 +813,16 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await expect(page.getByText("Faktura se od posledního odeslání změnila.")).toBeVisible();
   await expectPdfDownload(history.getByRole("link", { name: "PDF · verze 1" }), 1);
   await page.setViewportSize({ width: 1366, height: 850 });
+  await expectTools(page, true);
+  await invoke(page, "update_customer", { ...customer, email: "corrected@example.test" });
   await page.goto(list);
   await button("Akce pro " + number).click();
   await page.getByRole("menuitem", { name: "Odeslat e-mailem" }).click();
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(list);
   await expect(to).toHaveValue(original);
+  await button("Použít adresu z kontaktu").click();
+  await expect(to).toHaveValue("corrected@example.test");
   await expect(message).toHaveValue(
     /Doklad \d{4}-001 na 1\s400\sKč, splatnost \d{1,2}\. \d{1,2}\. \d{4}\./
   );

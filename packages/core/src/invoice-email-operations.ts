@@ -297,6 +297,7 @@ function visible({
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     sentAt: row.sentAt?.toISOString() ?? null,
+    ...(row.bouncedAt ? { bouncedAt: row.bouncedAt.toISOString() } : {}),
     actor: [
       name || "Uživatel",
       row.surface === "ui" ? "" : row.surface === "webmcp" ? "WebMCP" : row.surface.toUpperCase(),

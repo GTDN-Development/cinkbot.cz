@@ -16,10 +16,12 @@ import {
   correctInvoice,
   getIssuedRevision,
   issueInvoice,
+  listInvoices,
   prepareInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
+import { recordInvoiceBounce } from "../src/invoice-bounce.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
@@ -512,4 +514,46 @@ it("isolates reminder access by profile and scope, and never retries a reminder 
   await db.update(member).set({ role: "accountant" }).where(eq(member.id, memberId));
   await expect(execute(db, reminder, prepareInvoiceReminder, key)).rejects.toMatchObject(denied);
   await expect(execute(db, reminder, sendInvoiceReminder, request)).rejects.toMatchObject(denied);
+});
+
+it("records verified permanent bounces once, preserves handoff and clears the list warning on a new send", async () => {
+  const { actor, key, command, organizationId } = await example();
+  const first = await execute(db, actor, sendInvoiceEmail, command);
+  const messageId = "<" + first.id + "@example.test>";
+  expect(await recordInvoiceBounce(db, messageId)).toBe(false);
+  const sentAt = new Date();
+  await db
+    .update(invoiceDelivery)
+    .set({ status: "sent", sentAt })
+    .where(eq(invoiceDelivery.id, first.id));
+  for (const invalid of [
+    "",
+    "<bad@example.test>",
+    "<" + first.id + "@invalid.test>",
+    messageId + "\n" + messageId,
+  ]) {
+    expect(await recordInvoiceBounce(db, invalid)).toBe(false);
+  }
+  expect(await recordInvoiceBounce(db, messageId)).toBe(true);
+  const history = async () => (await execute(db, actor, listInvoiceEmails, key)).items;
+  const [bounced] = await history();
+  expect(bounced).toMatchObject({
+    status: "bounced",
+    sentAt: sentAt.toISOString(),
+    bouncedAt: expect.any(String),
+  });
+  expect(await recordInvoiceBounce(db, messageId)).toBe(true);
+  expect(await history()).toEqual([bounced]);
+  const list = async () => (await execute(db, actor, listInvoices, { organizationId })).items[0];
+  expect((await list()).emailProblem).toEqual({ kind: "invoice", status: "bounced" });
+  await expect(
+    execute(db, actor, retryInvoiceEmail, { ...key, requestId: randomUUID(), deliveryId: first.id })
+  ).rejects.toMatchObject(conflict);
+  const next = await execute(db, actor, sendInvoiceEmail, {
+    ...command,
+    requestId: randomUUID(),
+    recipient: "new@example.test",
+  });
+  expect(await list()).not.toHaveProperty("emailProblem");
+  expect(await history()).toEqual([next, bounced]);
 });

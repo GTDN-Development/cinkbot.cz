@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { BellRing, ExternalLink, LoaderCircle, RefreshCw, Send, X } from "@lucide/svelte";
   import { creditTitle, type Invoice, type InvoiceSettlement } from "@cinkbot/core/invoice";
+  import { openCustomer } from "../directory.remote.ts";
   import { date, money } from "./format.ts";
   import {
     invoiceEmailInput,
@@ -63,6 +64,16 @@
   let latestVersion = $state<number>();
   let sequence = 0;
   let attempt: { key: string; id: string } | undefined;
+
+  // A directory edit never silently redirects mail or overwrites a typed address.
+  const contact = $derived(
+    open && invoice.customer
+      ? openCustomer({ organizationId: profile.id, id: invoice.customer.sourceId })
+      : undefined
+  );
+  const contactEmail = $derived(
+    contact && !contact.error && !contact.current?.archived ? contact.current?.email : undefined
+  );
 
   const path = $derived(invoiceHref(profile.slug, invoice.id));
   function isReminderForm(value: InvoiceEmailForm): value is InvoiceReminderForm {
@@ -323,6 +334,10 @@
               <p role="alert" class="font-medium">
                 Předchozí upomínka už mohla odejít. Ověřte to u příjemce.
               </p>
+            {:else if review.lastReminderStatus === "bounced"}
+              <p role="alert" class="font-medium">
+                Předchozí upomínka se vrátila jako nedoručená. Zkontrolujte adresu příjemce.
+              </p>
             {:else if waiting}
               <p role="status">Upomínku už odesíláme.</p>
             {:else if review.lastReminderStatus === "sent" && review.lastReminderAt}
@@ -429,6 +444,21 @@
                 aria-invalid={invalidRecipient}
                 aria-describedby="mail-recipient-hint"
               />
+              {#if contactEmail && contactEmail !== invoice.customer?.fields.email && contactEmail !== form.recipient}
+                <p class="text-[13px] wrap-anywhere text-muted-foreground">
+                  U kontaktu je teď <strong class="text-foreground">{contactEmail}</strong>.
+                  <button
+                    type="button"
+                    class="font-medium text-foreground underline underline-offset-2"
+                    disabled={pending}
+                    onclick={() => {
+                      if (form && contactEmail) form.recipient = contactEmail;
+                    }}
+                  >
+                    Použít adresu z kontaktu
+                  </button>
+                </p>
+              {/if}
               {#if invalidRecipient}
                 <Field.Error id="mail-recipient-hint">
                   Zadejte jednu platnou e-mailovou adresu.
@@ -505,6 +535,10 @@
             {:else if !reminder && previous?.status === "sent"}
               <p role="status">
                 Tuto verzi jsme už na stejnou adresu odeslali. Můžete ji poslat znovu.
+              </p>
+            {:else if !reminder && previous?.status === "bounced"}
+              <p role="alert">
+                Na tuto adresu se zprávu nepodařilo doručit. Zkontrolujte ji před dalším odesláním.
               </p>
             {:else if !reminder && previous?.status === "unknown"}
               <p role="status">Předchozí e-mail už mohl odejít. Ověřte to nejdřív u příjemce.</p>

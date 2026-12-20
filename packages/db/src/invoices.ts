@@ -166,13 +166,14 @@ export const invoiceDelivery = pgTable(
     replyTo: text("reply_to").notNull(),
     fromAddress: text("from_address").notNull(),
     status: text("status", {
-      enum: ["queued", "sending", "sent", "failed", "unknown", "cancelled"],
+      enum: ["queued", "sending", "sent", "failed", "unknown", "cancelled", "bounced"],
     })
       .default("queued")
       .notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    bouncedAt: timestamp("bounced_at", { withTimezone: true }),
     userId: text("user_id").notNull(),
     surface: text("surface").notNull(),
     retryOf: uuid("retry_of"),
@@ -201,8 +202,9 @@ export const invoiceDelivery = pgTable(
     ),
     check(
       "invoice_delivery_status",
-      sql`${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown')
-        or (${table.status} = 'cancelled' and ${table.kind} = 'reminder')`
+      sql`((${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown')
+          or (${table.status} = 'cancelled' and ${table.kind} = 'reminder')) and ${table.bouncedAt} is null)
+        or (${table.status} = 'bounced' and ${table.sentAt} is not null and ${table.bouncedAt} is not null)`
     ),
     uniqueIndex("invoice_delivery_request_uidx").on(table.organizationId, table.requestId),
     uniqueIndex("invoice_delivery_retry_uidx").on(table.retryOf),
