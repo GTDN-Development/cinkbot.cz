@@ -10,6 +10,7 @@ export * from "./draft-totals.ts";
 export { invoiceChanges } from "./invoice-changes.ts";
 export * from "./payment-qr.ts";
 export * from "./invoice-payment.ts";
+export * from "./invoice-credit.ts";
 
 const organizationId = supplierSettings.shape.organizationId;
 const version = supplierSettings.shape.version;
@@ -148,7 +149,33 @@ export const invoiceCorrection = invoiceWrite.extend({
   }),
 });
 
-const money = z.int().nonnegative();
+const dated = z.iso.date().regex(/^[1-9]/);
+const creditLine = z.strictObject({
+  id: z.uuid(),
+  netHalere: z.int().nonnegative(),
+  vatHalere: z.int().nonnegative(),
+  grossHalere: z.int().nonnegative(),
+});
+const reason = text(500).min(1);
+export const creditNoteInput = z.strictObject({
+  organizationId,
+  id: z.uuid().describe("ID of the original issued invoice."),
+  version: version.positive(),
+  paymentVersion: invoiceSettlement.shape.paymentVersion,
+  requestId: invoiceWrite.shape.requestId,
+  issueDate: dated,
+  taxDate: date.describe("Day of correction for VAT payers. Empty string for non-payers."),
+  reason,
+  lines: z
+    .array(z.strictObject({ id: z.uuid(), netHalere: z.int().positive() }))
+    .min(1)
+    .max(100)
+    .describe(
+      "Original item IDs with positive amounts to credit excluding VAT, in haléře. Use read_invoice.creditable for remaining amounts."
+    ),
+});
+export type CreditNoteInput = z.output<typeof creditNoteInput>;
+
 export const invoiceRecord = z.strictObject({
   ...fields,
   id: z.uuid(),
@@ -159,7 +186,19 @@ export const invoiceRecord = z.strictObject({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   issuedAt: z.iso.datetime().nullable(),
-  totals: z.strictObject({ netHalere: money, vatHalere: money, grossHalere: money }),
+  totals: z.strictObject({ netHalere: z.int(), vatHalere: z.int(), grossHalere: z.int() }),
+  credit: z
+    .strictObject({
+      originalId: z.uuid(),
+      originalNumber: z.string(),
+      originalVersion: version.positive(),
+      reason,
+      lines: z.array(creditLine),
+    })
+    .optional()
+    .describe(
+      "Present only on credit notes. Line amounts are positive magnitudes. Document totals are negative."
+    ),
 });
 export type Invoice = z.output<typeof invoiceRecord>;
 
@@ -167,6 +206,18 @@ export const invoiceDetail = z.strictObject({
   invoice: invoiceRecord,
   latestVersion: version.positive(),
   settlement: invoiceSettlement.nullable(),
+  creditable: z.array(creditLine).optional(),
+  credits: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        number: z.string(),
+        issueDate: dated,
+        grossHalere: z.int().negative(),
+        reason,
+      })
+    )
+    .optional(),
   events: z.array(
     z.strictObject({
       type: z.enum(["created", "updated", "issued", "corrected"]),
@@ -216,7 +267,7 @@ export type InvoiceList = z.output<typeof invoiceList>;
 const billingYear = z.int().min(1000).max(9999);
 const billingAmount = z
   .string()
-  .regex(/^\d+$/)
+  .regex(/^-?\d+$/)
   .describe("Total in whole haléře as a decimal string.");
 const billed = z.strictObject({ count: z.int().nonnegative(), grossHalere: billingAmount });
 const balance = z.strictObject({ count: z.int().nonnegative(), amountHalere: billingAmount });
@@ -243,7 +294,7 @@ export const customerBilling = z.strictObject({
 });
 export type CustomerBilling = z.output<typeof customerBilling>;
 
-const exportDate = z.iso.date().regex(/^[1-9]/);
+const exportDate = dated;
 const exportSnapshot = z.string().regex(/^[a-f0-9]{64}$/);
 
 export const invoiceExportInput = z
@@ -270,7 +321,7 @@ export const invoiceExport = z.strictObject({
   total: z.int().nonnegative().describe("Issued invoices across all matching pages."),
   grossHalere: z
     .string()
-    .regex(/^\d+$/)
+    .regex(/^-?\d+$/)
     .describe("Exact gross total of all matching invoices in integer haléře, before payments."),
   snapshot: exportSnapshot,
 });

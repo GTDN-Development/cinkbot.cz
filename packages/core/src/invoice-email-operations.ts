@@ -10,8 +10,8 @@ import {
   type InvoiceDelivery,
 } from "./invoice-email.ts";
 import { getIssuedRevision } from "./invoice-operations.ts";
-import { invoiceBankAccount, invoiceRecord, type Invoice } from "./invoice.ts";
-import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
+import { creditTitle, invoiceBankAccount, invoiceRecord, type Invoice } from "./invoice.ts";
+import { currentPaymentState } from "./invoice-payment-operations.ts";
 import { pragueToday } from "./supplier-operations.ts";
 import {
   businessInput,
@@ -77,7 +77,32 @@ function formatAmount(halere: number) {
   );
 }
 
-function compose(invoice: Invoice, template: string) {
+function compose(invoice: Invoice, template: string, creditedHalere?: number) {
+  if (creditedHalere)
+    return [
+      "Dobrý den,",
+      "v příloze posílám původní fakturu č. " +
+        invoice.number +
+        ". Částka na ní nezohledňuje pozdější opravné doklady ani dosavadní úhrady.",
+      "S pozdravem\n" + invoice.supplier.fields.name,
+    ].join("\n\n");
+  if (invoice.credit) {
+    return [
+      "Dobrý den,",
+      "v příloze posílám " +
+        (invoice.supplier.fields.vatStatus === "payer"
+          ? "opravný daňový doklad"
+          : "storno fakturu") +
+        " č. " +
+        invoice.number +
+        " k faktuře č. " +
+        invoice.credit.originalNumber +
+        ". Původní částka se snižuje o " +
+        formatAmount(-invoice.totals.grossHalere) +
+        ".",
+      "S pozdravem\n" + invoice.supplier.fields.name,
+    ].join("\n\n");
+  }
   const values: Record<string, string> = {
     "{číslo}": invoice.number!,
     "{částka}": formatAmount(invoice.totals.grossHalere),
@@ -104,8 +129,19 @@ export const prepareInvoiceEmail = defineOperation({
     return {
       version: invoice.version,
       recipient: invoice.customer?.fields.email ?? "",
-      subject: "Faktura " + invoice.number + " – " + invoice.supplier.fields.name,
-      message: compose(invoice, template),
+      subject:
+        (invoice.credit ? creditTitle(invoice) : "Faktura") +
+        " " +
+        invoice.number +
+        " – " +
+        invoice.supplier.fields.name,
+      message: compose(
+        invoice,
+        template,
+        invoice.credit
+          ? undefined
+          : (await currentPaymentState(tx, input)).settlement.creditedHalere
+      ),
       replyTo,
       fromAddress: fromAddress(),
     };
@@ -139,13 +175,8 @@ function reminderMessage(invoice: Invoice, remaining: number) {
 // revision and payment ledger. A reversal invalidates the review even when
 // the resulting amount is the same.
 async function reminderBalance(tx: Transaction, invoice: Invoice) {
-  if (!invoice.dueDate || invoice.dueDate >= pragueToday()) return null;
-  const { source } = paymentTotals(tx, invoice.organizationId, invoice.id);
-  const [paid] = await tx.select().from(source);
-  const balance = settlement(
-    invoice.totals.grossHalere,
-    paid ?? { paidHalere: 0, paymentVersion: 0 }
-  );
+  if (invoice.credit || !invoice.dueDate || invoice.dueDate >= pragueToday()) return null;
+  const { settlement: balance } = await currentPaymentState(tx, invoice);
   return balance.outstandingHalere ? balance : null;
 }
 

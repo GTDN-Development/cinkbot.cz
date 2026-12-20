@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   and,
@@ -25,6 +25,8 @@ import {
 } from "@cinkbot/db";
 import {
   calculateDraftTotals,
+  creditNoteInput,
+  creditTitle,
   copyCatalogItem,
   copyCustomer,
   copySupplier,
@@ -54,7 +56,8 @@ import {
   type Transaction,
 } from "./operations.ts";
 import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
-import { formatInvoiceNumber } from "./supplier.ts";
+import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
+import { defaultAppearance, formatInvoiceNumber } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
@@ -73,6 +76,10 @@ function toRecord(row: typeof invoice.$inferSelect) {
     seriesYear: _seriesYear,
     sequence: _sequence,
     searchText: _search,
+    creditOfId: _original,
+    creditVersion: _creditVersion,
+    creditedHalere: _credited,
+    credit,
     netHalere,
     vatHalere,
     grossHalere,
@@ -80,6 +87,7 @@ function toRecord(row: typeof invoice.$inferSelect) {
   } = row;
   return invoiceRecord.parse({
     ...fields,
+    ...(credit ? { credit } : {}),
     // Older issued documents keep their original, unversioned rendering.
     appearance: row.appearance ?? undefined,
     status: row.number === null ? "draft" : "issued",
@@ -103,7 +111,7 @@ function searchText(
   symbol: string | null,
   grossHalere: number
 ) {
-  const digits = String(grossHalere).padStart(3, "0");
+  const digits = String(Math.abs(grossHalere)).padStart(3, "0");
   const price = digits.slice(0, -2) + "." + digits.slice(-2);
   return fold(
     [
@@ -153,8 +161,13 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
   const issued = isNotNull(invoice.number);
   const draft = isNull(invoice.number);
   const { source, fields: totals } = paymentTotals(tx, input.organizationId);
-  const unpaid = and(issued, sql`${invoice.grossHalere} > ${totals.paidHalere}`);
-  const paid = and(issued, sql`${invoice.grossHalere} <= ${totals.paidHalere}`);
+  const due = sql`${invoice.grossHalere} - ${invoice.creditedHalere}`;
+  const unpaid = and(issued, sql`${due} > ${totals.paidHalere}`);
+  const paid = and(
+    issued,
+    isNull(invoice.creditOfId),
+    sql`${due} <= ${totals.paidHalere} and (${invoice.creditedHalere} = 0 or ${totals.paidHalere} > 0)`
+  );
   const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
   const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
   return { matches, source, totals, issued, draft, overdue, unpaid, paid, filter };
@@ -317,6 +330,17 @@ export async function getIssuedRevision(
   return storedRevision(latest, input.version, correction?.previousInvoice);
 }
 
+async function invoiceWithBalance(tx: Transaction, input: Key) {
+  const { source, fields: totals } = paymentTotals(tx, input.organizationId, input.id);
+  const [result] = await tx
+    .select({ row: invoice, totals })
+    .from(invoice)
+    .leftJoin(source, eq(invoice.id, source.invoiceId))
+    .where(key(input));
+  if (!result) throw new OperationError("not_found");
+  return result;
+}
+
 export const readInvoice = defineOperation({
   name: "read_invoice",
   description:
@@ -326,14 +350,8 @@ export const readInvoice = defineOperation({
   input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
-    const { source, fields: totals } = paymentTotals(tx, input.organizationId, input.id);
-    const [result] = await tx
-      .select({ row: invoice, totals })
-      .from(invoice)
-      .leftJoin(source, eq(invoice.id, source.invoiceId))
-      .where(key(input));
-    const row = result?.row;
-    if (!row || (input.version !== undefined && (!row.number || input.version > row.version)))
+    const { row, totals } = await invoiceWithBalance(tx, input);
+    if (input.version !== undefined && (!row.number || input.version > row.version))
       throw new OperationError("not_found");
     const rows = await tx
       .select({
@@ -381,14 +399,13 @@ export const readInvoice = defineOperation({
       };
     });
     if (!selected) throw new OperationError("not_found");
+    const current = !!selected.number && selected.version === latest.version;
     return {
       invoice: selected,
       latestVersion: latest.version,
       events,
-      settlement:
-        selected.number && selected.version === latest.version
-          ? settlement(row.grossHalere, result.totals)
-          : null,
+      settlement: current ? settlement(row.grossHalere, totals) : null,
+      ...(current && !latest.credit ? await creditDetails(tx, latest, row.creditVersion) : {}),
     };
   },
 });
@@ -566,6 +583,7 @@ async function checkForm(
   const [stored] = await tx.select().from(invoice).where(key(input));
   if (version && !stored) throw new OperationError("not_found");
   if ((stored?.version ?? 0) !== version) throw new OperationError("conflict");
+  if (stored?.creditOfId || stored?.creditVersion) throw new OperationError("conflict");
   if ((target === "correction") !== Boolean(stored?.number)) throw new OperationError("conflict");
   if (!version) {
     const [deleted] = await tx
@@ -779,6 +797,121 @@ export const issueInvoice = defineOperation({
   input: invoiceWrite,
   output: invoiceRecord,
   run: (context, input) => persist(context, input, "issue"),
+});
+
+export const issueCreditNote = defineOperation({
+  name: "issue_credit_note",
+  description:
+    "Issue a separate numbered credit note or non-VAT cancellation against the latest invoice. Reduces the balance. Does not send email or refund money. Read the invoice first and supply positive net amounts for selected original lines.",
+  permission: "invoice:credits:write",
+  kind: "write",
+  input: creditNoteInput,
+  output: invoiceRecord,
+  async run({ tx, business, actor }, input) {
+    const { organizationId, requestId, issueDate, taxDate } = input;
+    const requestHash = createHash("sha256")
+      .update(JSON.stringify(["credit", input]))
+      .digest("hex");
+    const [receipt] = await tx
+      .select({ hash: invoiceChange.requestHash, id: invoiceChange.invoiceId })
+      .from(invoiceChange)
+      .where(
+        and(
+          eq(invoiceChange.organizationId, organizationId),
+          eq(invoiceChange.requestId, requestId)
+        )
+      );
+    if (receipt) {
+      if (receipt.hash !== requestHash) throw new OperationError("conflict");
+      return getIssuedRevision(tx, { organizationId, id: receipt.id });
+    }
+
+    // The profile write lock serializes credits with numbering, revisions,
+    // payments and reminders. Always re-check the displayed balance here.
+    const { row, totals: balance } = await invoiceWithBalance(tx, input);
+    if (
+      !row.number ||
+      row.creditOfId ||
+      row.version !== input.version ||
+      balance.paymentVersion !== input.paymentVersion ||
+      row.creditedHalere >= row.grossHalere
+    )
+      throw new OperationError("conflict");
+    const original = toRecord(row);
+    const { creditable } = await creditDetails(tx, original, row.creditVersion);
+    const { credit, items, totals } = creditContents(original, creditable, input);
+    const year = Number(issueDate.slice(0, 4));
+    const { supplier, nextNumber } = await supplierForYear(tx, business, year);
+    if (nextNumber > 999999) throw new OperationError("duplicate");
+    const number = formatInvoiceNumber({ ...supplier, nextNumber }, year);
+    const id = randomUUID();
+    const now = new Date();
+    const fields = {
+      organizationId,
+      supplier: original.supplier,
+      customer: original.customer,
+      issueDate,
+      dueDate: issueDate,
+      taxDate,
+      paymentMethod: original.paymentMethod,
+      bankAccountOverride: original.bankAccountOverride,
+      appearance: { ...(original.appearance ?? defaultAppearance), qrPayment: false },
+      items,
+      note: "",
+      orderNumber: original.orderNumber,
+    };
+    const [created] = await tx
+      .insert(invoice)
+      .values({
+        ...fields,
+        ...totals,
+        id,
+        version: 1,
+        number,
+        taxDate: taxDate || null,
+        seriesYear: year,
+        sequence: nextNumber,
+        creditOfId: row.id,
+        credit,
+        customerId: row.customerId,
+        createdAt: now,
+        updatedAt: now,
+        issuedAt: now,
+        searchText:
+          searchText(fields, number, null, totals.grossHalere) +
+          " " +
+          fold(
+            [
+              creditTitle(original),
+              original.supplier.fields.vatStatus === "payer" ? "dobropis" : "",
+              row.number,
+              credit.reason,
+            ].join(" ")
+          ),
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!created) throw new OperationError("duplicate");
+    await tx
+      .update(invoice)
+      .set({
+        creditedHalere: row.creditedHalere - totals.grossHalere,
+        creditVersion: row.creditVersion + 1,
+      })
+      .where(key(input));
+    await tx.insert(invoiceChange).values({
+      organizationId,
+      requestId,
+      requestHash,
+      invoiceId: id,
+      version: 1,
+      type: "issued",
+      at: now,
+      userId: actor.userId,
+      surface: actor.surface ?? "ui",
+    });
+    return toRecord(created);
+  },
 });
 
 export const correctInvoice = defineOperation({

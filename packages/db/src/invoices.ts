@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   foreignKey,
@@ -38,6 +39,12 @@ export const invoice = pgTable(
     seriesYear: integer("series_year"),
     sequence: integer("sequence"),
     variableSymbol: text("variable_symbol"),
+    // Issued credits are separate documents. The original keeps its signed
+    // totals and a balance updated atomically with every linked document.
+    creditOfId: uuid("credit_of_id"),
+    credit: jsonb("credit"),
+    creditedHalere: bigint("credited_halere", { mode: "number" }).default(0).notNull(),
+    creditVersion: integer("credit_version").default(0).notNull(),
     supplier: jsonb("supplier").notNull(),
     customerId: uuid("customer_id").references(() => customer.id),
     customer: jsonb("customer"),
@@ -62,6 +69,14 @@ export const invoice = pgTable(
     uniqueIndex("invoice_number_uidx").on(table.organizationId, table.number),
     uniqueIndex("invoice_sequence_uidx").on(table.organizationId, table.seriesYear, table.sequence),
     index("invoice_updated_idx").on(table.organizationId, table.updatedAt, table.id),
+    index("invoice_credit_idx")
+      .on(table.organizationId, table.creditOfId)
+      .where(sql`${table.creditOfId} is not null`),
+    foreignKey({
+      name: "invoice_credit_original_fk",
+      columns: [table.organizationId, table.creditOfId],
+      foreignColumns: [table.organizationId, table.id],
+    }),
     check("invoice_version", sql`${table.version} > 0`),
     check(
       "invoice_appearance",
@@ -69,7 +84,16 @@ export const invoice = pgTable(
     ),
     check(
       "invoice_totals",
-      sql`${table.netHalere} >= 0 and ${table.vatHalere} >= 0 and ${table.grossHalere} = ${table.netHalere} + ${table.vatHalere}`
+      sql`${table.grossHalere} = ${table.netHalere} + ${table.vatHalere} and (
+        (${table.creditOfId} is null and ${table.credit} is null and ${table.netHalere} >= 0 and ${table.vatHalere} >= 0
+          and ${table.creditedHalere} between 0 and ${table.grossHalere}
+          and ((${table.creditVersion} = 0 and ${table.creditedHalere} = 0)
+            or (${table.creditVersion} > 0 and ${table.creditedHalere} > 0 and ${table.number} is not null)))
+        or (${table.creditOfId} is not null and ${table.creditOfId} <> ${table.id}
+          and ${table.credit} is not null and (${table.credit}->>'originalId') is not distinct from ${table.creditOfId}::text
+          and ${table.number} is not null and ${table.netHalere} < 0 and ${table.vatHalere} <= 0
+          and ${table.creditVersion} = 0 and ${table.creditedHalere} = 0)
+      )`
     ),
     check("invoice_customer", sql`(${table.customerId} is null) = (${table.customer} is null)`),
     check(
@@ -204,6 +228,7 @@ export const invoicePayment = pgTable(
     invoiceId: uuid("invoice_id").notNull(),
     version: integer("version").notNull(),
     amountHalere: bigint("amount_halere", { mode: "number" }).notNull(),
+    refund: boolean("refund").default(false).notNull(),
     paidOn: date("paid_on").notNull(),
     method: text("method", { enum: ["bank", "cash"] }).notNull(),
     note: text("note").notNull(),

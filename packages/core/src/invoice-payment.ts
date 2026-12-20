@@ -1,11 +1,15 @@
 import { z } from "zod";
 
 export const invoiceSettlement = z.strictObject({
-  paymentVersion: z.int().nonnegative().describe("Changes after each payment or reversal."),
+  paymentVersion: z
+    .int()
+    .nonnegative()
+    .describe("Changes after each payment, refund, reversal or credit note."),
+  creditedHalere: z.int().positive().optional().describe("Gross amount offset by credit notes."),
   paidHalere: z.int().nonnegative(),
   outstandingHalere: z.int().nonnegative(),
   overpaidHalere: z.int().nonnegative(),
-  status: z.enum(["unpaid", "partial", "paid", "overpaid"]),
+  status: z.enum(["unpaid", "partial", "paid", "overpaid", "credited"]),
 });
 export type InvoiceSettlement = z.output<typeof invoiceSettlement>;
 
@@ -13,11 +17,17 @@ export const paymentFields = z.strictObject({
   amountHalere: z
     .int()
     .positive()
-    .describe("Received amount in whole haléře, up to the outstanding balance (100 = 1 CZK)."),
+    .describe(
+      "Positive amount in whole haléře, up to the outstanding balance or overpayment (100 = 1 CZK)."
+    ),
+  refund: z
+    .boolean()
+    .optional()
+    .describe("Set true only for money already returned to the customer."),
   paidOn: z.iso
     .date()
     .regex(/^[1-9]/)
-    .describe("Date received, no later than today in Prague."),
+    .describe("Date received or refunded, no later than today in Prague."),
   method: z.enum(["bank", "cash"]),
   note: z
     .string()

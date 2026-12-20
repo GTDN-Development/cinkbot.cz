@@ -7,6 +7,7 @@ import {
   correctInvoice,
   execute,
   issueInvoice,
+  issueCreditNote,
   prepareInvoice,
   prepareInvoiceReminder,
   readSupplierSettings,
@@ -168,6 +169,24 @@ it.each([40000, 120000])(
     expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
   }
 );
+
+it("cancels a queued reminder after a partial credit, even when the revision is unchanged", async () => {
+  const { actor, id, organizationId, invoice, run, send, read } = await queued("reminder");
+  await execute(db, actor, issueCreditNote, {
+    organizationId,
+    id,
+    requestId: randomUUID(),
+    version: 1,
+    paymentVersion: 0,
+    issueDate: "2002-03-22",
+    taxDate: "",
+    reason: "Sleva",
+    lines: [{ id: invoice.items[0].id, netHalere: 1 }],
+  });
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
+});
 
 it("rechecks the payment version before retrying SMTP even if the balance is restored", async () => {
   const { actor, id, organizationId, run, send, read, payment } = await queued("reminder");

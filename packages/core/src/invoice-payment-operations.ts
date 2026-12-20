@@ -31,13 +31,16 @@ const reverse = change.extend({
 });
 type Key = z.output<typeof key>;
 
+// Amounts are stored as positive integers for both directions of cash flow.
+export const signedPayment = sql`case when ${payment.refund} then -${payment.amountHalere} else ${payment.amountHalere} end`;
+
 export function paymentTotals(tx: Transaction, organizationId: string, id?: string) {
   // A reversal must advance the version even when the previous balance is restored.
   const source = tx
     .select({
       invoiceId: payment.invoiceId,
       paidHalere:
-        sql`coalesce(sum(${payment.amountHalere}) filter (where ${payment.reversedAt} is null), 0)`
+        sql`coalesce(sum(${signedPayment}) filter (where ${payment.reversedAt} is null), 0)`
           .mapWith(Number)
           .as("paid_halere"),
       paymentVersion: sql`count(*) + count(${payment.reversedAt})`
@@ -51,33 +54,47 @@ export function paymentTotals(tx: Transaction, organizationId: string, id?: stri
     .groupBy(payment.invoiceId)
     .as("payment_totals");
   const fields = {
+    creditedHalere: invoice.creditedHalere,
     paidHalere: sql`coalesce(${source.paidHalere}, 0)`.mapWith(Number),
-    paymentVersion: sql`coalesce(${source.paymentVersion}, 0)`.mapWith(Number),
+    paymentVersion: sql`(coalesce(${source.paymentVersion}, 0) + ${invoice.creditVersion})`.mapWith(
+      Number
+    ),
   };
   return { source, fields };
 }
 
 export function settlement(
   gross: number,
-  { paidHalere, paymentVersion }: { paidHalere: number; paymentVersion: number }
+  {
+    paidHalere,
+    paymentVersion,
+    creditedHalere = 0,
+  }: Pick<InvoiceSettlement, "paidHalere" | "paymentVersion" | "creditedHalere">
 ): InvoiceSettlement {
+  if (gross < 0)
+    return {
+      paymentVersion,
+      paidHalere: 0,
+      outstandingHalere: 0,
+      overpaidHalere: 0,
+      status: "credited",
+    };
+  const remaining = gross - creditedHalere - paidHalere;
+  let status: InvoiceSettlement["status"];
+  if (remaining < 0) status = "overpaid";
+  else if (remaining > 0) status = paidHalere ? "partial" : "unpaid";
+  else status = creditedHalere && !paidHalere ? "credited" : "paid";
   return {
     paymentVersion,
+    ...(creditedHalere ? { creditedHalere } : {}),
     paidHalere,
-    outstandingHalere: Math.max(0, gross - paidHalere),
-    overpaidHalere: Math.max(0, paidHalere - gross),
-    status:
-      paidHalere > gross
-        ? "overpaid"
-        : paidHalere === gross
-          ? "paid"
-          : paidHalere
-            ? "partial"
-            : "unpaid",
+    outstandingHalere: Math.max(0, remaining),
+    overpaidHalere: Math.max(0, -remaining),
+    status,
   };
 }
 
-async function current(tx: Transaction, { organizationId, id }: Key) {
+export async function currentPaymentState(tx: Transaction, { organizationId, id }: Key) {
   const { source, fields: totals } = paymentTotals(tx, organizationId, id);
   const [row] = await tx
     .select({
@@ -127,6 +144,7 @@ function visible({ entry, name, reversedName }: Awaited<ReturnType<typeof histor
     invoiceId,
     version,
     amountHalere,
+    ...(entry.refund ? { refund: true } : {}),
     paidOn,
     method,
     note,
@@ -140,7 +158,7 @@ function visible({ entry, name, reversedName }: Awaited<ReturnType<typeof histor
 export const listInvoicePayments = defineOperation({
   name: "list_invoice_payments",
   description:
-    "Read payments and reversals on an issued invoice, including internal notes and its current balance in haléře.",
+    "Read payments, refunds and reversals on an issued invoice, including internal notes and its current balance in haléře.",
   permission: "invoice:payments:read",
   kind: "read",
   input: key,
@@ -150,7 +168,7 @@ export const listInvoicePayments = defineOperation({
     items: z.array(invoicePayment),
   }),
   async run({ tx }, input) {
-    const balance = await current(tx, input);
+    const balance = await currentPaymentState(tx, input);
     return { ...balance, items: (await history(tx, input)).map(visible) };
   },
 });
@@ -173,7 +191,7 @@ async function prepare(tx: Transaction, input: z.output<typeof record> | z.outpu
     if (hash !== requestHash) throw new OperationError("conflict");
     return { previous } as const;
   }
-  const { version, settlement } = await current(tx, input);
+  const { version, settlement } = await currentPaymentState(tx, input);
   if (version !== input.version || settlement.paymentVersion !== input.paymentVersion)
     throw new OperationError("conflict");
   return { requestHash, settlement } as const;
@@ -182,7 +200,7 @@ async function prepare(tx: Transaction, input: z.output<typeof record> | z.outpu
 export const recordInvoicePayment = defineOperation({
   name: "record_invoice_payment",
   description:
-    "Record money already received, in full or in part. Read the invoice first. Does not transfer funds or change the issued revision.",
+    "Record money already received or refunded on the original invoice. Read its balance first. Does not transfer funds or change the issued revision.",
   permission: "invoice:payments:write",
   kind: "write",
   input: record,
@@ -196,13 +214,16 @@ export const recordInvoicePayment = defineOperation({
         id: invoiceId,
         version,
         amountHalere,
+        refund,
         paidOn,
         method,
         note,
         requestId,
       } = input;
-      if (amountHalere > receipt.settlement.outstandingHalere || paidOn > pragueToday())
-        throw new OperationError("invalid_input");
+      const limit = refund
+        ? receipt.settlement.overpaidHalere
+        : receipt.settlement.outstandingHalere;
+      if (amountHalere > limit || paidOn > pragueToday()) throw new OperationError("invalid_input");
       const [saved] = await tx
         .insert(payment)
         .values({
@@ -210,6 +231,7 @@ export const recordInvoicePayment = defineOperation({
           invoiceId,
           version,
           amountHalere,
+          refund,
           paidOn,
           method,
           note,
@@ -229,7 +251,7 @@ export const recordInvoicePayment = defineOperation({
 export const reverseInvoicePayment = defineOperation({
   name: "reverse_invoice_payment",
   description:
-    "Reverse one manual payment in the invoice balance. Keeps its history and does not send money back.",
+    "Reverse one payment or refund in the invoice balance. Keeps its history and does not transfer funds.",
   permission: "invoice:payments:write",
   kind: "write",
   input: reverse,
@@ -257,7 +279,13 @@ export const reverseInvoicePayment = defineOperation({
         reverseRequestId: input.requestId,
         reverseRequestHash: receipt.requestHash,
       })
-      .where(and(target, isNull(payment.reversedAt)))
+      .where(
+        and(
+          target,
+          isNull(payment.reversedAt),
+          sql`${receipt.settlement.paidHalere}::numeric - (${signedPayment}) between 0 and ${Number.MAX_SAFE_INTEGER}`
+        )
+      )
       .returning({ id: payment.id });
     if (!saved) {
       const [exists] = await tx.select({ id: payment.id }).from(payment).where(target);

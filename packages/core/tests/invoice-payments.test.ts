@@ -291,6 +291,55 @@ it("treats a zero total as settled without requiring a payment", async () => {
   ).rejects.toMatchObject(invalid);
 });
 
+it("records an actual refund only within the overpayment and preserves a nonnegative ledger", async () => {
+  const { actor, key, command, correct, reverse } = await example();
+  const first = await execute(db, actor, recordInvoicePayment, command);
+  expect(first).not.toHaveProperty("refund");
+  const request = {
+    ...command,
+    paymentVersion: 1,
+    requestId: randomUUID(),
+    paidOn: "2002-03-16",
+    amountHalere: 100,
+    refund: true,
+  };
+  await expect(execute(db, actor, recordInvoicePayment, request)).rejects.toMatchObject(invalid);
+  const { version } = await correct(3_900);
+  const refund = { ...request, version };
+  await expect(
+    execute(db, actor, recordInvoicePayment, { ...refund, amountHalere: 101 })
+  ).rejects.toMatchObject(invalid);
+  const returned = await execute(db, actor, recordInvoicePayment, refund);
+  expect(returned).toMatchObject({ refund: true, amountHalere: 100 });
+  expect(await execute(db, actor, recordInvoicePayment, refund)).toEqual(returned);
+  await expect(
+    execute(db, actor, recordInvoicePayment, { ...refund, refund: false })
+  ).rejects.toMatchObject(conflict);
+  const list = () => execute(db, actor, listInvoicePayments, key);
+  expect((await list()).settlement).toMatchObject({
+    paymentVersion: 2,
+    paidHalere: 3_900,
+    overpaidHalere: 0,
+    status: "paid",
+  });
+  await expect(
+    execute(db, actor, reverseInvoicePayment, { ...reverse(first.id, 2), version })
+  ).rejects.toMatchObject(conflict);
+  await execute(db, actor, reverseInvoicePayment, { ...reverse(returned.id, 2), version });
+  const history = await list();
+  expect(history.items).toContainEqual({
+    ...returned,
+    reversedBy: "Test",
+    reversedAt: expect.any(String),
+  });
+  expect(history.settlement).toMatchObject({
+    paymentVersion: 3,
+    paidHalere: 4_000,
+    overpaidHalere: 100,
+    status: "overpaid",
+  });
+});
+
 it("deduplicates concurrent retries and rejects request ID reuse for different commands", async () => {
   const { actor, command, key, reverse, correct } = await example();
   const add = () => execute(db, actor, recordInvoicePayment, command);
