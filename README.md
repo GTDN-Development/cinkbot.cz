@@ -35,6 +35,8 @@ Open **Klienti** to enter a customer or **Ceník** to save an item in CZK. Use C
 
 Open **Faktury → Nová faktura**. Choose a customer or add one in the side panel. Saving the customer writes to the directory immediately. Use **Banka a platby** to manage saved accounts and **Další možnosti** to select a different account on one invoice. **Uložit koncept** (Ctrl+S or ⌘S) saves even an incomplete draft. **Náhled** renders the current form as a watermarked PDF without saving. **Vystavit fakturu** assigns a number and locks the contents. You can download the PDF or duplicate the invoice from its detail page. Email delivery and payment tracking are still planned.
 
+Open **Nastavení → Vzhled faktur** as the profile owner to choose a template, color and QR payment setting. **Náhled PDF** uses example items and your saved supplier details without saving changes. **Uložit změny** sets defaults for new invoices. Use **Další možnosti** in the editor to override them on a single invoice. Eligible issued bank transfers include a scannable payment code when enabled. Drafts and examples use a placeholder.
+
 To run a built app, set `DATABASE_URL`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` in the process environment. Set `ORIGIN` to the same origin as `BETTER_AUTH_URL`. Set `GOTENBERG_URL` to the internal renderer URL if it differs from `http://127.0.0.1:3017`. Run `pnpm --filter @cinkbot/app build` and `pnpm --filter @cinkbot/app start` with the workspace sources and dependencies available. The [server entry point](apps/app/scripts/server.mjs) handles native OAuth clients alongside SvelteKit. It listens on `127.0.0.1:3000` unless `HOST` and `PORT` override the defaults.
 
 ## Run the website

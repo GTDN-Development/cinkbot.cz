@@ -73,6 +73,10 @@ Choose a UUID for a new invoice and use version zero. For previews, saves and is
 
 Read and preview return JSON by default. REST clients can request `Accept: application/pdf` for the same document. Browser PDF routes use the session, profile slug and the same checks. Previews never allocate a number.
 
+The optional `appearance` object accepts a versioned `template` (`classic-v1` or `bold-v1`), a `color` (`plum`, `graphite`, `navy`, `forest` or `rust`) and a `qrPayment` boolean. `prepare_invoice` returns the profile defaults. Omitting `appearance` on an existing draft preserves its saved selection. New documents, including duplicates, start with the current profile defaults. Older issued invoices without an appearance snapshot retain the legacy renderer. Give visual changes a new template version and keep earlier versions available.
+
+The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
+
 ## Access and delegation
 
 A login identifies a person. An invoicing profile identifies one supplier, such as a sole trader or a company. The first profile starts with just its owner. A person joining by invitation can skip profile creation. Keep the login name and supplier name independent after setup.
@@ -107,7 +111,7 @@ Calculate totals locally as the user edits. Keep saving a draft, previewing a PD
 
 1. **Draft.** Keep references to the customer and catalog items for navigation and reporting. Copy supplier, customer, bank, tax and line item details into the draft. Changing the directory leaves existing drafts intact. Show a diff before explicitly refreshing selected details. Require the expected draft version on edits.
 2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails. Preserve prior revisions when correcting an invoice.
-3. **Render.** The [renderer](../apps/app/src/lib/server/invoice-pdf.ts) streams PDFs from Gotenberg using one built-in template. Before introducing template edits, store the template version, display options and immutable logo reference with the revision. S3 will store uploads such as logos. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
+3. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). Future logo uploads need an immutable reference in each revision. S3 will store uploaded assets. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
 4. **Send (planned).** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice.
 
 Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Until payment tracking is available, the overdue filter compares the due date to the current date in Prague. Once payments are tracked, include the outstanding balance in that check.
