@@ -6,12 +6,14 @@
   import * as Item from "@cinkbot/ui/item";
   import * as Table from "@cinkbot/ui/table";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
+  import { customerHref } from "../navigation.ts";
   import { formatPrice } from "./price.ts";
   import DirectoryDetails from "./DirectoryDetails.svelte";
 
   type Row = Customer | CatalogItem;
   let {
     rows,
+    slug,
     customers,
     editable,
     pending,
@@ -19,6 +21,7 @@
     archive,
   }: {
     rows: Row[];
+    slug: string;
     customers: boolean;
     editable: boolean;
     pending: boolean;
@@ -31,13 +34,22 @@
 </script>
 
 {#snippet title(row: Row)}
-  <button
-    type="button"
-    class="focus-visible:ring-ring/50 block w-full rounded-sm text-left font-semibold hover:underline focus-visible:ring-[3px] focus-visible:outline-none max-sm:min-h-11 max-sm:text-[15px]"
-    onclick={(event) => open(row, event.currentTarget)}
-  >
-    <span class="line-clamp-2 wrap-anywhere">{row.name}</span>
-  </button>
+  {@const titleClass =
+    "focus-visible:ring-ring/50 flex w-full items-center rounded-sm text-left font-semibold hover:underline focus-visible:ring-[3px] focus-visible:outline-none max-sm:min-h-11 max-sm:text-[15px]"}
+  {#if customers}
+    <a class={titleClass} href={customerHref(slug, row.id)}>
+      <span class="line-clamp-2 wrap-anywhere">{row.name}</span>
+    </a>
+  {:else}
+    <button
+      type="button"
+      class={titleClass}
+      aria-haspopup="dialog"
+      onclick={(event) => open(row, event.currentTarget)}
+    >
+      <span class="line-clamp-2 wrap-anywhere">{row.name}</span>
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet actions(row: Row)}

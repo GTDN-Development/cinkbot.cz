@@ -23,7 +23,26 @@ test("tab counters and controls stay in place during slow list requests", async 
     ["kontakty", "findCustomers", "Archiv", /Aktivní\s*1/],
     ["cenik", "findCatalogItems", "Archiv", /Aktivní\s*0/],
   ] as const) {
-    await page.goto(path + "/" + section);
+    const list = path + "/" + section;
+    const scripts = Promise.withResolvers<void>();
+    await page.route(
+      /\/_app\/immutable\/entry\/app\..+\.js$/,
+      async (route) => {
+        await scripts.promise;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    const search = page.getByRole("searchbox");
+    try {
+      await page.goto(list + "?search=Javor", { waitUntil: "commit" });
+      await expect(search).toHaveValue("Javor");
+      await search.clear();
+    } finally {
+      scripts.resolve();
+    }
+    await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
+    await expect(page).toHaveURL(list);
     const tabs = page.getByRole("tablist");
     const panel = page.getByRole("tabpanel");
     await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
@@ -57,7 +76,7 @@ test("tab counters and controls stay in place during slow list requests", async 
       if (section === "kontakty") {
         await expect(page.getByRole("button", { name: "Export kontaktů" })).toBeDisabled();
         await expect(
-          page.getByRole("button", { name: "Testovací kontakt", exact: true })
+          page.getByRole("link", { name: "Testovací kontakt", exact: true })
         ).toHaveCount(0);
       }
     } finally {

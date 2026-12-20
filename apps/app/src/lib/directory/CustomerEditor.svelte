@@ -12,10 +12,10 @@
     openCustomer,
     saveCustomer,
   } from "../directory.remote.ts";
-  import { viewHref } from "../navigation.ts";
+  import { customerHref } from "../navigation.ts";
   import AresLookup from "../settings/AresLookup.svelte";
   import { compareFields } from "./changes.ts";
-  import EditorDialog from "./EditorDialog.svelte";
+  import EditorSheet from "./EditorSheet.svelte";
 
   let {
     organizationId,
@@ -88,7 +88,7 @@
     street: ["Ulice a číslo", 200, "Zkontrolujte ulici a číslo."],
     city: ["Obec", 100, "Zkontrolujte název obce."],
     postalCode: ["PSČ", 6, "Zadejte pětimístné PSČ."],
-    email: ["E-mail", 254, "Zadejte platnou e-mailovou adresu."],
+    email: ["Kontaktní e-mail", 254, "Zadejte platnou e-mailovou adresu."],
     phone: ["Telefon", 30, "Zkontrolujte formát telefonu."],
   } as const;
 
@@ -123,6 +123,12 @@
   {@const [label, maxlength, message] = fields[key]}
   {@const id = "customer-" + key}
   {@const error = invalid.includes(key)}
+  {@const hint =
+    key === "email"
+      ? "customer-email-hint"
+      : key === "ico" && duplicate
+        ? "existing-customer"
+        : undefined}
   <Field.Field class="min-w-0 gap-1.5" data-invalid={error}>
     <Field.Label for={id}>{label}</Field.Label>
     <div class="flex flex-wrap gap-2">
@@ -138,11 +144,7 @@
         class={key === "ico" ? "min-w-28 flex-1 max-md:h-11" : "max-md:h-11"}
         bind:value={draft[key]}
         aria-invalid={error}
-        aria-describedby={error
-          ? id + "-error"
-          : key === "ico" && duplicate
-            ? "existing-customer"
-            : undefined}
+        aria-describedby={error ? id + "-error" : hint}
       />
       {#if key === "ico"}
         <AresLookup
@@ -153,17 +155,18 @@
         />
       {/if}
     </div>
-    {#if error}<Field.Error id={id + "-error"}>{message}</Field.Error>{/if}
-    {#if key === "ico" && duplicate}
-      {@const query = new URLSearchParams({
-        search: draft.ico.trim(),
-        archived: String(duplicate.archived),
-      })}
-      <Field.Description id="existing-customer" role="status">
+    {#if error}
+      <Field.Error id={id + "-error"}>{message}</Field.Error>
+    {:else if key === "email"}
+      <Field.Description id={hint} class="text-[13px]">
+        Výchozí adresa pro zasílání faktur a upomínek.
+      </Field.Description>
+    {:else if key === "ico" && duplicate}
+      <Field.Description id={hint} role="status">
         Toto IČO už máte uložené
         {duplicate.archived ? "v archivu." : "v kontaktech."}
         <a
-          href={viewHref(page.params.slug!, "customers") + "?" + query}
+          href={customerHref(page.params.slug!, duplicate.id)}
           target="_blank"
           rel="noopener noreferrer"
           class="font-medium text-foreground underline underline-offset-4"
@@ -177,13 +180,13 @@
   </Field.Field>
 {/snippet}
 
-<EditorDialog
-  wide
-  sheet={invoice}
+<EditorSheet
   title={invoice ? "Nový odběratel" : customer ? "Upravit kontakt" : "Nový kontakt"}
   description={invoice
     ? "Odběratele uložíme do kontaktů a doplníme na fakturu."
-    : "Stačí jméno nebo název firmy. Další údaje můžete doplnit později."}
+    : customer
+      ? "Údaje na uložených fakturách zůstanou beze změny."
+      : "Stačí jméno nebo název firmy. Další údaje můžete doplnit později."}
   submitLabel={invoice ? "Použít na faktuře" : customer ? "Uložit změny" : "Uložit kontakt"}
   {dirty}
   {save}
@@ -194,18 +197,16 @@
 >
   <Field.Group class="gap-4">
     {@render field("ico", "8 číslic")}
-    <div class="grid gap-4 sm:grid-cols-[2fr_1fr]">
+    <div class="grid gap-4 @sm/field-group:grid-cols-[2fr_1fr]">
       {@render field("name")}
       {@render field("dic", "CZ…")}
     </div>
-    <div class="grid grid-cols-[2fr_3fr] gap-3 sm:grid-cols-[2fr_1fr_1.4fr]">
-      <div class="col-span-full min-w-0 sm:col-span-1">
-        {@render field("street")}
-      </div>
+    {@render field("street")}
+    <div class="grid grid-cols-[1fr_2fr] gap-4">
       {@render field("postalCode")}
       {@render field("city")}
     </div>
-    <div class="grid gap-4 sm:grid-cols-2">
+    <div class="grid gap-4 @sm/field-group:grid-cols-2">
       {@render field("email")}
       {@render field("phone")}
     </div>
@@ -227,4 +228,4 @@
       </Field.Field>
     {/if}
   </Field.Group>
-</EditorDialog>
+</EditorSheet>

@@ -75,7 +75,7 @@
   {#if dashboard.recent.length}
     <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Trend data={dashboard} />
-      <Customers data={dashboard} href={viewHref(profile.slug, "customers")} />
+      <Customers data={dashboard} slug={profile.slug} />
     </div>
     <Activity {profile} data={dashboard} />
   {/if}

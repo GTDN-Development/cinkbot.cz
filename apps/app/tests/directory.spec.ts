@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -24,9 +25,8 @@ async function openDirectory(page: Page, section: "Kontakty" | "Ceník") {
   await expect(page).toHaveURL(path + (section === "Kontakty" ? "/kontakty" : "/cenik"));
 }
 
-async function archiveAndRestore(page: Page, name: string) {
+async function archiveAndRestore(page: Page, name: string, record: Locator) {
   const actions = button(page, "Akce pro " + name);
-  const record = button(page, name);
   await actions.click();
   await page.getByRole("menuitem", { name: "Archivovat" }).click();
   await expect(record).toBeHidden();
@@ -60,16 +60,23 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
 }) => {
   await openDirectory(page, "Kontakty");
   const name = "Železářství U Klíče";
-  const record = button(page, name);
+  const record = page.getByRole("link", { name, exact: true });
+  const edit = async () => {
+    await button(page, "Akce pro " + name).click();
+    await page.getByRole("menuitem", { name: "Upravit" }).click();
+  };
   const dialog = page.getByRole("dialog");
   const search = page.getByRole("searchbox", { name: "Hledat kontakt" });
 
   await button(page, "Nový kontakt").click();
+  await expect(dialog).toHaveAttribute("data-slot", "sheet-content");
   await dialog.getByLabel("IČO").fill("12345678");
   await button(page, "Načíst z ARESu").click();
   await expect(dialog).toContainText("Údaje z ARESu se nepodařilo načíst");
   await dialog.getByLabel("Jméno nebo název firmy").fill(name);
-  await dialog.getByLabel("E-mail").fill("objednavky@example.test");
+  const email = dialog.getByLabel("Kontaktní e-mail", { exact: true });
+  await expect(email).toHaveAccessibleDescription("Výchozí adresa pro zasílání faktur a upomínek.");
+  await email.fill("objednavky@example.test");
   await dialog.getByLabel("Telefon").fill("+420 123 456 789");
   await dialog.getByLabel("Obec").fill("Plzeň");
   await dialog.getByLabel("Poznámka").fill("Domluvit termín předem.");
@@ -78,6 +85,8 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await expect(dialog.getByLabel("Obec")).toHaveValue("Plzeň");
   await button(page, "Uložit kontakt").click();
   await expect(record).toBeVisible();
+  const detail = await record.getAttribute("href");
+  expect(detail).toMatch(/\/kontakty\/[\da-f-]+$/);
   await page.setViewportSize({ width: 320, height: 760 });
   const contacts = page.getByRole("list", { name: "Kontakty" });
   await expect(contacts.getByRole("link", { name: "objednavky@example.test" })).toHaveAttribute(
@@ -95,7 +104,7 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await expect(page.getByRole("table", { name: "Kontakty" })).toContainText(name);
   await expect(page.getByRole("columnheader", { name: "Kontaktní údaje" })).toBeVisible();
   await page.reload();
-  await expect(button(page, "Hledat v aplikaci")).toBeVisible();
+  await expect(button(page, "Účet a odhlášení")).toBeVisible();
   await expect(record).toBeVisible();
   const directory = page.url();
   await search.fill("chybějící");
@@ -104,16 +113,16 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
   await expect(record).toBeVisible();
   await expect(page).toHaveURL(directory + "?search=zelezarstvi");
   await page.reload();
+  await expect(button(page, "Účet a odhlášení")).toBeVisible();
   await expect(search).toHaveValue("zelezarstvi");
   await search.clear();
   await expect(page).toHaveURL(directory);
   await button(page, "Nový kontakt").click();
   await dialog.getByLabel("IČO").fill("12345678");
   await dialog.getByLabel("Jméno nebo název firmy").fill("Tentýž kontakt");
-  await expect(dialog.getByRole("link", { name: /Železářství U Klíče/ })).toHaveAttribute(
-    "href",
-    /\/kontakty\?search=12345678&archived=false/
-  );
+  const duplicate = dialog.getByRole("link", { name: /Železářství U Klíče/ });
+  await expect(duplicate).toHaveAttribute("href", detail!);
+  await expect(duplicate).toHaveAttribute("target", "_blank");
   await button(page, "Uložit kontakt").click();
   await expect(dialog.getByRole("alert")).toContainText("Toto IČO už je v kontaktech");
   await button(page, "Zrušit").click();
@@ -125,9 +134,11 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
     await stale.setViewportSize({ width: 320, height: 680 });
     await stale.goto(page.url());
     await expect(button(stale, "Hledat v aplikaci")).toBeVisible();
-    await button(stale, name).click();
+    await stale.getByRole("link", { name, exact: true }).click();
+    await expect(stale).toHaveURL(detail!);
+    await button(stale, "Upravit").click();
     await expect(stale.getByLabel("Obec")).toHaveValue("Plzeň");
-    await record.click();
+    await edit();
     await expect(dialog.getByLabel("Poznámka")).toHaveValue("Domluvit termín předem.");
     await dialog.getByLabel("Obec").fill("Olomouc");
     await dialog.getByLabel("Ulice a číslo").fill("Nová 14");
@@ -151,20 +162,20 @@ test("manual customer entry works without ARES, and stale edits never overwrite 
     await expect(stale.getByLabel("Obec")).toHaveValue("Brno");
     await expect(stale.getByLabel("Poznámka")).toHaveValue("Domluvit telefonicky.");
     await page.reload();
-    await record.click();
+    await edit();
     await expect(dialog.getByLabel("Obec")).toHaveValue("Olomouc");
     await button(page, "Zrušit").click();
     await button(stale, "Uložit změny").click();
     await expect(stale.getByRole("dialog")).toBeHidden();
     await page.reload();
-    await record.click();
+    await edit();
     await expect(dialog.getByLabel("Obec")).toHaveValue("Brno");
     await expect(dialog.getByLabel("Ulice a číslo")).toHaveValue("Nová 14");
     await button(page, "Zrušit").click();
   } finally {
     await stale.close();
   }
-  await archiveAndRestore(page, name);
+  await archiveAndRestore(page, name, record);
 });
 
 test("a delayed quick search result cannot replace a new form, and the directory is readable without scripts", async ({
@@ -172,33 +183,37 @@ test("a delayed quick search result cannot replace a new form, and the directory
   browser,
 }) => {
   await installToolManager(page);
-  await openDirectory(page, "Kontakty");
+  await openDirectory(page, "Ceník");
   await expectTools(page, true);
+  const { path } = await currentProfile(page);
   const name = "Půjčovna lodí";
-  const { id } = (await invoke(page, "create_customer", { name, phone: "+420 123 456 789" })) as {
-    id: string;
-  };
-  await expect(button(page, name)).toBeVisible();
+  const customer = customerRecord.parse(
+    await invoke(page, "create_customer", { name, phone: "+420 123 456 789" })
+  );
+  const item = catalogRecord.parse(
+    await invoke(page, "create_catalog_item", { name: "Půjčovné", priceHalere: 8500, unit: "hod" })
+  );
+  await expect(button(page, item.name)).toBeVisible();
   const ready = Promise.withResolvers<void>();
   const delayed = Promise.withResolvers<void>();
-  await page.route(/\/remote\/[^/]+\/openCustomer(\?|$)/, async (route) => {
+  await page.route(/\/remote\/[^/]+\/openCatalogItem(\?|$)/, async (route) => {
     const response = await route.fetch();
     ready.resolve();
     await delayed.promise;
     await route.fulfill({ response });
   });
-  const link = page.url() + "?record=" + id;
+  const link = page.url() + "?record=" + item.id;
   await page.goto(link);
   await ready.promise;
-  await button(page, "Nový kontakt").click();
-  const field = page.getByRole("dialog").getByLabel("Jméno nebo název firmy");
-  await field.fill("Rozepsaný kontakt");
-  const result = page.waitForResponse(/\/openCustomer(\?|$)/);
+  await button(page, "Přidat položku").click();
+  const field = page.getByRole("dialog").getByLabel("Název položky");
+  await field.fill("Rozepsaná položka");
+  const result = page.waitForResponse(/\/openCatalogItem(\?|$)/);
   delayed.resolve();
   await result;
   await expect(page).not.toHaveURL(/record=/);
-  await expect(field).toHaveValue("Rozepsaný kontakt");
-  await expect(button(page, "Uložit kontakt")).toBeVisible();
+  await expect(field).toHaveValue("Rozepsaná položka");
+  await expect(button(page, "Uložit položku")).toBeVisible();
 
   const native = await browser.newPage({
     storageState: await page.context().storageState(),
@@ -206,15 +221,26 @@ test("a delayed quick search result cannot replace a new form, and the directory
     viewport: { width: 320, height: 680 },
   });
   try {
-    await native.goto(page.url());
+    await native.goto(new URL(path + "/kontakty", page.url()).href);
     await expect(native.getByRole("heading", { name })).toBeVisible();
+    await expect(native.getByRole("link", { name, exact: true })).toHaveAttribute(
+      "href",
+      path + "/kontakty/" + customer.id
+    );
     await native.getByRole("searchbox").fill("pujcovna");
     await button(native, "Hledat").click();
     await expect(native.getByRole("link", { name: "+420 123 456 789" })).toBeVisible();
     const url = new URL(native.url());
-    expect(url.pathname).toBe(new URL(page.url()).pathname);
+    expect(url.pathname).toBe(path + "/kontakty");
     expect(url.searchParams.get("search")).toBe("pujcovna");
     expect(url.searchParams.has("view") || url.searchParams.has("business")).toBe(false);
+    await native.getByRole("link", { name, exact: true }).click();
+    await expect(native.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(native.getByRole("region", { name: "Faktury kontaktu" })).toContainText(
+      "Zatím tu nejsou žádné faktury",
+      { useInnerText: true }
+    );
+    await native.goBack();
     await native.getByRole("link", { name: "Archiv", exact: true }).click();
     await expect(native).toHaveURL(/archived=true/);
     await expect(native.locator("main")).toContainText("Žádné záznamy.", { useInnerText: true });
@@ -237,7 +263,8 @@ test.describe("phone directory", () => {
     await page.getByLabel("IČO", { exact: true }).fill("00123456");
     await name.fill("Ručně zadáno");
     await page.getByLabel("DIČ", { exact: true }).fill("CZ00123456");
-    await page.getByLabel("E-mail").fill("test@example.test");
+    const email = page.getByLabel("Kontaktní e-mail", { exact: true });
+    await email.fill("test@example.test");
     const release = Promise.withResolvers<void>();
     await page.route(/lookupCustomer/, async (route) => {
       await release.promise;
@@ -253,9 +280,9 @@ test.describe("phone directory", () => {
     await expect(page.getByRole("dialog")).toHaveCount(1);
     await expect(page.getByLabel("Ulice a číslo")).toHaveValue("Jarní 12");
     await expect(page.getByLabel("DIČ", { exact: true })).toHaveValue("CZ00123456");
-    await expect(page.getByLabel("E-mail")).toHaveValue("test@example.test");
+    await expect(email).toHaveValue("test@example.test");
     await button(page, "Uložit kontakt").click();
-    await expect(button(page, "Zkušební dílna")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Zkušební dílna", exact: true })).toBeVisible();
   });
 
   test("catalog supports exact Czech prices, free items and recovery from the archive", async ({
@@ -271,6 +298,7 @@ test.describe("phone directory", () => {
     const search = page.getByRole("searchbox", { name: "Hledat položku" });
 
     await button(page, "Přidat položku").click();
+    await expect(dialog).toHaveAttribute("data-slot", "sheet-content");
     await dialog.getByLabel("Název položky").fill(name);
     await dialog.getByLabel("Popis").fill("Vstupní kurz");
     await dialog.getByLabel("Jednotka").fill("osoba");
@@ -337,6 +365,6 @@ test.describe("phone directory", () => {
     const prices = page.getByRole("list", { name: "Ceník" });
     await expect(prices.getByRole("definition").filter({ hasText: "zdarma" })).toBeVisible();
     await expect(prices.getByRole("definition").filter({ hasText: "osoba" })).toBeVisible();
-    await archiveAndRestore(page, name);
+    await archiveAndRestore(page, name, record);
   });
 });

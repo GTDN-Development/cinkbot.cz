@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
@@ -27,10 +28,13 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   const { id: business, path } = await currentProfile(page);
   const name = "Brusírna Říčany";
   await expect(page.getByText("Zatím tu nejsou žádné kontakty")).toBeVisible();
-  expect(
+  const customer = customerRecord.parse(
     await invoke(page, "create_customer", { name, note: "Neexportovat", ico: "87654321" })
-  ).toMatchObject({ name, version: 1 });
-  await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  );
+  expect(customer).toMatchObject({ name, version: 1 });
+  const detail = path + "/kontakty/" + customer.id;
+  const link = page.getByRole("link", { name, exact: true });
+  await expect(link).toHaveAttribute("href", detail);
   expect(await invoke(page, "list_customers", { search: "ricany" })).toMatchObject({ total: 1 });
   expect(await invoke(page, "create_customer", { name, ico: "87654321" })).toEqual({
     code: "duplicate",
@@ -66,14 +70,17 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   const search = page.getByRole("dialog", { name: "Hledat v aplikaci" }).getByRole("searchbox");
   await search.fill("ricany");
   const hit = page.getByRole("link", { name: /Brusírna Říčany/ });
-  await expect(hit).toBeVisible();
+  await expect(hit).toHaveAttribute("href", detail);
   await search.press("ArrowDown");
   await expect(hit).toBeFocused();
   await hit.press("Enter");
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Upravit", exact: true }).click();
   await expect(page.getByLabel("Jméno nebo název firmy")).toHaveValue(name);
-  await expect(page).not.toHaveURL(/record=/);
   await page.getByRole("button", { name: "Zrušit" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).toHaveURL(detail);
   await page.getByRole("button", { name: /Přepnout fakturační profil/ }).click();
   await page.getByRole("link", { name: "Přidat profil" }).click();
   await expect.poll(() => page.evaluate(() => window.testTools.size)).toBe(0);
@@ -90,6 +97,12 @@ test("the browser agent is bound to the displayed profile, and updates the same 
     code: "access_denied",
   });
   expect(
+    await invoke(page, "read_customer_billing", {
+      organizationId: business,
+      customerId: customer.id,
+    })
+  ).toEqual({ code: "access_denied" });
+  expect(
     await invoke(page, "export_invoices", {
       organizationId: business,
       from: "2025-01-01",
@@ -98,7 +111,7 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   ).toEqual({ code: "access_denied" });
   await nav.getByRole("link", { name: "Kontakty" }).click();
   await expect(page.getByRole("heading", { name: "Kontakty" })).toBeVisible();
-  await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await expect(link).toHaveCount(0);
   await page.getByRole("button", { name: /Přepnout fakturační profil/ }).click();
   // Hold the response until the popover and its submit button have unmounted.
   const dismissed = Promise.withResolvers<void>();
@@ -122,7 +135,7 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   } finally {
     dismissed.resolve();
   }
-  await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(link).toBeVisible();
   await expect(page).toHaveURL(path + "/kontakty");
   expect((await currentProfile(page)).id).toBe(business);
   await expectTools(page, true);

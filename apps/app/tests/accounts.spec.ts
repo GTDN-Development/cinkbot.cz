@@ -2,6 +2,7 @@ import { checkSupplier, checkNativeSettings } from "./settings.ts";
 import { currentProfile } from "./profile.ts";
 import { installToolManager, expectTools, invoke } from "./webmcp.ts";
 import { randomUUID } from "node:crypto";
+import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.2" } });
@@ -115,10 +116,14 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(page).toHaveURL(second.path);
   expect(await currentProfile(page)).toEqual(second);
 
-  const filters = "?search=A%26B&archived=true&offset=25&record=" + randomUUID();
+  const recordId = randomUUID();
+  const filters = "?search=A%26B&archived=true&offset=25&record=" + recordId;
   const legacy = await page.request.get(first.path + "/klienti" + filters, { maxRedirects: 0 });
   expect(legacy.status()).toBe(308);
   expect(legacy.headers().location).toBe(first.path + "/kontakty" + filters);
+  const record = await page.request.get(legacy.headers().location, { maxRedirects: 0 });
+  expect(record.status()).toBe(303);
+  expect(record.headers().location).toBe(first.path + "/kontakty/" + recordId);
 
   async function signInFrom(url: string) {
     await page.context().clearCookies();
@@ -256,9 +261,10 @@ test("membership is limited to the invited business and ends on the next request
   await expect(profileButton(owner, other)).toBeVisible();
   await expectTools(owner, true);
   const personal = await currentProfile(owner);
-  expect(
+  const privateContact = customerRecord.parse(
     await invoke(owner, "create_customer", { name: privateCustomer, ico: "00123456" })
-  ).toMatchObject({ version: 1 });
+  );
+  expect(privateContact.version).toBe(1);
   await profileButton(owner, other).click();
   await owner.getByRole("link", { name: "Přidat profil" }).click();
   await expect(owner).toHaveURL("/novy-profil/" + personal.slug);
@@ -266,14 +272,19 @@ test("membership is limited to the invited business and ends on the next request
   await expect(profileButton(owner, shared)).toBeVisible();
   await expectTools(owner, true);
   const company = await currentProfile(owner);
-  expect(
+  const sharedContact = customerRecord.parse(
     await invoke(owner, "create_customer", {
       name: sharedCustomer,
       ico: "00123456",
       email: "billing@example.test",
       note: "Čtvrtletní vyúčtování",
     })
-  ).toMatchObject({ version: 1 });
+  );
+  expect(sharedContact.version).toBe(1);
+  const item = "Příprava tisku";
+  expect(
+    await invoke(owner, "create_catalog_item", { name: item, unit: "hod", priceHalere: 85000 })
+  ).toMatchObject({ name: item });
   const secondTab = await owner.context().newPage();
   await secondTab.goto(owner.url());
   await expect(profileButton(secondTab, shared)).toBeVisible();
@@ -344,6 +355,8 @@ test("membership is limited to the invited business and ends on the next request
     expect(sample.status()).toBe(403);
     for (const url of [
       personal.path + "/kontakty",
+      personal.path + "/kontakty/" + privateContact.id,
+      company.path + "/kontakty/" + privateContact.id,
       personal.path + "/klienti",
       "/?business=" + personal.id + "&view=customers",
     ]) {
@@ -359,17 +372,27 @@ test("membership is limited to the invited business and ends on the next request
     await member.getByRole("main").getByRole("link", { name: "Kontakty", exact: true }).click();
     await expect(member.getByRole("heading", { name: "Kontakty" })).toBeVisible();
     await expect(member.getByRole("button", { name: "Nový kontakt" })).toHaveCount(0);
-    await member.getByRole("button", { name: sharedCustomer, exact: true }).click();
-    const details = member.getByRole("dialog", { name: sharedCustomer });
+    await member.getByRole("link", { name: sharedCustomer, exact: true }).click();
+    await expect(member).toHaveURL(company.path + "/kontakty/" + sharedContact.id);
+    const details = member.getByRole("main");
+    await expect(details.getByRole("heading", { name: sharedCustomer, exact: true })).toBeVisible();
     await expect(details).toContainText("Jen pro čtení");
     await expect(details).toContainText("Čtvrtletní vyúčtování");
     await expect(details.getByRole("link", { name: "billing@example.test" })).toHaveAttribute(
       "href",
       "mailto:billing@example.test"
     );
-    await expect(details.getByRole("textbox")).toHaveCount(0);
-    await details.getByRole("button", { name: "Zavřít" }).click();
-    await expect(details).toBeHidden();
+    await expect(details.getByRole("button", { name: "Upravit" })).toHaveCount(0);
+    await expect(details.getByRole("link", { name: "Nová faktura" })).toHaveCount(0);
+    await member.goto(company.path + "/cenik");
+    await member.getByRole("button", { name: item, exact: true }).click();
+    const sheet = member.getByRole("dialog", { name: item });
+    await expect(sheet).toHaveAttribute("data-slot", "sheet-content");
+    await expect(sheet).toContainText("Jen pro čtení");
+    await expect(sheet).toContainText("850 Kč");
+    await expect(sheet.getByRole("textbox")).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Zavřít" }).click();
+    await expect(sheet).toBeHidden();
     const csv = await member.request.get("/directory.csv?view=customers&business=" + company.id);
     expect(csv.ok()).toBe(true);
     expect(await csv.text()).toContain(sharedCustomer);

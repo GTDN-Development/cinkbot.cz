@@ -5,7 +5,7 @@
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import { date, money } from "../invoices/format.ts";
-  import { invoiceHref, viewHref } from "../navigation.ts";
+  import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
 
   let { profile, data }: { profile: WorkspaceData["profile"]; data: Dashboard } = $props();
@@ -148,7 +148,7 @@
           {#each data.inactiveCustomers as customer (customer.id)}
             <li class="flex items-center justify-between gap-3 py-3 last:pb-1">
               <a
-                href={customers + "?record=" + customer.id}
+                href={customerHref(profile.slug, customer.id)}
                 class="group focus-visible:outline-ring grid min-w-0 gap-0.5 rounded-sm wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 <span class="font-medium group-hover:underline">{customer.name}</span>

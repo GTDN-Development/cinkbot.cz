@@ -38,12 +38,17 @@ export function isSettingsView(view: View) {
   return paths[view].startsWith("/nastaveni/");
 }
 
+export function customerHref(slug: string, id: string) {
+  return viewHref(slug, "customers") + "/" + encodeURIComponent(id);
+}
+
 export function invoiceHref(slug: string, id: string, mode?: "edit" | "copy") {
   const suffix = mode === "edit" ? "/upravit" : mode === "copy" ? "/kopie" : "";
   return viewHref(slug, "invoices") + "/" + encodeURIComponent(id) + suffix;
 }
 
 export function routeView(routeId: string | null) {
+  if (routeId === "/p/[slug]/kontakty/[id]") return "customers";
   if (routeId?.startsWith("/p/[slug]/faktury/") && routeId !== "/p/[slug]/faktury/pravidelne")
     return "invoices";
   return (Object.keys(paths) as View[]).find((view) => routeId === "/p/[slug]" + paths[view]);

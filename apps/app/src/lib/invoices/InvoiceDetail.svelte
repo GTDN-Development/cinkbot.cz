@@ -22,7 +22,7 @@
   import * as Card from "@cinkbot/ui/card";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import { getInvoiceEmails } from "../invoices.remote.ts";
-  import { invoiceHref, viewHref } from "../navigation.ts";
+  import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date } from "./format.ts";
   import InvoiceHistory from "./InvoiceHistory.svelte";
@@ -331,7 +331,7 @@
           {#if customer}
             <a
               class="font-semibold underline underline-offset-2"
-              href={viewHref(profile.slug, "customers") + "?record=" + customer.sourceId}
+              href={customerHref(profile.slug, customer.sourceId)}
             >
               {customer.fields.name}
             </a>

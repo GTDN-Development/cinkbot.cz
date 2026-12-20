@@ -17,10 +17,12 @@
     rows,
     profile,
     drafts,
+    customerName,
   }: {
     rows: Row[];
     profile: WorkspaceData["profile"];
     drafts: boolean;
+    customerName?: string;
   } = $props();
 
   const editable = $derived(profile.role !== "accountant");
@@ -112,13 +114,20 @@
 {/snippet}
 
 {#snippet title(invoice: Row, mobile = false)}
+  {@const label = customerName
+    ? invoice.items[0]?.name || (invoice.number ? "Faktura" : "Koncept")
+    : customer(invoice)}
   <a
     href={destination(invoice)}
     class="focus-visible:ring-ring/50 block w-fit max-w-full rounded-sm font-semibold wrap-anywhere hover:underline focus-visible:ring-[3px] focus-visible:outline-none"
   >
-    {invoice.number && mobile ? invoice.number + " · " + customer(invoice) : customer(invoice)}
+    {invoice.number && mobile ? invoice.number + " · " + label : label}
   </a>
-  {#if invoice.items[0]?.name}
+  {#if customerName}
+    {#if customerName !== customer(invoice)}
+      <p class="truncate text-[13px] text-muted-foreground">{customer(invoice)}</p>
+    {/if}
+  {:else if invoice.items[0]?.name}
     <p class="truncate text-[13px] text-muted-foreground">
       {invoice.items[0].name}
     </p>
@@ -202,7 +211,9 @@
       <Table.Header>
         <Table.Row class="hover:bg-transparent">
           {#if !drafts}<Table.Head scope="col" class="w-[15%] pl-4">Číslo</Table.Head>{/if}
-          <Table.Head scope="col" class={drafts ? "pl-4" : ""}>Odběratel</Table.Head>
+          <Table.Head scope="col" class={drafts ? "pl-4" : ""}>
+            {customerName ? "První položka" : "Odběratel"}
+          </Table.Head>
           {#if drafts}
             <Table.Head scope="col" class="w-[12%] text-right">Položky</Table.Head>
             <Table.Head scope="col" class="w-[23%]">Naposledy uloženo</Table.Head>

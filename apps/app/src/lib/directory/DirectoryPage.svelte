@@ -17,7 +17,7 @@
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import ExportMenu from "./ExportMenu.svelte";
-  import * as Dialog from "@cinkbot/ui/dialog";
+  import * as Sheet from "@cinkbot/ui/sheet";
   import * as Empty from "@cinkbot/ui/empty";
   import * as Tabs from "@cinkbot/ui/tabs";
   import TabCount from "../components/TabCount.svelte";
@@ -28,11 +28,10 @@
     findCustomers,
     archiveCatalogItem,
     archiveCustomer,
-    openCustomer,
     openCatalogItem,
   } from "../directory.remote.ts";
-  import { getWorkspace } from "../workspace.ts";
-  import { labels } from "../navigation.ts";
+  import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import { customerHref, labels } from "../navigation.ts";
   import { directoryHref, type DirectoryFilters } from "./filters.ts";
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import DirectoryFallback from "./DirectoryFallback.svelte";
@@ -41,10 +40,7 @@
   import CatalogEditor from "./CatalogEditor.svelte";
 
   type Row = Customer | CatalogItem;
-  let {
-    view,
-    profile,
-  }: { view: "customers" | "catalog"; profile: { id: string; name: string; role: string } } =
+  let { view, profile }: { view: "customers" | "catalog"; profile: WorkspaceData["profile"] } =
     $props();
   const workspace = getWorkspace();
   const organizationId = $derived(profile.id);
@@ -81,28 +77,26 @@
     return goto(href, { shallow: true, replace, state: page.state });
   }
 
-  // Quick search links contain the record ID only. Load the current version in this tab's profile.
+  // Only catalog results from quick search open a sheet. Contacts have their own route.
   $effect(() => {
     const id = url.searchParams.get("record");
-    if (!id) return;
+    if (customers || !id) return;
     let active = true;
     cancelLink = () => {
       active = false;
       cancelLink = undefined;
     };
-    const target = { organizationId, id };
-    const request = customers ? openCustomer(target) : openCatalogItem(target);
+    const request = openCatalogItem({ organizationId, id });
     async function showRecord() {
       try {
         if (request.ready || request.error) await request.refresh();
         const row = await request;
         if (active) {
           if (row.archived !== archived) void showList({ archived: row.archived, offset: 0 }, true);
-          open(row);
-          returnTo = heading;
+          open(row, heading);
         }
       } catch {
-        if (active) problem = "Záznam nelze otevřít. Zkontrolujte vybraný profil.";
+        if (active) problem = "Položku nelze otevřít. Zkontrolujte vybraný profil.";
       } finally {
         if (active) void showList({}, true);
       }
@@ -139,7 +133,7 @@
   $effect(() => {
     // Concurrent archiving can remove several pages, including the one being viewed.
     if (!result || searching || !offset || result.total > offset || selected !== undefined) return;
-    if (navigating.to || url.searchParams.has("record")) return;
+    if (navigating.to || cancelLink) return;
     const last = Math.floor(Math.max(0, result.total - 1) / limit) * limit;
     untrack(() => void showList({ offset: last }, true));
   });
@@ -165,20 +159,17 @@
     if (cancelLink) void showList({}, true);
     notice = null;
     problem = "";
-    // Safari can leave focus on the preceding control after a pointer click.
-    const focused = trigger ?? document.activeElement;
-    const menu = focused?.closest('[role="menu"]');
-    returnTo = menu
-      ? document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')
-      : focused instanceof HTMLElement
-        ? focused
-        : null;
+    // The edit menu item disappears when selected. Restore focus to its trigger.
+    returnTo =
+      trigger ??
+      document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
     selected = row;
   }
 
   function close() {
     selected = undefined;
-    if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+    (returnTo?.isConnected ? returnTo : heading).focus({ preventScroll: true });
+    returnTo = null;
   }
 
   async function refresh() {
@@ -190,12 +181,7 @@
   }
 
   async function saved(row: Row) {
-    const adding = selected === null;
     close();
-    if (adding) {
-      text = "";
-      await showList({ search: "", archived: false, offset: 0 }, true);
-    }
     notice = { row, change: "saved" };
     await refresh();
   }
@@ -269,6 +255,7 @@
     {#if editable}
       <Button
         class="max-md:h-11 max-sm:px-2.5"
+        aria-haspopup="dialog"
         onclick={(event) => open(null, event.currentTarget)}
       >
         <Plus />{createLabel}
@@ -323,9 +310,7 @@
   </div>
   {#if cancelLink}
     <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-      <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />{customers
-        ? "Načítám kontakt…"
-        : "Načítám položku…"}
+      <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />Načítám položku…
     </p>
   {/if}
   {#if problem || listing.error}
@@ -372,6 +357,15 @@
         >
           Vrátit zpět
         </Button>
+      {:else if outside && customers}
+        <Button
+          size="sm"
+          variant="outline"
+          class="max-md:h-11"
+          href={customerHref(profile.slug, record.id)}
+        >
+          Zobrazit
+        </Button>
       {:else if outside}
         <Button
           size="sm"
@@ -388,7 +382,15 @@
     <Tabs.Content value={group} class="min-w-0" aria-busy={searching}>
       {#if group === tab}
         {#if result?.items.length}
-          <DirectoryList rows={result.items} {customers} {editable} {pending} {open} {archive} />
+          <DirectoryList
+            rows={result.items}
+            slug={profile.slug}
+            {customers}
+            {editable}
+            {pending}
+            {open}
+            {archive}
+          />
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p class="text-[13px] text-muted-foreground" aria-live="polite">
               {offset + 1}–{offset + result.items.length} z {result.total} · seřazeno podle názvu
@@ -465,21 +467,27 @@
 
 {#if selected !== undefined}
   {#if !editable && selected}
-    <Dialog.Root
+    <Sheet.Root
       open
       onOpenChangeComplete={(visible) => {
         if (!visible) close();
       }}
     >
-      <Dialog.Content showCloseButton={false} class="max-h-[85dvh] overflow-y-auto wrap-anywhere">
-        <Dialog.Header>
-          <Dialog.Title class="pr-6">{selected.name}</Dialog.Title>
-          <Dialog.Description>
-            {customers ? "Údaje kontaktu" : "Údaje položky"} · {profile.name} · Jen pro čtení
-          </Dialog.Description>
-        </Dialog.Header>
-        <DirectoryDetails row={selected} />
-        <Dialog.Close
+      <Sheet.Content
+        side="right"
+        showCloseButton={false}
+        class="gap-0 overflow-y-auto overscroll-contain wrap-anywhere data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
+      >
+        <Sheet.Header class="pr-14 sm:p-6 sm:pr-14">
+          <Sheet.Title class="text-lg font-semibold">{selected.name}</Sheet.Title>
+          <Sheet.Description>
+            Údaje položky · {profile.name} · Jen pro čtení
+          </Sheet.Description>
+        </Sheet.Header>
+        <div class="px-4 pb-4 sm:px-6 sm:pb-6">
+          <DirectoryDetails row={selected} />
+        </div>
+        <Sheet.Close
           aria-label="Zavřít"
           class={buttonVariants({
             variant: "ghost",
@@ -488,9 +496,9 @@
           })}
         >
           <X />
-        </Dialog.Close>
-      </Dialog.Content>
-    </Dialog.Root>
+        </Sheet.Close>
+      </Sheet.Content>
+    </Sheet.Root>
   {:else if customers}
     <CustomerEditor
       {organizationId}

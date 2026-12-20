@@ -3,6 +3,7 @@
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import { Button } from "@cinkbot/ui/button";
   import { Input } from "@cinkbot/ui/input";
+  import { customerHref } from "../navigation.ts";
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import { directoryHref, type DirectoryFilters } from "./filters.ts";
 
@@ -39,7 +40,11 @@
   {#if result}
     {#each result.items as row}
       <section class="grid min-w-0 gap-2 rounded-xl border p-4">
-        <h2 class="font-semibold">{row.name}</h2>
+        <h2 class="font-semibold">
+          {#if "ico" in row}
+            <a class="underline" href={customerHref(page.params.slug!, row.id)}>{row.name}</a>
+          {:else}{row.name}{/if}
+        </h2>
         <DirectoryDetails {row} />
       </section>
     {:else}

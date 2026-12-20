@@ -15,6 +15,7 @@
   import * as InputGroup from "@cinkbot/ui/input-group";
   import { Kbd } from "@cinkbot/ui/kbd";
   import {
+    customerHref,
     invoiceHref,
     isSettingsView,
     labels,
@@ -31,6 +32,7 @@
   }: { profileId: string; slug: string; owner: boolean; view: View } = $props();
 
   function recordHref(target: View, id: string) {
+    if (target === "customers") return customerHref(slug, id);
     if (target === "invoices") return invoiceHref(slug, id);
     const current = currentPage.shallow?.url ?? currentPage.url;
     const params = new URLSearchParams(target === view ? current.search : "");

@@ -5,7 +5,6 @@
   import * as Alert from "@cinkbot/ui/alert";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
-  import * as Dialog from "@cinkbot/ui/dialog";
   import * as Sheet from "@cinkbot/ui/sheet";
   import type { Review } from "./changes.ts";
   import ReviewDialog from "./ReviewDialog.svelte";
@@ -14,7 +13,7 @@
     invalid_input: "Zkontrolujte zadané údaje.",
     duplicate: "Toto IČO už je v kontaktech. Podívejte se také do archivu.",
     conflict: "Údaje mezitím někdo změnil. Před uložením je porovnejte.",
-    not_found: "Záznam už není dostupný. Po zavření okna se seznam obnoví.",
+    not_found: "Záznam už není dostupný. Po zavření se údaje obnoví.",
     access_denied: "K úpravám v tomto profilu nemáte oprávnění.",
     rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
     network: "Nepodařilo se ověřit uložení. Zkontrolujte připojení a obsah seznamu.",
@@ -24,8 +23,6 @@
     title,
     description,
     submitLabel,
-    wide = false,
-    sheet = false,
     dirty,
     save,
     compare,
@@ -37,8 +34,6 @@
     title: string;
     description: string;
     submitLabel: string;
-    wide?: boolean;
-    sheet?: boolean;
     dirty: boolean;
     save: () => PromiseLike<Result> | undefined;
     compare: () => Promise<Review | null>;
@@ -48,7 +43,6 @@
     children: Snippet;
   } = $props();
 
-  const Surface = $derived(sheet ? Sheet : Dialog);
   let open = $state(true);
   let confirmDiscard = $state(false);
   let saving = $state(false);
@@ -62,7 +56,7 @@
   let form: HTMLFormElement;
   let destination: URL | undefined;
 
-  // The keyboard can shrink the dialog after focus has already moved.
+  // The keyboard can shrink the sheet after focus has already moved.
   function keepFieldVisible(body: HTMLElement) {
     const observer = new ResizeObserver(() => {
       const input = body.querySelector("input:focus, textarea:focus");
@@ -83,9 +77,11 @@
     confirmDiscard = true;
   });
 
-  function dismiss(event: Event) {
-    if (saving || dirty) event.preventDefault();
-    if (!saving && dirty) confirmDiscard = true;
+  // Guard every dismissal, including Enter and Space on either close button.
+  function changeOpen(value: boolean) {
+    if (saving) return;
+    if (!value && dirty) confirmDiscard = true;
+    else open = value;
   }
 
   function finish(visible: boolean) {
@@ -122,17 +118,11 @@
   }
 </script>
 
-<Surface.Root bind:open onOpenChangeComplete={finish}>
-  <Surface.Content
+<Sheet.Root bind:open={() => open, changeOpen} onOpenChangeComplete={finish}>
+  <Sheet.Content
+    side="right"
     showCloseButton={false}
-    class={sheet
-      ? "gap-0 overflow-hidden data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
-      : [
-          "max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden p-0",
-          wide && "max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl",
-        ]}
-    onEscapeKeydown={dismiss}
-    onInteractOutside={dismiss}
+    class="gap-0 overflow-hidden data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
   >
     <form
       bind:this={form}
@@ -144,48 +134,37 @@
     >
       <div
         {@attach keepFieldVisible}
-        class="relative min-w-0 scroll-py-4 overflow-y-auto p-4 sm:p-6"
+        class="relative min-w-0 scroll-py-4 overflow-y-auto overscroll-contain p-4 sm:p-6"
       >
-        <Surface.Header class="mb-5 p-0 pr-8">
-          <Surface.Title class="text-lg font-semibold">{title}</Surface.Title>
-          <Surface.Description>{description}</Surface.Description>
-        </Surface.Header>
+        <Sheet.Header class="mb-5 p-0 pr-8">
+          <Sheet.Title class="text-lg font-semibold">{title}</Sheet.Title>
+          <Sheet.Description>{description}</Sheet.Description>
+        </Sheet.Header>
         <fieldset class="min-w-0" disabled={saving}>
           {@render children()}
         </fieldset>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="absolute top-3 right-3 max-md:size-10"
+        <Sheet.Close
+          type="button"
+          class={buttonVariants({
+            variant: "ghost",
+            size: "icon-sm",
+            class: "absolute top-3 right-3 max-md:size-11",
+          })}
           aria-label="Zavřít"
           disabled={saving}
-          onclick={() => (dirty ? (confirmDiscard = true) : (open = false))}
         >
           <X />
-        </Button>
+        </Sheet.Close>
       </div>
-      <div class="grid gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+      <Sheet.Footer class="border-t pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
         {#if problem}
           <Alert.Root variant="destructive">
             <CircleAlert /><Alert.Description>{errors[problem]}</Alert.Description>
           </Alert.Root>
         {/if}
-        <Surface.Footer
-          class={sheet
-            ? "flex-row justify-end p-0"
-            : problem === "conflict"
-              ? "sm:justify-end"
-              : "flex-row justify-end"}
+        <div
+          class="flex flex-col gap-2 [@media(max-height:30rem)]:flex-row-reverse [@media(max-height:30rem)]:flex-wrap"
         >
-          <Surface.Close
-            onclick={(event) => {
-              if (!stale) dismiss(event);
-            }}
-            disabled={saving}
-            class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
-          >
-            {stale ? "Zavřít a obnovit seznam" : "Zrušit"}
-          </Surface.Close>
           {#if problem === "conflict"}
             <Button type="button" class="max-md:h-11" onclick={() => (review = compare())}>
               Porovnat změny
@@ -196,10 +175,17 @@
               {:else}{submitLabel}{/if}
             </Button>
           {/if}
-        </Surface.Footer>
-      </div>
+          <Sheet.Close
+            type="button"
+            disabled={saving}
+            class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
+          >
+            {stale ? "Zavřít a obnovit údaje" : "Zrušit"}
+          </Sheet.Close>
+        </div>
+      </Sheet.Footer>
     </form>
-  </Surface.Content>
+  </Sheet.Content>
   {#if review}
     <ReviewDialog
       request={review}
@@ -242,4 +228,4 @@
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>
-</Surface.Root>
+</Sheet.Root>

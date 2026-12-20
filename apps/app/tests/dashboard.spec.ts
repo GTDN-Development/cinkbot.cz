@@ -96,8 +96,16 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await expect(due).toContainText("Část uhrazena");
   await expect(due.getByRole("link", { name: previous.customer.name })).toContainText("350,79 Kč");
   const top = page.getByRole("region", { name: "Kontakty podle obratu" });
-  await expect(top.getByRole("link", { name: current.customer.name })).toBeVisible();
+  await expect(top.getByRole("link", { name: current.customer.name })).toHaveAttribute(
+    "href",
+    path + "/kontakty/" + current.customer.id
+  );
   await expect(top).not.toContainText(previous.customer.name);
+  const inactive = page.getByRole("region", { name: "Dlouho bez faktury" });
+  await expect(inactive.getByRole("link", { name: /Dílna Borovice.*Naposledy/ })).toHaveAttribute(
+    "href",
+    path + "/kontakty/" + previous.customer.id
+  );
 
   const panel = graph.getByRole("tabpanel");
   await page.setViewportSize({ width: 375, height: 812 });

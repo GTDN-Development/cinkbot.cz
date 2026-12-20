@@ -24,7 +24,15 @@
   import InvoiceRows from "./InvoiceRows.svelte";
   import InvoiceExportDialog from "./InvoiceExportDialog.svelte";
 
-  let { profile }: { profile: WorkspaceData["profile"] } = $props();
+  let {
+    profile,
+    customer,
+    onrefresh,
+  }: {
+    profile: WorkspaceData["profile"];
+    customer?: { id: string; name: string; archived: boolean };
+    onrefresh?: () => Promise<void>;
+  } = $props();
   const workspace = getWorkspace();
   const editable = $derived(profile.role !== "accountant");
   const groups = {
@@ -40,13 +48,21 @@
   const limit = 25;
 
   const url = $derived(page.shallow?.url ?? page.url);
+  const year = $derived(url.searchParams.get("year"));
   const status = $derived(tabs.find((tab) => tab === url.searchParams.get("status")) ?? "all");
   const start = $derived(Number(url.searchParams.get("offset")));
   const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
   const search = $derived((url.searchParams.get("search") ?? "").slice(0, 200).trim());
   let text = $derived(search);
   const listing = $derived(
-    getInvoices({ organizationId: profile.id, status, search, offset, limit })
+    getInvoices({
+      organizationId: profile.id,
+      customerId: customer?.id,
+      status,
+      search,
+      offset,
+      limit,
+    })
   );
   const result = $derived(listing.error ? undefined : listing.current);
   const loading = $derived(listing.loading || text.trim() !== search);
@@ -63,6 +79,7 @@
 
   function href(tab: Group, term: string, start = 0) {
     const params = new URLSearchParams();
+    if (customer && year) params.set("year", year);
     if (tab !== "all") params.set("status", tab);
     if (term.trim()) params.set("search", term.trim());
     if (start > 0) params.set("offset", String(start));
@@ -96,9 +113,15 @@
   }
 
   onMount(() => {
-    workspace.refresh = refresh;
+    // A write can finish while an older list request is still in flight.
+    const changed = () => {
+      refresh();
+      onrefresh?.();
+    };
+    workspace.refresh = changed;
     const resume = () => {
-      if (!listing.loading) refresh();
+      if (!listing.loading) changed();
+      else onrefresh?.();
     };
     window.addEventListener("focus", resume);
     window.addEventListener("online", resume);
@@ -118,7 +141,12 @@
 
 {#snippet rows(data: Results)}
   {#if data.items.length}
-    <InvoiceRows rows={data.items} {profile} drafts={status === "draft"} />
+    <InvoiceRows
+      rows={data.items}
+      {profile}
+      customerName={customer?.name}
+      drafts={status === "draft"}
+    />
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
       <p class="text-[13px] text-muted-foreground" aria-live="polite">
         {offset + 1}–{offset + data.items.length} z {data.total}
@@ -164,6 +192,7 @@
         {#if search || status === "all" || status === "draft"}
           <Empty.Description>
             {#if search}Zkuste jiný výraz nebo vymažte hledání.
+            {:else if customer?.archived}Kontakt je v archivu.
             {:else if !editable}Máte přístup ke čtení. Faktury může vystavovat vlastník nebo
               fakturant.
             {:else if status === "draft"}U nové faktury zvolte Uložit koncept. K rozpracované
@@ -185,22 +214,30 @@
   {/if}
 {/snippet}
 
-<header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-  <div class="contents sm:block sm:min-w-0 sm:flex-1">
-    <h1 class="text-2xl font-semibold tracking-tight">Faktury</h1>
-    <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
-      Doklady profilu {profile.name}
-    </p>
-  </div>
-  {#if status !== "draft"}
-    <InvoiceExportDialog {profile} {search} {status} disabled={loading} />
-  {/if}
-  {#if editable}
-    <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
-      <Plus />Nová faktura
-    </Button>
-  {/if}
-</header>
+{#if customer}
+  <h2 class="mb-3 text-lg font-semibold tracking-tight">
+    Faktury <span class="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground">
+      · všechny roky
+    </span>
+  </h2>
+{:else}
+  <header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <div class="contents sm:block sm:min-w-0 sm:flex-1">
+      <h1 class="text-2xl font-semibold tracking-tight">Faktury</h1>
+      <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
+        Doklady profilu {profile.name}
+      </p>
+    </div>
+    {#if status !== "draft"}
+      <InvoiceExportDialog {profile} {search} {status} disabled={loading} />
+    {/if}
+    {#if editable}
+      <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
+        <Plus />Nová faktura
+      </Button>
+    {/if}
+  </header>
+{/if}
 
 {#snippet fallback(data: Results | undefined)}
   {#if data}{@render rows(data)}{:else}<p role="alert">
@@ -217,6 +254,7 @@
     {/each}
   </div>
   <form method="get" class="mb-3 flex gap-2">
+    {#if customer && year}<input type="hidden" name="year" value={year} />{/if}
     <input type="hidden" name="status" value={status} />
     <InputGroup.Root>
       <InputGroup.Input
@@ -251,7 +289,7 @@
           {groups[tab]}
           <TabCount
             value={counts?.[tab]}
-            scope={profile.id + ":" + search}
+            scope={profile.id + ":" + (customer?.id ?? "") + ":" + search}
             failed={!!listing.error}
           />
         </Tabs.Trigger>
@@ -263,7 +301,7 @@
         bind:value={text}
         maxlength={200}
         autocomplete="off"
-        placeholder="Číslo, odběratel nebo částka"
+        placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
         aria-label="Hledat fakturu"
       />
       <InputGroup.Addon>

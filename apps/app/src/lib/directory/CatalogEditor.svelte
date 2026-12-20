@@ -7,7 +7,7 @@
   import { Textarea } from "@cinkbot/ui/textarea";
   import { openCatalogItem, saveCatalogItem } from "../directory.remote.ts";
   import { compareFields } from "./changes.ts";
-  import EditorDialog from "./EditorDialog.svelte";
+  import EditorSheet from "./EditorSheet.svelte";
   import { parsePrice, priceText } from "./price.ts";
 
   let {
@@ -84,9 +84,11 @@
   }
 </script>
 
-<EditorDialog
+<EditorSheet
   title={item ? "Upravit položku" : "Přidat položku"}
-  description="Cenu můžete na každé faktuře upravit zvlášť."
+  description={item
+    ? "Položky na uložených fakturách zůstanou beze změny."
+    : "Cenu můžete na každé faktuře upravit zvlášť."}
   submitLabel={item ? "Uložit změny" : "Uložit položku"}
   {dirty}
   {save}
@@ -177,4 +179,4 @@
       </Field.Field>
     </div>
   </Field.Group>
-</EditorDialog>
+</EditorSheet>

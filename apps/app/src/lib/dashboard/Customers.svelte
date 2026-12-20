@@ -5,8 +5,10 @@
   import * as Empty from "@cinkbot/ui/empty";
   import { Button } from "@cinkbot/ui/button";
   import { amount, customers, invoices } from "./format.ts";
+  import { customerHref, viewHref } from "../navigation.ts";
 
-  let { data, href }: { data: Dashboard; href: string } = $props();
+  let { data, slug }: { data: Dashboard; slug: string } = $props();
+  const href = $derived(viewHref(slug, "customers"));
   const rows = $derived.by(() => {
     const listed = data.topCustomers;
     if (listed.length === data.customerCount) return listed;
@@ -46,7 +48,7 @@
                 {#if row.id}
                   <a
                     class="font-medium underline-offset-2 hover:underline"
-                    href={href + "?record=" + row.id}
+                    href={customerHref(slug, row.id)}
                   >
                     {row.name}
                   </a>

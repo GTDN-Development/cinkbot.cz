@@ -4,12 +4,22 @@
   import { BarChart } from "layerchart";
   import { amount, months, shortMonths } from "./format.ts";
 
-  let { rows }: { rows: DashboardPeriod[] } = $props();
+  let {
+    rows,
+    invoicedOnly = false,
+  }: {
+    rows: (Pick<DashboardPeriod, "period" | "invoicedHalere"> & { receivedHalere?: string })[];
+    invoicedOnly?: boolean;
+  } = $props();
   const config = {
     invoiced: { label: "Vyfakturováno", color: "var(--chart-1)" },
     received: { label: "Uhrazeno", color: "var(--chart-2)" },
   } satisfies Chart.ChartConfig;
-  const series = Object.entries(config).map(([key, value]) => ({ key, ...value }));
+  const series = $derived(
+    Object.entries(config)
+      .filter(([key]) => !invoicedOnly || key === "invoiced")
+      .map(([key, value]) => ({ key, ...value }))
+  );
   const short = new Intl.NumberFormat("cs-CZ", {
     notation: "compact",
     maximumSignificantDigits: 3,
@@ -27,7 +37,7 @@
     rows.map((row) => ({
       ...row,
       invoiced: Number(row.invoicedHalere) / 100,
-      received: Number(row.receivedHalere) / 100,
+      received: Number(row.receivedHalere ?? "0") / 100,
     }))
   );
 </script>
@@ -64,7 +74,7 @@
               ></span>
               <span class="text-muted-foreground">{name}</span>
               <span class="ml-auto pl-2 font-semibold tabular-nums">
-                {amount(item.key === "invoiced" ? row.invoicedHalere : row.receivedHalere)}
+                {amount(item.key === "invoiced" ? row.invoicedHalere : (row.receivedHalere ?? "0"))}
               </span>
             {/if}
           {/snippet}

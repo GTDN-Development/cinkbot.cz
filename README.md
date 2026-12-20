@@ -35,6 +35,8 @@ To try invitations, create a private link for a colleague in the team view. Open
 
 Open **Kontakty** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to find a page, invoice, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.
 
+Select a name in **Kontakty** to see that contact’s invoices, annual totals and payment history. Choose **Nová faktura** to start with the contact selected. Use **Upravit** on the detail page or in the row menu to edit in a side panel. Price list items open directly in a side panel.
+
 Open **Faktury → Nová faktura**. Choose a customer or add one in the side panel. Saving the customer writes to the directory immediately. Use **Banka a platby** to manage saved accounts and **Další možnosti** to select a different account on one invoice. **Uložit koncept** (Ctrl+S or ⌘S) saves even an incomplete draft. **Náhled** renders the current form as a watermarked PDF without saving. **Vystavit fakturu** assigns a permanent number. You can download the PDF or duplicate the invoice from its detail page.
 
 Choose **Upravit** on an issued invoice to open the same editor. **Uložit změny** saves a new revision with the original number and variable symbol. **Historie změn** shows who changed what and when, with PDFs of the issued versions. Saving a revision does not notify the customer. The editor previews any remaining balance or overpayment after a change.

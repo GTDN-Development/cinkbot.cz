@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { ChevronDown, ChartColumn } from "@lucide/svelte";
+  import { ChartColumn } from "@lucide/svelte";
   import type { Dashboard } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
-  import { Skeleton } from "@cinkbot/ui/skeleton";
+  import BillingChart from "./BillingChart.svelte";
   import * as Tabs from "@cinkbot/ui/tabs";
-  import * as Table from "@cinkbot/ui/table";
   import { amount, invoices, months, payments, sum } from "./format.ts";
 
   let { data }: { data: Dashboard } = $props();
@@ -41,7 +40,6 @@
     },
   ]);
   const hasActivity = $derived(total.invoiceCount > 0 || total.paymentCount > 0);
-  const chart = typeof window === "undefined" ? null : import("./Bars.svelte");
 </script>
 
 <Card.Root
@@ -84,55 +82,7 @@
             </dl>
 
             {#if hasActivity}
-              <div class="h-52 min-w-0 sm:h-60">
-                {#await chart}
-                  <Skeleton
-                    role="status"
-                    aria-label="Načítám graf…"
-                    class="size-full motion-reduce:animate-none"
-                  />
-                {:then component}
-                  {#if component}
-                    <component.default {rows} />
-                  {/if}
-                {:catch}
-                  <p class="text-muted-foreground">
-                    Graf se nepodařilo načíst. Částky najdete v tabulce níže.
-                  </p>
-                {/await}
-              </div>
-              <details class="group/table min-w-0">
-                <summary
-                  class="flex w-fit cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
-                >
-                  <ChevronDown class="size-4 group-open/table:rotate-180" />
-                  <span class="group-open/table:hidden">Zobrazit čísla v tabulce</span>
-                  <span class="hidden group-open/table:inline">Skrýt tabulku</span>
-                </summary>
-                <Table.Root
-                  aria-label={tab.label + " · " + range}
-                  class="mt-3 tabular-nums max-sm:text-xs"
-                >
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.Head class="pl-0">Období</Table.Head>
-                      <Table.Head class="text-right">Vyfakturováno</Table.Head>
-                      <Table.Head class="pr-0 text-right">Uhrazeno</Table.Head>
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {#each rows as row (row.period)}
-                      <Table.Row>
-                        <Table.Cell class="pl-0 font-medium">{row.period}</Table.Cell>
-                        <Table.Cell class="text-right">{amount(row.invoicedHalere)}</Table.Cell>
-                        <Table.Cell class="pr-0 text-right">
-                          {amount(row.receivedHalere)}
-                        </Table.Cell>
-                      </Table.Row>
-                    {/each}
-                  </Table.Body>
-                </Table.Root>
-              </details>
+              <BillingChart {rows} label={tab.label + " · " + range} />
             {:else}
               <div
                 class="grid min-h-44 content-center justify-items-center gap-2 text-center text-muted-foreground"

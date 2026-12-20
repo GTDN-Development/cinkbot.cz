@@ -7,6 +7,7 @@ type Workspace = {
   submit: SubmitFunction;
   canLeave?: () => Promise<boolean>;
   refresh?: () => void;
+  customerReturn?: { detail: string; list: string };
 };
 
 export const [getWorkspace, setWorkspace] = createContext<Workspace>();
