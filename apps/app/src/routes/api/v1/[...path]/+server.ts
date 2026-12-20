@@ -1,4 +1,4 @@
-import { previewInvoice, readInvoice } from "@cinkbot/core";
+import { previewInvoice, previewInvoiceCorrection, readInvoice } from "@cinkbot/core";
 import { renderInvoicePdf } from "#lib/server/invoice-pdf.ts";
 import { json } from "@sveltejs/kit";
 import { withBearer } from "../../../../lib/server/oauth.ts";
@@ -20,20 +20,26 @@ const handle: RequestHandler = ({ request, url, params }) => {
       // Content negotiation only changes the representation of an authorized read.
       if (request.headers.get("accept")?.split(",")[0]?.trim() === "application/pdf") {
         if (operation === readInvoice) {
-          const { invoice } = readInvoice.output.parse(result);
+          const { invoice, latestVersion } = readInvoice.output.parse(result);
           return await renderInvoicePdf(
             {
               invoice,
               totals: invoice.totals,
               number: invoice.number,
               symbol: invoice.variableSymbol,
+              historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
             },
             true
           );
         }
-        if (operation === previewInvoice) {
-          const { invoice, totals } = previewInvoice.output.parse(result);
-          return await renderInvoicePdf({ invoice, totals, number: null, symbol: null });
+        if (operation === previewInvoice || operation === previewInvoiceCorrection) {
+          const preview = operation.output.parse(result);
+          return await renderInvoicePdf({
+            ...preview,
+            number: preview.number ?? null,
+            symbol: preview.symbol ?? null,
+            preview: true,
+          });
         }
       }
       return json(result, {

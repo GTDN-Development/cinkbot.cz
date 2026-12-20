@@ -45,10 +45,12 @@ export async function expectTools(page: Page, writer: boolean) {
           list?.naturalLanguageProperties.inputSchema.properties.organizationId.const,
           list?.naturalLanguageProperties.annotations.readOnlyHint,
           window.testTools.has("create_customer"),
+          window.testTools.has("correct_invoice"),
+          window.testTools.has("preview_invoice_correction"),
         ];
       })
     )
-    .toEqual([organizationId, true, writer]);
+    .toEqual([organizationId, true, writer, writer, writer]);
 }
 
 export function invoke(page: Page, name: string, fields: object = {}) {

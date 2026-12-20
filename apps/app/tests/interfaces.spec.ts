@@ -144,7 +144,7 @@ test("connection addresses fit on a phone and stay selectable when clipboard per
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test("REST advertises the same directory contract, and rejects cookies without OAuth", async ({
+test("REST advertises directory and invoice contracts, and rejects cookies without OAuth", async ({
   request,
 }) => {
   const response = await request.get("/api/v1/openapi.json");
@@ -155,6 +155,29 @@ test("REST advertises the same directory contract, and rejects cookies without O
   const schema = create.requestBody.content["application/json"].schema;
   expect(schema.required).toEqual(["name"]);
   expect(schema.properties).not.toHaveProperty("organizationId");
+  const corrections = api.paths["/invoices/{id}/corrections"].post;
+  expect(corrections.operationId).toBe("correct_invoice");
+  expect(corrections["x-required-scope"]).toBe("invoice:corrections:write");
+  const correction = corrections.requestBody.content["application/json"].schema;
+  expect(correction.required.sort()).toEqual(["invoice", "requestId", "version"]);
+  expect(correction.properties).not.toHaveProperty("id");
+  expect(correction.properties).not.toHaveProperty("organizationId");
+  expect(correction.properties.invoice.required).toContain("bankAccountOverride");
+  const preview = api.paths["/invoices/{id}/corrections/preview"].post;
+  expect(preview.operationId).toBe("preview_invoice_correction");
+  expect(preview["x-required-scope"]).toBe("invoice:corrections:write");
+  const changes = preview.requestBody.content["application/json"].schema;
+  expect(changes.required.sort()).toEqual(["invoice", "version"]);
+  expect(changes.properties).not.toHaveProperty("requestId");
+  expect(changes.properties.invoice.required).toContain("bankAccountOverride");
+  expect(preview.responses["200"].content["application/pdf"]).toBeDefined();
+  expect(preview.responses["200"].content["application/json"]).toBeDefined();
+  expect(api.paths["/invoices/{id}/preview"].post["x-required-scope"]).toBe("invoice:write");
+  const read = api.paths["/invoices/{id}"].get;
+  expect(read.parameters).toContainEqual(
+    expect.objectContaining({ name: "version", in: "query", required: false })
+  );
+  expect(read.responses["200"].content["application/pdf"]).toBeDefined();
   expect((await request.get("/api/v1/customers")).status()).toBe(401);
   expect((await request.get("/api/webmcp?business=unknown")).status()).toBe(401);
   expect((await request.get("/directory.csv?business=unknown&view=catalog")).status()).toBe(401);

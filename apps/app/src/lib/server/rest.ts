@@ -1,4 +1,9 @@
-import { OperationError, readInvoice, previewInvoice } from "@cinkbot/core";
+import {
+  OperationError,
+  readInvoice,
+  previewInvoice,
+  previewInvoiceCorrection,
+} from "@cinkbot/core";
 import { jsonFields, routes, schema } from "./tools.ts";
 
 export async function resolveRequest(
@@ -25,6 +30,8 @@ export async function resolveRequest(
       if (key === "search" || key === "ico" || key === "status") input[key] = value;
       else if (key === "archived" && (value === "true" || value === "false"))
         input.archived = value === "true";
+      else if (operation === readInvoice && key === "version" && /^[1-9]\d*$/.test(value))
+        input.version = Number(value);
       else if ((key === "offset" || key === "limit") && /^\d+$/.test(value))
         input[key] = Number(value);
       else throw new OperationError("invalid_input");
@@ -75,7 +82,7 @@ export function openApi() {
           description: "Success",
           content: {
             "application/json": { schema: schema(op.output, "output") },
-            ...(op === readInvoice || op === previewInvoice
+            ...(op === readInvoice || op === previewInvoice || op === previewInvoiceCorrection
               ? { "application/pdf": { schema: { type: "string", format: "binary" } } }
               : {}),
           },

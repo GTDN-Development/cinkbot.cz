@@ -83,6 +83,14 @@
         {@const write = grant.scopes.includes("directory:write") && !restricted}
         {@const invoices = grant.scopes.includes("invoice:read")}
         {@const issue = grant.scopes.includes("invoice:write") && !restricted}
+        {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
+        {@const invoicePermissions = [
+          invoices && "Čtení faktur a konceptů",
+          issue && "Správa konceptů a vystavování faktur",
+          correct && "Opravy vystavených faktur",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         {@const channel = grant.resource.endsWith("/mcp") ? "MCP" : "REST API"}
         {@const detail =
           channel +
@@ -100,13 +108,11 @@
                 {#if read || write}
                   {read && write ? "Čtení a úpravy" : read ? "Čtení" : "Úpravy"} klientů a ceníku
                 {/if}
-                {#if invoices || issue}
+                {#if invoicePermissions}
                   {#if read || write}<br />{/if}
-                  {invoices ? "Čtení faktur a konceptů" : ""}{issue && invoices ? " · " : ""}{issue
-                    ? "Správa konceptů a vystavování faktur"
-                    : ""}
+                  {invoicePermissions}
                 {/if}
-                {#if read || write || invoices || issue}
+                {#if read || write || invoicePermissions}
                   {grant.scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
                 {:else}
                   Aktuálně bez přístupu

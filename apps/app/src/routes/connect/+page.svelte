@@ -20,6 +20,7 @@
     "directory:write": "Přidávat, upravovat a archivovat klienty a položky",
     "invoice:read": "Číst faktury a koncepty",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
+    "invoice:corrections:write": "Opravovat vystavené faktury",
     offline_access: "Obnovovat přístup bez dalšího přihlášení",
   };
   const enabled = $state({
@@ -27,8 +28,17 @@
     "directory:write": false,
     "invoice:read": false,
     "invoice:write": false,
+    "invoice:corrections:write": false,
     offline_access: false,
   });
+  const descriptions: Record<string, string> = {
+    "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky u klientů.",
+    "invoice:read":
+      "Aplikace uvidí fakturační údaje a částky včetně starších verzí dokladů v tomto profilu.",
+    "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
+    "invoice:corrections:write":
+      "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
+  };
   const available = $derived(
     data.scopes.filter(
       (scope) =>
@@ -74,31 +84,21 @@
         <Field.Group class="gap-4">
           {#each data.scopes as scope}
             {@const blocked = scope.endsWith(":write") && profile?.role === "accountant"}
+            {@const description = blocked ? "Vaše role umožňuje jen čtení." : descriptions[scope]}
+            {@const describedBy = description ? scope + "-details" : undefined}
             <Field.Field orientation="horizontal" class="justify-between">
               <Field.Content>
                 <Field.Label for={scope}>{labels[scope]}</Field.Label>
-                {#if scope === "directory:read"}
-                  <Field.Description id="read-details">
-                    Aplikace uvidí také kontaktní údaje a poznámky u klientů.
-                  </Field.Description>
-                {:else if scope === "invoice:read"}
-                  <Field.Description>
-                    Aplikace uvidí i fakturační údaje a částky na dokladech v tomto profilu.
-                  </Field.Description>
-                {:else if scope === "invoice:write" && !blocked}
-                  <Field.Description>
-                    Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.
-                  </Field.Description>
-                {:else if blocked}<Field.Description>
-                    Vaše role umožňuje jen čtení.
-                  </Field.Description>{/if}
+                {#if description}
+                  <Field.Description id={describedBy}>{description}</Field.Description>
+                {/if}
               </Field.Content>
               {#if mounted}
                 <Switch
                   id={scope}
                   name="scope"
                   value={scope}
-                  aria-describedby={scope === "directory:read" ? "read-details" : undefined}
+                  aria-describedby={describedBy}
                   checked={!blocked && enabled[scope]}
                   onCheckedChange={(checked) => (enabled[scope] = checked)}
                   disabled={blocked}
@@ -109,7 +109,7 @@
                   id={scope}
                   name="scope"
                   value={scope}
-                  aria-describedby={scope === "directory:read" ? "read-details" : undefined}
+                  aria-describedby={describedBy}
                   bind:checked={enabled[scope]}
                   disabled={blocked}
                 />

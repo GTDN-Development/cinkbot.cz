@@ -10,7 +10,7 @@ import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.9" } });
 
-test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the same invoice", async ({
+test("WebMCP and REST issue and correct invoices with separate grants while MCP reads revisions", async ({
   page,
   request,
   baseURL,
@@ -88,12 +88,12 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
   if (!address || typeof address === "string") throw new Error("Missing callback address");
   const redirect_uri = "http://127.0.0.1:" + address.port + "/callback";
   const consent = await page.context().newPage();
-  const scope = "invoice:read invoice:write";
+  const scope = "invoice:read invoice:write invoice:corrections:write";
 
-  async function connect(resource: string, write: boolean) {
+  async function connect(resource: string, access: "read" | "issue" | "correct") {
     const registration = await request.post("/api/auth/oauth2/register", {
       data: {
-        client_name: write ? "Invoice editor" : "Invoice reader",
+        client_name: "Invoice " + access,
         application_type: "native",
         redirect_uris: [redirect_uri],
         token_endpoint_auth_method: "none",
@@ -119,10 +119,14 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
     await consent.goto("/api/auth/oauth2/authorize?" + query);
     const read = consent.getByRole("switch", { name: /Číst faktury/ });
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
+    const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
     await expect(read).not.toBeChecked();
     await expect(issue).not.toBeChecked();
+    await expect(correct).not.toBeChecked();
+    await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
     await read.click();
-    if (write) await issue.click();
+    if (access === "issue") await issue.click();
+    if (access === "correct") await correct.click();
     await consent.getByRole("button", { name: "Povolit přístup" }).click();
     await consent.waitForURL((url) => url.href.startsWith(redirect_uri + "?"));
     const result = new URL(consent.url()).searchParams;
@@ -139,11 +143,16 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
     });
     expect(exchange.status()).toBe(200);
     const token = await exchange.json();
-    expect(token.scope).toBe(write ? scope : "invoice:read");
+    const granted = {
+      read: "invoice:read",
+      issue: "invoice:read invoice:write",
+      correct: "invoice:read invoice:corrections:write",
+    };
+    expect(token.scope).toBe(granted[access]);
     return token.access_token as string;
   }
 
-  const headers = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", true)) };
+  const headers = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "issue")) };
   const url = "/api/v1/invoices/" + id;
   expect((await request.get("/api/v1/customers", { headers })).status()).toBe(403);
   const accounts = await request.get("/api/v1/invoices/bank-accounts", { headers });
@@ -185,8 +194,95 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
   const results = await request.get("/api/v1/invoices?status=issued&search=sici", { headers });
   expect(await results.json()).toMatchObject({ total: 1, draftCount: 0, items: [{ id }] });
 
+  const correction = {
+    version: issued.version,
+    requestId: randomUUID(),
+    invoice: {
+      ...invoice,
+      items: invoice.items.map((item) => ({ ...item, priceHalere: 12000 })),
+    },
+  };
+  const corrections = url + "/corrections";
+  const changes = { version: issued.version, invoice: correction.invoice };
+  const previewUrl = corrections + "/preview";
+  // A grant for creating and issuing invoices must never gain correction rights implicitly.
+  expect((await request.post(corrections, { headers, data: correction })).status()).toBe(403);
+  expect(
+    (await request.post(url + "/preview", { headers: pdfHeaders, data: changes })).status()
+  ).toBe(409);
+  expect((await request.post(previewUrl, { headers: pdfHeaders, data: changes })).status()).toBe(
+    403
+  );
+  const correctHeaders = {
+    authorization: "Bearer " + (await connect(baseURL + "/api/v1", "correct")),
+  };
+  const jsonPreview = await request.post(previewUrl, { headers: correctHeaders, data: changes });
+  expect(jsonPreview.status()).toBe(200);
+  const previewResult = await jsonPreview.json();
+  expect(previewResult).toMatchObject({
+    number: issued.number,
+    symbol: issued.variableSymbol,
+    totals: { grossHalere: 18000 },
+  });
+  expect(await invoke(page, "preview_invoice_correction", { id, ...changes })).toEqual(
+    previewResult
+  );
+  const revisedPreview = await request.post(previewUrl, {
+    headers: { ...correctHeaders, accept: "application/pdf" },
+    data: changes,
+  });
+  expect(revisedPreview.headers()["content-type"]).toBe("application/pdf");
+  expect(revisedPreview.headers()["content-disposition"]).toContain(
+    "nahled-faktura-" + issued.number
+  );
+  expect(await (await request.get(url, { headers })).json()).toMatchObject({ invoice: issued });
+
+  expect(
+    (await request.post(url + "/issue", { headers: correctHeaders, data: issue })).status()
+  ).toBe(403);
+  const correct = () => request.post(corrections, { headers: correctHeaders, data: correction });
+  const changed = await correct();
+  expect(changed.status()).toBe(201);
+  const corrected = invoiceRecord.parse(await changed.json());
+  expect(corrected).toMatchObject({
+    id,
+    number: issued.number,
+    status: "issued",
+    version: 3,
+    totals: { grossHalere: 18000 },
+  });
+  expect(await (await correct()).json()).toEqual(corrected);
+  expect(
+    await invoke(page, "correct_invoice", { id, ...correction, requestId: randomUUID() })
+  ).toMatchObject({
+    code: "conflict",
+  });
+  const amended = invoiceRecord.parse(
+    await invoke(page, "correct_invoice", {
+      id,
+      version: corrected.version,
+      requestId: randomUUID(),
+      invoice: { ...correction.invoice, note: "Děkuji." },
+    })
+  );
+  expect(amended).toMatchObject({ id, number: issued.number, version: 4, note: "Děkuji." });
+  expect(await (await request.get(url, { headers })).json()).toMatchObject({ invoice: amended });
+  const original = url + "?version=" + issued.version;
+  expect(await (await request.get(original, { headers })).json()).toMatchObject({
+    invoice: issued,
+    latestVersion: amended.version,
+  });
+  const originalPdf = await request.get(original, { headers: pdfHeaders });
+  expect(originalPdf.headers()["content-type"]).toBe("application/pdf");
+  expect(originalPdf.headers()["content-disposition"]).toContain(issued.number + "-v2.pdf");
+  expect((await request.get(url + "?version=1", { headers })).status()).toBe(404);
+  expect((await request.get(url + "?version=5", { headers: pdfHeaders })).status()).toBe(404);
+  for (const query of ["?version=0", "?version=1.5", "?version=2&version=3"]) {
+    expect((await request.get(url + query, { headers })).status()).toBe(400);
+  }
+
   const mcp = new URL("/mcp", baseURL);
-  const token = await connect(mcp.href, false);
+  const token = await connect(mcp.href, "read");
   const reader = new Client({ name: "reader", version: "0.1.0" });
   try {
     await reader.connect(
@@ -196,13 +292,42 @@ test("WebMCP drafts, REST issues once and a read-only MCP agent can inspect the 
     expect(tools.map((tool) => tool.name).sort()).toEqual(["list_invoices", "read_invoice"]);
     const read = await reader.callTool({ name: "read_invoice", arguments: { organizationId, id } });
     expect(read.structuredContent).toMatchObject({
-      invoice: issued,
+      invoice: amended,
       events: [
+        {
+          type: "corrected",
+          version: 4,
+          actor: expect.stringContaining("WebMCP"),
+          changes: [{ field: "note", before: "", after: "Děkuji." }],
+        },
+        {
+          type: "corrected",
+          version: 3,
+          actor: expect.stringContaining("REST"),
+          changes: expect.arrayContaining([
+            expect.objectContaining({
+              field: "totals.grossHalere",
+              before: "15002",
+              after: "18000",
+            }),
+          ]),
+        },
         { type: "issued", actor: expect.stringContaining("REST") },
         { type: "created", actor: expect.stringContaining("WebMCP") },
       ],
     });
     expect(JSON.stringify(read.structuredContent)).not.toContain(customer.note);
+    const historical = await reader.callTool({
+      name: "read_invoice",
+      arguments: { organizationId, id, version: corrected.version },
+    });
+    expect(historical.structuredContent).toMatchObject({ invoice: corrected, latestVersion: 4 });
+    const denied = await reader.callTool({
+      name: "correct_invoice",
+      arguments: { ...correction, organizationId, id, requestId: randomUUID(), version: 4 },
+    });
+    expect(denied.isError).toBeTruthy();
+    expect(denied.structuredContent).toMatchObject({ error: { code: "access_denied" } });
     expect(
       (
         await reader.callTool({
