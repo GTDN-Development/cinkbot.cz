@@ -29,21 +29,31 @@ pnpm dev:app
 
 Open [127.0.0.1:5174](http://127.0.0.1:5174), register and confirm your name to invoice as a sole trader, or enter your company name. Complete the billing details and optionally add a bank account for transfers. You can defer setup and resume from **Přehled**. Use the profile switcher to add another supplier. Owners can edit each profile independently in Settings. Only an explicit lookup sends the business registration number to ARES. Each profile gets a URL based on its name. Owners can change it under **Nastavení → Fakturační údaje → Adresa profilu**. Previous links still work for members.
 
-Run `pnpm setup:app` again when upgrading an existing checkout. It creates a local `.env` if missing, adds local storage settings when no `S3_*` keys exist and applies migrations. PostgreSQL, Gotenberg and RustFS listen on loopback ports 54329, 3017 and 59001 respectively. Keep the generated credentials with the local database and asset volume. Use `docker compose stop` to stop the services without deleting data.
+Run `pnpm setup:app` again when upgrading an existing checkout. It creates a local `.env` if missing, adds missing local storage and mail configuration and applies the app and Graphile Worker migrations. Existing SMTP settings are preserved. PostgreSQL, Gotenberg and RustFS listen on loopback ports 54329, 3017 and 59001 respectively. Keep the generated credentials with the local database and asset volume. Use `docker compose stop` to stop the services without deleting data.
 
-To try invitations, create a private link for a colleague in the team view. Open it in another browser profile and register with the invited address. The owner shares the link directly. The app checks the address and invitation token but does not send email or verify mailbox ownership yet.
+To try invitations, create a private link for a colleague in the team view. Open it in another browser profile and register with the invited address. The owner shares the link directly. The app checks the address and invitation token. Invitation emails and mailbox verification are still planned.
 
 Open **Klienti** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to find a page, invoice, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.
 
 Open **Faktury → Nová faktura**. Choose a customer or add one in the side panel. Saving the customer writes to the directory immediately. Use **Banka a platby** to manage saved accounts and **Další možnosti** to select a different account on one invoice. **Uložit koncept** (Ctrl+S or ⌘S) saves even an incomplete draft. **Náhled** renders the current form as a watermarked PDF without saving. **Vystavit fakturu** assigns a permanent number. You can download the PDF or duplicate the invoice from its detail page.
 
-Choose **Upravit** on an issued invoice to open the same editor. **Uložit změny** saves a new revision with the original number and variable symbol. **Historie změn** shows who changed what and when, with PDFs of the issued versions. Saving a revision does not notify the customer. Email delivery and payment tracking are still planned.
+Choose **Upravit** on an issued invoice to open the same editor. **Uložit změny** saves a new revision with the original number and variable symbol. **Historie změn** shows who changed what and when, with PDFs of the issued versions. Saving a revision does not notify the customer. Payment tracking is still planned.
+
+Set **E-mail na faktuře** in **Nastavení → Fakturační údaje** for replies. Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.
+
+`pnpm dev:app` starts the app and the mail worker. The generated development settings point to [Mailpit](http://127.0.0.1:58025) on loopback SMTP port 51025. Mailpit captures messages locally without forwarding them. If you have configured a different SMTP server, check the target before testing.
 
 Open **Nastavení → Vzhled faktur** as the profile owner to choose a template, color and QR payment setting. Add a PNG, JPEG, WebP or self-contained SVG logo up to 2 MiB. **Náhled PDF** uses example items and your saved supplier details without saving changes. **Uložit změny** sets defaults for new invoices. Changing or removing a logo preserves it on saved drafts and issued invoices. Use **Další možnosti** in the editor to override the template, color and QR setting on a single invoice. Eligible issued bank transfers include a scannable payment code when enabled. Drafts and examples use a placeholder.
+
+## Run the built app and worker
 
 To run a built app, set `DATABASE_URL`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` in the process environment. Set `ORIGIN` to the same origin as `BETTER_AUTH_URL`. Set `GOTENBERG_URL` to the internal renderer URL if it differs from `http://127.0.0.1:3017`. Run `pnpm --filter @cinkbot/app build` and `pnpm --filter @cinkbot/app start` with the workspace sources and dependencies available. The [server entry point](apps/app/scripts/server.mjs) handles native OAuth clients alongside SvelteKit. It listens on `127.0.0.1:3000` unless `HOST` and `PORT` override the defaults.
 
 For logo uploads and branded PDFs, provision a private S3-compatible bucket with conditional writes and set `S3_ENDPOINT` (HTTPS), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Grant read and write access under `logos/`. Only loopback development storage supports `S3_AUTO_CREATE_BUCKET=true`. Keep the request limit at least 3 MiB at the server and proxy to accommodate base64 uploads. Back up the bucket with PostgreSQL. It contains normalized logos, never generated PDFs.
+
+Run `pnpm db:migrate` before starting either process. Build the [worker](apps/worker) with `pnpm --filter @cinkbot/worker build` and run `pnpm --filter @cinkbot/worker start` alongside the app. Give both processes the same database, Gotenberg, logo storage and `INVOICE_MAIL_FROM` settings. The sender must be a single mailbox authorized by your provider. Only the worker needs `SMTP_HOST`, `SMTP_PORT` (default 587) and, when required, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses implicit TLS. Other non-loopback connections require STARTTLS.
+
+The worker sends one attached PDF per message. SMTP acceptance is recorded as **Odesláno**. The app does not track delivery to the inbox or later bounces. See [email operations](docs/architecture.md#invoice-email) for permissions, retries and limits.
 
 ## Run the website
 
@@ -51,17 +61,17 @@ Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The static 
 
 ## Workspace commands
 
-| Command             | Purpose                                                        |
-| ------------------- | -------------------------------------------------------------- |
-| `pnpm dev`          | Start all workspace development servers                        |
-| `pnpm check`        | Check formatting and types, then build the workspace           |
-| `pnpm db:generate`  | Generate a Drizzle migration after a schema change             |
-| `pnpm db:migrate`   | Apply pending migrations to the configured PostgreSQL database |
-| `pnpm test`         | Run Vitest against a disposable PostgreSQL container           |
-| `pnpm test:browser` | Run Playwright with isolated PostgreSQL, Gotenberg and RustFS  |
-| `pnpm format`       | Format source files with Prettier                              |
-| `pnpm build`        | Build all projects, including the website in `apps/web/dist`   |
-| `pnpm preview:web`  | Preview the built website locally                              |
+| Command             | Purpose                                                                |
+| ------------------- | ---------------------------------------------------------------------- |
+| `pnpm dev`          | Start all workspace development servers                                |
+| `pnpm check`        | Check formatting and types, then build the workspace                   |
+| `pnpm db:generate`  | Generate a Drizzle migration after a schema change                     |
+| `pnpm db:migrate`   | Apply pending migrations to the configured PostgreSQL database         |
+| `pnpm test`         | Run Vitest against a disposable PostgreSQL container                   |
+| `pnpm test:browser` | Run Playwright with isolated PostgreSQL, Gotenberg, RustFS and Mailpit |
+| `pnpm format`       | Format source files with Prettier                                      |
+| `pnpm build`        | Build all projects, including the website in `apps/web/dist`           |
+| `pnpm preview:web`  | Preview the built website locally                                      |
 
 Both test suites require Docker. Install Chromium once with `pnpm --filter @cinkbot/app exec playwright install chromium`.
 

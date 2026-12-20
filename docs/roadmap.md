@@ -1,10 +1,10 @@
 # Implementation roadmap
 
-The app supports shared drafts, issuance, revision history and on-demand PDF generation. Email delivery is the next step in stage 5. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+The app supports shared drafts, issuance, revision history, on-demand PDF generation and invoice email. Stage 6 starts with manual payment recording. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
-The SvelteKit app includes Better Auth sign-in, organizations, invitation links and roles. The shared core and database packages provide the business profile operation and PostgreSQL migrations. See [local setup](../README.md#run-the-app). Email delivery and mailbox verification remain follow-up work before a public launch.
+The SvelteKit app includes Better Auth sign-in, organizations, invitation links and roles. The shared core and database packages provide the business profile operation and PostgreSQL migrations. See [local setup](../README.md#run-the-app). Invitation emails and mailbox verification remain follow-up work before a public launch.
 
 **Verify** that one person can switch between two businesses and that another member cannot access a business by guessing its ID. Revoking membership must take effect on the next request.
 
@@ -28,7 +28,7 @@ The responsive editor supports customer and catalog selection, due dates, CZK an
 
 ## 5. Issuing, PDF and email
 
-Issuance assigns a number per profile and year. The editor saves corrections as revisions under the same number. History shows field changes and links to previous PDFs. Gotenberg renders versioned templates on demand. Owners can preview and save a default design and logo. The editor supports per-invoice overrides and payment QR codes for eligible bank transfers. Add a worker for email delivery and show when an invoice has changed since its last delivery. Treat credit notes and cancellations as separate actions. Confirm calculation and document requirements before production use.
+Issuance assigns a number per profile and year. The editor saves corrections as revisions under the same number. History shows field changes and links to previous PDFs. Gotenberg renders versioned templates on demand. Owners can preview and save a default design and logo. The editor supports per-invoice overrides and payment QR codes for eligible bank transfers. The mail worker attaches the selected revision. The invoice detail shows the email history and flags later edits. Before public launch, verify the production sender and plan for abuse reports and bounces. Treat credit notes and cancellations as separate actions. Confirm calculation and document requirements before production use.
 
 **Verify** that concurrent requests cannot issue the same draft twice. An authorized agent can issue and send autonomously. A failed delivery can be retried with the original invoice number and revision even after a later correction. Changing the supplier, logo or template leaves the issued revision intact. Generated PDFs never enter object storage.
 

@@ -1,6 +1,6 @@
 # Application architecture
 
-Cinkbot uses a modular monolith. One SvelteKit server handles the app, HTTP API and agent connections. A separate worker will run background jobs using the same TypeScript business logic and PostgreSQL database.
+Cinkbot uses a modular monolith. One SvelteKit server handles the app, HTTP API and agent connections. A separate worker runs background jobs using the same TypeScript business logic and PostgreSQL database.
 
 The [app](../apps/app) uses Better Auth for accounts and organization membership. The page loader reads the current [invoicing profile](../apps/app/src/lib/business.remote.ts). Login, onboarding and membership changes use SvelteKit form actions. Supplier settings use a [remote query and command](../apps/app/src/lib/supplier.remote.ts). The native form fallback calls the same operations. The [roadmap](roadmap.md) tracks the remaining features.
 
@@ -12,7 +12,7 @@ Keep one pnpm and Turborepo workspace on Node.js 24 with strict TypeScript. The 
 | -------------------- | ------------------------------------------------------------------------------ |
 | `apps/web`           | Static Czech website built with Astro and Tailwind CSS 4                       |
 | `apps/app`           | SvelteKit with adapter-node, Svelte 5, authentication and interface adapters   |
-| `apps/worker`        | Graphile Worker jobs for email, reminders and bank notifications               |
+| `apps/worker`        | Graphile Worker jobs for invoice email and interrupted sends                   |
 | `packages/ui`        | Design tokens, fonts, artwork, responsive layouts and shadcn-svelte components |
 | `packages/core`      | Business operations, permissions, invoice calculations and payment matching    |
 | `packages/db`        | PostgreSQL schema, migrations and queries using Drizzle ORM and pg             |
@@ -83,6 +83,23 @@ The optional `appearance` object accepts a versioned `template` (`classic-v1` or
 
 The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
 
+### Invoice email
+
+The [email operations](../packages/core/src/invoice-email-operations.ts) share authorization and validation across the web, REST, MCP and WebMCP. Owners and clerks can send. All profile members can view correspondence. OAuth clients need separate consent for sending and reading messages. Existing invoice grants confer neither permission.
+
+| Operation               | REST path under `/api/v1`          | Required scope        |
+| ----------------------- | ---------------------------------- | --------------------- |
+| `prepare_invoice_email` | `GET /invoices/{id}/email`         | `invoice:send`        |
+| `send_invoice_email`    | `POST /invoices/{id}/emails`       | `invoice:send`        |
+| `retry_invoice_email`   | `POST /invoices/{id}/emails/retry` | `invoice:send`        |
+| `list_invoice_emails`   | `GET /invoices/{id}/emails`        | `invoice:emails:read` |
+
+Prepare uses the invoice's customer email and the current profile template. It expands `{číslo}`, `{částka}` and `{splatnost}`. Replies go to the supplier email in settings, falling back to the invoice's saved supplier address. A missing reply address must be filled in before sending. The worker always uses the configured From mailbox.
+
+Send the reviewed `version`, `recipient`, `subject`, plain-text `message`, `replyTo`, `expectedFromAddress` (copy `fromAddress` from prepare) and a fresh UUID `requestId`. A stale version or sender returns a conflict. Reuse the same input and request ID on a lost response. An identical request returns its receipt. A second pending send to the same recipient for the same revision is rejected. Each profile can queue 100 messages per rolling 24 hours, including manual retries. Further requests return HTTP 429.
+
+A 201 response means the request was queued. The [worker](../apps/worker/src/delivery.ts) loads the exact revision and renders the attachment in memory with its saved logo. Only one worker can claim the SMTP handoff. Processing errors before handoff and explicit temporary rejections allow up to five attempts. A successful SMTP response sets `sent`. A definite failure sets `failed`. Retry with `deliveryId` and a new `requestId` to queue a new attempt using the same message and revision. An ambiguous handoff sets `unknown` and requires checking with the recipient before deliberately sending another message.
+
 ## Access and delegation
 
 A login identifies a person. An invoicing profile identifies one supplier, such as a sole trader or a company. The first profile starts with just its owner. A person joining by invitation can skip profile creation. Keep the login name and supplier name independent after setup.
@@ -93,7 +110,7 @@ The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) reso
 
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
-Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices and edit issued invoices. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
+Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices, edit issued invoices and send them by email. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
 
@@ -119,7 +136,7 @@ Calculate totals locally as the user edits. Keep saving a draft, previewing a PD
 2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails.
 3. **Correct.** Reuse the editor and validate the same fields as at issuance. When the user explicitly saves an edit, keep the full previous revision in `invoice_change.previous_invoice` and update the invoice, search fields and totals in one transaction. Keep the ID, number, original series year and sequence, variable symbol and issuance timestamp even when the issue date moves to another year. Reject stale and empty edits. Show the previous and new values in the history. Saving a revision neither sends email nor creates a separate credit note.
 4. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). The adapter loads the saved logo for that invoice and embeds it as a PNG. If the logo is unavailable the request fails so a download cannot silently omit it. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
-5. **Send (planned).** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice. When a later edit changes a delivered invoice, show which revision the recipient received.
+5. **Send.** Store the approved message and revision in `invoice_delivery` and enqueue its ID through Graphile Worker in the same database transaction. Render and send outside the transaction. Keep email history separate from edits and link to each sent revision. See [invoice email](#invoice-email).
 
 Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Until payment tracking is available, the overdue filter compares the due date to the current date in Prague. Once payments are tracked, include the outstanding balance in that check.
 
