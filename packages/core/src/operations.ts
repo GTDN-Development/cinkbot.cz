@@ -47,7 +47,8 @@ export type Permission =
   | "directory:read"
   | "directory:write"
   | "invoice:read"
-  | "invoice:write";
+  | "invoice:write"
+  | "invoice:corrections:write";
 export function directoryPermissions(current: z.output<typeof role>): Permission[] {
   return current === "accountant" ? ["directory:read"] : ["directory:read", "directory:write"];
 }
@@ -56,7 +57,7 @@ export function delegatedPermissions(current: z.output<typeof role>): Permission
   return [
     ...directoryPermissions(current),
     "invoice:read",
-    ...(current === "accountant" ? [] : ["invoice:write" as const]),
+    ...(current === "accountant" ? [] : (["invoice:write", "invoice:corrections:write"] as const)),
   ];
 }
 

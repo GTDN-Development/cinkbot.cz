@@ -6,6 +6,7 @@ import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./su
 
 export * from "./draft-snapshots.ts";
 export * from "./draft-totals.ts";
+export { invoiceChanges } from "./invoice-changes.ts";
 export * from "./payment-qr.ts";
 
 const organizationId = supplierSettings.shape.organizationId;
@@ -129,6 +130,18 @@ export const invoiceWrite = z.strictObject({
 export type InvoiceWrite = z.input<typeof invoiceWrite>;
 export const invoicePreviewInput = invoiceWrite.omit({ requestId: true });
 export type InvoicePreviewInput = z.input<typeof invoicePreviewInput>;
+// Omitting an override must never reset the payment destination on an issued invoice.
+export const invoiceCorrection = invoiceWrite.extend({
+  id: z.uuid().describe("ID of the issued invoice."),
+  version: version.positive().describe("Current version of the issued invoice."),
+  invoice: invoiceInput.safeExtend({
+    bankAccountOverride: fields.bankAccountOverride
+      .removeDefault()
+      .describe(
+        "Keep the saved override, select another saved account or send null to use the supplier snapshot."
+      ),
+  }),
+});
 
 const money = z.int().nonnegative();
 export const invoiceRecord = z.strictObject({
@@ -147,9 +160,19 @@ export type Invoice = z.output<typeof invoiceRecord>;
 
 export const invoiceDetail = z.strictObject({
   invoice: invoiceRecord,
+  latestVersion: version.positive(),
   events: z.array(
     z.strictObject({
-      type: z.enum(["created", "updated", "issued"]),
+      type: z.enum(["created", "updated", "issued", "corrected"]),
+      version: version.positive(),
+      changes: z.array(
+        z.strictObject({
+          field: z.string(),
+          before: z.string(),
+          after: z.string(),
+          itemName: z.string().optional(),
+        })
+      ),
       at: z.iso.datetime(),
       actor: z.string(),
     })

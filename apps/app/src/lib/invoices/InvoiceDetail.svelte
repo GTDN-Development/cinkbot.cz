@@ -52,6 +52,7 @@
     created: "Koncept vytvořen",
     updated: "Koncept upraven",
     issued: "Faktura vystavena",
+    corrected: "Faktura upravena",
   };
 </script>
 

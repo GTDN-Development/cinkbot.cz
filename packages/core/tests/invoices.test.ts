@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { invoice as invoices, member, supplierSettings } from "@cinkbot/db";
+import { invoice as invoices, invoiceChange, member, supplierSettings } from "@cinkbot/db";
 import {
   createCatalogItem,
   createCustomer,
@@ -11,12 +11,14 @@ import {
   updateCustomer,
 } from "../src/directory-operations.ts";
 import {
+  correctInvoice,
   deleteInvoiceDraft,
   issueInvoice,
   listInvoiceBankAccounts,
   listInvoices,
   prepareInvoice,
   previewInvoice,
+  previewInvoiceCorrection,
   readInvoice,
   readInvoiceSources,
   saveInvoiceDraft,
@@ -129,7 +131,7 @@ it("previews unsaved edits, leaves incomplete drafts unnumbered and cannot recre
   );
 });
 
-it("shares an agent draft with the editor, rejects stale writes and freezes the issued document", async () => {
+it("shares an agent draft with the editor and blocks draft writes after issuance", async () => {
   const profile = await example();
   const { actor, organizationId, invoice, settings } = profile;
   const agent = await delegateGrant(profile, ["invoice:read", "invoice:write"]);
@@ -590,4 +592,260 @@ it("retains a saved override after removal and does not offer it for new invoice
   const issued = await execute(db, actor, issueInvoice, command);
   expect(invoiceBankAccount(issued)).toBe(account);
   expect((await execute(db, actor, readInvoice, { organizationId, id })).invoice).toEqual(issued);
+});
+
+it("previews and corrects amounts, VAT, dates and billing fields without renumbering or losing issued revisions", async () => {
+  const { actor, organizationId, invoice, settings } = await example();
+  const draft = await execute(db, actor, saveInvoiceDraft, write(invoice));
+  const key = { organizationId, id: draft.id };
+  const read = (version?: number) => execute(db, actor, readInvoice, { ...key, version });
+  await expect(read(1)).rejects.toMatchObject(missing);
+  await expect(execute(db, actor, correctInvoice, write(invoice, key.id, 1))).rejects.toMatchObject(
+    conflict
+  );
+  const original = await execute(db, actor, issueInvoice, write(invoice, key.id, 1));
+  const account = "123456/0100";
+  const updated = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    nextNumber: 8,
+    vatStatus: "payer",
+    dic: "CZ01234567",
+    additionalBankAccounts: [account],
+    variableSymbol: false,
+  });
+  const customer = await execute(db, actor, createCustomer, { organizationId, name: "Čajovna" });
+  const corrected = {
+    ...invoice,
+    supplier: copySupplier(organizationId, updated),
+    customer: copyCustomer(organizationId, customer),
+    issueDate: "2001-10-01",
+    dueDate: "2001-10-15",
+    taxDate: "2001-09-30",
+    bankAccountOverride: account,
+    items: [{ ...invoice.items[0], priceHalere: 10_000, quantity: "3", vatRate: 21 }],
+    orderNumber: "OBJ-314",
+  };
+  const preview = await execute(db, actor, previewInvoiceCorrection, {
+    ...key,
+    version: 2,
+    invoice: corrected,
+  });
+  expect(preview).toMatchObject({
+    number: original.number,
+    symbol: original.variableSymbol,
+    totals: { netHalere: 30_000, vatHalere: 6_300, grossHalere: 36_300 },
+  });
+  expect((await read()).invoice).toEqual(original);
+  const first = await execute(db, actor, correctInvoice, write(corrected, key.id, 2));
+  expect(first).toMatchObject({
+    ...corrected,
+    ...key,
+    number: original.number,
+    variableSymbol: original.variableSymbol,
+    issuedAt: original.issuedAt,
+    createdAt: original.createdAt,
+    totals: preview.totals,
+    version: 3,
+    status: "issued",
+  });
+  const final = await execute(
+    db,
+    actor,
+    correctInvoice,
+    write({ ...corrected, note: "Děkujeme" }, key.id, 3)
+  );
+  const detail = await read(2);
+  expect(detail.invoice).toEqual(original);
+  expect(
+    (await execute(db, actor, readInvoice, { ...key, id: key.id.toUpperCase(), version: 2 }))
+      .invoice
+  ).toEqual(original);
+  expect(detail.latestVersion).toBe(4);
+  expect(detail.events).toMatchObject([
+    { type: "corrected", version: 4, changes: [{ field: "note", before: "", after: "Děkujeme" }] },
+    { type: "corrected", version: 3, actor: "Test" },
+    { type: "issued", version: 2, changes: [] },
+    { type: "created", version: 1, changes: [] },
+  ]);
+  expect(detail.events[1].changes).toEqual(
+    expect.arrayContaining([
+      { field: "totals.grossHalere", before: "1260000", after: "36300" },
+      { field: "customer.name", before: "Pekárna", after: "Čajovna" },
+      {
+        field: "items.1.priceHalere",
+        itemName: invoice.items[0].name,
+        before: "70000",
+        after: "10000",
+      },
+    ])
+  );
+  expect((await read(3)).invoice).toEqual(first);
+  expect((await read(4)).invoice).toEqual(final);
+  expect((await read()).invoice).toEqual(final);
+  await expect(read(1)).rejects.toMatchObject(missing);
+  await expect(read(5)).rejects.toMatchObject(missing);
+  await expect(read(0)).rejects.toMatchObject(invalid);
+  const search = (search: string) => execute(db, actor, listInvoices, { organizationId, search });
+  expect((await search("cajovna")).items).toEqual([final]);
+  expect((await search("OBJ-314")).items).toEqual([final]);
+  expect((await search("pekarna")).total).toBe(0);
+  expect((await execute(db, actor, readSupplierSettings, { organizationId })).nextNumber).toBe(8);
+  expect((await execute(db, actor, issueInvoice, write(corrected))).number).toBe("2001-001");
+});
+
+it("keeps draft previews and issued previews separate even with write-only grants", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice } = profile;
+  const writer = await delegateGrant(profile, ["invoice:write"]);
+  const agent = await delegateGrant(profile, ["invoice:corrections:write"]);
+  const draft = await execute(db, writer, saveInvoiceDraft, write(invoice));
+  const input = { organizationId, id: draft.id, version: draft.version, invoice };
+  await expect(execute(db, agent, previewInvoiceCorrection, input)).rejects.toMatchObject(conflict);
+  await expect(execute(db, agent, previewInvoice, input)).rejects.toMatchObject(denied);
+  const issued = await execute(db, writer, issueInvoice, write(invoice, draft.id, draft.version));
+  const edit = { ...input, version: issued.version, invoice: { ...invoice, note: "Preview" } };
+  await expect(execute(db, writer, previewInvoice, edit)).rejects.toMatchObject(conflict);
+  await expect(execute(db, writer, previewInvoiceCorrection, edit)).rejects.toMatchObject(denied);
+  await expect(execute(db, agent, previewInvoiceCorrection, input)).rejects.toMatchObject(conflict);
+  expect(await execute(db, agent, previewInvoiceCorrection, edit)).toMatchObject({
+    number: issued.number,
+    symbol: issued.variableSymbol,
+    invoice: { note: "Preview" },
+  });
+  expect((await execute(db, actor, readInvoice, { organizationId, id: draft.id })).invoice).toEqual(
+    issued
+  );
+});
+
+it("requires an explicit account choice when previewing or saving a correction", async () => {
+  const { actor, organizationId, invoice, settings } = await example();
+  const account = "123456/0100";
+  const updated = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    additionalBankAccounts: [account],
+  });
+  const transfer = {
+    ...invoice,
+    supplier: copySupplier(organizationId, updated),
+    bankAccountOverride: account,
+  };
+  const { id, version } = await execute(db, actor, issueInvoice, write(transfer));
+  const { bankAccountOverride: _, ...omitted } = transfer;
+  const input = { organizationId, id, version, invoice: omitted };
+  await expect(execute(db, actor, previewInvoiceCorrection, input)).rejects.toMatchObject(invalid);
+  await expect(
+    execute(db, actor, correctInvoice, write(omitted, id, version))
+  ).rejects.toMatchObject(invalid);
+  const reset = { ...transfer, bankAccountOverride: null };
+  const preview = await execute(db, actor, previewInvoiceCorrection, { ...input, invoice: reset });
+  expect(invoiceBankAccount(preview.invoice)).toBe(settings.bankAccount);
+  const corrected = await execute(db, actor, correctInvoice, write(reset, id, version));
+  expect(corrected.bankAccountOverride).toBeNull();
+  expect(invoiceBankAccount(corrected)).toBe(settings.bankAccount);
+});
+
+it("checks correction permissions and versions, coalesces retries and rejects competing corrections", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice, memberId } = profile;
+  const writer = await delegateGrant(profile, ["invoice:write", "invoice:read"]);
+  const agent = await delegateGrant(profile, ["invoice:corrections:write"]);
+  const issued = await execute(db, writer, issueInvoice, write(invoice));
+  const key = { organizationId, id: issued.id };
+  const command = write({ ...invoice, note: "A" }, key.id, 1);
+  await expect(execute(db, writer, correctInvoice, command)).rejects.toMatchObject(denied);
+  await expect(execute(db, writer, saveInvoiceDraft, command)).rejects.toMatchObject(conflict);
+  await expect(execute(db, writer, issueInvoice, command)).rejects.toMatchObject(conflict);
+  const [first, retry] = await Promise.all([
+    execute(db, agent, correctInvoice, command),
+    execute(db, agent, correctInvoice, command),
+  ]);
+  expect(first.version).toBe(2);
+  expect(retry).toEqual(first);
+  await expect(execute(db, agent, correctInvoice, { ...command, invoice })).rejects.toMatchObject(
+    conflict
+  );
+  const race = await Promise.allSettled(
+    ["B", "C"].map((note) =>
+      execute(db, actor, correctInvoice, write({ ...invoice, note }, key.id, 2))
+    )
+  );
+  expect(race.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(race.find((r) => r.status === "rejected")?.reason).toMatchObject(conflict);
+  await expect(execute(db, agent, correctInvoice, command)).rejects.toMatchObject(conflict);
+  await db.update(member).set({ role: "accountant" }).where(eq(member.id, memberId));
+  const edit = write({ ...invoice, note: "D" }, key.id, 3);
+  await expect(execute(db, actor, correctInvoice, edit)).rejects.toMatchObject(denied);
+  await expect(execute(db, agent, correctInvoice, edit)).rejects.toMatchObject(denied);
+  const historical = await execute(db, actor, readInvoice, { ...key, version: 1 });
+  expect(historical.invoice).toEqual(issued);
+  expect(historical.events).toHaveLength(3);
+  expect(historical.events[1]).toMatchObject({ actor: "Test · MCP", type: "corrected" });
+});
+
+it("rejects empty or incomplete corrections, forged snapshots and unrelated profile references", async () => {
+  const { actor, organizationId, invoice, other } = await example();
+  const original = await execute(db, actor, issueInvoice, write(invoice));
+  const key = { organizationId, id: original.id };
+  const correct = (changes: Partial<InvoiceInput>) =>
+    execute(db, actor, correctInvoice, write({ ...invoice, ...changes }, original.id, 1));
+  await expect(correct({})).rejects.toMatchObject(invalid);
+  await expect(correct({ customer: null })).rejects.toMatchObject(invalid);
+  await expect(correct({ items: [] })).rejects.toMatchObject(invalid);
+  await expect(correct({ dueDate: "2001-01-01" })).rejects.toMatchObject(invalid);
+  await expect(correct({ bankAccountOverride: "7654321/0100" })).rejects.toMatchObject(conflict);
+  await expect(
+    correct({ appearance: { ...defaultAppearance, logoId: "d".repeat(64) } })
+  ).rejects.toMatchObject(conflict);
+  const customer = structuredClone(invoice.customer);
+  customer.fields.city = "Praha";
+  await expect(correct({ customer })).rejects.toMatchObject(conflict);
+  await expect(correct({ customer: { ...customer, organizationId: other } })).rejects.toMatchObject(
+    invalid
+  );
+  expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(original);
+  await correct({ note: "A" });
+  await expect(
+    execute(db, actor, readInvoice, { ...key, organizationId: other, version: 1 })
+  ).rejects.toMatchObject(missing);
+  await db
+    .update(invoiceChange)
+    .set({ previousInvoice: { ...original, organizationId: other } })
+    .where(and(eq(invoiceChange.type, "corrected"), eq(invoiceChange.invoiceId, key.id)));
+  await expect(execute(db, actor, readInvoice, { ...key, version: 1 })).rejects.toMatchObject(
+    missing
+  );
+});
+
+it("keeps the legacy template and unchanged archived sources when correcting an old invoice", async () => {
+  const { actor, organizationId, invoice, customer, item } = await example();
+  const { id } = await execute(db, actor, issueInvoice, write(invoice));
+  await db.update(invoices).set({ appearance: null }).where(eq(invoices.id, id));
+  await execute(db, actor, setCustomerArchived, {
+    organizationId,
+    id: customer.id,
+    version: 1,
+    archived: true,
+  });
+  await execute(db, actor, setCatalogItemArchived, {
+    organizationId,
+    id: item.id,
+    version: 1,
+    archived: true,
+  });
+  const { appearance: _, ...legacy } = invoice;
+  const updated = { ...legacy, note: "Poznámka" };
+  const preview = await execute(db, actor, previewInvoiceCorrection, {
+    organizationId,
+    id,
+    version: 1,
+    invoice: updated,
+  });
+  expect(preview.invoice.appearance).toBeUndefined();
+  const corrected = await execute(db, actor, correctInvoice, write(updated, id, 1));
+  expect(corrected.appearance).toBeUndefined();
+  expect(corrected.customer).toEqual(invoice.customer);
+  expect(corrected.items).toEqual(invoice.items);
+  const old = await execute(db, actor, readInvoice, { organizationId, id, version: 1 });
+  expect(old.invoice.appearance).toBeUndefined();
+  expect(old.invoice.note).toBe("");
 });

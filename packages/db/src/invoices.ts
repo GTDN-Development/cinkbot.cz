@@ -22,8 +22,8 @@ function profile() {
     .references(() => organization.id, { onDelete: "cascade" });
 }
 
-// Number, sequence and issue timestamp are assigned together. Only unnumbered rows
-// can be edited. The validated JSON snapshots never follow directory changes.
+// The number, series and timestamp are fixed at issuance, even when a correction
+// moves the issue date to another year. The invoice row holds the latest revision.
 export const invoice = pgTable(
   "invoice",
   {
@@ -80,7 +80,7 @@ export const invoice = pgTable(
     ${table.number} is not null and ${table.issuedAt} is not null
     and ${table.sequence} is not null and ${table.sequence} between 1 and 999999
     and ${table.issueDate} is not null and ${table.dueDate} >= ${table.issueDate} and ${table.dueDate} is not null
-    and ${table.seriesYear} is not null and ${table.seriesYear} = extract(year from ${table.issueDate})
+    and ${table.seriesYear} is not null and ${table.seriesYear} between 1000 and 9999
     and ${table.customerId} is not null
   )`
     ),
@@ -97,13 +97,19 @@ export const invoiceChange = pgTable(
     requestHash: text("request_hash").notNull(),
     invoiceId: uuid("invoice_id").notNull(),
     version: integer("version").notNull(),
-    type: text("type", { enum: ["created", "updated", "issued"] }).notNull(),
+    type: text("type", { enum: ["created", "updated", "issued", "corrected"] }).notNull(),
+    // A correction records the superseded issued version, including its original appearance.
+    previousInvoice: jsonb("previous_invoice"),
     at: timestamp("at", { withTimezone: true }).notNull(),
     userId: text("user_id").notNull(),
     surface: text("surface").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.organizationId, table.requestId] }),
+    check(
+      "invoice_change_snapshot",
+      sql`(${table.type} = 'corrected') = (${table.previousInvoice} is not null)`
+    ),
     uniqueIndex("invoice_change_version_uidx").on(
       table.organizationId,
       table.invoiceId,

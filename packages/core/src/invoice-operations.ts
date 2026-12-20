@@ -9,6 +9,8 @@ import {
   copyCustomer,
   copySupplier,
   invoiceBankAccounts,
+  invoiceChanges,
+  invoiceCorrection,
   invoiceDetail,
   invoiceInput,
   invoiceIssues,
@@ -133,17 +135,21 @@ export const listInvoices = defineOperation({
 
 export const readInvoice = defineOperation({
   name: "read_invoice",
-  description: "Read a draft or issued invoice with its history and version.",
+  description:
+    "Read a draft or issued invoice with its history. Supply a version to read a specific issued revision.",
   permission: "invoice:read",
   kind: "read",
-  input: recordKey,
+  input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
     const [row] = await tx.select().from(invoice).where(key(input));
-    if (!row) throw new OperationError("not_found");
+    if (!row || (input.version !== undefined && (!row.number || input.version > row.version)))
+      throw new OperationError("not_found");
     const rows = await tx
       .select({
         type: invoiceChange.type,
+        version: invoiceChange.version,
+        previousInvoice: invoiceChange.previousInvoice,
         at: invoiceChange.at,
         name: user.name,
         surface: invoiceChange.surface,
@@ -157,10 +163,37 @@ export const readInvoice = defineOperation({
         )
       )
       .orderBy(desc(invoiceChange.version));
-    return {
-      invoice: toRecord(row),
-      events: rows.map(({ type, at, name, surface }) => ({
+    // Work back from the latest revision. Only the requested document and a
+    // field-level diff for each correction leave the operation.
+    const latest = toRecord(row);
+    let after = latest;
+    let selected = input.version === undefined || input.version === latest.version ? latest : null;
+    const events = rows.map(({ type, version, previousInvoice, at, name, surface }) => {
+      let changes: ReturnType<typeof invoiceChanges> = [];
+      if (type === "corrected") {
+        const snapshot = invoiceRecord.safeParse(previousInvoice);
+        if (
+          !snapshot.success ||
+          version !== after.version ||
+          snapshot.data.version !== version - 1 ||
+          snapshot.data.id !== latest.id ||
+          snapshot.data.organizationId !== input.organizationId ||
+          snapshot.data.supplier.organizationId !== input.organizationId ||
+          snapshot.data.customer?.organizationId !== input.organizationId ||
+          snapshot.data.status !== "issued" ||
+          snapshot.data.number !== latest.number ||
+          snapshot.data.variableSymbol !== latest.variableSymbol ||
+          snapshot.data.issuedAt !== latest.issuedAt
+        )
+          throw new OperationError("not_found");
+        changes = invoiceChanges(snapshot.data, after);
+        after = snapshot.data;
+        if (input.version === after.version) selected = after;
+      }
+      return {
         type,
+        version,
+        changes,
         at: at.toISOString(),
         actor: [
           name || "Uživatel",
@@ -168,8 +201,10 @@ export const readInvoice = defineOperation({
         ]
           .filter(Boolean)
           .join(" · "),
-      })),
-    };
+      };
+    });
+    if (!selected) throw new OperationError("not_found");
+    return { invoice: selected, latestVersion: latest.version, events };
   },
 });
 
@@ -333,12 +368,20 @@ async function validateSources(
     throw new OperationError("conflict");
 }
 
-async function checkForm({ tx, business }: Context, input: z.output<typeof invoicePreviewInput>) {
+type WriteMode = "save" | "issue" | "correct";
+type FormTarget = "draft" | "correction";
+
+async function checkForm(
+  { tx, business }: Context,
+  input: z.output<typeof invoicePreviewInput>,
+  target: FormTarget
+) {
   const { invoice: values, organizationId, version } = input;
   if (values.organizationId !== organizationId) throw new OperationError("invalid_input");
   const [stored] = await tx.select().from(invoice).where(key(input));
   if (version && !stored) throw new OperationError("not_found");
-  if ((stored?.version ?? 0) !== version || stored?.number) throw new OperationError("conflict");
+  if ((stored?.version ?? 0) !== version) throw new OperationError("conflict");
+  if ((target === "correction") !== Boolean(stored?.number)) throw new OperationError("conflict");
   if (!version) {
     const [deleted] = await tx
       .select({ id: invoiceChange.invoiceId })
@@ -362,36 +405,77 @@ async function checkForm({ tx, business }: Context, input: z.output<typeof invoi
     throw new OperationError("conflict");
   const previous = stored ? toRecord(stored) : undefined;
   await validateSources(tx, values, previous, copySupplier(organizationId, supplier));
-  const savedAppearance = previous?.appearance ?? supplier.appearance;
-  const appearance = { ...savedAppearance, ...values.appearance };
+  // An issued document without appearance uses the legacy template until
+  // the user explicitly selects a new design.
+  const savedAppearance = previous ? previous.appearance : supplier.appearance;
+  const appearance = values.appearance
+    ? { ...savedAppearance, ...values.appearance }
+    : savedAppearance;
   // Only an already attached image or the current profile logo is selectable.
   // Never look up an arbitrary key supplied by a browser or integration.
   if (
-    appearance.logoId &&
-    appearance.logoId !== savedAppearance.logoId &&
+    appearance?.logoId &&
+    appearance.logoId !== savedAppearance?.logoId &&
     appearance.logoId !== supplier.appearance.logoId
   )
     throw new OperationError("conflict");
-  return { supplier, nextNumber, year, appearance, totals: calculateDraftTotals(values.items) };
+  return {
+    previous,
+    supplier,
+    nextNumber,
+    year,
+    appearance,
+    totals: calculateDraftTotals(values.items),
+  };
+}
+
+const previewOutput = z.strictObject({
+  invoice: invoiceInput,
+  totals: invoiceRecord.shape.totals,
+  number: invoiceRecord.shape.number.optional(),
+  symbol: invoiceRecord.shape.variableSymbol.optional(),
+});
+
+async function preview(
+  context: Context,
+  input: z.output<typeof invoicePreviewInput>,
+  target: FormTarget
+) {
+  const { previous, appearance, totals } = await checkForm(context, input, target);
+  return {
+    invoice: { ...input.invoice, appearance },
+    totals,
+    ...(previous?.number ? { number: previous.number, symbol: previous.variableSymbol } : {}),
+  };
 }
 
 export const previewInvoice = defineOperation({
   name: "preview_invoice",
-  description: "Validate a draft and calculate totals without saving or assigning a number.",
+  description:
+    "Preview a new invoice or draft and calculate totals without saving or assigning a number.",
   permission: "invoice:write",
   kind: "read",
   input: invoicePreviewInput,
-  output: z.strictObject({ invoice: invoiceInput, totals: invoiceRecord.shape.totals }),
-  async run(context, input) {
-    const { appearance, totals } = await checkForm(context, input);
-    return { invoice: { ...input.invoice, appearance }, totals };
-  },
+  output: previewOutput,
+  run: (context, input) => preview(context, input, "draft"),
 });
 
-async function persist(context: Context, input: z.output<typeof invoiceWrite>, issue: boolean) {
+export const previewInvoiceCorrection = defineOperation({
+  name: "preview_invoice_correction",
+  description:
+    "Preview changes to an issued invoice and calculate totals without saving a revision.",
+  permission: "invoice:corrections:write",
+  kind: "read",
+  input: invoiceCorrection.omit({ requestId: true }),
+  output: previewOutput,
+  run: (context, input) => preview(context, input, "correction"),
+});
+
+async function persist(context: Context, input: z.output<typeof invoiceWrite>, mode: WriteMode) {
   const { tx, actor } = context;
   const { organizationId, id, version, invoice: values, requestId } = input;
-  const type = issue ? "issued" : version ? "updated" : "created";
+  const type =
+    mode === "save" ? (version ? "updated" : "created") : mode === "issue" ? "issued" : "corrected";
   // Omit the null default so retries keep matching receipts from before account selection.
   const payload =
     values.bankAccountOverride === null ? { ...values, bankAccountOverride: undefined } : values;
@@ -399,7 +483,7 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, i
     .update(JSON.stringify([type, { ...input, invoice: payload }]))
     .digest("hex");
   const [receipt] = await tx
-    .select()
+    .select({ requestHash: invoiceChange.requestHash, version: invoiceChange.version })
     .from(invoiceChange)
     .where(
       and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.requestId, requestId))
@@ -410,17 +494,39 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, i
     if (!existing || receipt.version !== existing.version) throw new OperationError("conflict");
     return toRecord(existing);
   }
-  if (issue && invoiceIssues(values).length) throw new OperationError("invalid_input");
-  const { supplier, nextNumber, year, appearance, totals } = await checkForm(context, input);
-  if (issue && nextNumber > 999999) throw new OperationError("conflict");
+  if (mode !== "save" && invoiceIssues(values).length) throw new OperationError("invalid_input");
+  const { previous, supplier, nextNumber, year, appearance, totals } = await checkForm(
+    context,
+    input,
+    mode === "correct" ? "correction" : "draft"
+  );
+  if (
+    mode === "correct" &&
+    previous &&
+    !invoiceChanges(previous, { ...previous, ...values, appearance, totals }).length
+  )
+    throw new OperationError("invalid_input");
+  if (mode === "issue" && nextNumber > 999999) throw new OperationError("conflict");
   const now = new Date();
-  const number = issue ? formatInvoiceNumber({ ...supplier, nextNumber }, year) : null;
-  const variableSymbol =
-    issue && supplier.variableSymbol ? String(year) + String(nextNumber).padStart(3, "0") : null;
+  // A correction can move the issue date across years. Only an initial
+  // issuance assigns the number, annual sequence and variable symbol.
+  const issuance =
+    mode === "issue"
+      ? {
+          number: formatInvoiceNumber({ ...supplier, nextNumber }, year),
+          issuedAt: now,
+          sequence: nextNumber,
+          seriesYear: year,
+          variableSymbol: supplier.variableSymbol
+            ? String(year) + String(nextNumber).padStart(3, "0")
+            : null,
+        }
+      : null;
   const changes = {
     ...values,
-    appearance,
+    appearance: appearance ?? null,
     ...totals,
+    ...issuance,
     id,
     version: version + 1,
     issueDate: values.issueDate || null,
@@ -428,18 +534,24 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, i
     taxDate: values.taxDate || null,
     customerId: values.customer?.sourceId ?? null,
     updatedAt: now,
-    number,
-    issuedAt: issue ? now : null,
-    sequence: issue ? nextNumber : null,
-    seriesYear: issue ? year : null,
-    variableSymbol,
-    searchText: searchText(values, number, variableSymbol, totals.grossHalere),
+    searchText: searchText(
+      values,
+      issuance?.number ?? previous?.number ?? null,
+      issuance?.variableSymbol ?? previous?.variableSymbol ?? null,
+      totals.grossHalere
+    ),
   };
   const [saved] = version
     ? await tx
         .update(invoice)
         .set(changes)
-        .where(and(key(input), eq(invoice.version, version), isNull(invoice.number)))
+        .where(
+          and(
+            key(input),
+            eq(invoice.version, version),
+            mode === "correct" ? isNotNull(invoice.number) : isNull(invoice.number)
+          )
+        )
         .returning()
     : await tx
         .insert(invoice)
@@ -454,6 +566,7 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, i
     invoiceId: id,
     version: saved.version,
     type,
+    previousInvoice: mode === "correct" ? previous : null,
     at: now,
     userId: actor.userId,
     surface: actor.surface ?? "ui",
@@ -469,7 +582,7 @@ export const saveInvoiceDraft = defineOperation({
   kind: "write",
   input: invoiceWrite,
   output: invoiceRecord,
-  run: (context, input) => persist(context, input, false),
+  run: (context, input) => persist(context, input, "save"),
 });
 
 export const issueInvoice = defineOperation({
@@ -480,7 +593,18 @@ export const issueInvoice = defineOperation({
   kind: "write",
   input: invoiceWrite,
   output: invoiceRecord,
-  run: (context, input) => persist(context, input, true),
+  run: (context, input) => persist(context, input, "issue"),
+});
+
+export const correctInvoice = defineOperation({
+  name: "correct_invoice",
+  description:
+    "Correct an issued invoice at its current version. Submit all editable fields and a new requestId. The original number and prior revisions are preserved.",
+  permission: "invoice:corrections:write",
+  kind: "write",
+  input: invoiceCorrection,
+  output: invoiceRecord,
+  run: (context, input) => persist(context, input, "correct"),
 });
 
 export const deleteInvoiceDraft = defineOperation({

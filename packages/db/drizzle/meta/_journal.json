@@ -57,6 +57,13 @@
       "when": 1797762072811,
       "tag": "0007_profile_slugs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797763382666,
+      "tag": "0008_invoice_corrections",
+      "breakpoints": true
     }
   ]
 }
