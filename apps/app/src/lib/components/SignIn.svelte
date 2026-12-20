@@ -6,7 +6,7 @@
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import * as InputGroup from "@cinkbot/ui/input-group";
-  import { ArrowRight, Eye, EyeOff, MailOpen, CircleAlert } from "@lucide/svelte";
+  import { ArrowRight, Eye, EyeOff, MailOpen, CircleAlert, LoaderCircle } from "@lucide/svelte";
   import logo from "@cinkbot/ui/brand/logo.svg";
   import inverse from "@cinkbot/ui/brand/logo-inverse.svg";
   import symbol from "@cinkbot/ui/brand/symbol.svg";
@@ -89,7 +89,7 @@
   <div class="flex flex-col gap-6 p-6 sm:p-10">
     <img src={logo} alt="Cinkbot" width="128" class="md:hidden" />
     <div class="flex flex-1 items-center justify-center">
-      {#key action}
+      {#key action + invite}
         <form
           method="POST"
           {action}
@@ -144,6 +144,7 @@
                   autocomplete="name"
                   maxlength={100}
                   required
+                  readonly={pending}
                   value={form?.name}
                 />
                 {#if invalid === "name"}<Field.Error id="error-{id}">
@@ -164,6 +165,7 @@
                 autocomplete="username"
                 maxlength={254}
                 required
+                readonly={pending}
                 value={form?.email}
               />
               {#if invalid === "email"}<Field.Error id="error-{id}">{form?.error}</Field.Error>{/if}
@@ -187,6 +189,7 @@
                   minlength={data.register ? 10 : undefined}
                   maxlength={128}
                   required
+                  readonly={pending}
                 />
                 <InputGroup.Addon align="inline-end" class="[@media(scripting:none)]:hidden">
                   <InputGroup.Button
@@ -212,8 +215,13 @@
 
             <Field.Field>
               <Button type="submit" class="max-md:h-11" disabled={pending}>
-                {data.register ? "Vytvořit účet" : "Přihlásit se"}
-                <ArrowRight />
+                {#if pending}
+                  <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+                  {data.register ? "Vytvářím účet…" : "Přihlašuji…"}
+                {:else}
+                  {data.register ? "Vytvořit účet" : "Přihlásit se"}
+                  <ArrowRight />
+                {/if}
               </Button>
             </Field.Field>
             <Field.Description class="text-center">

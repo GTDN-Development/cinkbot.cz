@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import { enhance, type SubmitFunction } from "$app/forms";
-  import { CircleAlert, CircleCheck, LogOut } from "@lucide/svelte";
+  import { tick, type Snippet } from "svelte";
+  import { applyAction, enhance, type SubmitFunction } from "$app/forms";
+  import { CircleAlert, CircleCheck, LoaderCircle, LogOut } from "@lucide/svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import { Button } from "@cinkbot/ui/button";
   import logo from "@cinkbot/ui/brand/logo.svg";
@@ -20,7 +20,7 @@
       next: string | null;
     };
     form?: Feedback | null;
-    children?: Snippet<[SubmitFunction, boolean, Snippet]>;
+    children?: Snippet<[SubmitFunction, "signOut" | "submit" | null, Snippet]>;
   } = $props();
 
   const title = $derived(
@@ -33,15 +33,35 @@
         : "Nový fakturační profil"
   );
 
-  let pending = $state(false);
-  const submit: SubmitFunction = ({ cancel }) => {
+  let pending = $state<"signOut" | "submit" | null>(null);
+  const submit: SubmitFunction = ({ action, formData, cancel }) => {
     if (pending) return cancel();
-    pending = true;
-    return async ({ formElement, update }) => {
+    pending = action.searchParams.has("/signOut") ? "signOut" : "submit";
+    return async ({ formElement, result, update }) => {
       try {
-        if (formElement.isConnected) await update({ navigate: false });
+        if (!formElement.isConnected) return;
+        // A transport failure should leave the form in place, without copying passwords into page state.
+        if (result.type === "error" && !result.location) {
+          await applyAction({
+            type: "failure",
+            location: action.pathname,
+            status: 503,
+            data: {
+              action: action.searchParams.keys().next().value?.slice(1),
+              error: "Server neodpověděl. Zkontrolujte připojení a zkuste to znovu.",
+              email: formData.get("email"),
+              name: formData.get("name"),
+            },
+          });
+        } else {
+          await update({ navigate: false });
+          if (result.type === "failure") {
+            await tick();
+            formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+          }
+        }
       } finally {
-        pending = false;
+        pending = null;
       }
     };
   };
@@ -65,9 +85,9 @@
   {/if}
 {/snippet}
 
-<div aria-busy={pending}>
+<div aria-busy={!!pending}>
   {#if !data.user}
-    <SignIn {data} {form} {submit} {pending} />
+    <SignIn {data} {form} {submit} pending={!!pending} />
   {:else}
     <div class="flex min-h-dvh flex-col">
       <header class="border-b">
@@ -78,7 +98,13 @@
           </span>
           <form method="POST" action="?/signOut" use:enhance={submit}>
             {#if data.invite}<input type="hidden" name="invite" value={data.invite} />{/if}
-            <Button type="submit" variant="ghost" disabled={pending}><LogOut />Odhlásit se</Button>
+            <Button type="submit" variant="ghost" disabled={!!pending} class="max-md:h-11">
+              {#if pending === "signOut"}
+                <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Odhlašuji…
+              {:else}
+                <LogOut /> Odhlásit se
+              {/if}
+            </Button>
           </form>
         </div>
       </header>

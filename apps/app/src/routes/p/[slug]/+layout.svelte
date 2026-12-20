@@ -7,26 +7,49 @@
   import { setWorkspace } from "#lib/workspace.ts";
   import { labels } from "#lib/navigation.ts";
   import type { Feedback } from "#lib/feedback.ts";
-  import type { SubmitFunction } from "$app/forms";
+  import { applyAction, type SubmitFunction } from "$app/forms";
   import type { LayoutProps } from "./$types";
 
   let { data, children }: LayoutProps = $props();
   const userId = $derived(data.user.id);
   const profileId = $derived(data.profile.id);
   const form: Feedback | null = $derived(page.form);
-  let pending = $state(false);
-  const submit: SubmitFunction = async ({ cancel }) => {
-    if (pending) return cancel();
-    pending = true;
-    if (workspace.canLeave && !(await workspace.canLeave())) {
-      pending = false;
+  let pending = $state.raw<{
+    form: HTMLFormElement;
+    signingOut: boolean;
+    switchingTo: string;
+  } | null>(null);
+  const submit: SubmitFunction = async ({ action, formData, formElement, cancel }) => {
+    if (pending?.form.isConnected) return cancel();
+    const signingOut = action.searchParams.has("/signOut");
+    const switchingTo = action.searchParams.has("/switchBusiness")
+      ? String(formData.get("organizationId") ?? "")
+      : "";
+    pending = { form: formElement, signingOut, switchingTo };
+    if ((workspace.canLeave && !(await workspace.canLeave())) || !formElement.isConnected) {
+      if (pending?.form === formElement) pending = null;
       return cancel();
     }
-    return async ({ formElement, update }) => {
+    return async ({ result, update }) => {
       try {
-        if (formElement.isConnected) await update({ navigate: false });
+        if (!formElement.isConnected) return;
+        if ((signingOut || switchingTo) && result.type === "error" && !result.location) {
+          await applyAction({
+            type: "failure",
+            location: action.pathname,
+            status: 503,
+            data: {
+              action: signingOut ? "signOut" : "switchBusiness",
+              error: signingOut
+                ? "Odhlášení se nepodařilo potvrdit. Zkontrolujte připojení a zkuste to znovu."
+                : "Profil se nepodařilo přepnout. Zkontrolujte připojení a zkuste to znovu.",
+            },
+          });
+        } else {
+          await update({ navigate: false });
+        }
       } finally {
-        pending = false;
+        if (pending?.form === formElement) pending = null;
       }
     };
   };
@@ -38,9 +61,15 @@
   <title>{labels[data.view]} · {data.profile.name} · Cinkbot</title>
 </svelte:head>
 
-<div aria-busy={pending}>
+<div aria-busy={!!pending}>
   {#key userId + ":" + profileId}
-    <AppShell {data} {submit} view={data.view}>
+    <AppShell
+      {data}
+      {submit}
+      view={data.view}
+      signingOut={pending?.signingOut ?? false}
+      switchingTo={pending?.switchingTo ?? ""}
+    >
       {#if form?.error && !form.field}
         <Alert.Root class="mb-5" variant="destructive">
           <CircleAlert /><Alert.Description>{form.error}</Alert.Description>

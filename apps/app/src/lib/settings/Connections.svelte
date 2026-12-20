@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { onMount } from "svelte";
-  import { Plug, Unplug } from "@lucide/svelte";
+  import { LoaderCircle, Plug, Unplug } from "@lucide/svelte";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import * as Empty from "@cinkbot/ui/empty";
   import * as Item from "@cinkbot/ui/item";
@@ -71,7 +71,7 @@
         disabled={connections.loading}
         onclick={() => connections.refresh().catch(() => undefined)}
       >
-        Načíst znovu
+        {connections.loading ? "Načítám…" : "Načíst znovu"}
       </Button>
     </div>
   {:else if connections.current}
@@ -137,9 +137,12 @@
               <AlertDialog.Root>
                 <AlertDialog.Trigger
                   disabled={!!revoking}
+                  aria-busy={revoking === grant.id}
                   class={buttonVariants({ variant: "outline", size: "sm", class: "max-md:h-11" })}
                 >
-                  <Unplug />Odebrat přístup
+                  {#if revoking === grant.id}<LoaderCircle
+                      class="animate-spin motion-reduce:animate-none"
+                    />{:else}<Unplug />{/if}Odebrat přístup
                 </AlertDialog.Trigger>
                 <AlertDialog.Content
                   class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto wrap-anywhere"

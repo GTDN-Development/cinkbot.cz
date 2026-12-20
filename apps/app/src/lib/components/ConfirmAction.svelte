@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
-  import { MailX, UserMinus } from "@lucide/svelte";
+  import { LoaderCircle, MailX, UserMinus } from "@lucide/svelte";
   import { onMount } from "svelte";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
@@ -11,12 +11,14 @@
     targetId,
     email,
     submit,
+    pending,
   }: {
     action: "removeMember" | "cancelInvitation";
     organizationId: string;
     targetId: string;
     email: string;
     submit: SubmitFunction;
+    pending: string;
   } = $props();
 
   const formId = $props.id();
@@ -47,6 +49,8 @@
     <AlertDialog.Root bind:open>
       <AlertDialog.Trigger
         type="button"
+        disabled={!!pending}
+        aria-busy={pending === targetId}
         aria-label={label}
         title={label}
         class={buttonVariants({
@@ -55,7 +59,10 @@
           class: removing ? "text-destructive max-md:size-11" : "text-destructive max-md:h-11",
         })}
       >
-        {#if removing}<UserMinus />{:else}{label}{/if}
+        {#if pending === targetId}
+          <LoaderCircle class="absolute animate-spin motion-reduce:animate-none" />
+          {#if !removing}<span class="invisible">{label}</span>{/if}
+        {:else if removing}<UserMinus />{:else}{label}{/if}
       </AlertDialog.Trigger>
       <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
         <AlertDialog.Header>

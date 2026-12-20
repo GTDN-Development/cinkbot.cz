@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
-  import { Check, Mail, Plus } from "@lucide/svelte";
+  import { Check, LoaderCircle, Mail, Plus } from "@lucide/svelte";
+  import { tick } from "svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import * as Avatar from "@cinkbot/ui/avatar";
   import { Badge } from "@cinkbot/ui/badge";
@@ -16,8 +17,42 @@
   import ConfirmAction from "./ConfirmAction.svelte";
   import type { PageProps } from "../../routes/p/[slug]/nastaveni/tym/$types";
 
-  let { data, form, submit }: Pick<PageProps, "data" | "form"> & { submit: SubmitFunction } =
-    $props();
+  let {
+    data,
+    form,
+    submit: submitProfile,
+  }: Pick<PageProps, "data" | "form"> & { submit: SubmitFunction } = $props();
+  let pending = $state("");
+  let problem = $state("");
+  const submit: SubmitFunction = async (context) => {
+    const finish = await submitProfile(context);
+    if (!finish) return;
+    const { action, formData, formElement } = context;
+    const target = formData.get("memberId") ?? formData.get("invitationId");
+    pending = action.searchParams.has("/changeRole")
+      ? "role-" + target
+      : String(target ?? "invite");
+    problem = "";
+    return async (response) => {
+      try {
+        await finish({
+          ...response,
+          update: async (options) => {
+            if (response.result.type === "error" && !response.result.location) {
+              problem =
+                "Změnu přístupu se nepodařilo ověřit. Zkontrolujte připojení a po opětovném načtení stránky zkontrolujte seznam členů.";
+              return;
+            }
+            await response.update(options);
+          },
+        });
+      } finally {
+        pending = "";
+      }
+      await tick();
+      formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    };
+  };
   const inviteError = $derived(
     form?.action === "inviteMember" && form.field === "email" ? form.error : null
   );
@@ -48,6 +83,7 @@
   <NativeSelect.Root
     {id}
     name="role"
+    disabled={!!pending}
     aria-label={label}
     aria-describedby={id ? "roles-hint" : undefined}
     class="w-full min-w-0 max-md:[&>select]:h-11 max-md:[&>select]:text-base"
@@ -64,7 +100,15 @@
 {/snippet}
 
 {#if organizationId}
-  <div class="@container/team grid min-w-0 gap-6">
+  <div class="@container/team grid min-w-0 gap-6" aria-busy={!!pending}>
+    {#if problem}
+      <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
+        {problem}
+        <Button size="sm" class="max-md:h-11" variant="outline" onclick={() => location.reload()}>
+          Načíst stránku znovu
+        </Button>
+      </div>
+    {/if}
     <div class="relative">
       <h2 class="text-lg font-semibold tracking-tight @xl/team:pr-44">Tým a přístupy</h2>
       <p class="text-muted-foreground @xl/team:pr-44">
@@ -103,6 +147,7 @@
                 id="invite-email"
                 name="email"
                 type="email"
+                readonly={!!pending}
                 class="max-md:h-11"
                 required
                 autocomplete="off"
@@ -129,8 +174,15 @@
               </strong>. Uvidí i starší faktury a mohou exportovat klienty a ceník. Fakturant může
               upravovat klienty a ceník, spravovat koncepty a vystavovat faktury.
             </Field.Description>
-            <Button type="submit" class="max-md:h-11 @xl/team:col-start-3 @xl/team:row-start-1">
-              Vytvořit pozvánku
+            <Button
+              type="submit"
+              disabled={!!pending}
+              class="relative max-md:h-11 @xl/team:col-start-3 @xl/team:row-start-1"
+            >
+              <span class:invisible={pending === "invite"}>Vytvořit pozvánku</span>
+              {#if pending === "invite"}<LoaderCircle
+                  class="absolute animate-spin motion-reduce:animate-none"
+                /><span class="sr-only">Vytvářím pozvánku…</span>{/if}
             </Button>
           </form>
         </details>
@@ -193,7 +245,17 @@
                       <input type="hidden" name="organizationId" value={organizationId} />
                       <input type="hidden" name="memberId" value={member.id} />
                       {@render rolePicker("Role pro " + member.name, member.role)}
-                      <Button type="submit" variant="outline" class="max-md:h-11">Uložit</Button>
+                      <Button
+                        type="submit"
+                        disabled={!!pending}
+                        variant="outline"
+                        class="relative max-md:h-11"
+                      >
+                        <span class:invisible={pending === "role-" + member.id}>Uložit</span>
+                        {#if pending === "role-" + member.id}<LoaderCircle
+                            class="absolute animate-spin motion-reduce:animate-none"
+                          /><span class="sr-only">Ukládám roli…</span>{/if}
+                      </Button>
                     </form>
                   {/key}
                   <ConfirmAction
@@ -201,6 +263,7 @@
                     {organizationId}
                     targetId={member.id}
                     email={member.email}
+                    {pending}
                     {submit}
                   />
                 </Item.Actions>
@@ -228,6 +291,7 @@
                   {organizationId}
                   targetId={invitation.id}
                   email={invitation.email}
+                  {pending}
                   {submit}
                 />
               </Item.Actions>

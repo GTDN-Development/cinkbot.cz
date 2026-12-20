@@ -46,6 +46,17 @@ async function checkNavigation(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Hledat v aplikaci" });
   const search = dialog.getByRole("searchbox", { name: "Hledat stránku" });
   await expect(search).toBeFocused();
+  await page.route(/\/remote\/[^/]+\/searchDirectory(\?|$)/, (route) => route.abort(), {
+    times: 1,
+  });
+  await search.fill("nenalezeny zaznam");
+  const retry = dialog.getByRole("button", { name: "Zkusit znovu" });
+  await expect(retry).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(dialog.getByRole("status")).toContainText("Nic jsme nenašli.");
   await search.fill("prehled faktur");
   await search.press("ArrowDown");
   await expect(dialog.getByRole("link", { name: "Přehled faktur" })).toBeFocused();
@@ -249,6 +260,24 @@ test("membership is limited to the invited business and ends on the next request
   await owner.getByText("Pozvat uživatele", { exact: true }).click();
   await owner.getByLabel("E-mail").fill(memberEmail);
   await owner.getByRole("combobox", { name: "Role v profilu" }).selectOption("accountant");
+  const releaseInvite = Promise.withResolvers<void>();
+  await owner.route(
+    (url) => url.searchParams.has("/inviteMember"),
+    async (route) => {
+      await releaseInvite.promise;
+      await route.abort();
+    },
+    { times: 1 }
+  );
+  try {
+    await owner.getByRole("button", { name: "Vytvořit pozvánku" }).click();
+    await expect(owner.getByRole("button", { name: "Vytvářím pozvánku…" })).toBeDisabled();
+  } finally {
+    releaseInvite.resolve();
+  }
+  await expect(owner.getByRole("alert")).toContainText("Změnu přístupu se nepodařilo ověřit");
+  await expect(owner.getByLabel("E-mail")).toHaveValue(memberEmail);
+  await expect(owner.getByRole("combobox", { name: "Role v profilu" })).toHaveValue("accountant");
   await owner.getByRole("button", { name: "Vytvořit pozvánku" }).click();
   const link = await owner.getByLabel("Odkaz na pozvánku").inputValue();
   expect(new URL(link).origin).toBe(new URL(owner.url()).origin);
@@ -402,6 +431,39 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
   } finally {
     await context.close();
   }
+});
+
+test("a delayed failed sign-in keeps the form and allows a retry", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Zobrazit znaky" })).toBeEnabled();
+  const email = page.getByLabel("E-mail");
+  const password = page.getByLabel("Heslo");
+  const signIn = page.getByRole("button", { name: "Přihlásit se", exact: true });
+  await email.fill("retry@example.test");
+  await password.fill("short");
+  const held = Promise.withResolvers<void>();
+  await page.route(
+    (url) => url.searchParams.has("/signIn"),
+    async (route) => {
+      await held.promise;
+      await route.abort();
+    },
+    { times: 1 }
+  );
+  try {
+    await signIn.click();
+    await expect(page.getByRole("button", { name: "Přihlašuji…" })).toBeDisabled();
+    await expect(email).not.toBeEditable();
+  } finally {
+    held.resolve();
+  }
+  await expect(page.getByRole("alert")).toContainText("Zkontrolujte připojení");
+  await expect(email).toHaveValue("retry@example.test");
+  await expect(password).toHaveValue("short");
+  await signIn.click();
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAccessibleDescription("Heslo musí mít 10 až 128 znaků.");
 });
 
 test("keyboard focus follows the input and password group, errors describe the right field", async ({

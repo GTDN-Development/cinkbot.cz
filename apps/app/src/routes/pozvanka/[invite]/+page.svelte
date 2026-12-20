@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
-  import { MailOpen } from "@lucide/svelte";
+  import { LoaderCircle, MailOpen } from "@lucide/svelte";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
@@ -32,15 +32,27 @@
             </p>
             <form method="POST" action="?/acceptInvitation" use:enhance={submit}>
               <input type="hidden" name="invite" value={data.invite} />
-              <Button type="submit" class="w-full" disabled={pending}>Přijmout pozvánku</Button>
+              <Button type="submit" class="w-full max-md:h-11" disabled={!!pending}>
+                {#if pending === "submit"}
+                  <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Přijímám pozvánku…
+                {:else}
+                  Přijmout pozvánku
+                {/if}
+              </Button>
             </form>
           {:else if !form?.error}
             <p>Pozvánka už neplatí nebo je určená pro jiný e-mail.</p>
           {/if}
           <form method="POST" action="?/signOut" use:enhance={submit} class="grid gap-1">
             <input type="hidden" name="invite" value={data.invite} />
-            <Button type="submit" variant="outline" disabled={pending}>Použít jiný účet</Button>
-            <Button href="/" variant="link">Pokračovat bez pozvánky</Button>
+            <Button type="submit" variant="outline" class="max-md:h-11" disabled={!!pending}>
+              {#if pending === "signOut"}
+                <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Odhlašuji…
+              {:else}
+                Použít jiný účet
+              {/if}
+            </Button>
+            <Button href="/" variant="link" class="max-md:h-11">Pokračovat bez pozvánky</Button>
           </form>
         </Card.Content>
       </Card.Root>

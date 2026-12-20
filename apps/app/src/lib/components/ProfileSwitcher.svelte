@@ -2,16 +2,29 @@
   import { enhance, type SubmitFunction } from "$app/forms";
   import { page } from "$app/state";
   import { onMount } from "svelte";
-  import { Check, ChevronsUpDown, Plus } from "@lucide/svelte";
+  import { Check, ChevronsUpDown, LoaderCircle, Plus } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Popover from "@cinkbot/ui/popover";
   import { Separator } from "@cinkbot/ui/separator";
   import { roles } from "../roles.ts";
   import type { WorkspaceData } from "../workspace.ts";
 
-  let { data, submit }: { data: WorkspaceData; submit: SubmitFunction } = $props();
+  let {
+    data,
+    submit,
+    switchingTo,
+  }: {
+    data: WorkspaceData;
+    submit: SubmitFunction;
+    switchingTo: string;
+  } = $props();
   const formId = $props.id();
   let ready = $state(false);
+  let open = $state(false);
+  $effect(() => {
+    // The error is rendered in the page behind the popover.
+    if (!switchingTo && page.form?.action === "switchBusiness" && page.form.error) open = false;
+  });
   onMount(() => {
     ready = true;
   });
@@ -39,13 +52,17 @@
       .toUpperCase()}
   </span>
   <span class="max-w-36 truncate font-semibold max-sm:sr-only">{data.profile.name}</span>
-  <ChevronsUpDown class="size-3.5 text-muted-foreground" />
+  {#if switchingTo}
+    <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
+  {:else}
+    <ChevronsUpDown class="size-3.5 text-muted-foreground" />
+  {/if}
 {/snippet}
 
 {#snippet profiles()}
   <div class="grid min-w-0 gap-1">
     <p class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">Fakturační profily</p>
-    <div class="grid max-h-[50dvh] gap-1 overflow-y-auto p-1">
+    <div class="grid max-h-[50dvh] min-w-0 gap-1 overflow-y-auto overscroll-contain p-1">
       {#each data.businesses as profile (profile.id)}
         {@const current = profile.id === data.profile.id}
         <Button
@@ -55,8 +72,9 @@
           name="organizationId"
           value={profile.id}
           aria-current={current ? "true" : undefined}
-          disabled={current}
-          class="h-auto min-w-0 justify-start gap-2 px-2 py-1.5 text-left whitespace-normal disabled:opacity-100 aria-current:bg-muted"
+          disabled={current || !!switchingTo}
+          aria-busy={switchingTo === profile.id}
+          class="h-auto min-w-0 justify-start gap-2 px-2 py-1.5 text-left whitespace-normal aria-busy:opacity-100 aria-current:bg-muted aria-current:opacity-100"
         >
           <span class="grid min-w-0">
             {profile.name}
@@ -64,7 +82,11 @@
               {roles[profile.role]}{profile.ico ? " · IČO " + profile.ico : ""}
             </span>
           </span>
-          {#if current}<Check class="ml-auto" />{/if}
+          {#if current}
+            <Check class="ml-auto" />
+          {:else if switchingTo === profile.id}
+            <LoaderCircle class="ml-auto animate-spin motion-reduce:animate-none" />
+          {/if}
         </Button>
       {/each}
     </div>
@@ -85,8 +107,13 @@
 {/key}
 
 {#if ready}
-  <Popover.Root>
-    <Popover.Trigger class={trigger} {title} aria-label={title}>
+  <Popover.Root bind:open>
+    <Popover.Trigger
+      class={trigger}
+      {title}
+      aria-label={switchingTo ? "Přepínám profil…" : title}
+      aria-busy={!!switchingTo}
+    >
       {@render currentProfile()}
     </Popover.Trigger>
     <Popover.Content

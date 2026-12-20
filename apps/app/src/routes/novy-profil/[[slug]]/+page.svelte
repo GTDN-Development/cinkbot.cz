@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
-  import { ArrowRight } from "@lucide/svelte";
+  import { ArrowRight, LoaderCircle } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
@@ -36,6 +36,7 @@
               name="name"
               class="max-md:h-11"
               required
+              readonly={!!pending}
               maxlength={100}
               autocomplete="organization"
               value={form?.action === "createBusiness"
@@ -54,8 +55,12 @@
             </Field.Description>
           </Field.Field>
           <Field.Field>
-            <Button type="submit" disabled={pending} class="max-md:h-11">
-              {back ? "Vytvořit profil" : "Pokračovat"}<ArrowRight />
+            <Button type="submit" disabled={!!pending} class="max-md:h-11">
+              {#if pending === "submit"}
+                <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Vytvářím profil…
+              {:else}
+                {back ? "Vytvořit profil" : "Pokračovat"}<ArrowRight />
+              {/if}
             </Button>
             {#if back}
               <Button href={back} variant="ghost">Zpět</Button>

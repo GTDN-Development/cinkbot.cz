@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
   import { onMount, type Snippet } from "svelte";
-  import { CircleHelp, LogOut, Menu, UserRound, X } from "@lucide/svelte";
+  import { CircleHelp, LoaderCircle, LogOut, Menu, UserRound, X } from "@lucide/svelte";
   import * as Avatar from "@cinkbot/ui/avatar";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -20,11 +20,15 @@
     data,
     submit,
     view,
+    signingOut,
+    switchingTo,
     children,
   }: {
     data: WorkspaceData;
     submit: SubmitFunction;
     view: View;
+    signingOut: boolean;
+    switchingTo: string;
     children: Snippet;
   } = $props();
 
@@ -141,33 +145,33 @@
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
-        {#if mounted}
-          <QuickSearch {profileId} {slug} {view} {owner} />
-          <Separator
-            orientation="vertical"
-            class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block"
-          />
-        {/if}
+        <QuickSearch {profileId} {slug} {view} {owner} />
+        <Separator
+          orientation="vertical"
+          class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
+        />
 
         {#key profileId}
-          <ProfileSwitcher {data} {submit} />
+          <ProfileSwitcher {data} {submit} {switchingTo} />
         {/key}
-        {#if mounted}
-          <Button
-            variant="ghost"
-            size="icon"
-            class="hidden text-muted-foreground md:inline-flex"
-            aria-label="Nápověda"
-            title="Nápověda"
-            onclick={() => showHelp(false)}
-          >
-            <CircleHelp />
-          </Button>
-        {/if}
+        <Button
+          variant="ghost"
+          size="icon"
+          class="hidden text-muted-foreground md:inline-flex noscript:hidden"
+          aria-label="Nápověda"
+          title="Nápověda"
+          onclick={() => showHelp(false)}
+        >
+          <CircleHelp />
+        </Button>
         <form method="POST" action="?/signOut" use:enhance={submit} bind:this={logoutForm}>
           {#if mounted && data.user}
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger aria-label="Účet a odhlášení" title={data.user.name}>
+              <DropdownMenu.Trigger
+                aria-label={signingOut ? "Odhlašuji…" : "Účet a odhlášení"}
+                title={data.user.name}
+                disabled={signingOut}
+              >
                 {#snippet child({ props })}
                   <Button
                     {...props}
@@ -175,18 +179,22 @@
                     size="icon"
                     class="rounded-full max-lg:size-11"
                   >
-                    <UserRound class="size-5 text-muted-foreground sm:hidden" />
-                    <Avatar.Root class="max-sm:hidden">
-                      <Avatar.Fallback class="bg-border text-xs font-semibold text-foreground">
-                        {data.user?.name
-                          .trim()
-                          .split(/\s+/)
-                          .slice(0, 2)
-                          .map((part) => part[0])
-                          .join("")
-                          .toUpperCase()}
-                      </Avatar.Fallback>
-                    </Avatar.Root>
+                    {#if signingOut}
+                      <LoaderCircle class="size-5 animate-spin motion-reduce:animate-none" />
+                    {:else}
+                      <UserRound class="size-5 text-muted-foreground sm:hidden" />
+                      <Avatar.Root class="max-sm:hidden">
+                        <Avatar.Fallback class="bg-border text-xs font-semibold text-foreground">
+                          {data.user?.name
+                            .trim()
+                            .split(/\s+/)
+                            .slice(0, 2)
+                            .map((part) => part[0])
+                            .join("")
+                            .toUpperCase()}
+                        </Avatar.Fallback>
+                      </Avatar.Root>
+                    {/if}
                   </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
@@ -220,9 +228,10 @@
               type="submit"
               variant="ghost"
               aria-label="Odhlásit se"
-              class="max-sm:size-11 max-sm:px-0"
+              title="Odhlásit se"
+              class="size-11 p-0 lg:size-9 sm:noscript:w-auto"
             >
-              <LogOut /><span class="max-sm:sr-only">Odhlásit se</span>
+              <LogOut /><span class="hidden sm:noscript:inline">Odhlásit se</span>
             </Button>
           {/if}
         </form>

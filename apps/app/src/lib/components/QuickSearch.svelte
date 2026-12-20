@@ -1,8 +1,16 @@
 <script lang="ts">
   import { page as currentPage } from "$app/state";
-  import { ArrowRight, ContactRound, FileText, Tags, Search, X } from "@lucide/svelte";
+  import {
+    ArrowRight,
+    ContactRound,
+    FileText,
+    LoaderCircle,
+    Tags,
+    Search,
+    X,
+  } from "@lucide/svelte";
   import { searchDirectory } from "../directory.remote.ts";
-  import { buttonVariants } from "@cinkbot/ui/button";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import { Kbd } from "@cinkbot/ui/kbd";
@@ -32,31 +40,35 @@
 
   let open = $state(false);
   let query = $state("");
-  let results: HTMLElement;
+  let results = $state<HTMLElement>();
   let input: HTMLInputElement | null = $state(null);
   let hits = $state.raw<Awaited<ReturnType<typeof searchDirectory>>>([]);
   let loading = $state(false);
-  let failed = $state(false);
+  let retry = $state<() => void>();
   $effect(() => {
     const search = query.trim();
     const organizationId = profileId;
     hits = [];
-    failed = false;
+    retry = undefined;
+    if (results) results.scrollTop = 0;
     loading = open && search.length >= 2;
     if (!open || search.length < 2) return;
     let active = true;
-    const timer = setTimeout(async () => {
+    async function load() {
+      retry = undefined;
+      loading = true;
       try {
         const request = searchDirectory({ organizationId, search });
-        if (request.ready) await request.refresh();
+        if (request.ready || request.error) await request.refresh();
         const records = await request;
         if (active) hits = records;
       } catch {
-        if (active) failed = true;
+        if (active) retry = load;
       } finally {
         if (active) loading = false;
       }
-    }, 220);
+    }
+    const timer = setTimeout(load, 220);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -78,15 +90,22 @@
   function shortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-      if (!open && document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      // Bits UI keeps the element mounted briefly during its exit transition.
+      if (
+        !open &&
+        document.querySelector(
+          ':is([role="dialog"], [role="alertdialog"], [role="menu"]):not([data-state="closed"])'
+        )
+      )
+        return;
       event.preventDefault();
       if (!event.repeat) open = !open;
     }
   }
 
   function move(event: KeyboardEvent) {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    const links = Array.from(results.querySelectorAll("a"));
+    if (!results || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const links = Array.from(results.querySelectorAll<HTMLElement>("a,button"));
     if (event.key === "Enter" && event.target === input) {
       event.preventDefault();
       links[0]?.click();
@@ -116,7 +135,7 @@
     class={buttonVariants({
       variant: "outline",
       class:
-        "justify-start gap-2 text-muted-foreground transition-colors max-lg:size-11 max-lg:justify-center max-lg:border-none max-lg:px-0 max-lg:shadow-none lg:w-56 lg:max-xl:size-9 lg:max-xl:justify-center lg:max-xl:border-none lg:max-xl:px-0 lg:max-xl:shadow-none xl:w-66",
+        "justify-start gap-2 text-muted-foreground transition-colors max-lg:size-11 max-lg:justify-center max-lg:border-none max-lg:px-0 max-lg:shadow-none lg:w-56 lg:max-xl:size-9 lg:max-xl:justify-center lg:max-xl:border-none lg:max-xl:px-0 lg:max-xl:shadow-none xl:w-66 noscript:hidden",
     })}
   >
     <Search class="max-lg:size-5" />
@@ -126,10 +145,10 @@
     <Kbd class="hidden lg:inline-flex lg:max-xl:hidden">⌘ K</Kbd>
   </Dialog.Trigger>
   <Dialog.Content
-    class="max-h-[85dvh] grid-rows-[auto_auto_minmax(0,1fr)] gap-4"
+    class="h-[min(32rem,85dvh)] grid-rows-[auto_auto_minmax(0,1fr)] gap-4 max-md:top-[min(5dvh,2rem)] max-md:translate-y-0 max-md:gap-3 max-md:p-4"
     showCloseButton={false}
   >
-    <Dialog.Header>
+    <Dialog.Header class="pr-10">
       <Dialog.Title>Hledat v aplikaci</Dialog.Title>
       <Dialog.Description class="sr-only">
         Šipkami vyberte výsledek. Klávesou Enter ho otevřete.
@@ -140,18 +159,21 @@
         bind:ref={input}
         bind:value={query}
         type="search"
-        placeholder="Stránka, klient, faktura, IČO nebo položka"
+        placeholder="Název, IČO, číslo faktury…"
         aria-label="Hledat stránku, fakturu, klienta nebo položku"
         maxlength={200}
         autocomplete="off"
         onkeydown={move}
       />
-      <InputGroup.Addon><Search /></InputGroup.Addon>
+      <InputGroup.Addon>
+        {#if loading}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Search
+          />{/if}
+      </InputGroup.Addon>
     </InputGroup.Root>
     <nav
       bind:this={results}
       aria-label="Výsledky hledání"
-      class="-mx-1 grid overflow-y-auto px-1 pb-1"
+      class="-mx-1 grid min-w-0 auto-rows-max content-start overflow-y-auto overscroll-contain px-1 pb-1"
     >
       {#each matches as page (page)}
         <a
@@ -167,7 +189,7 @@
       {/each}
       {#each hits as hit (hit.view + hit.id)}
         <a
-          class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
+          class="focus-visible:bg-secondary flex min-h-11 min-w-0 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
           href={recordHref(hit.view, hit.id)}
           onkeydown={move}
           onclick={() => (open = false)}
@@ -185,21 +207,38 @@
           </span>
         </a>
       {/each}
-      {#if loading || failed || (!matches.length && !hits.length)}
+      {#if retry}
+        <div class="grid justify-items-center gap-2 p-3 text-center">
+          <p role="status" class="text-muted-foreground">Záznamy se nepodařilo načíst.</p>
+          <Button
+            variant="outline"
+            class="max-md:h-11"
+            onkeydown={move}
+            onclick={() => {
+              input?.focus();
+              retry?.();
+            }}
+          >
+            Zkusit znovu
+          </Button>
+        </div>
+      {:else if loading || query.trim().length === 1 || (!matches.length && !hits.length)}
         <p role="status" class="p-3 text-center text-muted-foreground">
           {loading
             ? "Hledám…"
-            : failed
-              ? "Výsledky se nepodařilo načíst."
-              : query.trim().length < 2
-                ? "Pro hledání v záznamech zadejte alespoň dva znaky."
-                : "Nic jsme nenašli."}
+            : query.trim().length < 2
+              ? "Pro hledání v záznamech zadejte alespoň dva znaky."
+              : "Nic jsme nenašli. Zkuste kratší název nebo jiné číslo."}
         </p>
       {/if}
     </nav>
     <Dialog.Close
       aria-label="Zavřít"
-      class={buttonVariants({ variant: "ghost", size: "icon-sm", class: "absolute top-4 right-4" })}
+      class={buttonVariants({
+        variant: "ghost",
+        size: "icon-sm",
+        class: "absolute top-4 right-4 max-md:top-1.5 max-md:right-1.5 max-md:size-11",
+      })}
     >
       <X />
     </Dialog.Close>
