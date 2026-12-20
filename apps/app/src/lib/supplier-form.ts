@@ -52,6 +52,7 @@ export const saveErrors = {
   not_found: "Záznam už není dostupný.",
   conflict: "Údaje mezitím někdo změnil. Před další úpravou načtěte aktuální verzi.",
   access_denied: "Nemáte oprávnění k úpravě tohoto profilu.",
+  rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
   invalid_input: "Zkontrolujte zadané údaje.",
   invalid_logo: "Logo se nepodařilo zpracovat. Vyberte jiný obrázek.",
   storage: "Logo se nepodařilo uložit. Zkuste to znovu za chvíli.",

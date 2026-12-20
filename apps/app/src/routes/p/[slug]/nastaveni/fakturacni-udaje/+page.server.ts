@@ -26,6 +26,7 @@ export const actions = {
       conflict: "Adresa se mezitím změnila. Obnovte stránku a zkuste to znovu.",
       invalid_input: "Zadejte nejvýše 64 znaků. Pomlčky mohou být jen mezi slovy.",
       access_denied: "Adresu může měnit jen vlastník profilu.",
+      rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
       not_found: "Profil se nepodařilo najít.",
     };
     const status = {
@@ -33,6 +34,7 @@ export const actions = {
       conflict: 409,
       invalid_input: 400,
       access_denied: 403,
+      rate_limited: 429,
       not_found: 404,
     };
     return fail(status[result.reason], {

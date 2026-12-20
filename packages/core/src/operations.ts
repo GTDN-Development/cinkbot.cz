@@ -32,7 +32,8 @@ export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Context = { tx: Transaction; actor: Actor; business: z.output<typeof profile> };
 
 export class OperationError extends Error {
-  readonly code: "invalid_input" | "access_denied" | "conflict" | "duplicate" | "not_found";
+  readonly code:
+    "invalid_input" | "access_denied" | "conflict" | "duplicate" | "not_found" | "rate_limited";
   constructor(code: OperationError["code"]) {
     super(code);
     this.code = code;
@@ -47,8 +48,10 @@ export type Permission =
   | "directory:read"
   | "directory:write"
   | "invoice:read"
+  | "invoice:emails:read"
   | "invoice:write"
-  | "invoice:corrections:write";
+  | "invoice:corrections:write"
+  | "invoice:send";
 export function directoryPermissions(current: z.output<typeof role>): Permission[] {
   return current === "accountant" ? ["directory:read"] : ["directory:read", "directory:write"];
 }
@@ -57,7 +60,10 @@ export function delegatedPermissions(current: z.output<typeof role>): Permission
   return [
     ...directoryPermissions(current),
     "invoice:read",
-    ...(current === "accountant" ? [] : (["invoice:write", "invoice:corrections:write"] as const)),
+    "invoice:emails:read",
+    ...(current === "accountant"
+      ? []
+      : (["invoice:write", "invoice:corrections:write", "invoice:send"] as const)),
   ];
 }
 

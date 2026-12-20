@@ -200,6 +200,7 @@
             not_found: "Doklad, odběratel nebo položka už nejsou dostupné. Zkontrolujte výběr.",
             invalid_input: "Zkontrolujte fakturační údaje a položky.",
             duplicate: "Číslo faktury je už použité. Zkontrolujte číselnou řadu.",
+            rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
           }[result.reason]
         );
         return;

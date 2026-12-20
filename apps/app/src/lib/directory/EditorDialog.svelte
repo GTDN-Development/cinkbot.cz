@@ -16,6 +16,7 @@
     conflict: "Údaje mezitím někdo změnil. Před uložením je porovnejte.",
     not_found: "Záznam už není dostupný. Po zavření okna se seznam obnoví.",
     access_denied: "K úpravám v tomto profilu nemáte oprávnění.",
+    rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
     network: "Nepodařilo se ověřit uložení. Zkontrolujte připojení a obsah seznamu.",
   };
   type Result = { ok: true; record: T } | { ok: false; reason: keyof typeof errors };

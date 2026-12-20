@@ -84,6 +84,7 @@ export async function saveSettings(event: RequestEvent) {
       storage: 503,
       invalid_input: 400,
       access_denied: 403,
+      rate_limited: 429,
       duplicate: 409,
       not_found: 404,
     };

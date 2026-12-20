@@ -97,8 +97,15 @@ const problems = {
   invalid_input: [400, "Check the request fields."],
   access_denied: [403, "No access to this operation in the selected profile."],
   not_found: [404, "Record or operation not found."],
-  duplicate: [409, "A customer with this IČO already exists, possibly in the archive."],
+  duplicate: [
+    409,
+    "A matching record or request already exists. Check the current state before retrying.",
+  ],
   conflict: [409, "The record has changed. Read the current version before editing."],
+  rate_limited: [
+    429,
+    "This profile has reached its limit of 100 emails in 24 hours. Try again later.",
+  ],
 } as const;
 
 export function failure(cause: unknown) {

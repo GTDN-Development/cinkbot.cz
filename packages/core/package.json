@@ -7,7 +7,8 @@
     "./directory": "./src/directory.ts",
     "./invoice": "./src/invoice.ts",
     "./logos": "./src/logos.ts",
-    "./supplier": "./src/supplier.ts"
+    "./supplier": "./src/supplier.ts",
+    "./invoice-email": "./src/invoice-email.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -133,6 +133,50 @@ export const listInvoices = defineOperation({
   },
 });
 
+function storedRevision(latest: Invoice, version: number, previousInvoice: unknown) {
+  const snapshot = invoiceRecord.safeParse(previousInvoice);
+  if (
+    !snapshot.success ||
+    snapshot.data.version !== version ||
+    snapshot.data.id !== latest.id ||
+    snapshot.data.organizationId !== latest.organizationId ||
+    snapshot.data.supplier.organizationId !== latest.organizationId ||
+    snapshot.data.customer?.organizationId !== latest.organizationId ||
+    snapshot.data.status !== "issued" ||
+    snapshot.data.number !== latest.number ||
+    snapshot.data.variableSymbol !== latest.variableSymbol ||
+    snapshot.data.issuedAt !== latest.issuedAt
+  )
+    throw new OperationError("not_found");
+  return snapshot.data;
+}
+
+// Used only with an authorized operation or a previously approved delivery.
+// The worker must fail if the requested revision is unavailable.
+export async function getIssuedRevision(
+  tx: Pick<Transaction, "select">,
+  input: Key & { version?: number }
+): Promise<Invoice> {
+  const [row] = await tx.select().from(invoice).where(key(input));
+  if (!row) throw new OperationError("not_found");
+  if (!row.number) throw new OperationError("conflict");
+  const latest = toRecord(row);
+  if (input.version === undefined || input.version === latest.version) return latest;
+  if (input.version < 1 || input.version > latest.version) throw new OperationError("not_found");
+  const [correction] = await tx
+    .select({ previousInvoice: invoiceChange.previousInvoice })
+    .from(invoiceChange)
+    .where(
+      and(
+        eq(invoiceChange.organizationId, input.organizationId),
+        eq(invoiceChange.invoiceId, input.id),
+        eq(invoiceChange.version, input.version + 1),
+        eq(invoiceChange.type, "corrected")
+      )
+    );
+  return storedRevision(latest, input.version, correction?.previousInvoice);
+}
+
 export const readInvoice = defineOperation({
   name: "read_invoice",
   description:
@@ -171,23 +215,10 @@ export const readInvoice = defineOperation({
     const events = rows.map(({ type, version, previousInvoice, at, name, surface }) => {
       let changes: ReturnType<typeof invoiceChanges> = [];
       if (type === "corrected") {
-        const snapshot = invoiceRecord.safeParse(previousInvoice);
-        if (
-          !snapshot.success ||
-          version !== after.version ||
-          snapshot.data.version !== version - 1 ||
-          snapshot.data.id !== latest.id ||
-          snapshot.data.organizationId !== input.organizationId ||
-          snapshot.data.supplier.organizationId !== input.organizationId ||
-          snapshot.data.customer?.organizationId !== input.organizationId ||
-          snapshot.data.status !== "issued" ||
-          snapshot.data.number !== latest.number ||
-          snapshot.data.variableSymbol !== latest.variableSymbol ||
-          snapshot.data.issuedAt !== latest.issuedAt
-        )
-          throw new OperationError("not_found");
-        changes = invoiceChanges(snapshot.data, after);
-        after = snapshot.data;
+        if (version !== after.version) throw new OperationError("not_found");
+        const before = storedRevision(latest, version - 1, previousInvoice);
+        changes = invoiceChanges(before, after);
+        after = before;
         if (input.version === after.version) selected = after;
       }
       return {
