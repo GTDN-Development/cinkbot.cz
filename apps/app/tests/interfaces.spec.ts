@@ -224,6 +224,24 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(
     read.responses["200"].content["application/json"].schema.properties.settlement
   ).toBeDefined();
+  expect(api.paths["/invoices"].get.parameters).toContainEqual(
+    expect.objectContaining({ name: "customerId", in: "query", required: false })
+  );
+  const billing = api.paths["/invoices/customer-billing"].get;
+  expect(billing).toMatchObject({
+    operationId: "read_customer_billing",
+    "x-required-scope": "invoice:read",
+    parameters: [
+      { name: "customerId", in: "query", required: true, schema: { format: "uuid" } },
+      { name: "year", in: "query", required: false, schema: { type: "integer" } },
+    ],
+  });
+  expect(billing.responses["200"].content["application/json"].schema.properties).toMatchObject({
+    months: { type: "array" },
+    issued: { properties: { grossHalere: { type: "string" } } },
+    outstanding: { properties: { amountHalere: { type: "string" } } },
+    paymentTiming: { type: "object" },
+  });
   const accounting = api.paths["/invoices/export"].post;
   expect(accounting).toMatchObject({
     operationId: "export_invoices",

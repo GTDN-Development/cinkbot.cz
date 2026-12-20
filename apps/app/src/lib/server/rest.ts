@@ -1,6 +1,8 @@
 import {
   OperationError,
   exportInvoices,
+  listInvoices,
+  readCustomerBilling,
   readInvoice,
   previewInvoice,
   previewInvoiceCorrection,
@@ -30,6 +32,13 @@ export async function resolveRequest(
     for (const [key, value] of url.searchParams) {
       if (key in input) throw new OperationError("invalid_input");
       if (key === "search" || key === "ico" || key === "status") input[key] = value;
+      else if (
+        key === "customerId" &&
+        (operation === listInvoices || operation === readCustomerBilling)
+      )
+        input.customerId = value;
+      else if (operation === readCustomerBilling && key === "year" && /^\d{4}$/.test(value))
+        input.year = Number(value);
       else if (key === "archived" && (value === "true" || value === "false"))
         input.archived = value === "true";
       else if (operation === readInvoice && key === "version" && /^[1-9]\d*$/.test(value))

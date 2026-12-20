@@ -2,7 +2,15 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { dashboard as dashboardSchema } from "@cinkbot/core/dashboard";
-import { invoiceExport, invoicePayment, invoiceRecord } from "@cinkbot/core/invoice";
+import { customerRecord } from "@cinkbot/core/directory";
+import {
+  copyCustomer,
+  customerBilling,
+  invoiceExport,
+  invoiceList,
+  invoicePayment,
+  invoiceRecord,
+} from "@cinkbot/core/invoice";
 import {
   invoiceDelivery,
   invoiceEmailForm,
@@ -402,6 +410,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "export_invoices",
       "list_invoices",
+      "read_customer_billing",
       "read_invoice",
     ]);
     const dashboard = await reader.callTool({
@@ -514,6 +523,109 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   await expect(
     page.getByText("Čtení historie e-mailů s fakturami a upomínkami", { exact: false })
   ).toHaveCount(1);
+});
+
+test.describe("customer billing", () => {
+  const billingClient = { "x-test-client": "127.0.0.59" };
+  test.use({ extraHTTPHeaders: billingClient });
+
+  test("invoice readers get the same customer totals and filtered invoices across transports", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { organizationId, invoice, customer } = await prepareInvoiceProfile(page);
+    const other = customerRecord.parse(
+      await invoke(page, "create_customer", { name: customer.name })
+    );
+    const issue = async (contact: typeof customer) =>
+      invoiceRecord.parse(
+        await invoke(page, "issue_invoice", {
+          id: randomUUID(),
+          version: 0,
+          requestId: randomUUID(),
+          invoice: { ...invoice, customer: copyCustomer(organizationId, contact) },
+        })
+      );
+    const issued = await issue(customer);
+    await issue(other);
+    const note = "Poznámka k převodu";
+    await invoke(page, "record_invoice_payment", {
+      id: issued.id,
+      version: issued.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: 5002,
+      paidOn: issued.issueDate,
+      method: "bank",
+      note,
+    });
+
+    const customerId = customer.id;
+    const year = Number(issued.issueDate.slice(0, 4));
+    const summary = customerBilling.parse(
+      await invoke(page, "read_customer_billing", { customerId, year })
+    );
+    expect(summary).toMatchObject({
+      year,
+      issued: { count: 1, grossHalere: "15002" },
+      outstanding: { count: 1, amountHalere: "10000" },
+      paymentTiming: { count: 0, averageDays: null },
+    });
+    const filter = { customerId, status: "unpaid" };
+    const invoices = invoiceList.parse(await invoke(page, "list_invoices", filter));
+    expect(invoices).toMatchObject({
+      total: 1,
+      unpaidCount: 1,
+      items: [{ id: issued.id }],
+    });
+    for (const hidden of [customer.note, note]) {
+      expect(JSON.stringify({ invoices, summary })).not.toContain(hidden);
+    }
+
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, billingClient);
+    const api = baseURL + "/api/v1";
+    const headers = { authorization: "Bearer " + (await connect(api, "read")) };
+    const endpoint = api + "/invoices/customer-billing?customerId=" + customerId;
+    const current = await request.get(endpoint, { headers });
+    expect(await current.json()).toEqual(summary);
+    const previous = await request.get(endpoint, { headers, params: { year: year - 1 } });
+    expect(await previous.json()).toMatchObject({
+      year: year - 1,
+      issued: { count: 0, grossHalere: "0" },
+      outstanding: summary.outstanding,
+    });
+    const pageOfInvoices = await request.get(api + "/invoices", { headers, params: filter });
+    expect(await pageOfInvoices.json()).toEqual(invoices);
+    for (const invalid of ["&year=2025.5", "&year=0", "&customerId=" + other.id]) {
+      expect((await request.get(endpoint + invalid, { headers })).status()).toBe(400);
+    }
+    expect((await request.get(api + "/invoices?customerId=invalid", { headers })).status()).toBe(
+      400
+    );
+
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "read");
+    const reader = new Client({ name: "billing", version: "0.1.0" });
+    try {
+      await reader.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const billing = await reader.callTool({
+        name: "read_customer_billing",
+        arguments: { organizationId, customerId, year },
+      });
+      expect(billing.structuredContent).toEqual(summary);
+      const rows = await reader.callTool({
+        name: "list_invoices",
+        arguments: { organizationId, ...filter },
+      });
+      expect(rows.structuredContent).toEqual(invoices);
+    } finally {
+      await reader.close();
+    }
+  });
 });
 
 test.describe("accounting exports", () => {
@@ -990,7 +1102,12 @@ test.describe("dashboard access", () => {
     const response = await request.get(api + "/dashboard", { headers });
     expect(response.status()).toBe(200);
     expect(await response.json()).toEqual(expected);
-    for (const resource of ["/customers", "/invoices", "/invoices/" + id + "/payments"]) {
+    for (const resource of [
+      "/customers",
+      "/invoices",
+      "/invoices/customer-billing?customerId=" + customer.id,
+      "/invoices/" + id + "/payments",
+    ]) {
       expect((await request.get(api + resource, { headers })).status()).toBe(403);
     }
     const mcp = new URL("/mcp", baseURL);

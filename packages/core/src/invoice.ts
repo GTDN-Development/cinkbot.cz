@@ -188,6 +188,7 @@ export type InvoiceDetail = z.output<typeof invoiceDetail>;
 
 export const invoiceListInput = z.strictObject({
   organizationId,
+  customerId: z.uuid().optional().describe("Exact contact ID, including archived contacts."),
   search: line(200).default(""),
   status: z.enum(["all", "draft", "issued", "unpaid", "paid", "overdue"]).default("all"),
   offset: z.int().min(0).max(2147483647).default(0),
@@ -211,6 +212,36 @@ export const invoiceList = z.strictObject({
   overdueCount: z.int().nonnegative(),
 });
 export type InvoiceList = z.output<typeof invoiceList>;
+
+const billingYear = z.int().min(1000).max(9999);
+const billingAmount = z
+  .string()
+  .regex(/^\d+$/)
+  .describe("Total in whole haléře as a decimal string.");
+const billed = z.strictObject({ count: z.int().nonnegative(), grossHalere: billingAmount });
+const balance = z.strictObject({ count: z.int().nonnegative(), amountHalere: billingAmount });
+
+export const customerBillingInput = z.strictObject({
+  organizationId,
+  customerId: z.uuid().describe("Exact contact ID, including archived contacts."),
+  year: billingYear.optional().describe("Issue year. Defaults to the current year in Prague."),
+});
+export const customerBilling = z.strictObject({
+  year: billingYear,
+  years: z.array(billingYear).describe("Issue years and the current year in ascending order."),
+  months: z.array(billed.extend({ month: z.int().min(1).max(12) })).length(12),
+  issued: billed.describe("Issued invoices for the selected year."),
+  outstanding: balance.describe("Remaining balances across all years."),
+  overdue: balance.describe("Past-due balances across all years."),
+  paymentTiming: z.strictObject({
+    count: z.int().nonnegative().describe("Fully paid, positive invoices across all years."),
+    averageDays: z
+      .int()
+      .nullable()
+      .describe("Rounded mean days from due date to full payment. Negative means early."),
+  }),
+});
+export type CustomerBilling = z.output<typeof customerBilling>;
 
 const exportDate = z.iso.date().regex(/^[1-9]/);
 const exportSnapshot = z.string().regex(/^[a-f0-9]{64}$/);

@@ -59,20 +59,25 @@ REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE 
 
 The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](../apps/app/src/lib/invoices.remote.ts) use the same [invoice operations](../packages/core/src/invoice-operations.ts) as the API and tools. The invoice permissions are independent of directory access. An application with only directory permissions cannot see drafts or issue invoices.
 
-| Action                                     | REST path under `/api/v1`                                     | Required scope              |
-| ------------------------------------------ | ------------------------------------------------------------- | --------------------------- |
-| Search by number, party, amount or line    | `GET /invoices` with `search`, `status`, `limit` and `offset` | `invoice:read`              |
-| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                  | `invoice:read`              |
-| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                  | `invoice:read`              |
-| List saved bank accounts                   | `GET /invoices/bank-accounts`                                 | `invoice:write`             |
-| Start with supplier details and dates      | `GET /invoices/prepare`                                       | `invoice:write`             |
-| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`   | `directory:read`            |
-| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                 | `invoice:write`             |
-| Save a draft                               | `PUT /invoices/{id}`                                          | `invoice:write`             |
-| Delete a draft                             | `DELETE /invoices/{id}` with `version`                        | `invoice:write`             |
-| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                   | `invoice:write`             |
-| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                     | `invoice:corrections:write` |
-| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                             | `invoice:corrections:write` |
+| Action                                     | REST path under `/api/v1`                                                   | Required scope              |
+| ------------------------------------------ | --------------------------------------------------------------------------- | --------------------------- |
+| Search by number, party, amount or line    | `GET /invoices` with `customerId`, `search`, `status`, `limit` and `offset` | `invoice:read`              |
+| Read a contact’s billing summary           | `GET /invoices/customer-billing` with `customerId` and optional `year`      | `invoice:read`              |
+| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                                | `invoice:read`              |
+| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                                | `invoice:read`              |
+| List saved bank accounts                   | `GET /invoices/bank-accounts`                                               | `invoice:write`             |
+| Start with supplier details and dates      | `GET /invoices/prepare`                                                     | `invoice:write`             |
+| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`                 | `directory:read`            |
+| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                               | `invoice:write`             |
+| Save a draft                               | `PUT /invoices/{id}`                                                        | `invoice:write`             |
+| Delete a draft                             | `DELETE /invoices/{id}` with `version`                                      | `invoice:write`             |
+| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                                 | `invoice:write`             |
+| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                                   | `invoice:corrections:write` |
+| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                                           | `invoice:corrections:write` |
+
+The contact page at `/p/[slug]/kontakty/[id]` combines the directory record with `list_invoices` and [`read_customer_billing`](../packages/core/src/customer-billing-operations.ts). Both invoice operations match the profile and contact IDs. Renaming or archiving a contact preserves its history and the billing details on each invoice. A grant with only `invoice:read` can read the figures without access to directory notes.
+
+The selected issue year applies to the monthly and annual totals. Balances and payment timing cover all years. The average uses the first day cumulative payments covered each invoice’s current positive total, relative to its due date. Drafts and reversed payments do not contribute to the summary.
 
 Choose a UUID for a new invoice and use version zero. For previews, saves, issuance and corrections, pass the editable `invoice` object and the expected `version`. The invoice includes its profile ID. REST binds the outer profile ID to the grant and the document ID to the path. For each save, issuance or correction, generate a fresh UUID as `requestId`. Reuse it only to retry the same input after a lost response. If another edit has advanced the version, read the current document before retrying.
 

@@ -147,6 +147,7 @@ async function reminderSummaries(tx: Transaction, organizationId: string, ids: s
 function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
   const matches = and(
     eq(invoice.organizationId, input.organizationId),
+    input.customerId ? eq(invoice.customerId, input.customerId) : undefined,
     input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
   );
   const issued = isNotNull(invoice.number);
