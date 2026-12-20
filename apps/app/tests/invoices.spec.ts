@@ -83,8 +83,22 @@ test("preview, explicitly save, issue, download, duplicate and delete without ch
   await page.getByLabel("Poznámka").fill("Děkuji za spolupráci.");
   await page.keyboard.press("Control+s");
   await expect(button("Uložit koncept")).toBeDisabled();
-  await button("Vystavit fakturu").click();
-  await modal.getByRole("button", { name: "Vystavit fakturu" }).click();
+  const releaseIssue = Promise.withResolvers<void>();
+  await page.route(
+    /\/remote\/[^/]+\/issue(\?|$)/,
+    async (route) => {
+      await releaseIssue.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await button("Vystavit fakturu").click();
+    await expect(button("Vystavuji…")).toBeDisabled();
+    await expect(modal).toHaveCount(0);
+  } finally {
+    releaseIssue.resolve();
+  }
   await expect(page).toHaveURL(url);
   await expect(page.getByRole("heading", { name: /^Faktura \d{4}-001$/ })).toBeVisible();
   await expect(page.getByText("Koncept upraven")).toBeVisible();
@@ -322,7 +336,6 @@ test("choosing a saved account stays with the draft and issued invoice without c
     },
   });
   await button("Vystavit fakturu").click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
   await expect(page).toHaveURL(detail);
   await expect(page.getByText(selected, { exact: true })).toBeVisible();
   await expect(page.getByText(primary, { exact: true })).toHaveCount(0);
@@ -496,7 +509,6 @@ test("preview, replace and remove a private logo without changing an issued invo
   await page.getByLabel("Popis položky 1").fill("Návrh plakátu");
   await page.getByLabel("Cena za jednotku 1").fill("950");
   await button("Vystavit fakturu").click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
   await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
   const url = page.url();
   const id = url.split("/").at(-1);
@@ -547,7 +559,6 @@ test("edit an issued invoice in place and compare its revisions on a phone", asy
   await price.fill("700");
   await page.getByLabel("Počet 1").fill("18");
   await button("Vystavit fakturu").click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
   await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
   const url = page.url();
   const id = url.split("/").at(-1);
@@ -676,7 +687,6 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await page.getByLabel("Popis položky 1").fill("Kurz");
   await page.getByLabel("Cena za jednotku 1").fill("1200");
   await button("Vystavit fakturu").click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
   await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
   const detail = page.url();
   const id = detail.split("/").at(-1);
@@ -832,7 +842,6 @@ test("record partial and final payments, review the balance and reverse an entry
   await page.getByLabel("Popis položky 1").fill("Návrh interiéru");
   await page.getByLabel("Cena za jednotku 1").fill("9600");
   await button("Vystavit fakturu").click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
   await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
   const detail = page.url();
   const id = detail.split("/").at(-1)!;
@@ -949,7 +958,6 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   await page.getByLabel("Popis položky 1").fill("Návrh");
   await page.getByLabel("Cena za jednotku 1").fill("1200");
   await button("Vystavit fakturu").click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
   await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
   const id = page.url().split("/").at(-1);
   const other = await page.context().newPage();

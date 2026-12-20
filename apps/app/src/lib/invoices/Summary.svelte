@@ -3,6 +3,8 @@
   import {
     totalsByVatRate,
     calculateDraftTotals,
+    invoiceBankAccount,
+    paymentQrPayload,
     type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
@@ -13,6 +15,7 @@
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { money } from "./format.ts";
+  import { isBlankLine } from "./line.ts";
 
   let {
     profile,
@@ -55,6 +58,14 @@
     }
   });
   const showTax = $derived(payer || issued?.supplier.fields.vatStatus === "payer");
+  const qrUnavailable = $derived(
+    draft.appearance?.qrPayment &&
+      draft.paymentMethod === "bank" &&
+      invoiceBankAccount(draft) &&
+      totals &&
+      draft.items.some((item) => !isBlankLine(item)) &&
+      !paymentQrPayload(invoiceBankAccount(draft), totals.grossHalere, null)
+  );
   const amountsChanged = $derived(
     issued &&
       totals &&
@@ -182,10 +193,15 @@
           {pending === "preview" ? "Připravuji…" : "Náhled"}<ExternalLink />
         </Button>
       </div>
+      {#if qrUnavailable}
+        <p role="status" class="text-xs leading-relaxed max-lg:col-span-2">
+          Pro tento účet nebo částku nelze vytvořit QR kód.
+        </p>
+      {/if}
       <p class="text-xs leading-relaxed text-muted-foreground max-lg:hidden">
         {issued
           ? "Předchozí verze zůstane dostupná v historii faktury."
-          : "Číslo dostane faktura až při vystavení. Potom si ji můžete stáhnout jako PDF."}
+          : "Při vystavení dostane faktura číslo. Odběrateli ji můžete odeslat z detailu faktury."}
       </p>
     </Card.Content>
   </Card.Root>

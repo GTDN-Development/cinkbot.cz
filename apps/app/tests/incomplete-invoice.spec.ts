@@ -172,6 +172,11 @@ test("the issue warning links to missing profile details and explicitly saves in
   await expect(page.getByRole("complementary", { name: "Souhrn faktury" })).toContainText(
     "5 000 Kč"
   );
+  let issueRequests = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/remote\/[^/]+\/issue(\?|$)/.test(request.url()))
+      issueRequests++;
+  });
   await button("Vystavit fakturu").click();
   const alert = page.getByRole("alert").filter({ hasText: "Na faktuře chybí" });
   await expect(alert).toContainText("IČO, adresa sídla a bankovní účet");
@@ -203,4 +208,5 @@ test("the issue warning links to missing profile details and explicitly saves in
   await button("Vystavit fakturu").click();
   await expect(supplier).toBeVisible();
   await expect(alert.getByRole("button", { name: "Uložit jako koncept" })).toHaveCount(0);
+  expect(issueRequests).toBe(0);
 });

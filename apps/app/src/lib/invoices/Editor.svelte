@@ -3,12 +3,10 @@
   import { beforeNavigate, goto } from "$app/navigation";
   import { ArrowLeft, CircleAlert, Ellipsis, FileText, RefreshCw, Trash2 } from "@lucide/svelte";
   import {
-    calculateDraftTotals,
     invoiceBankAccount,
     invoiceChanges,
     invoiceInput,
     invoiceIssues,
-    paymentQrPayload,
     type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
@@ -27,7 +25,6 @@
   import SourceChanges from "./SourceChanges.svelte";
   import Summary from "./Summary.svelte";
   import SupplierNotice from "./SupplierNotice.svelte";
-  import { money } from "./format.ts";
   import { emptyLine, isBlankLine } from "./line.ts";
   import { showPdf } from "./print.ts";
 
@@ -90,7 +87,6 @@
   let fields: Fields;
   let sources: SourceChanges;
   let deleting = $state(false);
-  let confirming = $state.raw<ReturnType<typeof invoiceInput.parse> | null>(null);
   let problem = $state("");
   let problemKind = $state<"supplier" | "duplicate" | "conflict" | null>(null);
   let message = $state("");
@@ -174,13 +170,9 @@
     }
   }
 
-  function confirmIssue() {
-    if (!pending) confirming = validate(true) ?? null;
-  }
-
   async function save(issuing = false) {
     if (pending || (!issuing && version && !dirty)) return;
-    const invoice = issuing ? confirming : validate(!!issued);
+    const invoice = validate(issuing || !!issued);
     if (!invoice) return;
     const current = signature;
     // Whitespace and source-version changes alone don't create a revision.
@@ -204,7 +196,6 @@
         invoice,
         requestId: retry.requestId,
       });
-      confirming = null;
       retry = undefined;
       if (!result.ok) {
         if (result.reason === "conflict" || result.reason === "not_found") void checkSources();
@@ -227,15 +218,15 @@
       savedAt = result.record.updatedAt;
       baseline = invoice;
       saved = current;
+      leaving = issuing || !!issued;
     } catch {
-      confirming = null;
       report("Výsledek se nepodařilo ověřit. Zkontrolujte připojení a zopakujte stejnou akci.");
       return;
     } finally {
-      pending = null;
+      // Keep the action disabled until the detail replaces the editor.
+      if (!leaving) pending = null;
     }
-    if (issuing || issued) {
-      leaving = true;
+    if (leaving) {
       await goto(detail, { replace: true, refreshAll: true });
     } else if (firstSave) {
       await goto(invoiceHref(profile.slug, id, "edit"), { replace: true, reset: false });
@@ -380,7 +371,7 @@
     {pending}
     unchanged={!!version && !dirty}
     onsave={() => void save()}
-    onissue={confirmIssue}
+    onissue={() => void save(true)}
     onpreview={preview}
   />
   <div class="min-w-0 lg:col-start-1 lg:row-start-1">
@@ -466,39 +457,6 @@
 </div>
 
 {#if !issued}
-  <AlertDialog.Root
-    open={!!confirming}
-    onOpenChange={(open) => {
-      if (!open && !pending) confirming = null;
-    }}
-  >
-    <AlertDialog.Content>
-      <AlertDialog.Header>
-        <AlertDialog.Title>Vystavit fakturu?</AlertDialog.Title>
-        <AlertDialog.Description class="wrap-anywhere">
-          {#if confirming}
-            {@const total = calculateDraftTotals(confirming.items).grossHalere}
-            Odběratel <strong>{confirming.customer?.fields.name}</strong>, celkem
-            <strong>{money(total)}</strong>.
-            {#if confirming.paymentMethod === "bank"}
-              {@const account = invoiceBankAccount(confirming)}
-              Platba na účet <strong>{account}</strong>.
-              {#if confirming.appearance?.qrPayment && !paymentQrPayload(account, total, null)}
-                <strong>Pro tento účet nebo částku nelze vytvořit QR kód.</strong>
-              {/if}
-            {/if}
-          {/if}
-          Faktura dostane číslo. Pozdější úpravy uvidíte v historii. Odběrateli se automaticky neodešle.
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer>
-        <AlertDialog.Cancel class="max-md:h-11" {disabled}>Zrušit</AlertDialog.Cancel>
-        <Button class="max-md:h-11" {disabled} onclick={() => void save(true)}>
-          {pending ? "Vystavuji…" : "Vystavit fakturu"}
-        </Button>
-      </AlertDialog.Footer>
-    </AlertDialog.Content>
-  </AlertDialog.Root>
   <DeleteDraft
     bind:open={deleting}
     {organizationId}
