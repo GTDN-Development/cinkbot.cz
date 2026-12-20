@@ -4,6 +4,7 @@ import { z } from "zod";
 import { manageOrganization, OperationError, type organizationCommand } from "@cinkbot/core";
 import { authRequest } from "./credentials.ts";
 import { beginVerification, needsVerification } from "./email-challenge.ts";
+import { sendAccountEmail } from "@cinkbot/core/smtp";
 import { services } from "./services.ts";
 import { goToBusiness, invitationPath, returnPath, profileForAction } from "./profiles.ts";
 import { routeView } from "../navigation.ts";
@@ -82,13 +83,10 @@ function organizationAction(action: OrganizationAction) {
     if (action === "acceptInvitation" && form.invite !== event.params.invite) {
       return invalid(action, "Pozvánka není platná.");
     }
-    if (
-      action !== "switchBusiness" &&
-      action !== "createBusiness" &&
-      action !== "acceptInvitation"
-    ) {
-      await profileForAction(event, form.organizationId);
-    }
+    const profile =
+      action !== "switchBusiness" && action !== "createBusiness" && action !== "acceptInvitation"
+        ? await profileForAction(event, form.organizationId)
+        : null;
     try {
       const result = await manageOrganization({ db, auth }, request.headers, {
         ...form,
@@ -100,11 +98,24 @@ function organizationAction(action: OrganizationAction) {
           action === "createBusiness" ? "setup" : previous === "setup" ? "overview" : previous;
         return goToBusiness(request.headers, result.organizationId, view);
       }
-      if (result.invite) {
+      if (result.invite && result.email && result.role && profile) {
+        const invitationUrl = new URL(invitationPath(result.invite), origin).href;
+        // The invitation already exists even when SMTP is unavailable.
+        const invitationSent = await sendAccountEmail({
+          kind: "invite",
+          email: result.email,
+          role: result.role,
+          organization: profile.name,
+          url: invitationUrl,
+        }).then(
+          () => true,
+          () => false
+        );
         return {
           action,
           email: result.email,
-          invitationUrl: new URL(invitationPath(result.invite), origin).href,
+          invitationUrl,
+          invitationSent,
         } satisfies Feedback;
       }
     } catch (cause) {

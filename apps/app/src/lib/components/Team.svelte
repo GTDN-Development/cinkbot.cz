@@ -169,7 +169,8 @@
               <Field.Error id="invite-error" class="col-span-full">{inviteError}</Field.Error>
             {/if}
             <Field.Description id="roles-hint" class="col-span-full">
-              Obě role uvidí všechny kontakty včetně poznámek v profilu <strong>
+              Pozvánku pošleme e-mailem. Odkaz platí 48 hodin. Obě role uvidí všechny kontakty
+              včetně poznámek v profilu <strong>
                 {data.profile?.name}
               </strong>. Mohou exportovat faktury včetně starších dokladů, kontakty a ceník.
               Fakturant může upravovat kontakty a ceník, spravovat koncepty a vystavovat faktury.
@@ -179,10 +180,10 @@
               disabled={!!pending}
               class="relative max-md:h-11 @xl/team:col-start-3 @xl/team:row-start-1"
             >
-              <span class:invisible={pending === "invite"}>Vytvořit pozvánku</span>
+              <span class:invisible={pending === "invite"}>Odeslat pozvánku</span>
               {#if pending === "invite"}<LoaderCircle
                   class="absolute animate-spin motion-reduce:animate-none"
-                /><span class="sr-only">Vytvářím pozvánku…</span>{/if}
+                /><span class="sr-only">Odesílám pozvánku…</span>{/if}
             </Button>
           </form>
         </details>
@@ -190,11 +191,21 @@
     </div>
     <section class="grid min-w-0 gap-4">
       {#if form?.invitationUrl}
-        <Alert.Root role="status" class="min-w-0">
+        <Alert.Root
+          role="status"
+          variant={form.invitationSent ? "default" : "destructive"}
+          class="min-w-0"
+        >
           <Mail />
-          <Alert.Title>Pozvánka je připravená</Alert.Title>
+          <Alert.Title>
+            {form.invitationSent ? "Pozvánka odeslána" : "Odeslání pozvánky se nepodařilo potvrdit"}
+          </Alert.Title>
           <Alert.Description class="min-w-0 wrap-anywhere">
-            <p>Odkaz se zobrazí jen teď. Pošlete ho pouze na {form.email ?? "zadaný e-mail"}.</p>
+            <p>
+              {form.invitationSent
+                ? "E-mail s pozvánkou jsme odeslali na"
+                : "Pozvánka platí. Zkopírujte odkaz a pošlete ho na"} <strong>{form.email}</strong>.
+            </p>
             {#key form.invitationUrl}
               <CopyLink
                 value={form.invitationUrl}

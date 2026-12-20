@@ -5,6 +5,7 @@ export type Feedback = {
   role?: "clerk" | "accountant";
   success?: string;
   invitationUrl?: string;
+  invitationSent?: boolean;
   email?: string;
   name?: string;
 };

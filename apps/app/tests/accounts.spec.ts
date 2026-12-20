@@ -1,4 +1,5 @@
 import { register } from "./auth.ts";
+import { messagesFor } from "./mailpit.ts";
 import { checkSupplier, checkNativeSettings } from "./settings.ts";
 import { currentProfile } from "./profile.ts";
 import { installToolManager, expectTools, invoke } from "./webmcp.ts";
@@ -305,16 +306,22 @@ test("membership is limited to the invited business and ends on the next request
     { times: 1 }
   );
   try {
-    await owner.getByRole("button", { name: "Vytvořit pozvánku" }).click();
-    await expect(owner.getByRole("button", { name: "Vytvářím pozvánku…" })).toBeDisabled();
+    await owner.getByRole("button", { name: "Odeslat pozvánku" }).click();
+    await expect(owner.getByRole("button", { name: "Odesílám pozvánku…" })).toBeDisabled();
   } finally {
     releaseInvite.resolve();
   }
   await expect(owner.getByRole("alert")).toContainText("Změnu přístupu se nepodařilo ověřit");
   await expect(owner.getByLabel("E-mail")).toHaveValue(memberEmail);
   await expect(owner.getByRole("combobox", { name: "Role v profilu" })).toHaveValue("accountant");
-  await owner.getByRole("button", { name: "Vytvořit pozvánku" }).click();
+  await owner.getByRole("button", { name: "Odeslat pozvánku" }).click();
   const link = await owner.getByLabel("Odkaz na pozvánku").inputValue();
+  await expect(owner.getByText("Pozvánka odeslána", { exact: true })).toBeVisible();
+  const [delivery] = await messagesFor(owner.request, memberEmail);
+  expect(delivery!.subject).toBe("Pozvánka k fakturaci v Cinkbotu");
+  const { Text } = await (await owner.request.get(delivery!.url)).json();
+  expect(Text).toContain(link);
+  expect(Text).toContain(shared);
   expect(new URL(link).origin).toBe(new URL(owner.url()).origin);
   expect(new URL(link).pathname).toMatch(/^\/pozvanka\/[\w-]+$/);
 
@@ -466,7 +473,7 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
     await page.getByText("Pozvat uživatele").click();
     await page.getByLabel("E-mail").fill("team@example.test");
     await page.getByRole("combobox").selectOption("accountant");
-    await page.getByRole("button", { name: "Vytvořit pozvánku" }).click();
+    await page.getByRole("button", { name: "Odeslat pozvánku" }).click();
     await expect(firstProfile).toBeVisible();
     await expect(page.getByLabel("Odkaz na pozvánku")).toBeVisible();
     await page.locator("summary").filter({ hasText: "Zrušit pozvánku" }).click();
@@ -563,9 +570,11 @@ async function checkMobileSharing(page: Page) {
   await openTeam(page);
   await expect(page.getByRole("term").filter({ hasText: "Účetní" })).toBeVisible();
   await page.getByText("Pozvat uživatele").click();
-  await page.getByLabel("E-mail").fill("ucetni@example.test");
+  // The disposable SMTP server only accepts recipients at example.test.
+  await page.getByLabel("E-mail").fill("ucetni@example.invalid");
   await page.getByRole("combobox").selectOption("accountant");
-  await page.getByRole("button", { name: "Vytvořit pozvánku" }).click();
+  await page.getByRole("button", { name: "Odeslat pozvánku" }).click();
+  await expect(page.getByText("Odeslání pozvánky se nepodařilo potvrdit")).toBeVisible();
   await expect(page.getByLabel("Odkaz na pozvánku")).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "Čeká na přijetí" })).toContainText(
     "Účetní"

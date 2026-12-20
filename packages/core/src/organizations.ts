@@ -66,7 +66,12 @@ export async function manageOrganization(
   { db, auth }: { db: Database; auth: Auth },
   headers: Headers,
   raw: unknown
-): Promise<{ invite?: string; email?: string; organizationId?: string }> {
+): Promise<{
+  invite?: string;
+  email?: string;
+  role?: z.output<typeof assignable>;
+  organizationId?: string;
+}> {
   const request = organizationCommand.safeParse(raw);
   if (!request.success) throw new OperationError("invalid_input");
   const command = request.data;
@@ -103,7 +108,7 @@ export async function manageOrganization(
     case "inviteMember": {
       const { organizationId, email, role } = command;
       const result = await api.createInvitation({ headers, body: { email, organizationId, role } });
-      return { invite: result.id, email };
+      return { invite: result.id, email, role };
     }
     case "acceptInvitation": {
       const accepted = await api.acceptInvitation({
