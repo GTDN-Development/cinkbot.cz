@@ -30,9 +30,12 @@ export function smtpFailure(error: unknown): DeliveryOutcome {
 export function smtpSettings(env: NodeJS.ProcessEnv) {
   const host = env.SMTP_HOST?.trim();
   const port = Number(env.SMTP_PORT || 587);
-  const local = host === "127.0.0.1" || host === "::1" || host === "localhost";
   const user = env.SMTP_USER;
   const pass = env.SMTP_PASSWORD;
+  const capture = env.SMTP_LOCAL_CAPTURE === "true";
+  if (capture && (host !== "mailpit" || port !== 1025 || user || pass))
+    throw new Error("Local capture requires the private Mailpit service without credentials.");
+  const local = capture || host === "127.0.0.1" || host === "::1" || host === "localhost";
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error("Configure SMTP_HOST and SMTP_PORT before starting the mail worker.");
   if (!!user !== !!pass) throw new Error("Set both SMTP_USER and SMTP_PASSWORD.");

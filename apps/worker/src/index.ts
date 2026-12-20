@@ -25,7 +25,12 @@ const db = createDatabase(process.env.DATABASE_URL ?? "");
 try {
   const runner = await run({
     pgPool: db.$client,
-    concurrency: 3,
+    concurrency: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(16)
+      .parse(process.env.WORKER_CONCURRENCY ?? 3),
     crontab: "*/5 * * * * recover_invoice_email",
     taskList: {
       async send_invoice_email(payload, { job }) {

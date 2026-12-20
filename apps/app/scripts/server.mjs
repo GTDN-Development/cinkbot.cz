@@ -40,6 +40,15 @@ function clientAddress(req) {
 
 const server = createServer(async (req, res) => {
   const { headers, method, url } = req;
+  if (method === "GET" && url === "/healthz") {
+    try {
+      await services().db.$client.query("select 1 from invoice limit 0");
+      res.writeHead(200, { "cache-control": "no-store" }).end("ok");
+    } catch {
+      res.writeHead(503, { "cache-control": "no-store" }).end();
+    }
+    return;
+  }
   if (
     method !== "POST" ||
     !nativeEndpoints.has(url) ||
