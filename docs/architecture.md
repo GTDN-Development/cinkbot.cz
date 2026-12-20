@@ -57,23 +57,29 @@ REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE 
 
 The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](../apps/app/src/lib/invoices.remote.ts) use the same [invoice operations](../packages/core/src/invoice-operations.ts) as the API and tools. The invoice permissions are independent of directory access. An application with only directory permissions cannot see drafts or issue invoices.
 
-| Action                                     | REST path under `/api/v1`                                     | Required scope   |
-| ------------------------------------------ | ------------------------------------------------------------- | ---------------- |
-| Search by number, party, amount or line    | `GET /invoices` with `search`, `status`, `limit` and `offset` | `invoice:read`   |
-| Read an invoice and its events             | `GET /invoices/{id}`                                          | `invoice:read`   |
-| List saved bank accounts                   | `GET /invoices/bank-accounts`                                 | `invoice:write`  |
-| Start with supplier details and dates      | `GET /invoices/prepare`                                       | `invoice:write`  |
-| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`   | `directory:read` |
-| Preview a complete or partial form         | `POST /invoices/{id}/preview`                                 | `invoice:write`  |
-| Save a draft                               | `PUT /invoices/{id}`                                          | `invoice:write`  |
-| Delete a draft                             | `DELETE /invoices/{id}` with `version`                        | `invoice:write`  |
-| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                   | `invoice:write`  |
+| Action                                     | REST path under `/api/v1`                                     | Required scope              |
+| ------------------------------------------ | ------------------------------------------------------------- | --------------------------- |
+| Search by number, party, amount or line    | `GET /invoices` with `search`, `status`, `limit` and `offset` | `invoice:read`              |
+| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                  | `invoice:read`              |
+| List saved bank accounts                   | `GET /invoices/bank-accounts`                                 | `invoice:write`             |
+| Start with supplier details and dates      | `GET /invoices/prepare`                                       | `invoice:write`             |
+| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`   | `directory:read`            |
+| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                 | `invoice:write`             |
+| Save a draft                               | `PUT /invoices/{id}`                                          | `invoice:write`             |
+| Delete a draft                             | `DELETE /invoices/{id}` with `version`                        | `invoice:write`             |
+| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                   | `invoice:write`             |
+| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                     | `invoice:corrections:write` |
+| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                             | `invoice:corrections:write` |
 
-Choose a UUID for a new invoice and use version zero. For previews, saves and issuance, pass the editable `invoice` object and the expected `version`. The invoice includes its profile ID. REST binds the outer profile ID to the grant and the document ID to the path. For each save or issuance, generate a fresh UUID as `requestId`. Reuse it only to retry the same input after a lost response. If another edit has advanced the version, read the current document before retrying.
+Choose a UUID for a new invoice and use version zero. For previews, saves, issuance and corrections, pass the editable `invoice` object and the expected `version`. The invoice includes its profile ID. REST binds the outer profile ID to the grant and the document ID to the path. For each save, issuance or correction, generate a fresh UUID as `requestId`. Reuse it only to retry the same input after a lost response. If another edit has advanced the version, read the current document before retrying.
 
-Read and preview return JSON by default. REST clients can request `Accept: application/pdf` for the same document. Browser PDF routes use the session, profile slug and the same checks. Previews never allocate a number.
+Read and preview return JSON by default. REST clients can request `Accept: application/pdf` for the same document. Browser PDF routes use the session, profile slug and the same checks. Previews never allocate a number. A correction preview shows the existing number with a watermark and no payable QR code.
 
-The optional `appearance` object accepts a versioned `template` (`classic-v1` or `bold-v1`), a `color` (`plum`, `graphite`, `navy`, `forest` or `rust`) and a `qrPayment` boolean. `prepare_invoice` returns the profile defaults. Omitting `appearance` on an existing draft preserves its saved selection. New documents, including duplicates, start with the current profile defaults. Older issued invoices without an appearance snapshot retain the legacy renderer. Give visual changes a new template version and keep earlier versions available.
+To edit an issued invoice, use `read_invoice` to get its current fields and version. Pass the editable fields to `preview_invoice_correction` or `correct_invoice`. Include `bankAccountOverride` explicitly. A null value selects the account on the invoice's supplier snapshot. Granting `invoice:write` alone does not allow corrections. Previously connected applications need new consent for this scope.
+
+Use `read_invoice` with a positive `version` to fetch a specific issued revision. The same parameter selects the revision for PDF downloads. Draft versions are unavailable for historical reads. The result includes `latestVersion` and the event history in reverse order. Correction events contain the [changed fields](../packages/core/src/invoice-changes.ts) with string values before and after the edit. Monetary values use haléře. Line numbers in `items` refer to the new revision, starting at one. Those in `removedItems` refer to the previous revision.
+
+The optional `appearance` object accepts a versioned `template` (`classic-v1` or `bold-v1`), a `color` (`plum`, `graphite`, `navy`, `forest` or `rust`) and a `qrPayment` boolean. `prepare_invoice` returns the profile defaults. Omitting `appearance` on an existing invoice preserves its saved selection. New documents, including duplicates, start with the current profile defaults. Older issued invoices without an appearance snapshot retain the legacy renderer. Give visual changes a new template version and keep earlier versions available.
 
 The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
 
@@ -87,7 +93,7 @@ The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) reso
 
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
-Owners manage invitations and access. Owners and clerks can manage drafts and issue invoices. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
+Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices and edit issued invoices. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
 
@@ -110,9 +116,10 @@ Keep the number, dates, currency, totals and organization and customer IDs in re
 Calculate totals locally as the user edits. Keep saving a draft, previewing a PDF and issuing an invoice separate. A preview uses the current form values, including unsaved edits, without creating a draft, changing its version or reserving an invoice number.
 
 1. **Draft.** Keep references to the customer and catalog items for navigation and reporting. Copy supplier, customer, bank, tax and line item details into the draft. Changing the directory leaves existing drafts intact. Show a diff before explicitly refreshing selected details. Require the expected draft version on edits.
-2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails. Preserve prior revisions when correcting an invoice.
-3. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). The adapter loads the saved logo for that invoice and embeds it as a PNG. If the logo is unavailable the request fails so a download cannot silently omit it. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
-4. **Send (planned).** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice.
+2. **Issue.** Drafts have no invoice number. In one PostgreSQL transaction, check the version, allocate a number from the organization's series, freeze the invoice revision and record the audit event and idempotency key. Retrying the same request returns the same invoice while that version is current. Reusing the key with different input fails.
+3. **Correct.** Reuse the editor and validate the same fields as at issuance. When the user explicitly saves an edit, keep the full previous revision in `invoice_change.previous_invoice` and update the invoice, search fields and totals in one transaction. Keep the ID, number, original series year and sequence, variable symbol and issuance timestamp even when the issue date moves to another year. Reject stale and empty edits. Show the previous and new values in the history. Saving a revision neither sends email nor creates a separate credit note.
+4. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). The adapter loads the saved logo for that invoice and embeds it as a PNG. If the logo is unavailable the request fails so a download cannot silently omit it. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
+5. **Send (planned).** Record the delivery request and enqueue the job in the same database transaction. The worker renders the requested revision and sends it outside the transaction. Track delivery separately so a failure can be retried without issuing another invoice. When a later edit changes a delivered invoice, show which revision the recipient received.
 
 Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Until payment tracking is available, the overdue filter compares the due date to the current date in Prague. Once payments are tracked, include the outstanding balance in that check.
 
@@ -122,7 +129,7 @@ The [draft calculations](../packages/core/src/draft-totals.ts) currently assume 
 
 The owner can preview an upload in memory before saving it. The [supplier operation](../packages/core/src/supplier-operations.ts) checks permissions and the profile version before processing the file. The [image decoder](../packages/core/src/logos.ts) limits input to 2 MiB and 16 megapixels, strips metadata and produces a PNG that fits within 840 × 280 pixels. SVG uploads must be self-contained and cannot include scripts, embedded images or external references.
 
-The [object store](../packages/core/src/logo-storage.ts) uses a private key derived from the organization ID and the normalized image digest. The profile and each invoice store the digest in `appearance.logoId`. A draft may reference the current profile logo or its previously saved logo. Replacing or removing a profile logo leaves earlier objects intact. The bucket has no automatic expiry. Any future cleanup must account for saved drafts, issued revisions and uploads whose database transaction failed.
+The [object store](../packages/core/src/logo-storage.ts) uses a private key derived from the organization ID and the normalized image digest. The profile and each invoice store the digest in `appearance.logoId`. A draft or correction may reference the current profile logo or its previously saved logo. Replacing or removing a profile logo leaves earlier objects intact. The bucket has no automatic expiry. Any future cleanup must account for saved drafts, issued revisions and uploads whose database transaction failed.
 
 ## Payments
 
