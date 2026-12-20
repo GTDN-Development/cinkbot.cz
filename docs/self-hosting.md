@@ -12,7 +12,7 @@ Use [the standalone stack](../compose.standalone.yaml) on one Docker host. It ru
 curl -fsS http://127.0.0.1:5180/healthz
 ```
 
-Open [Cinkbot](http://127.0.0.1:5180) and create an account. [Mailpit](http://127.0.0.1:5181) captures all outgoing invoice emails and reminders by default. It does not forward them to customers. The local mailbox is disposable.
+Open [Cinkbot](http://127.0.0.1:5180) and create an account. Enter the six-digit code from [Mailpit](http://127.0.0.1:5181) in the same browser. Mailpit captures verification codes, password resets, invitations, invoice emails and reminders by default. It does not forward them to customers. The local mailbox is disposable.
 
 - `init` generates a private `.env.standalone` and refuses to replace it. Store a separate encrypted copy, especially `CINKBOT_AUTH_SECRET`. Keep the generated database passwords in hex format. PostgreSQL applies them when initializing an empty volume.
 - `build` creates a single local image for the app, worker and migrations. With Buildx resource controls the build uses a quota of one CPU and 1800 MiB of memory. Older versions fall back to Compose build with the Docker host's limits.
@@ -48,7 +48,9 @@ CINKBOT_SMTP_USER=invoices@example.org
 CINKBOT_SMTP_PASSWORD='replace-with-provider-secret'
 ```
 
-The worker uses STARTTLS on port 587 and implicit TLS on 465. Check one message to a mailbox you control before enabling production use. Local capture accepts only `mailpit:1025` without credentials.
+The app and worker share the SMTP configuration. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
+
+Both processes use STARTTLS on port 587 and implicit TLS on 465. Check one message to a mailbox you control before enabling production use. Local capture accepts only `mailpit:1025` without credentials.
 
 ## Back up a running installation
 
