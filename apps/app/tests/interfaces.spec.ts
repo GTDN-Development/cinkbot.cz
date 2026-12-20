@@ -209,6 +209,18 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   const schema = create.requestBody.content["application/json"].schema;
   expect(schema.required).toEqual(["name"]);
   expect(schema.properties).not.toHaveProperty("organizationId");
+  const credits = api.paths["/invoices/{id}/credits"].post;
+  expect(credits.operationId).toBe("issue_credit_note");
+  expect(credits["x-required-scope"]).toBe("invoice:credits:write");
+  expect(credits.requestBody.content["application/json"].schema.required.sort()).toEqual([
+    "issueDate",
+    "lines",
+    "paymentVersion",
+    "reason",
+    "requestId",
+    "taxDate",
+    "version",
+  ]);
   const corrections = api.paths["/invoices/{id}/corrections"].post;
   expect(corrections.operationId).toBe("correct_invoice");
   expect(corrections["x-required-scope"]).toBe("invoice:corrections:write");

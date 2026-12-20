@@ -46,6 +46,7 @@ async function invoiceConsent(
     issue: "invoice:read invoice:write",
     writeOnly: "invoice:write",
     correct: "invoice:read invoice:corrections:write",
+    credit: "invoice:read invoice:credits:write",
     send: "invoice:send",
     remind: "invoice:remind",
   };
@@ -98,6 +99,7 @@ async function invoiceConsent(
     const record = consent.getByRole("switch", { name: "Zapisovat a rušit úhrady faktur" });
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
+    const credit = consent.getByRole("switch", { name: "Vystavovat dobropisy a storno faktury" });
     const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
     const remind = consent.getByRole("switch", { name: "Odesílat upomínky e-mailem" });
     await expect(dashboard).not.toBeChecked();
@@ -111,6 +113,8 @@ async function invoiceConsent(
     await expect(record).toHaveAccessibleDescription(/Peníze se tím nepřevádějí/);
     await expect(issue).not.toBeChecked();
     await expect(correct).not.toBeChecked();
+    await expect(credit).not.toBeChecked();
+    await expect(credit).toHaveAccessibleDescription(/Sníží tím zůstatek faktury/);
     await expect(email).not.toBeChecked();
     await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
     await expect(remind).not.toBeChecked();
@@ -118,7 +122,7 @@ async function invoiceConsent(
       /dlužnou částku.*bez dalšího potvrzení.*jinou adresu/
     );
     await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
-    if (access === "issue" || access === "correct") await read.click();
+    if (access === "issue" || access === "correct" || access === "credit") await read.click();
     const choices = {
       dashboard,
       read,
@@ -128,6 +132,7 @@ async function invoiceConsent(
       issue,
       writeOnly: issue,
       correct,
+      credit,
       send: email,
       remind,
     };
@@ -1134,5 +1139,70 @@ test.describe("dashboard access", () => {
     }
     await page.goto(path + "/nastaveni/propojene-aplikace");
     await expect(page.getByText("Čtení přehledu fakturace")).toHaveCount(2);
+  });
+});
+
+test.describe("delegated credits", () => {
+  const creditClient = { "x-test-client": "127.0.0.82" };
+  test.use({ extraHTTPHeaders: creditClient });
+  test("requires a separate grant and shares the same credit receipt across REST and MCP", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id, invoice, organizationId } = await prepareInvoiceProfile(page);
+    const original = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() })
+    );
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, creditClient);
+    const api = baseURL + "/api/v1";
+    const post = async (token: string) =>
+      request.post("/api/v1/invoices/" + id + "/credits", {
+        headers: { authorization: "Bearer " + token },
+        data,
+      });
+    const data = {
+      version: original.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      issueDate: original.issueDate,
+      taxDate: "",
+      reason: "Sleva",
+      lines: [{ id: original.items[0].id, netHalere: 1000 }],
+    };
+    expect((await post(await connect(api, "correct"))).status()).toBe(403);
+    const response = await post(await connect(api, "credit"));
+    expect(response.status()).toBe(201);
+    const credit = invoiceRecord.parse(await response.json());
+    expect(credit.credit?.originalId).toBe(id);
+    const url = new URL("/mcp", baseURL);
+    const token = await connect(url.href, "credit");
+    const client = new Client({ name: "credits", version: "0.1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(url, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await client.listTools();
+      expect(tools.find((t) => t.name === "issue_credit_note")?.annotations).toMatchObject({
+        readOnlyHint: false,
+        openWorldHint: false,
+      });
+      expect(
+        tools.some((t) => t.name === "correct_invoice" || t.name === "record_invoice_payment")
+      ).toBe(false);
+      const retry = await client.callTool({
+        name: "issue_credit_note",
+        arguments: { organizationId, id, ...data },
+      });
+      expect(retry.structuredContent).toEqual(credit);
+      expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+        invoice: original,
+        credits: [{ id: credit.id }],
+        settlement: { outstandingHalere: 14002 },
+      });
+    } finally {
+      await client.close();
+    }
   });
 });

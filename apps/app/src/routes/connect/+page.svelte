@@ -25,6 +25,7 @@
     "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     "invoice:corrections:write": "Opravovat vystavené faktury",
+    "invoice:credits:write": "Vystavovat dobropisy a storno faktury",
     "invoice:send": "Odesílat faktury e-mailem",
     "invoice:remind": "Odesílat upomínky e-mailem",
     offline_access: "Obnovovat přístup bez dalšího přihlášení",
@@ -39,6 +40,7 @@
     "invoice:payments:write": false,
     "invoice:write": false,
     "invoice:corrections:write": false,
+    "invoice:credits:write": false,
     "invoice:send": false,
     "invoice:remind": false,
     offline_access: false,
@@ -58,6 +60,8 @@
     "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
     "invoice:corrections:write":
       "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
+    "invoice:credits:write":
+      "Aplikace může vystavit samostatný doklad na část nebo celou výši faktury. Sníží tím zůstatek faktury. Peníze se tím nepřevádějí.",
     "invoice:send":
       "Aplikace uvidí předvyplněný e-mail a může bez dalšího potvrzení odeslat fakturu v PDF i na jinou adresu, než má odběratel.",
     "invoice:remind":
