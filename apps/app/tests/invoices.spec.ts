@@ -312,6 +312,15 @@ test("updating the directory only changes selected fields after review and save"
     "href",
     "mailto:novy@example.test"
   );
+  const contactDetail = page.url();
+  await page.getByRole("button", { name: "Akce pro Jan Novák" }).click();
+  await expect(page.getByRole("menuitem", { name: "Stáhnout PDF" })).toHaveCount(0);
+  const listPreview = page.waitForEvent("popup");
+  const draftPdf = page.waitForResponse((response) => response.url().endsWith("/" + id + "/pdf"));
+  await page.getByRole("menuitem", { name: "Náhled PDF" }).click();
+  expect((await draftPdf).headers()["content-disposition"]).toContain("inline");
+  await (await listPreview).close();
+  await expect(page).toHaveURL(contactDetail);
 });
 
 test("choosing a saved account stays with the draft and issued invoice without changing new invoices or copies", async ({
@@ -811,7 +820,7 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await button("Akce pro " + number).click();
   await page.getByRole("menuitem", { name: "Odeslat e-mailem" }).click();
   await expect(dialog).toBeVisible();
-  await expect(page).toHaveURL(detail);
+  await expect(page).toHaveURL(list);
   await expect(to).toHaveValue(original);
   await expect(message).toHaveValue(
     /Doklad \d{4}-001 na 1\s400\sKč, splatnost \d{1,2}\. \d{1,2}\. \d{4}\./
@@ -821,6 +830,9 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await to.fill("reject@example.invalid");
   await send.click();
   await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(list);
+  await page.getByRole("link", { name: number, exact: true }).click();
+  await expect(page).toHaveURL(detail);
   await expect(history.getByText("Odeslání selhalo", { exact: true })).toHaveCount(1, {
     timeout: 15000,
   });
@@ -866,6 +878,10 @@ test("record partial and final payments, review the balance and reverse an entry
   const save = button("Uložit úhradu");
   const add = button("Zapsat úhradu");
   await expect(card).toContainText("9 600 Kč");
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expect(button("Odeslat e-mailem")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 1280, height: 840 });
   await add.click();
   await expect(amount).toHaveValue("9600");
   await expect(dialog.getByLabel("Způsob úhrady")).toHaveValue("cash");
@@ -896,30 +912,50 @@ test("record partial and final payments, review the balance and reverse an entry
   await page.keyboard.press("Escape");
   await page.goto(list + "?status=unpaid");
   await expect(page.getByText("Zbývá 599,50 Kč")).toBeVisible();
-  await page.setViewportSize({ width: 360, height: 800 });
-  await expect(page.getByText("Zbývá 599,50 Kč")).toBeVisible();
-  await page.getByRole("button", { name: /^Akce pro / }).click();
+  const actions = page.getByRole("button", { name: /^Akce pro / });
+  await actions.click();
   await page.getByRole("menuitem", { name: "Zapsat úhradu" }).click();
   await expect(amount).toHaveValue("599,50");
-  await expect(page).toHaveURL(detail);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(actions).toBeFocused();
+  await expect(page).toHaveURL(list + "?status=unpaid");
+  await actions.click();
+  await expect(page.getByRole("menuitem", { name: "Náhled PDF" })).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Stáhnout PDF" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^faktura-.*\.pdf$/);
+  await expect(page).toHaveURL(list + "?status=unpaid");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByText("Zbývá 599,50 Kč")).toBeVisible();
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Zapsat úhradu" }).click();
+  await expect(amount).toHaveValue("599,50");
+  await expect(page).toHaveURL(list + "?status=unpaid");
   await dialog.getByRole("button", { name: "Vybrat datum úhrady" }).click();
   await expect(page.locator("[data-bits-day]").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
   await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(list + "?status=unpaid");
+  await expect(page.getByText("Žádné neuhrazené faktury")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Neuhrazené 0" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await expect(page.getByRole("tab", { name: "Neuhrazené 0" })).toBeFocused();
+  const paid = page.getByRole("tab", { name: /^Uhrazené 1$/ });
+  await paid.click();
+  await expect(paid).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("link", { name: / · Studio$/ }).click();
+  await expect(page).toHaveURL(detail);
   await expect(add).toHaveCount(0);
   await expect(card.getByRole("listitem")).toHaveCount(2);
   await expect(card).toContainText("Uhrazeno");
   await page.reload();
   await expect(card.getByRole("listitem")).toHaveCount(2);
   await expect(page.locator("header").getByText("Uhrazeno", { exact: true })).toBeVisible();
-  await page.goto(list + "?status=paid");
-  await expect(page.getByRole("tab", { name: /^Uhrazené 1$/ })).toHaveAttribute(
-    "aria-selected",
-    "true"
-  );
-  await page.getByRole("link", { name: / · Studio$/ }).click();
-  await expect(page).toHaveURL(detail);
   const undo = card.getByRole("button", { name: /Zrušit úhradu 599/ });
   await undo.click();
   await button("Ponechat").click();
@@ -1000,15 +1036,19 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   const message = dialog.getByLabel("Zpráva");
   const send = button("Odeslat upomínku");
   await expect(message).toHaveValue(/1\s200\sKč/);
+  await expect(page).toHaveURL(list + "?status=overdue");
   await expect(dialog.getByLabel("Příjemce")).toHaveValue(recipient);
   expect(await pay(0, 40000)).toMatchObject({ amountHalere: 40000 });
   await send.click();
   await expect(dialog.getByRole("alert")).toContainText("Upomínka neodešla.");
   await expect(send).toBeDisabled();
-  await dialog.getByRole("link", { name: "Načíst aktuální fakturu" }).click();
+  await dialog.getByRole("button", { name: "Zavřít a obnovit přehled" }).click();
   await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(list + "?status=overdue");
+  await expect(page.getByText("Zbývá 800 Kč")).toBeVisible();
   await page.setViewportSize({ width: 360, height: 780 });
-  await button("Poslat upomínku").click();
+  await button("Akce pro 2020-001").click();
+  await page.getByRole("menuitem", { name: "Poslat upomínku" }).click();
   await expect(dialog).toContainText("Zbývá uhradit 800 Kč");
   await expect(message).toHaveValue(/800\sKč/);
   await expect(message).not.toHaveValue(/1\s200/);
@@ -1020,6 +1060,9 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   await message.fill(text);
   await send.click();
   await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(list + "?status=overdue");
+  await expect(page.getByText(/Poslední upomínka.*celkem 1/)).toBeVisible({ timeout: 20000 });
+  await page.getByRole("link", { name: "Historie odeslání" }).click();
   const history = page.locator("#emaily");
   await expect(history).toContainText("Odesláno", { timeout: 20_000 });
   await expect(history).toContainText("Upomínka");

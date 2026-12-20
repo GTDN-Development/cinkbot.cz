@@ -22,6 +22,7 @@
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import InvoiceRows from "./InvoiceRows.svelte";
+  import InvoiceQuickActions from "./InvoiceQuickActions.svelte";
   import InvoiceExportDialog from "./InvoiceExportDialog.svelte";
 
   let {
@@ -33,6 +34,7 @@
     customer?: { id: string; name: string; archived: boolean };
     onrefresh?: () => Promise<void>;
   } = $props();
+  let quickActions = $state<InvoiceQuickActions>();
   const workspace = getWorkspace();
   const editable = $derived(profile.role !== "accountant");
   const groups = {
@@ -106,6 +108,10 @@
     if (untrack(() => request.ready)) untrack(() => refresh());
   });
 
+  async function refreshAfterAction() {
+    await Promise.all([listing.refresh(), onrefresh?.()]);
+  }
+
   function refresh() {
     void listing.refresh().catch(() => {
       // The query exposes its error and the list offers an explicit retry.
@@ -146,6 +152,7 @@
       {profile}
       customerName={customer?.name}
       drafts={status === "draft"}
+      onaction={(action, invoice) => quickActions?.show(action, invoice)}
     />
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
       <p class="text-[13px] text-muted-foreground" aria-live="polite">
@@ -335,3 +342,10 @@
     </Tabs.Content>
   {/each}
 </Tabs.Root>
+<InvoiceQuickActions
+  bind:this={quickActions}
+  {profile}
+  refresh={refreshAfterAction}
+  fallback={() =>
+    document.querySelector<HTMLElement>('[aria-label="Stav faktur"] [aria-selected="true"]')}
+/>

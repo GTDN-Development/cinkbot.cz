@@ -1,5 +1,15 @@
 <script lang="ts">
-  import { BellRing, Copy, Ellipsis, Eye, Pencil, Send, Wallet } from "@lucide/svelte";
+  import {
+    BellRing,
+    Copy,
+    Download,
+    Ellipsis,
+    Eye,
+    FileText,
+    Pencil,
+    Send,
+    Wallet,
+  } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
@@ -10,6 +20,7 @@
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
+  import type { QuickAction } from "./InvoiceQuickActions.svelte";
 
   type Row = InvoiceList["items"][number];
 
@@ -18,11 +29,13 @@
     profile,
     drafts,
     customerName,
+    onaction,
   }: {
     rows: Row[];
     profile: WorkspaceData["profile"];
     drafts: boolean;
     customerName?: string;
+    onaction: (action: QuickAction, invoice: Row) => void;
   } = $props();
 
   const editable = $derived(profile.role !== "accountant");
@@ -47,6 +60,8 @@
 </script>
 
 {#snippet actions(invoice: Row)}
+  {@const pdfLabel = invoice.status === "draft" ? "Náhled PDF" : "Stáhnout PDF"}
+  {@const PdfIcon = invoice.status === "draft" ? FileText : Download}
   {#if editable}
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
@@ -74,31 +89,22 @@
             </a>
           {/snippet}
         </DropdownMenu.Item>
+        <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("pdf", invoice)}>
+          <PdfIcon />{pdfLabel}
+        </DropdownMenu.Item>
         {#if invoice.settlement?.outstandingHalere}
-          <DropdownMenu.Item class="max-md:min-h-11">
-            {#snippet child({ props })}
-              <a {...props} href={invoiceHref(profile.slug, invoice.id) + "#uhrada"}>
-                <Wallet />Zapsat úhradu
-              </a>
-            {/snippet}
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("payment", invoice)}>
+            <Wallet />Zapsat úhradu
           </DropdownMenu.Item>
         {/if}
         {#if isOverdue(invoice, invoice.settlement)}
-          <DropdownMenu.Item class="max-md:min-h-11">
-            {#snippet child({ props })}
-              <a {...props} href={invoiceHref(profile.slug, invoice.id) + "#upominka"}>
-                <BellRing />Poslat upomínku
-              </a>
-            {/snippet}
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("reminder", invoice)}>
+            <BellRing />Poslat upomínku
           </DropdownMenu.Item>
         {/if}
         {#if invoice.status === "issued"}
-          <DropdownMenu.Item class="max-md:min-h-11">
-            {#snippet child({ props })}
-              <a {...props} href={invoiceHref(profile.slug, invoice.id) + "#odeslat"}>
-                <Send />Odeslat e-mailem
-              </a>
-            {/snippet}
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("email", invoice)}>
+            <Send />Odeslat e-mailem
           </DropdownMenu.Item>
         {/if}
         <DropdownMenu.Item class="max-md:min-h-11">
@@ -110,6 +116,17 @@
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
+  {:else}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="max-md:size-11 noscript:hidden"
+      aria-label={pdfLabel + " · " + (invoice.number ?? customer(invoice))}
+      title={pdfLabel}
+      onclick={() => onaction("pdf", invoice)}
+    >
+      <PdfIcon />
+    </Button>
   {/if}
 {/snippet}
 
@@ -178,9 +195,7 @@
         <Item.Content class="min-w-0 pt-1 text-[15px] [&_a]:after:absolute [&_a]:after:inset-0">
           {@render title(row, true)}
         </Item.Content>
-        {#if editable}
-          <Item.Actions class="relative -mt-1 -mr-2">{@render actions(row)}</Item.Actions>
-        {/if}
+        <Item.Actions class="relative -mt-1 -mr-2">{@render actions(row)}</Item.Actions>
         <dl
           class="grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-[13px] tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
         >
@@ -226,9 +241,9 @@
           {:else if editable}<Table.Head scope="col" class="w-32">
               <span class="sr-only">Úpravy</span>
             </Table.Head>{/if}
-          {#if editable}<Table.Head scope="col" class="w-12 lg:w-14">
-              <span class="sr-only">Akce</span>
-            </Table.Head>{/if}
+          <Table.Head scope="col" class="w-12 lg:w-14">
+            <span class="sr-only">Akce</span>
+          </Table.Head>
         </Table.Row>
       </Table.Header>
       <Table.Body>
@@ -271,9 +286,9 @@
                 </Button>
               </Table.Cell>
             {/if}
-            {#if editable}<Table.Cell class="p-0 text-center">
-                {@render actions(row)}
-              </Table.Cell>{/if}
+            <Table.Cell class="p-0 text-center">
+              {@render actions(row)}
+            </Table.Cell>
           </Table.Row>
         {/each}
       </Table.Body>

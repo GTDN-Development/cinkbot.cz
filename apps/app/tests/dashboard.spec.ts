@@ -155,16 +155,30 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
     "150,20 Kč",
   ]);
 
-  const pay = due.getByRole("link", { name: "Zapsat úhradu faktury " + previous.invoice.number });
-  const detail = path + "/faktury/" + previous.invoice.id;
-  await expect(pay).toHaveAttribute("href", detail + "#uhrada");
-  await pay.click();
+  const historyLength = await page.evaluate(() => window.history.length);
+  const remind = due.getByRole("button", {
+    name: "Poslat upomínku k faktuře " + previous.invoice.number,
+  });
+  await remind.click();
+  const reminder = page.getByRole("dialog", { name: "Upomínka po splatnosti" });
+  await expect(reminder).toContainText("350,79 Kč");
+  await expect(page).toHaveURL(path);
+  await page.keyboard.press("Escape");
+  await expect(reminder).toBeHidden();
+  await expect(remind).toBeFocused();
+
+  await due
+    .getByRole("button", { name: "Zapsat úhradu faktury " + previous.invoice.number })
+    .click();
   const payment = page.getByRole("dialog", { name: "Zapsat úhradu" });
   await expect(payment.getByLabel("Přijatá částka")).toHaveValue("350,79");
-  await expect(page).toHaveURL(detail);
-  await page.keyboard.press("Escape");
-  await page.goBack();
   await expect(page).toHaveURL(path);
+  await payment.getByRole("button", { name: "Uložit úhradu" }).click();
+  await expect(payment).toBeHidden();
+  await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "500,99 Kč", "123 000,45 Kč"]);
+  await expect(due).not.toContainText(previous.customer.name);
+  await expect(page).toHaveURL(path);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
 
   const repeat = page.getByRole("link", { name: "Vystavit fakturu pro " + previous.customer.name });
   const target = path + "/faktury/nova?customer=" + previous.customer.id;

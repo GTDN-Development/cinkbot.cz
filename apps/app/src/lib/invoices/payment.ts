@@ -1,0 +1,42 @@
+import type { Invoice, InvoiceSettlement, PaymentFields } from "@cinkbot/core/invoice";
+import { recordPayment, reversePayment } from "../invoices.remote.ts";
+
+// Keep both versions and the retry key fixed for the lifetime of the dialog.
+export function paymentTarget(invoice: Invoice, settlement: InvoiceSettlement) {
+  return {
+    organizationId: invoice.organizationId,
+    id: invoice.id,
+    version: invoice.version,
+    paymentVersion: settlement.paymentVersion,
+    requestId: crypto.randomUUID(),
+  };
+}
+
+export async function submitPayment(
+  target: ReturnType<typeof paymentTarget>,
+  values: PaymentFields | { paymentId: string }
+): Promise<{ message: string } | { problem: string }> {
+  try {
+    const result =
+      "paymentId" in values
+        ? await reversePayment({ ...target, ...values })
+        : await recordPayment({ ...target, ...values });
+    if (result.ok) {
+      return { message: "paymentId" in values ? "Úhrada byla zrušena." : "Úhrada byla zapsána." };
+    }
+    if (result.reason === "conflict" || result.reason === "not_found") {
+      return { message: "Faktura nebo úhrady se mezitím změnily. Zkontrolujte aktuální zůstatek." };
+    }
+    return {
+      problem:
+        result.reason === "access_denied"
+          ? "K úpravě plateb nemáte oprávnění."
+          : "Zkontrolujte částku a datum úhrady.",
+    };
+  } catch {
+    return {
+      problem:
+        "Výsledek se nepodařilo ověřit. Zkuste stejnou akci znovu nebo obnovte stránku a zkontrolujte úhrady.",
+    };
+  }
+}

@@ -1,21 +1,15 @@
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import { invalidate, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { LoaderCircle, Plus, Undo2 } from "@lucide/svelte";
-  import type {
-    Invoice,
-    InvoicePayment,
-    InvoiceSettlement,
-    PaymentFields,
-  } from "@cinkbot/core/invoice";
+  import type { Invoice, InvoicePayment, InvoiceSettlement } from "@cinkbot/core/invoice";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
-  import * as Dialog from "@cinkbot/ui/dialog";
-  import { recordPayment, reversePayment } from "../invoices.remote.ts";
   import { date, money } from "./format.ts";
-  import PaymentForm from "./PaymentForm.svelte";
+  import { paymentTarget, submitPayment } from "./payment.ts";
+  import PaymentDialog from "./PaymentDialog.svelte";
 
   let {
     invoice,
@@ -38,86 +32,67 @@
   });
   const remaining = $derived(settlement.outstandingHalere);
   const extra = $derived(settlement.overpaidHalere);
-  let action = $state.raw<{
-    target: {
-      organizationId: string;
-      id: string;
-      version: number;
-      paymentVersion: number;
-      requestId: string;
-    };
-    outstanding: number;
-    reverse?: InvoicePayment;
-  }>();
+  let recording = $state(false);
+  let trigger = $state<HTMLButtonElement | null>(null);
+  let status: HTMLParagraphElement;
+  let reversal = $state.raw<{ paymentId: string; target: ReturnType<typeof paymentTarget> }>();
   let pending = $state(false);
   let problem = $state("");
   let message = $state("");
   let refreshFailed = $state(false);
-  const updating = $derived(pending && !action);
+  const updating = $derived(pending && !reversal);
+  const busy = $derived(pending || recording);
 
-  function toggle(open: boolean, reverse?: InvoicePayment) {
-    if (pending) return;
-    problem = "";
-    if (!open) {
-      action = undefined;
-      return;
-    }
+  function openPayment() {
+    if (busy || !editable || !payments || !remaining || refreshFailed) return;
     message = "";
-    // Keep the balance the user saw when opening the dialog across remote refreshes.
-    action = {
-      target: {
-        organizationId: invoice.organizationId,
-        id: invoice.id,
-        version: invoice.version,
-        paymentVersion: settlement.paymentVersion,
-        requestId: crypto.randomUUID(),
-      },
-      outstanding: remaining,
-      reverse,
-    };
+    recording = true;
+  }
+
+  async function closePayment() {
+    recording = false;
+    await tick();
+    (trigger ?? status).focus({ preventScroll: true });
   }
 
   onMount(() => {
     if (page.url.hash === "#uhrada") {
       replaceState(page.url.pathname + page.url.search, page.state);
-      if (editable && payments && remaining) toggle(true);
+      openPayment();
     }
   });
 
-  async function submit(values: PaymentFields | { paymentId: string }) {
-    if (pending || !action) return;
-    const { target, reverse } = action;
+  async function refresh(result: string) {
     pending = true;
-    problem = "";
+    message = result;
     try {
-      const result =
-        "paymentId" in values
-          ? await reversePayment({ ...target, ...values })
-          : await recordPayment({ ...target, ...values });
-      if (!result.ok && result.reason !== "conflict" && result.reason !== "not_found") {
-        problem =
-          result.reason === "access_denied"
-            ? "K úpravě plateb nemáte oprávnění."
-            : "Zkontrolujte částku a datum úhrady.";
-        return;
-      }
-      action = undefined;
-      message = result.ok
-        ? reverse
-          ? "Úhrada byla zrušena."
-          : "Úhrada byla zapsána."
-        : "Faktura nebo úhrady se mezitím změnily. Zkontrolujte aktuální zůstatek.";
-      try {
-        await invalidate("app:invoice", true);
-      } catch {
-        refreshFailed = true;
-      }
+      await invalidate("app:invoice", true);
     } catch {
-      problem =
-        "Výsledek se nepodařilo ověřit. Zkuste stejnou akci znovu nebo obnovte stránku a zkontrolujte úhrady.";
+      refreshFailed = true;
     } finally {
       pending = false;
     }
+  }
+
+  function toggleReversal(open: boolean, paymentId: string) {
+    if (busy) return;
+    problem = "";
+    if (open) message = "";
+    reversal = open ? { paymentId, target: paymentTarget(invoice, settlement) } : undefined;
+  }
+
+  async function reverse() {
+    if (busy || !reversal) return;
+    pending = true;
+    problem = "";
+    const result = await submitPayment(reversal.target, { paymentId: reversal.paymentId });
+    if ("problem" in result) {
+      problem = result.problem;
+      pending = false;
+      return;
+    }
+    reversal = undefined;
+    await refresh(result.message);
   }
 </script>
 
@@ -162,40 +137,27 @@
         </a>
       </div>
     {:else if editable && remaining}
-      <Dialog.Root open={!!action && !action.reverse} onOpenChange={(open) => toggle(open)}>
-        <Dialog.Trigger
-          disabled={pending}
-          class={buttonVariants({
-            variant: "outline",
-            class: "w-full max-md:h-11 noscript:hidden",
-          })}
-        >
-          <Plus />Zapsat úhradu
-        </Dialog.Trigger>
-        <Dialog.Content
-          class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
-          showCloseButton={false}
-          onEscapeKeydown={(event) => {
-            if (pending) event.preventDefault();
-          }}
-          onInteractOutside={(event) => {
-            if (pending) event.preventDefault();
-          }}
-        >
-          {#if action && !action.reverse}
-            <PaymentForm
-              {invoice}
-              {pending}
-              {problem}
-              outstanding={action.outstanding}
-              onsave={submit}
-            />
-          {/if}
-        </Dialog.Content>
-      </Dialog.Root>
-      {@render reminder?.(pending)}
+      <Button
+        bind:ref={trigger}
+        variant="outline"
+        class="w-full max-md:h-11 noscript:hidden"
+        aria-haspopup="dialog"
+        disabled={busy}
+        onclick={openPayment}
+      >
+        <Plus />Zapsat úhradu
+      </Button>
+      {@render reminder?.(busy)}
     {/if}
-    <p role="status" class="flex items-center gap-2 text-[13px] text-muted-foreground empty:hidden">
+    {#if recording}
+      <PaymentDialog {invoice} {settlement} onresult={refresh} onclose={closePayment} />
+    {/if}
+    <p
+      bind:this={status}
+      role="status"
+      tabindex="-1"
+      class="flex items-center gap-2 text-[13px] text-muted-foreground empty:hidden"
+    >
       {#if updating}
         <LoaderCircle class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />Aktualizuji
         zůstatek…
@@ -226,11 +188,11 @@
               </div>
               {#if editable && !payment.reversedAt && !refreshFailed}
                 <AlertDialog.Root
-                  open={action?.reverse?.id === payment.id}
-                  onOpenChange={(open) => toggle(open, payment)}
+                  open={reversal?.paymentId === payment.id}
+                  onOpenChange={(open) => toggleReversal(open, payment.id)}
                 >
                   <AlertDialog.Trigger
-                    disabled={pending}
+                    disabled={busy}
                     title="Zrušit úhradu"
                     class={buttonVariants({
                       variant: "ghost",
@@ -260,7 +222,7 @@
                         variant="destructive"
                         class="max-md:h-11"
                         disabled={pending}
-                        onclick={() => submit({ paymentId: payment.id })}
+                        onclick={reverse}
                       >
                         {#if pending}<LoaderCircle
                             class="animate-spin motion-reduce:animate-none"

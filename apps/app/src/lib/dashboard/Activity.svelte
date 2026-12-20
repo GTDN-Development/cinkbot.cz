@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { invalidate } from "$app/navigation";
   import { ChartPie, ChevronRight, CircleAlert, FileText } from "@lucide/svelte";
   import type { Dashboard, DashboardInvoice } from "@cinkbot/core/dashboard";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import { date, money } from "../invoices/format.ts";
+  import InvoiceQuickActions from "../invoices/InvoiceQuickActions.svelte";
   import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
 
   let { profile, data }: { profile: WorkspaceData["profile"]; data: Dashboard } = $props();
+  let quickActions = $state<InvoiceQuickActions>();
 
   const editable = $derived(profile.role === "owner" || profile.role === "clerk");
   const invoices = $derived(viewHref(profile.slug, "invoices"));
@@ -70,7 +73,9 @@
 <div class="grid min-w-0 items-start gap-4 lg:grid-cols-3">
   <Card.Root size="sm" role="region" aria-labelledby="due-title" class="min-w-0 gap-2">
     <Card.Header>
-      <Card.Title><h2 id="due-title" class="text-base font-semibold">Splatnosti</h2></Card.Title>
+      <Card.Title>
+        <h2 id="due-title" tabindex="-1" class="text-base font-semibold">Splatnosti</h2>
+      </Card.Title>
     </Card.Header>
     <Card.Content>
       {#if data.due.length}
@@ -102,8 +107,9 @@
                       <Button
                         size="sm"
                         variant="outline"
-                        class="max-md:h-11"
-                        href={invoiceHref(profile.slug, invoice.id) + "#uhrada"}
+                        class="max-md:h-11 noscript:hidden"
+                        onclick={(event) =>
+                          quickActions?.show("payment", invoice.id, event.currentTarget)}
                         aria-label={"Zapsat úhradu faktury " + invoice.number}
                       >
                         Zapsat úhradu
@@ -112,8 +118,9 @@
                         <Button
                           size="sm"
                           variant="link"
-                          class="px-0 max-md:h-11"
-                          href={invoiceHref(profile.slug, invoice.id) + "#upominka"}
+                          class="px-0 max-md:h-11 noscript:hidden"
+                          onclick={(event) =>
+                            quickActions?.show("reminder", invoice.id, event.currentTarget)}
                           aria-label={"Poslat upomínku k faktuře " + invoice.number}
                         >
                           Poslat upomínku
@@ -202,3 +209,11 @@
     {@render more(invoices, "Všechny faktury")}
   </Card.Root>
 </div>
+{#if editable}
+  <InvoiceQuickActions
+    bind:this={quickActions}
+    {profile}
+    refresh={() => invalidate("app:dashboard", true)}
+    fallback={() => document.getElementById("due-title")}
+  />
+{/if}

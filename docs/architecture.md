@@ -192,6 +192,8 @@ Owners and clerks can record payments on issued invoices and reverse mistakes. A
 
 With `invoice:read`, the current invoice detail and list rows include a `settlement` summary. Drafts and superseded revisions have a null summary. The `unpaid` list filter includes partial payments. The `paid` filter includes zero balances and overpayments. The invoice amount and PDF, including the QR code, always reflect the selected invoice revision. Check the balance before sending a payment request.
 
+[Quick actions](../apps/app/src/lib/invoices/InvoiceQuickActions.svelte) reuse the invoice dialogs from the invoice list, contact detail and dashboard. Keep the dialog outside the row so it can finish even when a payment removes the invoice from the selected filter. Refresh the list and its totals after a write and preserve the versions the user reviewed while a dialog is open.
+
 Read the current invoice or payment list and supply the invoice `version`, `settlement.paymentVersion` as `paymentVersion` and a new UUID `requestId` for each write. Reuse that UUID only for an identical retry. A conflicting version requires another read. For a payment, supply a positive integer `amountHalere` up to the outstanding balance, `paidOn` as a calendar date no later than today in Prague, `method` (`bank` or `cash`) and an optional internal `note`. For a reversal, supply the original `paymentId`. Neither operation moves funds.
 
 Payments belong to the invoice across revisions. Each payment and reversal advances the payment version independently of invoice edits. Only active payments count toward the balance. A correction can reopen a paid invoice or result in an overpayment. Reversals retain the original record and the actors and timestamps of both actions.

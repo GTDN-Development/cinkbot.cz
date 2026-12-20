@@ -36,6 +36,7 @@
     deliveries,
     historyError,
     refresh,
+    onclose,
     reminder = false,
     disabled = false,
   }: {
@@ -46,6 +47,7 @@
     historyError: boolean;
     reminder?: boolean;
     disabled?: boolean;
+    onclose?: (stale: boolean) => void;
     refresh: (confirmed?: InvoiceDelivery) => Promise<void>;
   } = $props();
 
@@ -170,9 +172,10 @@
     }
   }
 
-  // The invoice list can open the same composer. A reload must not reopen it.
   onMount(() => {
-    if (page.url.hash === (reminder ? "#upominka" : "#odeslat")) {
+    if (onclose) {
+      toggle(true);
+    } else if (page.url.hash === (reminder ? "#upominka" : "#odeslat")) {
       replaceState(page.url.pathname + page.url.search, page.state);
       toggle(true);
     }
@@ -254,22 +257,33 @@
   }
 </script>
 
-<Dialog.Root {open} onOpenChange={toggle}>
-  <Dialog.Trigger
-    disabled={pending || waiting || disabled}
-    class={buttonVariants({
-      variant: reminder ? "outline" : "default",
-      class: reminder
-        ? "w-full max-md:h-11 noscript:hidden"
-        : "max-md:h-11 max-sm:col-span-2 noscript:hidden",
-    })}
-  >
-    {#if reminder}<BellRing />{waiting ? "Upomínka se odesílá" : "Poslat upomínku"}
-    {:else}<Send />Odeslat e-mailem{/if}
-  </Dialog.Trigger>
+<Dialog.Root
+  {open}
+  onOpenChange={toggle}
+  onOpenChangeComplete={(visible) => {
+    if (!visible) onclose?.(!!stale);
+  }}
+>
+  {#if !onclose}
+    <Dialog.Trigger
+      disabled={pending || waiting || disabled}
+      class={buttonVariants({
+        variant: reminder ? "outline" : "default",
+        class: reminder
+          ? "w-full max-md:h-11 noscript:hidden"
+          : "max-md:h-11 max-sm:px-1.5 noscript:hidden",
+      })}
+    >
+      {#if reminder}<BellRing />{waiting ? "Upomínka se odesílá" : "Poslat upomínku"}
+      {:else}<Send class="max-[23rem]:hidden" />Odeslat e-mailem{/if}
+    </Dialog.Trigger>
+  {/if}
   <Dialog.Content
     showCloseButton={false}
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
+    onCloseAutoFocus={(event) => {
+      if (onclose) event.preventDefault();
+    }}
     onEscapeKeydown={(event) => {
       if (pending) event.preventDefault();
     }}
@@ -342,9 +356,15 @@
               {reminder
                 ? "Faktura, úhrady nebo údaje pro odeslání se mezitím změnily. Upomínka neodešla."
                 : "Faktura se mezitím změnila."}
-              <a href={path} data-sveltekit-reload class="underline underline-offset-2">
-                Načíst aktuální fakturu
-              </a>
+              {#if onclose}
+                <Dialog.Close class="font-medium underline underline-offset-2 max-md:min-h-11">
+                  Zavřít a obnovit přehled
+                </Dialog.Close>
+              {:else}
+                <a href={path} data-sveltekit-reload class="underline underline-offset-2">
+                  Načíst aktuální fakturu
+                </a>
+              {/if}
             </p>
           {:else}
             {#if !form.fromAddress}

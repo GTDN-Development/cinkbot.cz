@@ -50,7 +50,7 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await issue(9, 1_200_000);
   await issue(11, 900_000);
   const separate = await issue(12, 4_000_000, other);
-  await issue(1, 200_000, customer, year - 1);
+  const oldest = await issue(1, 200_000, customer, year - 1);
 
   for (const [index, document] of [paid, partial].entries()) {
     expect(
@@ -128,6 +128,19 @@ test("a contact keeps its own invoice history through renames, filtering and arc
 
   await graph.getByRole("link", { name: "Po splatnosti" }).click();
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(3);
+  const overdueUrl = page.url();
+  await invoices.getByRole("button", { name: "Akce pro " + oldest.number }).click();
+  await page.getByRole("menuitem", { name: "Zapsat úhradu" }).click();
+  const payment = page.getByRole("dialog", { name: "Zapsat úhradu" });
+  await expect(payment.getByLabel("Přijatá částka")).toHaveValue("2000");
+  await expect(page).toHaveURL(overdueUrl);
+  await payment.getByRole("button", { name: "Uložit úhradu" }).click();
+  await expect(payment).toBeHidden();
+  await expect(graph).toContainText("21 000 Kč");
+  await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(2);
+  await expect(invoices).not.toContainText(oldest.number!);
+  await expect(yearSelector).toHaveValue(String(year));
+  await expect(page).toHaveURL(overdueUrl);
   await back.click();
   await expect(page).toHaveURL(list);
   await link.click();
