@@ -3,7 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { BellRing, ExternalLink, LoaderCircle, RefreshCw, Send, X } from "@lucide/svelte";
-  import type { Invoice, InvoiceSettlement } from "@cinkbot/core/invoice";
+  import { creditTitle, type Invoice, type InvoiceSettlement } from "@cinkbot/core/invoice";
   import { date, money } from "./format.ts";
   import {
     invoiceEmailInput,
@@ -301,10 +301,15 @@
       <div class="grid min-w-0 content-start gap-4 overflow-y-auto p-4 sm:p-6">
         <Dialog.Header class="pr-8 text-left">
           <Dialog.Title>
-            {reminder ? "Upomínka po splatnosti" : "Odeslat fakturu e-mailem"}
+            {reminder
+              ? "Upomínka po splatnosti"
+              : invoice.credit
+                ? "Odeslat doklad e-mailem"
+                : "Odeslat fakturu e-mailem"}
           </Dialog.Title>
           <Dialog.Description class="wrap-anywhere">
-            Faktura {invoice.number} · {invoice.customer?.fields.name}
+            {invoice.credit ? creditTitle(invoice) : "Faktura"}
+            {invoice.number} · {invoice.customer?.fields.name}
           </Dialog.Description>
         </Dialog.Header>
         {#if review && !stale}
@@ -328,12 +333,19 @@
               <p>Počet odeslaných upomínek: {review.reminderCount}</p>
             {/if}
           </div>
-        {:else if !reminder && settlement?.paidHalere}
+        {:else if !reminder && invoice.credit}
+          <p class="rounded-md border p-3 text-[13px] wrap-anywhere">
+            K faktuře {invoice.credit.originalNumber} ·
+            <strong>{money(invoice.totals.grossHalere)}</strong>
+          </p>
+        {:else if !reminder && (settlement?.paidHalere || settlement?.creditedHalere)}
           <p role="status" class="rounded-md border p-3 text-[13px] wrap-anywhere">
             <strong>
               {settlement.outstandingHalere
                 ? "Zbývá uhradit " + money(settlement.outstandingHalere) + "."
-                : "Faktura už je uhrazená."}
+                : settlement.creditedHalere
+                  ? "Odběratel už nemá nic doplácet."
+                  : "Faktura už je uhrazená."}
             </strong>
             PDF uvádí celou částku faktury. Před odesláním zkontrolujte text e-mailu.
           </p>
@@ -355,14 +367,16 @@
             <p role="alert" bind:this={staleNotice} tabindex="-1" class="text-destructive">
               {reminder
                 ? "Faktura, úhrady nebo údaje pro odeslání se mezitím změnily. Upomínka neodešla."
-                : "Faktura se mezitím změnila."}
+                : invoice.credit
+                  ? "Doklad se mezitím změnil."
+                  : "Faktura se mezitím změnila."}
               {#if onclose}
                 <Dialog.Close class="font-medium underline underline-offset-2 max-md:min-h-11">
                   Zavřít a obnovit přehled
                 </Dialog.Close>
               {:else}
                 <a href={path} data-sveltekit-reload class="underline underline-offset-2">
-                  Načíst aktuální fakturu
+                  {invoice.credit ? "Načíst aktuální doklad" : "Načíst aktuální fakturu"}
                 </a>
               {/if}
             </p>
@@ -463,7 +477,7 @@
             </Field.Field>
             {#if reminder}
               <p class="text-[13px] text-muted-foreground">
-                Upomínka odejde bez přílohy.{#if settlement?.paidHalere}
+                Upomínka odejde bez přílohy.{#if settlement?.paidHalere || settlement?.creditedHalere}
                   Původní PDF uvádí celou částku faktury.{/if}
               </p>
             {:else}

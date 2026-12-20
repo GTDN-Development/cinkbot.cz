@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto, refreshAll } from "$app/navigation";
   import { onMount } from "svelte";
+  import { creditTitle } from "@cinkbot/core/invoice";
   import InvoiceDetail from "#lib/invoices/InvoiceDetail.svelte";
   import DeleteDraft from "#lib/invoices/DeleteDraft.svelte";
   import { showPdf } from "#lib/invoices/print.ts";
@@ -34,7 +35,9 @@
 
 <svelte:head>
   <title
-    >{invoice.number ? "Faktura " + invoice.number : "Koncept faktury"} · {data.profile.name} · Cinkbot</title
+    >{invoice.number
+      ? (invoice.credit ? creditTitle(invoice) : "Faktura") + " " + invoice.number
+      : "Koncept faktury"} · {data.profile.name} · Cinkbot</title
   >
 </svelte:head>
 <InvoiceDetail

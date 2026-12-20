@@ -32,10 +32,15 @@
   });
   const remaining = $derived(settlement.outstandingHalere);
   const extra = $derived(settlement.overpaidHalere);
+  const credited = $derived(settlement.creditedHalere);
+  const refunded = $derived(payments?.some((payment) => payment.refund && !payment.reversedAt));
   let recording = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
   let status: HTMLParagraphElement;
-  let reversal = $state.raw<{ paymentId: string; target: ReturnType<typeof paymentTarget> }>();
+  let reversal = $state.raw<{
+    payment: InvoicePayment;
+    target: ReturnType<typeof paymentTarget>;
+  }>();
   let pending = $state(false);
   let problem = $state("");
   let message = $state("");
@@ -44,7 +49,7 @@
   const busy = $derived(pending || recording);
 
   function openPayment() {
-    if (busy || !editable || !payments || !remaining || refreshFailed) return;
+    if (busy || !editable || !payments || (!remaining && !extra) || refreshFailed) return;
     message = "";
     recording = true;
   }
@@ -58,7 +63,7 @@
   onMount(() => {
     if (page.url.hash === "#uhrada") {
       replaceState(page.url.pathname + page.url.search, page.state);
-      openPayment();
+      if (remaining) openPayment();
     }
   });
 
@@ -74,18 +79,21 @@
     }
   }
 
-  function toggleReversal(open: boolean, paymentId: string) {
+  function toggleReversal(open: boolean, payment: InvoicePayment) {
     if (busy) return;
     problem = "";
     if (open) message = "";
-    reversal = open ? { paymentId, target: paymentTarget(invoice, settlement) } : undefined;
+    reversal = open ? { payment, target: paymentTarget(invoice, settlement) } : undefined;
   }
 
   async function reverse() {
     if (busy || !reversal) return;
     pending = true;
     problem = "";
-    const result = await submitPayment(reversal.target, { paymentId: reversal.paymentId });
+    const result = await submitPayment(reversal.target, {
+      paymentId: reversal.payment.id,
+      refund: reversal.payment.refund,
+    });
     if ("problem" in result) {
       problem = result.problem;
       pending = false;
@@ -109,14 +117,26 @@
         aria-busy={updating}
         class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
       >
-        {#if settlement.paidHalere || !remaining}
-          <dt>Uhrazeno</dt>
-          <dd class={remaining || extra ? "font-medium" : "text-xl font-semibold tracking-tight"}>
+        {#if credited}
+          <dt>Původní částka</dt>
+          <dd>{money(invoice.totals.grossHalere)}</dd>
+          <dt>{invoice.supplier.fields.vatStatus === "payer" ? "Dobropisováno" : "Stornováno"}</dt>
+          <dd>{money(-credited)}</dd>
+          <dt>Po opravě</dt>
+          <dd class="font-medium">{money(invoice.totals.grossHalere - credited)}</dd>
+        {/if}
+        {#if settlement.paidHalere || refunded || (!credited && !remaining)}
+          <dt>{refunded ? "Přijato po vratkách" : credited ? "Přijato" : "Uhrazeno"}</dt>
+          <dd
+            class={remaining || extra || credited
+              ? "font-medium"
+              : "text-xl font-semibold tracking-tight"}
+          >
             {money(settlement.paidHalere)}
           </dd>
         {/if}
-        {#if remaining || extra}
-          <dt>{extra ? "Přeplatek" : "Zbývá uhradit"}</dt>
+        {#if remaining || extra || credited}
+          <dt>{extra ? (credited ? "K vrácení" : "Přeplatek") : "Zbývá uhradit"}</dt>
           <dd class="text-xl font-semibold tracking-tight">{money(extra || remaining)}</dd>
         {/if}
       </dl>
@@ -136,7 +156,12 @@
           Obnovit stránku
         </a>
       </div>
-    {:else if editable && remaining}
+    {:else if editable && (remaining || extra)}
+      {#if extra}
+        <p class="text-[13px] text-muted-foreground">
+          Vraťte odběrateli přeplatek a pak tady zapište vratku.
+        </p>
+      {/if}
       <Button
         bind:ref={trigger}
         variant="outline"
@@ -145,9 +170,9 @@
         disabled={busy}
         onclick={openPayment}
       >
-        <Plus />Zapsat úhradu
+        {#if extra}<Undo2 />Zapsat vratku{:else}<Plus />Zapsat úhradu{/if}
       </Button>
-      {@render reminder?.(busy)}
+      {#if remaining}{@render reminder?.(busy)}{/if}
     {/if}
     {#if recording}
       <PaymentDialog {invoice} {settlement} onresult={refresh} onclose={closePayment} />
@@ -168,6 +193,8 @@
     {#if payments?.length && !refreshFailed}
       <ol aria-label="Historie úhrad" class="min-w-0 divide-y border-t">
         {#each payments as payment (payment.id)}
+          {@const reverseLabel = payment.refund ? "Zrušit vratku" : "Zrušit úhradu"}
+          {@const blocked = !payment.refund && payment.amountHalere > settlement.paidHalere}
           <li class="min-w-0 space-y-1 py-3 last:pb-0">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
@@ -177,7 +204,9 @@
                     payment.reversedAt && "text-muted-foreground line-through",
                   ]}
                 >
-                  {money(payment.amountHalere)}
+                  {#if payment.refund}Vratka {money(-payment.amountHalere)}{:else}{money(
+                      payment.amountHalere
+                    )}{/if}
                 </p>
                 <p class="text-[13px]">
                   <time datetime={payment.paidOn}>{date(payment.paidOn)}</time> · {payment.method ===
@@ -186,14 +215,14 @@
                     : "Hotově"}
                 </p>
               </div>
-              {#if editable && !payment.reversedAt && !refreshFailed}
+              {#if editable && !payment.reversedAt && !refreshFailed && !blocked}
                 <AlertDialog.Root
-                  open={reversal?.paymentId === payment.id}
-                  onOpenChange={(open) => toggleReversal(open, payment.id)}
+                  open={reversal?.payment.id === payment.id}
+                  onOpenChange={(open) => toggleReversal(open, payment)}
                 >
                   <AlertDialog.Trigger
                     disabled={busy}
-                    title="Zrušit úhradu"
+                    title={reverseLabel}
                     class={buttonVariants({
                       variant: "ghost",
                       size: "sm",
@@ -201,16 +230,20 @@
                     })}
                   >
                     <Undo2 />Zrušit<span class="sr-only">
-                      úhradu {money(payment.amountHalere)} ze dne {date(payment.paidOn)}
+                      {payment.refund ? "vratku" : "úhradu"}
+                      {money(payment.amountHalere)} ze dne {date(payment.paidOn)}
                     </span>
                   </AlertDialog.Trigger>
                   <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
                     <AlertDialog.Header>
-                      <AlertDialog.Title>Zrušit úhradu?</AlertDialog.Title>
+                      <AlertDialog.Title>{reverseLabel}?</AlertDialog.Title>
                       <AlertDialog.Description>
-                        Úhrada {money(payment.amountHalere)} ze dne {date(payment.paidOn)} se přestane
-                        započítávat do faktury {invoice.number}. Zůstane v historii. Peníze se tím
-                        odběrateli nevrátí.
+                        {payment.refund ? "Vratka" : "Úhrada"}
+                        {money(payment.amountHalere)} ze dne {date(payment.paidOn)} se přestane započítávat
+                        do faktury {invoice.number}. Zůstane v historii.
+                        {payment.refund
+                          ? "Peníze se tím nepřevedou."
+                          : "Peníze se tím odběrateli nevrátí."}
                       </AlertDialog.Description>
                     </AlertDialog.Header>
                     {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
@@ -226,13 +259,18 @@
                       >
                         {#if pending}<LoaderCircle
                             class="animate-spin motion-reduce:animate-none"
-                          />Ruším…{:else}Zrušit úhradu{/if}
+                          />Ruším…{:else}{reverseLabel}{/if}
                       </Button>
                     </AlertDialog.Footer>
                   </AlertDialog.Content>
                 </AlertDialog.Root>
               {/if}
             </div>
+            {#if editable && !payment.reversedAt && blocked}
+              <p class="text-[13px] text-muted-foreground">
+                Úhradu nelze zrušit, protože by vratky přesáhly přijaté platby.
+              </p>
+            {/if}
             {#if payment.note}<p class="whitespace-pre-line">{payment.note}</p>{/if}
             <p class="text-xs text-muted-foreground">
               Zapsáno · {payment.actor} · {time.format(new Date(payment.createdAt))}

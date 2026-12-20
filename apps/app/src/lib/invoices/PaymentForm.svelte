@@ -15,12 +15,14 @@
   let {
     invoice,
     outstanding,
+    refund,
     pending,
     problem,
     onsave,
   }: {
     invoice: Invoice;
     outstanding: number;
+    refund: boolean;
     pending: boolean;
     problem: string;
     onsave: (values: PaymentFields) => void;
@@ -37,6 +39,7 @@
     !paymentFields.shape.paidOn.safeParse(paidOn).success || paidOn > today()
   );
   const invalidAmount = $derived(tooMuch || (submitted && !amountHalere));
+  const dateLabel = $derived(refund ? "Datum vrácení" : "Datum úhrady");
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -48,7 +51,7 @@
       form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-    onsave({ amountHalere, paidOn, method, note });
+    onsave({ amountHalere, paidOn, method, note, ...(refund && { refund: true }) });
   }
 </script>
 
@@ -61,14 +64,21 @@
 >
   <div class="grid min-w-0 content-start gap-5 overflow-y-auto p-4 sm:p-6">
     <Dialog.Header class="pr-8 text-left">
-      <Dialog.Title>Zapsat úhradu</Dialog.Title>
+      <Dialog.Title>{refund ? "Zapsat vratku" : "Zapsat úhradu"}</Dialog.Title>
       <Dialog.Description class="wrap-anywhere">
         Faktura {invoice.number} · {invoice.customer?.fields.name}
       </Dialog.Description>
     </Dialog.Header>
+    {#if refund}
+      <p class="rounded-md bg-muted/50 p-3 text-[13px]">
+        Zapište jen peníze, které jste už odběrateli vrátili. Cinkbot žádné peníze neposílá.
+      </p>
+    {/if}
     <Field.Group class="gap-4">
       <Field.Field data-invalid={invalidAmount} class="gap-2">
-        <Field.Label for="payment-amount">Přijatá částka</Field.Label>
+        <Field.Label for="payment-amount">
+          {refund ? "Vrácená částka" : "Přijatá částka"}
+        </Field.Label>
         <InputGroup.Root class="max-md:h-11">
           <InputGroup.Input
             id="payment-amount"
@@ -89,26 +99,32 @@
           {#if invalidAmount}
             <Field.Error>
               {tooMuch
-                ? "Zbývá uhradit jen " + money(outstanding) + "."
+                ? (refund ? "Zbývá vrátit jen " : "Zbývá uhradit jen ") + money(outstanding) + "."
                 : "Zadejte kladnou částku s nejvýše dvěma desetinnými místy."}
             </Field.Error>
           {:else if !amountHalere}
-            <Field.Description>Zbývá uhradit {money(outstanding)}.</Field.Description>
+            <Field.Description>
+              {refund ? "Zbývá vrátit" : "Zbývá uhradit"}
+              {money(outstanding)}.
+            </Field.Description>
           {:else if amountHalere === outstanding}
-            <Field.Description>Faktura bude plně uhrazena.</Field.Description>
+            <Field.Description>
+              {refund ? "Přeplatek bude vyrovnaný." : "Faktura bude plně uhrazena."}
+            </Field.Description>
           {:else}
             <Field.Description>
-              Po úhradě zbývá <strong>{money(outstanding - amountHalere)}</strong>.
+              {refund ? "Zbývá vrátit" : "Po úhradě zbývá"}
+              <strong>{money(outstanding - amountHalere)}</strong>.
             </Field.Description>
           {/if}
         </div>
       </Field.Field>
       <div class="grid min-w-0 gap-4 sm:grid-cols-2">
         <Field.Field class="min-w-0 gap-2" data-invalid={submitted && invalidDate}>
-          <Field.Label for="payment-date">Datum úhrady</Field.Label>
+          <Field.Label for="payment-date">{dateLabel}</Field.Label>
           <DatePicker
             id="payment-date"
-            label="Datum úhrady"
+            label={dateLabel}
             bind:value={paidOn}
             max={today()}
             disabled={pending}
@@ -120,7 +136,9 @@
           {/if}
         </Field.Field>
         <Field.Field class="min-w-0 gap-2">
-          <Field.Label for="payment-method">Způsob úhrady</Field.Label>
+          <Field.Label for="payment-method">
+            {refund ? "Způsob vrácení" : "Způsob úhrady"}
+          </Field.Label>
           <NativeSelect.Root
             id="payment-method"
             class="w-full max-md:[&_select]:h-11"
@@ -160,7 +178,7 @@
       <Button type="submit" class="max-md:h-11" disabled={pending}>
         {#if pending}<LoaderCircle
             class="animate-spin motion-reduce:animate-none"
-          />Ukládám…{:else}Uložit úhradu{/if}
+          />Ukládám…{:else}{refund ? "Uložit vratku" : "Uložit úhradu"}{/if}
       </Button>
     </Dialog.Footer>
   </div>

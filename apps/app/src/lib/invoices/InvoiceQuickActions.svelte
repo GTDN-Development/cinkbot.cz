@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type QuickAction = "payment" | "email" | "reminder" | "pdf";
+  export type QuickAction = "payment" | "refund" | "email" | "reminder" | "pdf";
 </script>
 
 <script lang="ts">
@@ -38,7 +38,9 @@
   let notice = $state("");
   let delivery = $state.raw<InvoiceDelivery>();
   const mailId = $derived(
-    selection?.action === "payment" ? undefined : (selection?.invoice.id ?? delivery?.invoiceId)
+    selection?.action === "payment" || selection?.action === "refund"
+      ? undefined
+      : (selection?.invoice.id ?? delivery?.invoiceId)
   );
   const emails = $derived(
     mailId ? getInvoiceEmails({ organizationId: profile.id, id: mailId }) : undefined
@@ -74,7 +76,8 @@
       if (
         invoice.status !== "issued" ||
         !settlement ||
-        (action === "payment" && !settlement.outstandingHalere) ||
+        (action === "payment" && (invoice.credit || !settlement.outstandingHalere)) ||
+        (action === "refund" && (invoice.credit || !settlement.overpaidHalere)) ||
         (action === "reminder" && !isOverdue(invoice, settlement))
       ) {
         await update("Stav faktury se změnil. Zkontrolujte aktuální zůstatek.");
@@ -149,7 +152,7 @@
 
 {#if selection}
   {@const { action, invoice, settlement } = selection}
-  {#if action === "payment"}
+  {#if action === "payment" || action === "refund"}
     <PaymentDialog {invoice} {settlement} onresult={update} onclose={close} />
   {:else}
     <InvoiceEmailDialog

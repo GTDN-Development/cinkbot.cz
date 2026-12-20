@@ -14,15 +14,16 @@ export function paymentTarget(invoice: Invoice, settlement: InvoiceSettlement) {
 
 export async function submitPayment(
   target: ReturnType<typeof paymentTarget>,
-  values: PaymentFields | { paymentId: string }
+  values: PaymentFields | { paymentId: string; refund?: boolean }
 ): Promise<{ message: string } | { problem: string }> {
   try {
     const result =
       "paymentId" in values
-        ? await reversePayment({ ...target, ...values })
+        ? await reversePayment({ ...target, paymentId: values.paymentId })
         : await recordPayment({ ...target, ...values });
     if (result.ok) {
-      return { message: "paymentId" in values ? "Úhrada byla zrušena." : "Úhrada byla zapsána." };
+      const label = values.refund ? "Vratka" : "Úhrada";
+      return { message: label + ("paymentId" in values ? " byla zrušena." : " byla zapsána.") };
     }
     if (result.reason === "conflict" || result.reason === "not_found") {
       return { message: "Faktura nebo úhrady se mezitím změnily. Zkontrolujte aktuální zůstatek." };
@@ -31,7 +32,9 @@ export async function submitPayment(
       problem:
         result.reason === "access_denied"
           ? "K úpravě plateb nemáte oprávnění."
-          : "Zkontrolujte částku a datum úhrady.",
+          : values.refund
+            ? "Zkontrolujte částku a datum vrácení."
+            : "Zkontrolujte částku a datum úhrady.",
     };
   } catch {
     return {

@@ -22,10 +22,15 @@ export async function invoiceDetailPage({
   depends("app:invoice");
   const { profile } = await parent();
   const data = await detail(profile.id, params.id);
-  if (!data.settlement?.paymentVersion) return { detail: data, payments: [] };
+  if (data.invoice.credit || !data.settlement?.paymentVersion)
+    return { detail: data, payments: [] };
   const history = await getInvoicePayments({ organizationId: profile.id, id: data.invoice.id });
   // Avoid combining a later revision's balance with the document just read.
-  if (history.version !== data.invoice.version) return { detail: data, payments: null };
+  if (
+    history.version !== data.invoice.version ||
+    history.settlement.creditedHalere !== data.settlement.creditedHalere
+  )
+    return { detail: data, payments: null };
   return { detail: { ...data, settlement: history.settlement }, payments: history.items };
 }
 
@@ -72,6 +77,9 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
     }
     const saved = mode === "new" ? null : await detail(organizationId, params.id);
     const source = saved?.invoice;
+    if (source && (source.credit || (mode === "edit" && saved?.settlement?.creditedHalere))) {
+      redirect(303, invoiceHref(profile.slug, source.id));
+    }
     if (source && mode === "edit") {
       return {
         id: source.id,

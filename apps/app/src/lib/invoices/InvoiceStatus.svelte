@@ -5,6 +5,7 @@
   export function isOverdue(invoice: Invoice, settlement: InvoiceSettlement | null) {
     return (
       invoice.status === "issued" &&
+      !invoice.credit &&
       !!invoice.dueDate &&
       (settlement?.outstandingHalere ?? 0) > 0 &&
       invoice.dueDate < today()
@@ -21,6 +22,7 @@
     Clock,
     FileCheck,
     FilePenLine,
+    FileMinus2,
   } from "@lucide/svelte";
   import { Badge } from "@cinkbot/ui/badge";
 
@@ -32,6 +34,18 @@
   <Badge variant="outline" class="border-dashed">
     <FilePenLine data-icon="inline-start" />Koncept
   </Badge>
+{:else if invoice.credit}
+  <Badge variant="outline">
+    <FileMinus2 data-icon="inline-start" />{invoice.supplier.fields.vatStatus === "payer"
+      ? "Dobropis"
+      : "Storno"}
+  </Badge>
+{:else if settlement?.status === "credited"}
+  <Badge variant="secondary">
+    <FileMinus2 data-icon="inline-start" />{invoice.supplier.fields.vatStatus === "payer"
+      ? "Dobropisováno"
+      : "Stornováno"}
+  </Badge>
 {:else if isOverdue(invoice, settlement)}
   <Badge variant="destructive">
     <CircleAlert data-icon="inline-start" />Po splatnosti
@@ -42,7 +56,7 @@
   </Badge>
 {:else if settlement?.status === "overpaid"}
   <Badge variant="secondary" class="bg-amber-50 text-amber-900">
-    <CirclePlus data-icon="inline-start" />Přeplatek
+    <CirclePlus data-icon="inline-start" />{settlement.creditedHalere ? "K vrácení" : "Přeplatek"}
   </Badge>
 {:else if settlement?.status === "partial"}
   <Badge variant="secondary">

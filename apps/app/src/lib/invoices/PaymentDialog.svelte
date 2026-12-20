@@ -21,7 +21,8 @@
   const initial = untrack(() => ({
     invoice,
     target: paymentTarget(invoice, settlement),
-    outstanding: settlement.outstandingHalere,
+    outstanding: settlement.overpaidHalere || settlement.outstandingHalere,
+    refund: settlement.overpaidHalere > 0,
   }));
   let open = $state(true);
   let pending = $state(false);
@@ -69,6 +70,7 @@
     <PaymentForm
       invoice={initial.invoice}
       outstanding={initial.outstanding}
+      refund={initial.refund}
       {pending}
       {problem}
       onsave={submit}

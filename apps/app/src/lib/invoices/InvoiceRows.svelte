@@ -9,6 +9,7 @@
     Pencil,
     Send,
     Wallet,
+    Undo2,
   } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
@@ -82,19 +83,25 @@
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
           {/snippet}
         </DropdownMenu.Item>
-        <DropdownMenu.Item class="max-md:min-h-11">
-          {#snippet child({ props })}
-            <a {...props} href={invoiceHref(profile.slug, invoice.id, "edit")}>
-              <Pencil />{invoice.status === "draft" ? "Upravit koncept" : "Upravit fakturu"}
-            </a>
-          {/snippet}
-        </DropdownMenu.Item>
+        {#if !invoice.credit && !invoice.settlement?.creditedHalere}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={invoiceHref(profile.slug, invoice.id, "edit")}>
+                <Pencil />{invoice.status === "draft" ? "Upravit koncept" : "Upravit fakturu"}
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
         <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("pdf", invoice)}>
           <PdfIcon />{pdfLabel}
         </DropdownMenu.Item>
-        {#if invoice.settlement?.outstandingHalere}
+        {#if !invoice.credit && invoice.settlement?.outstandingHalere}
           <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("payment", invoice)}>
             <Wallet />Zapsat úhradu
+          </DropdownMenu.Item>
+        {:else if !invoice.credit && invoice.settlement?.overpaidHalere}
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("refund", invoice)}>
+            <Undo2 />Zapsat vratku
           </DropdownMenu.Item>
         {/if}
         {#if isOverdue(invoice, invoice.settlement)}
@@ -107,13 +114,15 @@
             <Send />Odeslat e-mailem
           </DropdownMenu.Item>
         {/if}
-        <DropdownMenu.Item class="max-md:min-h-11">
-          {#snippet child({ props })}
-            <a {...props} href={invoiceHref(profile.slug, invoice.id, "copy")}>
-              <Copy />Duplikovat
-            </a>
-          {/snippet}
-        </DropdownMenu.Item>
+        {#if !invoice.credit}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={invoiceHref(profile.slug, invoice.id, "copy")}>
+                <Copy />Duplikovat
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   {:else}
@@ -149,6 +158,16 @@
       {invoice.items[0].name}
     </p>
   {/if}
+  {#if invoice.credit}
+    <p class="text-[13px] wrap-anywhere text-muted-foreground">
+      K faktuře {invoice.credit.originalNumber}
+    </p>
+  {:else if invoice.settlement?.creditedHalere && invoice.settlement.status !== "credited"}
+    <p class="text-[13px] wrap-anywhere text-muted-foreground">
+      {invoice.supplier.fields.vatStatus === "payer" ? "Dobropis" : "Storno"}
+      {money(-invoice.settlement.creditedHalere)}
+    </p>
+  {/if}
   {#if invoice.lastReminderAt}
     <p class="text-[13px] text-muted-foreground">
       Poslední upomínka <time datetime={invoice.lastReminderAt}>
@@ -160,7 +179,7 @@
 {/snippet}
 
 {#snippet due(invoice: Row)}
-  {#if invoice.status === "issued"}
+  {#if invoice.status === "issued" && !invoice.credit}
     <time
       datetime={invoice.dueDate}
       class={isOverdue(invoice, invoice.settlement) ? "text-destructive" : ""}
@@ -174,13 +193,14 @@
 
 {#snippet amount(row: Row)}
   {money(row.totals.grossHalere)}
-  {#if row.settlement?.status === "partial"}
+  {#if row.settlement?.status === "partial" || (row.settlement?.creditedHalere && row.settlement.outstandingHalere)}
     <span class="block text-[13px] font-normal text-muted-foreground">
       Zbývá {money(row.settlement.outstandingHalere)}
     </span>
   {:else if row.settlement?.status === "overpaid"}
     <span class="block text-[13px] font-normal text-muted-foreground">
-      Navíc {money(row.settlement.overpaidHalere)}
+      {row.settlement.creditedHalere ? "Vrátit" : "Navíc"}
+      {money(row.settlement.overpaidHalere)}
     </span>
   {/if}
 {/snippet}
@@ -205,8 +225,10 @@
           {:else}
             <dt>Vystaveno</dt>
             <dd>{date(row.issueDate)}</dd>
-            <dt>Splatnost</dt>
-            <dd>{@render due(row)}</dd>
+            {#if !row.credit}
+              <dt>Splatnost</dt>
+              <dd>{@render due(row)}</dd>
+            {/if}
           {/if}
           <dt class="sr-only">Stav</dt>
           <dd class="col-start-1 row-start-3 mt-1.5 self-start justify-self-start">

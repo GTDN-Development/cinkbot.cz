@@ -3,6 +3,7 @@
   import {
     totalsByVatRate,
     calculateLineTotals,
+    creditVatTotals,
     type Invoice,
     type InvoiceLine,
   } from "@cinkbot/core/invoice";
@@ -17,6 +18,14 @@
   const compact = new MediaQuery("(width < 48rem)", true);
   const payer = $derived(invoice.supplier.fields.vatStatus === "payer");
   const amountLabel = $derived(payer ? "Bez DPH" : "Celkem");
+  const credit = $derived(invoice.credit);
+  const vatGroups = $derived(credit ? creditVatTotals(invoice) : totalsByVatRate(invoice.items));
+  // A partial credit has its own exact amounts, independent of the original units.
+  const credited = $derived(new Map(credit?.lines.map((line) => [line.id, line.netHalere])));
+
+  function amount(line: InvoiceLine) {
+    return money(credit ? -credited.get(line.id)! : calculateLineTotals(line).netHalere);
+  }
 </script>
 
 {#snippet description(line: InvoiceLine)}
@@ -50,16 +59,18 @@
           <dl
             class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
           >
-            <dt>Množství</dt>
-            <dd>{line.quantity.replace(".", ",")} {line.unit}</dd>
-            <dt>Cena za jednotku</dt>
-            <dd>{money(line.priceHalere)}</dd>
+            {#if !credit}
+              <dt>Množství</dt>
+              <dd>{line.quantity.replace(".", ",")} {line.unit}</dd>
+              <dt>Cena za jednotku</dt>
+              <dd>{money(line.priceHalere)}</dd>
+            {/if}
             {#if payer}
               <dt>DPH</dt>
               <dd>{line.vatRate} %</dd>
             {/if}
             <dt>{amountLabel}</dt>
-            <dd class="font-semibold">{money(calculateLineTotals(line).netHalere)}</dd>
+            <dd class="font-semibold">{amount(line)}</dd>
           </dl>
         </Item.Root>
       {/each}
@@ -69,8 +80,10 @@
       <Table.Header>
         <Table.Row class="hover:bg-transparent">
           <Table.Head scope="col" class="pl-4">Popis</Table.Head>
-          <Table.Head scope="col" class="w-[16%] text-right">Množství</Table.Head>
-          <Table.Head scope="col" class="w-[18%] text-right">Cena za j.</Table.Head>
+          {#if !credit}
+            <Table.Head scope="col" class="w-[16%] text-right">Množství</Table.Head>
+            <Table.Head scope="col" class="w-[18%] text-right">Cena za j.</Table.Head>
+          {/if}
           {#if payer}<Table.Head scope="col" class="w-[11%] text-right">DPH</Table.Head>{/if}
           <Table.Head scope="col" class="w-[20%] pr-4 text-right">{amountLabel}</Table.Head>
         </Table.Row>
@@ -81,14 +94,16 @@
             class="tabular-nums hover:bg-transparent [&>td]:wrap-anywhere [&>td]:whitespace-normal"
           >
             <Table.Cell class="py-3 pl-4">{@render description(line)}</Table.Cell>
-            <Table.Cell class="text-right">
-              {line.quantity.replace(".", ",")}
-              {line.unit}
-            </Table.Cell>
-            <Table.Cell class="text-right">{money(line.priceHalere)}</Table.Cell>
+            {#if !credit}
+              <Table.Cell class="text-right">
+                {line.quantity.replace(".", ",")}
+                {line.unit}
+              </Table.Cell>
+              <Table.Cell class="text-right">{money(line.priceHalere)}</Table.Cell>
+            {/if}
             {#if payer}<Table.Cell class="text-right">{line.vatRate} %</Table.Cell>{/if}
             <Table.Cell class="pr-4 text-right font-semibold">
-              {money(calculateLineTotals(line).netHalere)}
+              {amount(line)}
             </Table.Cell>
           </Table.Row>
         {/each}
@@ -102,12 +117,18 @@
       {#if payer}
         <dt>Celkem bez DPH</dt>
         <dd>{money(invoice.totals.netHalere)}</dd>
-        {#each totalsByVatRate(invoice.items) as group}
+        {#each vatGroups as group}
           <dt>DPH {group.rate} %</dt>
           <dd>{money(group.vatHalere)}</dd>
         {/each}
       {/if}
-      <dt>{invoice.status === "issued" ? "Celkem na faktuře" : "Celkem"}</dt>
+      <dt>
+        {credit
+          ? "Celkem na dokladu"
+          : invoice.status === "issued"
+            ? "Celkem na faktuře"
+            : "Celkem"}
+      </dt>
       <dd class="text-xl font-semibold tracking-tight">{money(invoice.totals.grossHalere)}</dd>
     </dl>
   </Card.Footer>

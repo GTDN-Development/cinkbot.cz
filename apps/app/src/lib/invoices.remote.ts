@@ -9,6 +9,7 @@ import {
   deleteInvoiceDraft,
   correctInvoice,
   issueInvoice,
+  issueCreditNote as createCredit,
   saveInvoiceDraft,
   listInvoicePayments,
   recordInvoicePayment,
@@ -43,6 +44,7 @@ export const getInvoiceDefaults = query(prepareInvoice.input, (input) =>
 );
 export const saveDraft = command(saveInvoiceDraft.input, (input) => write(saveInvoiceDraft, input));
 export const issue = command(issueInvoice.input, (input) => write(issueInvoice, input));
+export const issueCreditNote = command(createCredit.input, (input) => write(createCredit, input));
 export const correct = command(correctInvoice.input, (input) => write(correctInvoice, input));
 export const deleteDraft = command(deleteInvoiceDraft.input, (input) =>
   write(deleteInvoiceDraft, input)

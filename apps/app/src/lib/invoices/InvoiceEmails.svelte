@@ -23,7 +23,7 @@
       case "conflict":
         return retry
           ? "Původní e-mail už nelze odeslat znovu. Zkontrolujte odesílatele."
-          : "Zkontrolujte aktuální verzi faktury a adresu pro odpovědi.";
+          : "Zkontrolujte aktuální verzi dokladu a adresu pro odpovědi.";
       case "rate_limited":
         return "Za posledních 24 hodin jste z tohoto profilu zadali 100 e-mailů k odeslání. Zkuste to později.";
       case "invalid_input":
@@ -31,9 +31,9 @@
           ? "Odesílání není správně nastavené. Obraťte se na správce aplikace."
           : "Zkontrolujte obsah zprávy a e-mailové adresy.";
       case "not_found":
-        return "Faktura nebo e-mail už nejsou dostupné. Obnovte stránku.";
+        return "Doklad nebo e-mail už nejsou dostupné. Obnovte stránku.";
       default:
-        return "K odeslání faktury nemáte oprávnění.";
+        return "K odeslání dokladu nemáte oprávnění.";
     }
   }
 
@@ -204,7 +204,8 @@
                 Odešlete stejný e-mail s {item.version === invoice.version
                   ? "verzí"
                   : "dřívější verzí"}
-                {item.version} faktury.
+                {item.version}
+                {invoice.credit ? "dokladu" : "faktury"}.
               </p>
             </div>
           {/if}

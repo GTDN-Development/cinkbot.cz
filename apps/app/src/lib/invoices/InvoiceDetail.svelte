@@ -13,6 +13,7 @@
     Trash2,
   } from "@lucide/svelte";
   import {
+    creditTitle,
     invoiceBankAccount,
     type InvoicePayment,
     type InvoiceDetail as Detail,
@@ -24,7 +25,8 @@
   import { getInvoiceEmails } from "../invoices.remote.ts";
   import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
-  import { date } from "./format.ts";
+  import { date, money } from "./format.ts";
+  import CreditDialog from "./CreditDialog.svelte";
   import InvoiceHistory from "./InvoiceHistory.svelte";
   import InvoiceEmailDialog from "./InvoiceEmailDialog.svelte";
   import InvoiceEmails, { emailStatus, isPending } from "./InvoiceEmails.svelte";
@@ -53,11 +55,16 @@
   type Party = NonNullable<Detail["invoice"]["customer"]>["fields"];
 
   const invoice = $derived(detail.invoice);
+  const credit = $derived(invoice.credit);
   const draft = $derived(invoice.status === "draft");
   const supplier = $derived(invoice.supplier.fields);
   const customer = $derived(invoice.customer);
   const editable = $derived(profile.role !== "accountant");
-  const editHref = $derived(editable ? invoiceHref(profile.slug, invoice.id, "edit") : undefined);
+  const editHref = $derived(
+    editable && !credit && !detail.settlement?.creditedHalere
+      ? invoiceHref(profile.slug, invoice.id, "edit")
+      : undefined
+  );
   const timestamp = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -142,7 +149,9 @@
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">
-          {draft ? "Koncept faktury" : "Faktura " + invoice.number}
+          {draft
+            ? "Koncept faktury"
+            : (credit ? creditTitle(invoice) : "Faktura") + " " + invoice.number}
         </h1>
         <InvoiceStatus {invoice} settlement={detail.settlement} />
         {#if corrected}
@@ -175,17 +184,29 @@
       ]}
       aria-busy={printing}
     >
-      {#if !draft && editable}
-        <Button href={editHref} variant="outline" class="max-md:h-11">
-          <Pencil />Upravit
-        </Button>
+      {#if !draft && editable && !credit}
+        {#if editHref}
+          <Button href={editHref} variant="outline" class="max-md:h-11">
+            <Pencil />Upravit
+          </Button>
+        {/if}
         <Button
           href={invoiceHref(profile.slug, invoice.id, "copy")}
           variant="outline"
-          class="max-md:h-11 max-sm:flex-1"
+          class={["max-md:h-11 max-sm:flex-1", !editHref && "max-sm:col-span-2"]}
         >
           <Copy />Duplikovat
         </Button>
+        {#if payments && detail.settlement && detail.creditable?.some((line) => line.netHalere > 0)}
+          {#key invoice.id}
+            <CreditDialog
+              slug={profile.slug}
+              {invoice}
+              settlement={detail.settlement}
+              remaining={detail.creditable}
+            />
+          {/key}
+        {/if}
       {/if}
       <Button
         variant={draft || editable ? "outline" : "default"}
@@ -281,7 +302,9 @@
           <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />Načítám historii
           e-mailů…
         {:else}
-          <Mail class="size-3.5" />Z Cinkbotu zatím neodešel žádný e-mail s touto fakturou.
+          <Mail class="size-3.5" />Z Cinkbotu zatím neodešel žádný e-mail s {credit
+            ? "tímto dokladem"
+            : "touto fakturou"}.
         {/if}
       </p>
     {/if}
@@ -313,6 +336,42 @@
   class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]"
 >
   <div class="grid min-w-0 gap-4">
+    {#if detail.credits?.length}
+      <Card.Root size="sm" class="min-w-0 gap-2">
+        <Card.Header>
+          <Card.Title>
+            <h2>{supplier.vatStatus === "payer" ? "Dobropisy" : "Storno faktury"}</h2>
+          </Card.Title>
+        </Card.Header>
+        <Card.Content class="min-w-0 wrap-anywhere">
+          <ul class="divide-y">
+            {#each detail.credits as note (note.id)}
+              <li
+                class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-2 first:pt-0"
+              >
+                <p>
+                  <a
+                    class="font-semibold underline underline-offset-2"
+                    href={invoiceHref(profile.slug, note.id)}
+                  >
+                    {creditTitle(invoice)}
+                    {note.number}
+                  </a>
+                  <span class="text-[13px] text-muted-foreground"> · {date(note.issueDate)}</span>
+                </p>
+                <span class="font-semibold tabular-nums">{money(note.grossHalere)}</span>
+                <p class="col-span-2 whitespace-pre-line">{note.reason}</p>
+              </li>
+            {/each}
+          </ul>
+          {#if editable}
+            <p class="text-[13px] text-muted-foreground">
+              Fakturu s navázaným dokladem už nelze upravit.
+            </p>
+          {/if}
+        </Card.Content>
+      </Card.Root>
+    {/if}
     <Card.Root size="sm">
       <Card.Content class="grid gap-4 wrap-anywhere sm:grid-cols-[1.25fr_1fr_1fr]">
         <section class="space-y-1">
@@ -341,47 +400,73 @@
           >
             <dt>{draft ? "Vystavení" : "Vystaveno"}</dt>
             <dd>{date(invoice.issueDate)}</dd>
-            <dt>Splatnost</dt>
-            <dd class={isOverdue(invoice, detail.settlement) ? "text-destructive" : ""}>
-              {date(invoice.dueDate)}
-            </dd>
+            {#if !credit}
+              <dt>Splatnost</dt>
+              <dd class={isOverdue(invoice, detail.settlement) ? "text-destructive" : ""}>
+                {date(invoice.dueDate)}
+              </dd>
+            {/if}
             {#if supplier.vatStatus === "payer"}
-              <dt><abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr></dt>
+              <dt>
+                <abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr>{credit
+                  ? " opravy"
+                  : ""}
+              </dt>
               <dd>{date(invoice.taxDate)}</dd>
             {/if}
           </dl>
         </section>
-        <section>
-          <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Platební údaje</h2>
-          <dl
-            class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&>dd]:font-medium [&>dd]:max-sm:text-right [&>dt]:text-muted-foreground"
-          >
-            <dt>Způsob</dt>
-            <dd>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
-            {#if invoice.paymentMethod === "bank"}
-              <dt>Účet</dt>
-              <dd>
-                {#if invoiceBankAccount(invoice)}
-                  {invoiceBankAccount(invoice)}
-                {:else if profile.role === "owner"}
-                  <a class="underline underline-offset-2" href={viewHref(profile.slug, "bank")}>
-                    Doplnit v nastavení
-                  </a>
-                {:else}
-                  Chybí účet dodavatele
+        {#if credit}
+          <section>
+            <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Původní faktura</h2>
+            <a
+              href={invoiceHref(profile.slug, credit.originalId)}
+              class="font-semibold underline underline-offset-2"
+            >
+              Faktura {credit.originalNumber}
+            </a>
+            <p class="mt-1 text-[13px] text-muted-foreground">
+              Tento doklad snižuje částku faktury o {money(-invoice.totals.grossHalere)}. Úhrady a
+              vratky najdete u původní faktury.
+            </p>
+          </section>
+          <section class="border-t pt-3 sm:col-span-3">
+            <h2 class="mb-1 text-[13px] font-medium text-muted-foreground">Důvod opravy</h2>
+            <p class="whitespace-pre-line">{credit.reason}</p>
+          </section>
+        {:else}
+          <section>
+            <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Platební údaje</h2>
+            <dl
+              class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&>dd]:font-medium [&>dd]:max-sm:text-right [&>dt]:text-muted-foreground"
+            >
+              <dt>Způsob</dt>
+              <dd>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
+              {#if invoice.paymentMethod === "bank"}
+                <dt>Účet</dt>
+                <dd>
+                  {#if invoiceBankAccount(invoice)}
+                    {invoiceBankAccount(invoice)}
+                  {:else if profile.role === "owner"}
+                    <a class="underline underline-offset-2" href={viewHref(profile.slug, "bank")}>
+                      Doplnit v nastavení
+                    </a>
+                  {:else}
+                    Chybí účet dodavatele
+                  {/if}
+                </dd>
+                {#if invoice.variableSymbol}
+                  <dt><abbr title="Variabilní symbol">VS</abbr></dt>
+                  <dd>{invoice.variableSymbol}</dd>
                 {/if}
-              </dd>
-              {#if invoice.variableSymbol}
-                <dt><abbr title="Variabilní symbol">VS</abbr></dt>
-                <dd>{invoice.variableSymbol}</dd>
               {/if}
-            {/if}
-            {#if invoice.orderNumber}
-              <dt>Objednávka</dt>
-              <dd>{invoice.orderNumber}</dd>
-            {/if}
-          </dl>
-        </section>
+              {#if invoice.orderNumber}
+                <dt>Objednávka</dt>
+                <dd>{invoice.orderNumber}</dd>
+              {/if}
+            </dl>
+          </section>
+        {/if}
       </Card.Content>
     </Card.Root>
 
@@ -401,7 +486,7 @@
   </div>
 
   <aside class="grid min-w-0 gap-4 wrap-anywhere max-lg:contents">
-    {#if detail.settlement}
+    {#if detail.settlement && !credit}
       {#key invoice.id}
         <InvoicePayments {invoice} {editable} {payments} settlement={detail.settlement}>
           {#snippet reminder(pending)}
