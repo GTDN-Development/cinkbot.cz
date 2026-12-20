@@ -16,6 +16,7 @@ import V1 from "./v1/Invoice.svelte";
 import v1Styles from "./v1/style.css?raw";
 
 export { invoiceCsv } from "./invoice-csv.ts";
+export { invoiceIsdoc, InvoiceIsdocError } from "./isdoc.ts";
 
 export type InvoiceDocument = {
   invoice: InvoiceInput;
