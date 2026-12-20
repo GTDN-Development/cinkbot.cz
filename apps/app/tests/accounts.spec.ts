@@ -79,7 +79,7 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   const password = await register(page, "Eva Testová", email);
   await createBusiness(page, "Účetní dílna");
   const first = await currentProfile(page);
-  expect(first.slug).toMatch(/^ucetni-dilna(?:-|$)/);
+  expect(first.slug).toBe("ucetni-dilna");
   const bookmark = first.path + "/nastaveni/fakturacni-udaje";
   await expect(page).toHaveURL(bookmark);
   await page.goto(first.path + "/nastaveni");
@@ -119,6 +119,28 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
   await expect(page).toHaveURL(second.path + "/klienti?archived=true");
   expect(await currentProfile(page)).toEqual(second);
+
+  await page.goto(bookmark);
+  const address = page.getByLabel("Adresa profilu", { exact: true });
+  const changeAddress = page.getByRole("button", { name: "Změnit adresu" });
+  await expect(address).toHaveValue(first.slug);
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await address.fill(second.slug);
+  await changeAddress.click();
+  await expect(page.getByText("Tato adresa je už obsazená. Zvolte jinou.")).toBeVisible();
+  await expect(page).toHaveURL(bookmark);
+  const slug = "nova-ucetni-dilna";
+  await address.fill(slug);
+  await changeAddress.click();
+  const path = "/p/" + slug;
+  await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
+  await expect(address).toHaveValue(slug);
+  await page.goto(first.path + "/klienti?search=zkouska&archived=true");
+  await expect(page).toHaveURL(path + "/klienti?search=zkouska&archived=true");
+  expect(await currentProfile(page)).toEqual({ id: first.id, path, slug });
+  await page.goto("/novy-profil/" + first.slug);
+  await expect(page).toHaveURL("/novy-profil/" + slug);
 });
 
 test("manual edits and ARES imports stay local until the user saves", async ({ page }) => {
