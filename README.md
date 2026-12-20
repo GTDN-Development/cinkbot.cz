@@ -37,7 +37,9 @@ Open **Klienti** to enter a customer or **Ceník** to save an item in CZK. Use C
 
 Open **Faktury → Nová faktura**. Choose a customer or add one in the side panel. Saving the customer writes to the directory immediately. Use **Banka a platby** to manage saved accounts and **Další možnosti** to select a different account on one invoice. **Uložit koncept** (Ctrl+S or ⌘S) saves even an incomplete draft. **Náhled** renders the current form as a watermarked PDF without saving. **Vystavit fakturu** assigns a permanent number. You can download the PDF or duplicate the invoice from its detail page.
 
-Choose **Upravit** on an issued invoice to open the same editor. **Uložit změny** saves a new revision with the original number and variable symbol. **Historie změn** shows who changed what and when, with PDFs of the issued versions. Saving a revision does not notify the customer. Payment tracking is still planned.
+Choose **Upravit** on an issued invoice to open the same editor. **Uložit změny** saves a new revision with the original number and variable symbol. **Historie změn** shows who changed what and when, with PDFs of the issued versions. Saving a revision does not notify the customer. The editor previews any remaining balance or overpayment after a change.
+
+Choose **Zapsat úhradu** from an issued invoice’s menu or its **Úhrady** section. The amount defaults to the outstanding balance. Enter a smaller amount to record a partial payment. Check the date and method, optionally add an internal note and choose **Uložit úhradu**. Use **Zrušit úhradu** on a mistaken entry to reverse it while keeping its history. These actions only update the payment records in Cinkbot. See [payments](docs/architecture.md#payments) for access and retry rules.
 
 Set **E-mail na faktuře** in **Nastavení → Fakturační údaje** for replies. Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.
 

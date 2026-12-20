@@ -138,7 +138,7 @@ Calculate totals locally as the user edits. Keep saving a draft, previewing a PD
 4. **Render.** The [document package](../packages/documents/src/index.ts) renders the selected template and streams PDFs from Gotenberg. The browser and REST share the same [adapter](../apps/app/src/lib/server/invoice-pdf.ts). The adapter loads the saved logo for that invoice and embeds it as a PNG. If the logo is unavailable the request fails so a download cannot silently omit it. Cinkbot does not retain generated PDFs or promise byte-identical regeneration.
 5. **Send.** Store the approved message and revision in `invoice_delivery` and enqueue its ID through Graphile Worker in the same database transaction. Render and send outside the transaction. Keep email history separate from edits and link to each sent revision. See [invoice email](#invoice-email).
 
-Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. Until payment tracking is available, the overdue filter compares the due date to the current date in Prague. Once payments are tracked, include the outstanding balance in that check.
+Use exact decimal arithmetic for quantities, prices and tax calculations. Store final CZK amounts in haléře. Track issuance, delivery, settlement and payment review independently. An issued invoice is overdue only when it has a positive outstanding balance and its due date is before today in Prague.
 
 The [draft calculations](../packages/core/src/draft-totals.ts) currently assume net prices, a caller-supplied whole VAT percentage and quantities with up to three decimal places. They round the net amount half up per line, then round that line's VAT to one haléř. Review these assumptions before production use. The [snapshot helpers](../packages/core/src/draft-snapshots.ts) copy allowlisted fields, compare source versions and apply only reviewed changes.
 
@@ -150,4 +150,20 @@ The [object store](../packages/core/src/logo-storage.ts) uses a private key deri
 
 ## Payments
 
-Start with bank email notifications. Deduplicate incoming events and automatically match only an unambiguous reference and amount for the right business and account. A payment of CZK 9,000 against CZK 9,600 stays pending review. Only an authorized reconciliation changes the balance. Replaying a notification must never create a second payment or alert.
+Owners and clerks can record payments on issued invoices and reverse mistakes. All three profile roles can read the manual payment history, including internal notes. The [payment operations](../packages/core/src/invoice-payment-operations.ts) use separate delegated scopes. Existing grants do not gain access to individual payments automatically.
+
+| Operation                 | REST path under `/api/v1`              | Required scope           |
+| ------------------------- | -------------------------------------- | ------------------------ |
+| `list_invoice_payments`   | `GET /invoices/{id}/payments`          | `invoice:payments:read`  |
+| `record_invoice_payment`  | `POST /invoices/{id}/payments`         | `invoice:payments:write` |
+| `reverse_invoice_payment` | `POST /invoices/{id}/payments/reverse` | `invoice:payments:write` |
+
+With `invoice:read`, the current invoice detail and list rows include a `settlement` summary. Drafts and superseded revisions have a null summary. The `unpaid` list filter includes partial payments. The `paid` filter includes zero balances and overpayments. The invoice amount and PDF, including the QR code, always reflect the selected invoice revision. Check the balance before sending a payment request.
+
+Read the current invoice or payment list and supply the invoice `version`, `settlement.paymentVersion` as `paymentVersion` and a new UUID `requestId` for each write. Reuse that UUID only for an identical retry. A conflicting version requires another read. For a payment, supply a positive integer `amountHalere` up to the outstanding balance, `paidOn` as a calendar date no later than today in Prague, `method` (`bank` or `cash`) and an optional internal `note`. For a reversal, supply the original `paymentId`. Neither operation moves funds.
+
+Payments belong to the invoice across revisions. Each payment and reversal advances the payment version independently of invoice edits. Only active payments count toward the balance. A correction can reopen a paid invoice or result in an overpayment. Reversals retain the original record and the actors and timestamps of both actions.
+
+### Planned bank notifications
+
+Start with Air Bank email notifications. Deduplicate incoming events and automatically match only an unambiguous reference and amount for the right business and account. A payment of CZK 9,000 against CZK 9,600 stays pending review. Only an authorized reconciliation changes the balance. Replaying a notification must never create a second payment or alert.
