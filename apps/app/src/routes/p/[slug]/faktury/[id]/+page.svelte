@@ -17,7 +17,11 @@
   async function print(download: boolean) {
     if (busy) return;
     busy = true;
-    problem = await showPdf(data.profile.slug, { id: invoice.id, download });
+    problem = await showPdf(data.profile.slug, {
+      id: invoice.id,
+      download,
+      version: invoice.number ? invoice.version : undefined,
+    });
     busy = false;
   }
   onMount(() => {

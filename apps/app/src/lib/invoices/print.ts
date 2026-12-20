@@ -5,7 +5,7 @@ import { invoiceHref, viewHref } from "../navigation.ts";
 type Document =
   | { draft: InvoicePreviewInput }
   | { appearance: InvoiceAppearance; logoChange?: string | null }
-  | { id: string; download: boolean };
+  | { id: string; download: boolean; version?: number };
 
 // Open the tab during the click, before the asynchronous PDF conversion. A blocked
 // popup falls back to a download. Never replace the editor with a PDF or error page.
@@ -18,6 +18,9 @@ export async function showPdf(slug: string, document: Document) {
         ? viewHref(slug, "invoices") + "/nahled"
         : invoiceHref(slug, document.id) + "/pdf";
   const download = "download" in document && document.download;
+  const query = new URLSearchParams();
+  if (download) query.set("download", "1");
+  if ("version" in document && document.version) query.set("version", String(document.version));
   const tab = download ? null : window.open("about:blank", "_blank");
   if (tab) {
     tab.opener = null;
@@ -26,7 +29,7 @@ export async function showPdf(slug: string, document: Document) {
   }
   try {
     const response = await fetch(
-      target + (download ? "?download=1" : ""),
+      target + (query.size ? "?" + query : ""),
       payload
         ? {
             method: "POST",

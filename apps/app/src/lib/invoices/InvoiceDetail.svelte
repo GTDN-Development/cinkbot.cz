@@ -5,8 +5,7 @@
     Download,
     Ellipsis,
     Eye,
-    FileCheck,
-    FilePenLine,
+    History,
     Pencil,
     Trash2,
   } from "@lucide/svelte";
@@ -17,6 +16,7 @@
   import { invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date, today } from "./format.ts";
+  import InvoiceHistory from "./InvoiceHistory.svelte";
   import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
   import InvoiceStatus from "./InvoiceStatus.svelte";
 
@@ -48,12 +48,7 @@
     dateStyle: "medium",
     timeStyle: "short",
   });
-  const labels = {
-    created: "Koncept vytvořen",
-    updated: "Koncept upraven",
-    issued: "Faktura vystavena",
-    corrected: "Faktura upravena",
-  };
+  const corrected = $derived(detail.events.some((event) => event.type === "corrected"));
 </script>
 
 {#snippet address(fields: Party)}
@@ -91,6 +86,14 @@
           {draft ? "Koncept faktury" : "Faktura " + invoice.number}
         </h1>
         <InvoiceStatus {invoice} />
+        {#if corrected}
+          <a
+            href="#historie"
+            class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          >
+            <History class="size-3.5" />Historie změn
+          </a>
+        {/if}
       </div>
       <p class="mt-1 wrap-anywhere text-muted-foreground">
         {#if customer}{customer.fields.name} ·
@@ -270,33 +273,7 @@
       </Card.Content>
     </Card.Root>
     {#if detail.events.length}
-      <Card.Root size="sm">
-        <Card.Header><Card.Title><h2>Události</h2></Card.Title></Card.Header>
-        <Card.Content>
-          <ol>
-            {#each detail.events as event}
-              <li
-                class="relative flex gap-3 pb-5 not-last:before:absolute not-last:before:inset-y-0 not-last:before:left-3 not-last:before:border-l last:pb-0"
-              >
-                <span
-                  class="ring-card relative flex size-6 shrink-0 items-center justify-center rounded-full bg-muted ring-4"
-                >
-                  {#if event.type === "issued"}<FileCheck class="size-3.5" />
-                  {:else if event.type === "created"}<FilePenLine class="size-3.5" />
-                  {:else}<Pencil class="size-3.5" />{/if}
-                </span>
-                <div>
-                  <p class="font-medium">{labels[event.type]}</p>
-                  <p class="text-[13px] text-muted-foreground">
-                    {event.actor} ·
-                    <time datetime={event.at}>{timestamp.format(new Date(event.at))}</time>
-                  </p>
-                </div>
-              </li>
-            {/each}
-          </ol>
-        </Card.Content>
-      </Card.Root>
+      <InvoiceHistory {detail} path={invoiceHref(profile.slug, invoice.id)} />
     {/if}
   </aside>
 </div>
