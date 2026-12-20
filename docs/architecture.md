@@ -74,6 +74,7 @@ The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](
 | Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                                 | `invoice:write`             |
 | Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                                   | `invoice:corrections:write` |
 | Correct an issued invoice                  | `POST /invoices/{id}/corrections`                                           | `invoice:corrections:write` |
+| Issue a linked credit or cancellation      | `POST /invoices/{id}/credits`                                               | `invoice:credits:write`     |
 
 The contact page at `/p/[slug]/kontakty/[id]` combines the directory record with `list_invoices` and [`read_customer_billing`](../packages/core/src/customer-billing-operations.ts). Both invoice operations match the profile and contact IDs. Renaming or archiving a contact preserves its history and the billing details on each invoice. A grant with only `invoice:read` can read the figures without access to directory notes.
 
@@ -90,6 +91,16 @@ Use `read_invoice` with a positive `version` to fetch a specific issued revision
 The optional `appearance` object accepts a versioned `template` (`classic-v1` or `bold-v1`), a `color` (`plum`, `graphite`, `navy`, `forest` or `rust`) and a `qrPayment` boolean. `prepare_invoice` returns the profile defaults. Omitting `appearance` on an existing invoice preserves its saved selection. New documents, including duplicates, start with the current profile defaults. Older issued invoices without an appearance snapshot retain the legacy renderer. Give visual changes a new template version and keep earlier versions available.
 
 The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
+
+### Credit notes and cancellations
+
+Use **Upravit** to revise an ordinary issued invoice. For a subsequent discount, return or cancellation, use **Vystavit dobropis** on a VAT invoice or **Stornovat** on a non-payer's invoice. Both issue a new document in the profile's sequence. Leave the suggested amounts for a full reduction or lower individual amounts and use zero to omit a line. Each original can have several reductions. An issued credit and its referenced invoice revision are fixed. Further credits may use the remaining amounts.
+
+The [operation](../packages/core/src/invoice-operations.ts) is available to owners and clerks. API clients need separate consent for `invoice:credits:write`. Fetch `read_invoice` first and review `creditable`, `credits` and `settlement`. Call `issue_credit_note` with the original ID, current `version` and `paymentVersion`, a fresh `requestId`, `reason`, `issueDate`, `taxDate` (empty for non-payers) and `lines`. Each selected line takes its original `id` and a positive `netHalere` excluding VAT. Omit unselected lines. Use the same request ID only for a retry of the same request.
+
+The profile lock serializes numbering and balance changes. [Line calculations](../packages/core/src/invoice-credit.ts) subtract the VAT on the remaining net amount from the remaining VAT on that line. This preserves the final haléř across successive discounts. The signed totals and original positive allocations are stored on the new document. It has no payment QR code. The original PDF and its original payment instructions remain available. The operation sends no email and moves no money.
+
+The VAT fields are based on [sections 42 and 45 of the Czech VAT Act](https://e-sbirka.gov.cz/sb/2004/235?odkazId=214758685). The scope is a reduction of one domestic CZK invoice using the original parties, rates and VAT regime. Review correction dates, tax treatment and delivery obligations with an accountant before production use. Tax increases, changes of VAT status, corrections of incorrectly declared tax and bad-debt relief need separate review.
 
 ### Accounting exports
 
@@ -112,11 +123,13 @@ The [email operations](../packages/core/src/invoice-email-operations.ts) share a
 | `send_invoice_reminder`    | `POST /invoices/{id}/reminders`    | `invoice:remind`      |
 | `list_invoice_emails`      | `GET /invoices/{id}/emails`        | `invoice:emails:read` |
 
-Prepare uses the invoice's customer email and the current profile template. It expands `{číslo}`, `{částka}` and `{splatnost}`. Replies go to the supplier email in settings, falling back to the invoice's saved supplier address. A missing reply address must be filled in before sending. The worker always uses the configured From mailbox.
+Prepare uses the invoice's customer email and the current profile template. The composer separately reads the contact with directory access and offers an updated address for one message. The sender must select it explicitly. It expands `{číslo}`, `{částka}` and `{splatnost}`. Replies go to the supplier email in settings, falling back to the invoice's saved supplier address. A missing reply address must be filled in before sending. The worker always uses the configured From mailbox.
 
 Send the reviewed `version`, `recipient`, `subject`, plain-text `message`, `replyTo`, `expectedFromAddress` (copy `fromAddress` from prepare) and a fresh UUID `requestId`. A stale version or sender returns a conflict. Reuse the same input and request ID on a lost response. An identical request returns its receipt. A second pending send to the same recipient for the same revision is rejected. Each profile can queue 100 messages per rolling 24 hours, including manual retries. Further requests return HTTP 429.
 
 A 201 response means the request was queued. For invoice emails, the [worker](../apps/worker/src/delivery.ts) loads the exact revision and renders the attachment in memory with its saved logo. Only one worker can claim the SMTP handoff. Processing errors before handoff and explicit temporary rejections allow up to five attempts. A successful SMTP response sets `sent`. A definite failure sets `failed`. Retry with `deliveryId` and a new `requestId` to queue a new attempt using the same message and revision. An ambiguous handoff sets `unknown` and requires checking with the recipient before deliberately sending another message.
+
+A verified permanent failure after SMTP acceptance changes `sent` to `bounced` through the [operator command](self-hosting.md#record-a-returned-message). Keep the original `sentAt` and the time of recording in `bouncedAt`. The invoice list exposes only the latest warning per document, without message text or addresses. The detail shows the full history with `invoice:emails:read`. A new send to a corrected address creates another receipt. A message accepted by SMTP may still fail later.
 
 ### Overdue reminders
 
@@ -182,7 +195,7 @@ The [object store](../packages/core/src/logo-storage.ts) uses a private key deri
 
 All three roles can read the [profile dashboard](../packages/core/src/dashboard-operations.ts). The page uses a SvelteKit remote query. API clients use `GET /api/v1/dashboard` and MCP and WebMCP clients use `read_dashboard`. The dedicated `dashboard:read` permission includes summary amounts, customer names and invoice references. Opening a full record or recording a payment requires its own permission.
 
-The dashboard groups the latest issued versions by issue date and active payments by payment date, even across years. Calendar boundaries use Prague time. The server returns all twelve months of the current year and five calendar years including the current year. The UI sums the months into quarters. Aggregate amounts are decimal strings in whole haléře to preserve precision. Outstanding and overdue balances span all years and exclude overpayments. Customer rankings use the latest invoiced name for each customer this year. Follow-up suggestions exclude archived customers and require more than 60 days since the last invoice.
+The dashboard groups the latest issued versions by issue date and active payments by payment date, even across years. Calendar boundaries use Prague time. The server returns all twelve months of the current year and five calendar years including the current year. The UI sums the months into quarters. Aggregate amounts are decimal strings in whole haléře to preserve precision. Outstanding and overdue balances span all years and exclude overpayments. When a refund is due, the dashboard shows the total overpayment and up to four of the oldest affected invoices. The refund shortcut checks the current balance before opening. Customer rankings use the latest invoiced name for each customer this year. Follow-up suggestions exclude archived customers and require more than 60 days since the last invoice.
 
 ## Payments
 
@@ -194,13 +207,13 @@ Owners and clerks can record payments on issued invoices and reverse mistakes. A
 | `record_invoice_payment`  | `POST /invoices/{id}/payments`         | `invoice:payments:write` |
 | `reverse_invoice_payment` | `POST /invoices/{id}/payments/reverse` | `invoice:payments:write` |
 
-With `invoice:read`, the current invoice detail and list rows include a `settlement` summary. Drafts and superseded revisions have a null summary. The `unpaid` list filter includes partial payments. The `paid` filter includes zero balances and overpayments. The invoice amount and PDF, including the QR code, always reflect the selected invoice revision. Check the balance before sending a payment request.
+With `invoice:read`, the current invoice detail and list rows include a `settlement` summary. Drafts and superseded revisions have a null summary. The `unpaid` list filter includes partial payments. The `paid` filter includes settled invoices and overpayments. A credit note and a fully offset invoice with no net payment have the status `credited` and appear in the issued list, outside the paid and unpaid filters. The invoice amount and PDF, including the QR code, always reflect the selected invoice revision. Check the balance before sending a payment request.
 
 [Quick actions](../apps/app/src/lib/invoices/InvoiceQuickActions.svelte) reuse the invoice dialogs from the invoice list, contact detail and dashboard. Keep the dialog outside the row so it can finish even when a payment removes the invoice from the selected filter. Refresh the list and its totals after a write and preserve the versions the user reviewed while a dialog is open.
 
 Read the current invoice or payment list and supply the invoice `version`, `settlement.paymentVersion` as `paymentVersion` and a new UUID `requestId` for each write. Reuse that UUID only for an identical retry. A conflicting version requires another read. For a payment, supply a positive integer `amountHalere` up to the outstanding balance, `paidOn` as a calendar date no later than today in Prague, `method` (`bank` or `cash`) and an optional internal `note`. For a reversal, supply the original `paymentId`. Neither operation moves funds.
 
-Payments belong to the invoice across revisions. Each payment and reversal advances the payment version independently of invoice edits. Only active payments count toward the balance. A correction can reopen a paid invoice or result in an overpayment. Reversals retain the original record and the actors and timestamps of both actions.
+Payments belong to the invoice across revisions. Each payment, refund, reversal and credit advances the payment version independently of invoice edits. A credit reduces the collectible amount. If receipts exceed this amount, record money already returned using `record_invoice_payment` on the original invoice with `refund: true` and a positive amount up to the overpayment. Reversing a payment cannot leave more active refunds than receipts. Only active payments count toward the balance. A correction can reopen a paid invoice or result in an overpayment. Reversals retain the original record and the actors and timestamps of both actions.
 
 ### Planned bank notifications
 
