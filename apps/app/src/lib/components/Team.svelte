@@ -62,7 +62,7 @@
     { label: "Upravovat profil a účet pro platby", allowed: ["owner"] },
     { label: "Prohlížet a exportovat kontakty a ceník", allowed: ["owner", "clerk", "accountant"] },
     { label: "Upravovat kontakty a ceník", allowed: ["owner", "clerk"] },
-    { label: "Prohlížet faktury a stahovat PDF", allowed: ["owner", "clerk", "accountant"] },
+    { label: "Prohlížet a exportovat faktury", allowed: ["owner", "clerk", "accountant"] },
     { label: "Prohlížet úhrady včetně poznámek", allowed: ["owner", "clerk", "accountant"] },
     { label: "Zapisovat a rušit úhrady faktur", allowed: ["owner", "clerk"] },
     { label: "Spravovat koncepty a vystavovat faktury", allowed: ["owner", "clerk"] },
@@ -171,8 +171,8 @@
             <Field.Description id="roles-hint" class="col-span-full">
               Obě role uvidí všechny kontakty včetně poznámek v profilu <strong>
                 {data.profile?.name}
-              </strong>. Uvidí i starší faktury a mohou exportovat kontakty a ceník. Fakturant může
-              upravovat kontakty a ceník, spravovat koncepty a vystavovat faktury.
+              </strong>. Mohou exportovat faktury včetně starších dokladů, kontakty a ceník.
+              Fakturant může upravovat kontakty a ceník, spravovat koncepty a vystavovat faktury.
             </Field.Description>
             <Button
               type="submit"
@@ -324,7 +324,9 @@
         </div>
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.accountant}</dt>
-          <dd class="text-muted-foreground">Může prohlížet a exportovat kontakty a ceník.</dd>
+          <dd class="text-muted-foreground">
+            Může prohlížet a exportovat faktury, kontakty a ceník.
+          </dd>
         </div>
       </dl>
       <div class="hidden min-w-0 overflow-hidden rounded-xl border @lg/team:block">

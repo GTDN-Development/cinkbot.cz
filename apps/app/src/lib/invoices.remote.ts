@@ -3,6 +3,7 @@ import {
   prepareInvoice,
   readInvoice,
   listInvoices,
+  exportInvoices,
   listInvoiceBankAccounts,
   deleteInvoiceDraft,
   correctInvoice,
@@ -24,6 +25,14 @@ export const getInvoiceBankAccounts = query(listInvoiceBankAccounts.input, (inpu
   read(listInvoiceBankAccounts, input)
 );
 export const getInvoices = query(listInvoices.input, (input) => read(listInvoices, input));
+export const getExportSummary = query(exportInvoices.input, async (input) => {
+  const { total, grossHalere, snapshot } = await read(exportInvoices, {
+    ...input,
+    offset: 0,
+    limit: 1,
+  });
+  return { total, grossHalere, snapshot };
+});
 export const getInvoice = query(readInvoice.input, (input) => read(readInvoice, input));
 export const getInvoiceDefaults = query(prepareInvoice.input, (input) =>
   read(prepareInvoice, input)

@@ -22,6 +22,7 @@
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import InvoiceRows from "./InvoiceRows.svelte";
+  import InvoiceExportDialog from "./InvoiceExportDialog.svelte";
 
   let { profile }: { profile: WorkspaceData["profile"] } = $props();
   const workspace = getWorkspace();
@@ -191,6 +192,9 @@
       Doklady profilu {profile.name}
     </p>
   </div>
+  {#if status !== "draft"}
+    <InvoiceExportDialog {profile} {search} {status} disabled={loading} />
+  {/if}
   {#if editable}
     <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
       <Plus />Nová faktura
