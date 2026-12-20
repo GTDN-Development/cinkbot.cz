@@ -19,8 +19,23 @@ export class SupplierEditor {
   pending = $state.raw<Promise<void> | null>(null);
   savedAt = $state("");
   problem = $state<keyof typeof saveErrors | null>(null);
+  // Keep the file out of supplier settings. Only an explicit save or preview sends it.
+  // Undefined keeps the saved logo, null removes it, a string replaces it.
+  logoDataUrl = $state<string | null>();
+  logoChange = $derived(
+    this.logoDataUrl ? this.logoDataUrl.slice(this.logoDataUrl.indexOf(",") + 1) : this.logoDataUrl
+  );
+  readingLogo = $state(false);
   validation = $derived(validateSupplier(this.draft));
-  dirty = $derived(JSON.stringify(this.draft) !== JSON.stringify(this.saved));
+  dirty = $derived(
+    this.readingLogo ||
+      this.logoDataUrl !== undefined ||
+      JSON.stringify(this.draft) !== JSON.stringify(this.saved)
+  );
+  retryable = $derived(this.problem === "network" || this.problem === "storage");
+  canSave = $derived(
+    this.dirty && !this.pending && !this.readingLogo && (!this.problem || this.retryable)
+  );
 
   constructor(initial: SupplierSettings, submitted?: SupplierSettings) {
     this.saved = initial;
@@ -31,8 +46,7 @@ export class SupplierEditor {
 
   save() {
     const input = this.validation.value;
-    if (this.pending || !this.dirty || !input) return;
-    if (this.problem && this.problem !== "network") return;
+    if (!this.canSave || !input) return;
     this.problem = null;
     this.pending = this.persist(input).finally(() => {
       this.pending = null;
@@ -42,7 +56,7 @@ export class SupplierEditor {
   private async persist(input: SupplierSettings) {
     const submitted = JSON.stringify(this.draft);
     try {
-      const result = await saveSupplierSettings(input);
+      const result = await saveSupplierSettings({ ...input, logoChange: this.logoChange });
       if (!result.ok) {
         this.problem = result.reason;
         return;
@@ -50,9 +64,14 @@ export class SupplierEditor {
       const { settings } = result;
       const renamed = this.saved.name !== settings.name || this.saved.ico !== settings.ico;
       this.saved = settings;
+      this.logoDataUrl = undefined;
       // Edits made after submission belong to the next explicit save.
       if (JSON.stringify(this.draft) === submitted) this.draft = copyDraft(settings);
-      else this.draft.version = settings.version;
+      else {
+        this.draft.version = settings.version;
+        const { template, color, qrPayment } = this.draft.appearance;
+        this.draft.appearance = { ...settings.appearance, template, color, qrPayment };
+      }
       this.savedAt = new Date().toLocaleTimeString("cs-CZ", {
         hour: "2-digit",
         minute: "2-digit",
@@ -66,6 +85,8 @@ export class SupplierEditor {
 
   discard() {
     this.draft = copyDraft(this.saved);
+    this.readingLogo = false;
+    this.logoDataUrl = undefined;
     this.problem = null;
   }
 }

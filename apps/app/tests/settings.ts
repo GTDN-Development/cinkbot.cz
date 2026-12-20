@@ -115,6 +115,13 @@ export async function checkNativeSettings(page: Page) {
   await expect(page.getByLabel("Číslo účtu a kód banky")).toHaveValue("7654321/0800");
   await expect(page.getByLabel("Další účet 1")).toHaveValue("1234567/0100");
   await settingsLink(page, "Vzhled faktur").click();
+  await page.locator("input[name=logo]").setInputFiles({
+    name: "logo.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="42"/></svg>'
+    ),
+  });
   await page.getByLabel("Šablona faktury").selectOption("bold-v1");
   await page.getByLabel("Barva").selectOption("forest");
   await page.getByLabel("QR platba").selectOption("no");
@@ -123,4 +130,7 @@ export async function checkNativeSettings(page: Page) {
   await expect(page.getByLabel("Šablona faktury")).toHaveValue("bold-v1");
   await expect(page.getByLabel("Barva")).toHaveValue("forest");
   await expect(page.getByLabel("QR platba")).toHaveValue("no");
+  await page.getByLabel("Odebrat logo").check();
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByLabel("Odebrat logo")).toHaveCount(0);
 }

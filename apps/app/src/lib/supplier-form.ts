@@ -53,5 +53,7 @@ export const saveErrors = {
   conflict: "Údaje mezitím někdo změnil. Před další úpravou načtěte aktuální verzi.",
   access_denied: "Nemáte oprávnění k úpravě tohoto profilu.",
   invalid_input: "Zkontrolujte zadané údaje.",
+  invalid_logo: "Logo se nepodařilo zpracovat. Vyberte jiný obrázek.",
+  storage: "Logo se nepodařilo uložit. Zkuste to znovu za chvíli.",
   network: "Uložení se nezdařilo. Zkontrolujte připojení a zkuste to znovu.",
 };

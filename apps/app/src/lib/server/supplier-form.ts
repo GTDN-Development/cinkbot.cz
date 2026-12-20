@@ -1,5 +1,5 @@
 import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
-import { invoiceAppearance, type SupplierSettings } from "@cinkbot/core/supplier";
+import { invoiceAppearance, logoMaxBytes, type SupplierSettings } from "@cinkbot/core/supplier";
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
 import { saveErrors, setDefaultBankAccount, validateSupplier } from "../supplier-form.ts";
 import { routeView, viewHref } from "../navigation.ts";
@@ -21,7 +21,14 @@ export async function saveSettings(event: RequestEvent) {
   const value = (key: string) => String(form.get(key) ?? "");
   const number = (key: string) => (value(key).trim() ? Number(value(key)) : NaN);
   const draft = { ...settings, version: number("version") };
+  let logoChange: string | null | undefined;
   if (view === "appearance") {
+    const logo = form.get("logo");
+    if (logo instanceof File && logo.size) {
+      if (logo.size > logoMaxBytes || form.has("removeLogo"))
+        return failure(422, saveErrors.invalid_logo);
+      logoChange = Buffer.from(await logo.arrayBuffer()).toString("base64");
+    } else if (form.get("removeLogo") === "yes") logoChange = null;
     if (!["yes", "no"].includes(value("qrPayment"))) return failure(400, saveErrors.invalid_input);
     const appearance = invoiceAppearance.safeParse({
       template: value("template"),
@@ -69,9 +76,18 @@ export async function saveSettings(event: RequestEvent) {
   if (!parsed.value) {
     return failure(400, saveErrors.invalid_input, draft);
   }
-  const result = await saveSupplierSettings(parsed.value);
+  const result = await saveSupplierSettings({ ...parsed.value, logoChange });
   if (!result.ok) {
-    return failure(result.reason === "conflict" ? 409 : 403, saveErrors[result.reason]);
+    const status = {
+      conflict: 409,
+      invalid_logo: 422,
+      storage: 503,
+      invalid_input: 400,
+      access_denied: 403,
+      duplicate: 409,
+      not_found: 404,
+    };
+    return failure(status[result.reason], saveErrors[result.reason]);
   }
   redirect(303, viewHref(slug, view) + "?saved=1");
 }

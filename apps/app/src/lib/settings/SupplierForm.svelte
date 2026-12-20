@@ -15,6 +15,8 @@
   import { showPdf } from "../invoices/print.ts";
   import { setDefaultBankAccount } from "../supplier-form.ts";
   import type { SupplierEditor } from "./editor.svelte.ts";
+  import { viewHref } from "../navigation.ts";
+  import LogoField from "./LogoField.svelte";
   import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
   let {
@@ -29,6 +31,13 @@
     slug: string;
   } = $props();
   const draft = $derived(editor.draft);
+  const logo = $derived(
+    editor.logoDataUrl !== undefined
+      ? editor.logoDataUrl
+      : draft.appearance.logoId
+        ? viewHref(slug, "appearance") + "/logo/" + draft.appearance.logoId
+        : null
+  );
   const errors = $derived(editor.validation.errors);
   const next = $derived(formatInvoiceNumber(draft, year));
   const vatChoices = [
@@ -76,7 +85,11 @@
     previewing = true;
     previewError = "";
     try {
-      previewError = (await showPdf(slug, { appearance: draft.appearance })) ?? "";
+      previewError =
+        (await showPdf(slug, {
+          appearance: draft.appearance,
+          logoChange: editor.logoChange,
+        })) ?? "";
     } finally {
       previewing = false;
     }
@@ -122,6 +135,7 @@
 
   function discard() {
     editor.discard();
+    previewError = "";
     submitted = false;
     customDays = !duePresets.includes(editor.draft.dueDays);
     editingNumber = false;
@@ -218,6 +232,7 @@
 <form
   method="POST"
   action="?/saveSettings"
+  enctype={view === "appearance" ? "multipart/form-data" : undefined}
   onsubmit={submit}
   class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-my-24"
   novalidate
@@ -238,7 +253,7 @@
           type="button"
           variant="outline"
           class="max-md:h-11"
-          disabled={previewing}
+          disabled={previewing || editor.readingLogo || !!editor.pending}
           onclick={preview}
         >
           {previewing ? "Připravuji…" : "Náhled PDF"}
@@ -248,11 +263,15 @@
       {#if previewError}<Field.Error class="w-full">{previewError}</Field.Error>{/if}
     </div>
     <Appearance
+      {logo}
       {ready}
       value={draft.appearance}
       account={draft.bankAccount}
       onchange={(appearance) => (draft.appearance = appearance)}
     />
+    {#key draft}
+      <LogoField {editor} preview={logo} {ready} onchange={() => (previewError = "")} />
+    {/key}
   {:else if view === "bank"}
     <div>
       <h2 class="text-lg font-semibold tracking-tight">Banka a platby</h2>
@@ -563,7 +582,7 @@
             type="button"
             class="max-md:h-11"
             variant="ghost"
-            disabled={!!editor.pending}
+            disabled={!!editor.pending || editor.readingLogo}
             onclick={discard}
           >
             Zrušit změny
@@ -573,17 +592,9 @@
       <Button
         type="submit"
         class="max-md:h-11"
-        disabled={ready &&
-          (!editor.dirty ||
-            !!editor.pending ||
-            aresPending ||
-            (!!editor.problem && editor.problem !== "network"))}
+        disabled={ready && (!editor.canSave || aresPending)}
       >
-        {editor.pending
-          ? "Ukládám…"
-          : editor.problem === "network"
-            ? "Zkusit znovu"
-            : "Uložit změny"}
+        {editor.pending ? "Ukládám…" : editor.retryable ? "Zkusit znovu" : "Uložit změny"}
       </Button>
     </div>
   {/if}

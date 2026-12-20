@@ -14,6 +14,7 @@
     transfer = true,
     compact = false,
     ready = true,
+    logo = null,
   }: {
     value: InvoiceAppearance;
     onchange: (appearance: InvoiceAppearance) => void;
@@ -21,6 +22,7 @@
     transfer?: boolean;
     compact?: boolean;
     ready?: boolean;
+    logo?: string | null;
   } = $props();
 
   const templates = [
@@ -58,8 +60,15 @@
     >
       {#if bold}
         <rect width="100" height="43" />
-        <path fill="white" d="M9 10h26v3H9zm0 14h13v2H9zm0 6h33v5H9z" />
+        {#if logo}
+          <rect x="7" y="16" width="21" height="11" fill="white" />
+          <image href={logo} x="8" y="17" width="19" height="9" />
+          <path fill="white" d="M32 10h26v3H32zm0 14h13v2H32zm0 6h30v5H32z" />
+        {:else}
+          <path fill="white" d="M9 10h26v3H9zm0 14h13v2H9zm0 6h33v5H9z" />
+        {/if}
       {:else}
+        {#if logo}<image href={logo} x="9" y="9" width="29" height="11" />{/if}
         <path d="M54 10h37v2H54zm0 5h28v4H54zm0 75h37v2H54zm16 6h21v4H70z" />
       {/if}
       {#each [9, 54] as x}

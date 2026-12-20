@@ -411,3 +411,100 @@ test("preview a template before saving and override it for one invoice on a phon
     appearance: { template: "bold-v1", color: "navy", qrPayment: false },
   });
 });
+
+test("preview, replace and remove a private logo without changing an issued invoice", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.19" });
+  const list = await begin(page);
+  const { path } = await currentProfile(page);
+  const settings = path + "/nastaveni/vzhled-faktur";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const upload = page.locator("input[name=logo]");
+  const thumbnail = page.getByAltText("Logo na faktuře");
+  const save = button("Uložit změny");
+  const image = (color: string) => ({
+    name: "studio.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80">
+        <path fill="${color}" d="M0 72L40 8L80 72H60L40 40L20 72Z"/>
+        <path fill="#292443" d="M88 8H110V52H142V72H88ZM150 8H174V72H150ZM182 8H240V28H222V72H200V28H182Z"/>
+      </svg>`),
+  });
+  await page.goto(settings);
+  await expectTools(page, true);
+  await upload.setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(page.getByText(/Vyberte obrázek ve formátu/)).toBeVisible();
+  await expect(save).toBeHidden();
+  await upload.setInputFiles(image("#0a9999"));
+  await expect(thumbnail).toBeVisible();
+  const logos = page.getByRole("radiogroup", { name: "Šablona faktury" }).locator("image");
+  await expect(logos).toHaveCount(2);
+  await button("Zrušit změny").click();
+  await expect(thumbnail).toHaveCount(0);
+  await expect(logos).toHaveCount(0);
+  await upload.setInputFiles(image("#0a9999"));
+  await expect(thumbnail).toHaveAttribute("src", /^data:/);
+  const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
+  const preview = page.waitForEvent("popup");
+  await button("Náhled PDF").click();
+  const pdf = await response;
+  expect(pdf.status()).toBe(200);
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await (await preview).close();
+  expect(await invoke(page, "prepare_invoice")).not.toHaveProperty("appearance.logoId");
+  await save.click();
+  await expect(thumbnail).toHaveAttribute("src", /\/logo\/[a-f0-9]{64}$/);
+  const src = (await thumbnail.getAttribute("src"))!;
+  const logoId = src.split("/").at(-1)!;
+  const logo = await page.request.get(src);
+  expect(logo.headers()["content-type"]).toBe("image/png");
+  expect((await logo.body()).subarray(1, 4).toString()).toBe("PNG");
+  expect((await request.get(src)).status()).toBe(401);
+  expect((await page.request.get(src.replace(logoId, "f".repeat(64)))).status()).toBe(404);
+  expect(await invoke(page, "prepare_invoice")).toMatchObject({ appearance: { logoId } });
+
+  await invoke(page, "create_customer", { name: "Dílna" });
+  await page.goto(list + "/nova");
+  await expectTools(page, true);
+  await page.getByRole("combobox", { name: "Odběratel", exact: true }).click();
+  await page.getByRole("option", { name: /Dílna/ }).click();
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Popis položky 1").fill("Návrh plakátu");
+  await page.getByLabel("Cena za jednotku 1").fill("950");
+  await button("Vystavit fakturu").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Vystavit fakturu" }).click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
+  const url = page.url();
+  const id = url.split("/").at(-1);
+  await page.goto(settings);
+  await expectTools(page, true);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(thumbnail).toHaveAttribute("src", src);
+  // The decoded image is small but the upload exceeds the adapter's default body limit.
+  const large = image("#ed6025");
+  large.buffer = Buffer.concat([large.buffer, Buffer.alloc(600_000, " ")]);
+  await upload.setInputFiles(large);
+  await expect(thumbnail).toHaveAttribute("src", /^data:/);
+  await save.click();
+  await expect(thumbnail).toHaveAttribute("src", /\/logo\/[a-f0-9]{64}$/);
+  await expect(thumbnail).not.toHaveAttribute("src", src);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button("Odebrat logo").click();
+  await button("Vrátit logo").click();
+  await expect(save).toBeDisabled();
+  await button("Odebrat logo").click();
+  await save.click();
+  await expect(button("Nahrát logo")).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect((await page.request.get(src)).status()).toBe(404);
+  expect(await invoke(page, "prepare_invoice")).not.toHaveProperty("appearance.logoId");
+  expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+    invoice: { appearance: { logoId } },
+  });
+  const original = await page.request.get(url + "/pdf");
+  expect(original.status()).toBe(200);
+  expect((await original.body()).subarray(0, 5).toString()).toBe("%PDF-");
+});
