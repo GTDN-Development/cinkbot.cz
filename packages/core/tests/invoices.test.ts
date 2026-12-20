@@ -164,7 +164,9 @@ it("shares an agent draft with the editor and blocks draft writes after issuance
     organizationId,
     search: issued.variableSymbol,
   });
-  expect(bySymbol.items).toEqual([issued]);
+  expect(bySymbol.items).toEqual([
+    { ...issued, settlement: expect.objectContaining({ status: "unpaid" }) },
+  ]);
   await expect(execute(db, agent, issueInvoice, { ...command, invoice })).rejects.toMatchObject(
     conflict
   );
@@ -233,7 +235,9 @@ it("keeps the selected appearance on the invoice across edits, profile changes a
   );
   const current = await execute(db, actor, readSupplierSettings, { organizationId });
   await execute(db, actor, updateSupplierSettings, { ...current, appearance });
-  expect((await execute(db, agent, listInvoices, { organizationId })).items).toEqual([issued]);
+  expect((await execute(db, agent, listInvoices, { organizationId })).items).toEqual([
+    { ...issued, settlement: expect.objectContaining({ status: "unpaid" }) },
+  ]);
   expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
 });
 
@@ -302,7 +306,7 @@ it("keeps invoices issued before versioned templates on the original renderer", 
   const detail = await execute(db, actor, readInvoice, { organizationId, id });
   expect(detail.invoice.appearance).toBeUndefined();
   const list = await execute(db, actor, listInvoices, { organizationId });
-  expect(list.items).toEqual([detail.invoice]);
+  expect(list.items).toEqual([{ ...detail.invoice, settlement: detail.settlement }]);
 });
 
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {
@@ -338,7 +342,9 @@ it("allocates a single number per successful issue and resets the series by invo
     issuedCount: 4,
     overdueCount: 1,
     draftCount: 1,
-    items: [past],
+    unpaidCount: 4,
+    paidCount: 0,
+    items: [{ ...past, settlement: expect.objectContaining({ status: "unpaid" }) }],
   });
   const results = await execute(db, actor, listInvoices, {
     organizationId,
@@ -686,8 +692,12 @@ it("previews and corrects amounts, VAT, dates and billing fields without renumbe
   await expect(read(5)).rejects.toMatchObject(missing);
   await expect(read(0)).rejects.toMatchObject(invalid);
   const search = (search: string) => execute(db, actor, listInvoices, { organizationId, search });
-  expect((await search("cajovna")).items).toEqual([final]);
-  expect((await search("OBJ-314")).items).toEqual([final]);
+  expect((await search("cajovna")).items).toEqual([
+    { ...final, settlement: expect.objectContaining({ status: "unpaid" }) },
+  ]);
+  expect((await search("OBJ-314")).items).toEqual([
+    { ...final, settlement: expect.objectContaining({ status: "unpaid" }) },
+  ]);
   expect((await search("pekarna")).total).toBe(0);
   expect((await execute(db, actor, readSupplierSettings, { organizationId })).nextNumber).toBe(8);
   expect((await execute(db, actor, issueInvoice, write(corrected))).number).toBe("2001-001");

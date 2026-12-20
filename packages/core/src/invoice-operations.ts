@@ -31,6 +31,7 @@ import {
   type Actor,
   type Transaction,
 } from "./operations.ts";
+import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
 import { formatInvoiceNumber } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
@@ -111,25 +112,38 @@ export const listInvoices = defineOperation({
     );
     const issued = isNotNull(invoice.number);
     const draft = isNull(invoice.number);
-    const overdue = and(issued, lt(invoice.dueDate, pragueToday()));
-    const filter = { all: undefined, issued, draft, overdue }[input.status];
+    const { source, fields: totals } = paymentTotals(tx, input.organizationId);
+    const unpaid = and(issued, sql`${invoice.grossHalere} > ${totals.paidHalere}`);
+    const paid = and(issued, sql`${invoice.grossHalere} <= ${totals.paidHalere}`);
+    const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
+    const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
     const [counts] = await tx
       .select({
         total: sql`count(*) filter (where ${filter ?? sql`true`})`.mapWith(Number),
         issuedCount: sql`count(*) filter (where ${issued})`.mapWith(Number),
         draftCount: sql`count(*) filter (where ${draft})`.mapWith(Number),
+        paidCount: sql`count(*) filter (where ${paid})`.mapWith(Number),
+        unpaidCount: sql`count(*) filter (where ${unpaid})`.mapWith(Number),
         overdueCount: sql`count(*) filter (where ${overdue})`.mapWith(Number),
       })
       .from(invoice)
+      .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(matches);
     const rows = await tx
-      .select()
+      .select({ row: invoice, totals })
       .from(invoice)
+      .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(and(matches, filter))
       .orderBy(desc(invoice.updatedAt), desc(invoice.id))
       .limit(input.limit)
       .offset(input.offset);
-    return { ...counts, items: rows.map(toRecord) };
+    return {
+      ...counts,
+      items: rows.map(({ row, totals }) => ({
+        ...toRecord(row),
+        settlement: row.number ? settlement(row.grossHalere, totals) : null,
+      })),
+    };
   },
 });
 
@@ -186,7 +200,13 @@ export const readInvoice = defineOperation({
   input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
-    const [row] = await tx.select().from(invoice).where(key(input));
+    const { source, fields: totals } = paymentTotals(tx, input.organizationId, input.id);
+    const [result] = await tx
+      .select({ row: invoice, totals })
+      .from(invoice)
+      .leftJoin(source, eq(invoice.id, source.invoiceId))
+      .where(key(input));
+    const row = result?.row;
     if (!row || (input.version !== undefined && (!row.number || input.version > row.version)))
       throw new OperationError("not_found");
     const rows = await tx
@@ -235,7 +255,15 @@ export const readInvoice = defineOperation({
       };
     });
     if (!selected) throw new OperationError("not_found");
-    return { invoice: selected, latestVersion: latest.version, events };
+    return {
+      invoice: selected,
+      latestVersion: latest.version,
+      events,
+      settlement:
+        selected.number && selected.version === latest.version
+          ? settlement(row.grossHalere, result.totals)
+          : null,
+    };
   },
 });
 

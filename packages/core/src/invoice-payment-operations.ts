@@ -1,0 +1,268 @@
+import { createHash } from "node:crypto";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { invoice, invoicePayment as payment, user } from "@cinkbot/db";
+import {
+  invoicePayment,
+  invoiceSettlement,
+  paymentFields,
+  type InvoiceSettlement,
+} from "./invoice-payment.ts";
+import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
+import { pragueToday } from "./supplier-operations.ts";
+
+const key = businessInput.extend({ id: z.uuid().describe("ID of the issued invoice.") });
+const change = key.extend({
+  version: invoicePayment.shape.version.describe("Current invoice revision."),
+  paymentVersion: invoiceSettlement.shape.paymentVersion.describe(
+    "Copy settlement.paymentVersion from the most recent read."
+  ),
+  requestId: z
+    .uuid()
+    .describe("New UUID for this action. Reuse it only to retry the same request."),
+});
+const record = change.extend({
+  ...paymentFields.shape,
+  note: paymentFields.shape.note.default(""),
+});
+const reverse = change.extend({
+  paymentId: z.uuid().describe("Payment ID from list_invoice_payments."),
+});
+type Key = z.output<typeof key>;
+
+export function paymentTotals(tx: Transaction, organizationId: string, id?: string) {
+  // A reversal must advance the version even when the previous balance is restored.
+  const source = tx
+    .select({
+      invoiceId: payment.invoiceId,
+      paidHalere:
+        sql`coalesce(sum(${payment.amountHalere}) filter (where ${payment.reversedAt} is null), 0)`
+          .mapWith(Number)
+          .as("paid_halere"),
+      paymentVersion: sql`count(*) + count(${payment.reversedAt})`
+        .mapWith(Number)
+        .as("payment_version"),
+    })
+    .from(payment)
+    .where(
+      and(eq(payment.organizationId, organizationId), id ? eq(payment.invoiceId, id) : undefined)
+    )
+    .groupBy(payment.invoiceId)
+    .as("payment_totals");
+  const fields = {
+    paidHalere: sql`coalesce(${source.paidHalere}, 0)`.mapWith(Number),
+    paymentVersion: sql`coalesce(${source.paymentVersion}, 0)`.mapWith(Number),
+  };
+  return { source, fields };
+}
+
+export function settlement(
+  gross: number,
+  { paidHalere, paymentVersion }: { paidHalere: number; paymentVersion: number }
+): InvoiceSettlement {
+  return {
+    paymentVersion,
+    paidHalere,
+    outstandingHalere: Math.max(0, gross - paidHalere),
+    overpaidHalere: Math.max(0, paidHalere - gross),
+    status:
+      paidHalere > gross
+        ? "overpaid"
+        : paidHalere === gross
+          ? "paid"
+          : paidHalere
+            ? "partial"
+            : "unpaid",
+  };
+}
+
+async function current(tx: Transaction, { organizationId, id }: Key) {
+  const { source, fields: totals } = paymentTotals(tx, organizationId, id);
+  const [row] = await tx
+    .select({
+      number: invoice.number,
+      version: invoice.version,
+      gross: invoice.grossHalere,
+      totals,
+    })
+    .from(invoice)
+    .leftJoin(source, eq(invoice.id, source.invoiceId))
+    .where(and(eq(invoice.organizationId, organizationId), eq(invoice.id, id)));
+  if (!row) throw new OperationError("not_found");
+  if (!row.number) throw new OperationError("conflict");
+  return { version: row.version, settlement: settlement(row.gross, row.totals) };
+}
+
+const reverser = alias(user, "reverser");
+function history(tx: Transaction, { organizationId, id }: Key, paymentId?: string) {
+  return tx
+    .select({ entry: payment, name: user.name, reversedName: reverser.name })
+    .from(payment)
+    .leftJoin(user, eq(payment.userId, user.id))
+    .leftJoin(reverser, eq(payment.reversedBy, reverser.id))
+    .where(
+      and(
+        eq(payment.organizationId, organizationId),
+        eq(payment.invoiceId, id),
+        paymentId ? eq(payment.id, paymentId) : undefined
+      )
+    )
+    .orderBy(desc(payment.createdAt), desc(payment.id));
+}
+
+function actorLabel(name: string | null, surface: string) {
+  return [
+    name || "Uživatel",
+    surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase(),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function visible({ entry, name, reversedName }: Awaited<ReturnType<typeof history>>[number]) {
+  const { id, invoiceId, version, amountHalere, paidOn, method, note } = entry;
+  return {
+    id,
+    invoiceId,
+    version,
+    amountHalere,
+    paidOn,
+    method,
+    note,
+    createdAt: entry.createdAt.toISOString(),
+    actor: actorLabel(name, entry.surface),
+    reversedAt: entry.reversedAt?.toISOString() ?? null,
+    reversedBy: entry.reversedSurface ? actorLabel(reversedName, entry.reversedSurface) : null,
+  };
+}
+
+export const listInvoicePayments = defineOperation({
+  name: "list_invoice_payments",
+  description:
+    "Read payments and reversals on an issued invoice, including internal notes and its current balance in haléře.",
+  permission: "invoice:payments:read",
+  kind: "read",
+  input: key,
+  output: z.strictObject({
+    version: invoicePayment.shape.version,
+    settlement: invoiceSettlement,
+    items: z.array(invoicePayment),
+  }),
+  async run({ tx }, input) {
+    const balance = await current(tx, input);
+    return { ...balance, items: (await history(tx, input)).map(visible) };
+  },
+});
+
+// Authorization holds the profile write lock throughout the transaction. Check
+// both kinds of receipt before comparing versions so a lost response is retryable.
+async function prepare(tx: Transaction, input: z.output<typeof record> | z.output<typeof reverse>) {
+  const requestHash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const [previous] = await tx
+    .select()
+    .from(payment)
+    .where(
+      and(
+        eq(payment.organizationId, input.organizationId),
+        or(eq(payment.requestId, input.requestId), eq(payment.reverseRequestId, input.requestId))
+      )
+    );
+  if (previous) {
+    const hash = "paymentId" in input ? previous.reverseRequestHash : previous.requestHash;
+    if (hash !== requestHash) throw new OperationError("conflict");
+    return { previous } as const;
+  }
+  const { version, settlement } = await current(tx, input);
+  if (version !== input.version || settlement.paymentVersion !== input.paymentVersion)
+    throw new OperationError("conflict");
+  return { requestHash, settlement } as const;
+}
+
+export const recordInvoicePayment = defineOperation({
+  name: "record_invoice_payment",
+  description:
+    "Record money already received, in full or in part. Read the invoice first. Does not transfer funds or change the issued revision.",
+  permission: "invoice:payments:write",
+  kind: "write",
+  input: record,
+  output: invoicePayment,
+  async run({ tx, actor }, input) {
+    const receipt = await prepare(tx, input);
+    let id = receipt.previous?.id;
+    if (!receipt.previous) {
+      const {
+        organizationId,
+        id: invoiceId,
+        version,
+        amountHalere,
+        paidOn,
+        method,
+        note,
+        requestId,
+      } = input;
+      if (amountHalere > receipt.settlement.outstandingHalere || paidOn > pragueToday())
+        throw new OperationError("invalid_input");
+      const [saved] = await tx
+        .insert(payment)
+        .values({
+          organizationId,
+          invoiceId,
+          version,
+          amountHalere,
+          paidOn,
+          method,
+          note,
+          requestId,
+          requestHash: receipt.requestHash,
+          userId: actor.userId,
+          surface: actor.surface ?? "ui",
+        })
+        .returning({ id: payment.id });
+      id = saved.id;
+    }
+    const [row] = await history(tx, input, id);
+    return visible(row);
+  },
+});
+
+export const reverseInvoicePayment = defineOperation({
+  name: "reverse_invoice_payment",
+  description:
+    "Reverse one manual payment in the invoice balance. Keeps its history and does not send money back.",
+  permission: "invoice:payments:write",
+  kind: "write",
+  input: reverse,
+  output: invoicePayment
+    .pick({ id: true, invoiceId: true })
+    .extend({ reversedAt: z.iso.datetime() }),
+  async run({ tx, actor }, input) {
+    const receipt = await prepare(tx, input);
+    const { id: invoiceId, paymentId: id, organizationId } = input;
+    if (receipt.previous?.reversedAt)
+      return { id, invoiceId, reversedAt: receipt.previous.reversedAt.toISOString() };
+    if (receipt.previous) throw new OperationError("conflict");
+    const reversedAt = new Date();
+    const target = and(
+      eq(payment.organizationId, organizationId),
+      eq(payment.invoiceId, invoiceId),
+      eq(payment.id, id)
+    );
+    const [saved] = await tx
+      .update(payment)
+      .set({
+        reversedAt,
+        reversedBy: actor.userId,
+        reversedSurface: actor.surface ?? "ui",
+        reverseRequestId: input.requestId,
+        reverseRequestHash: receipt.requestHash,
+      })
+      .where(and(target, isNull(payment.reversedAt)))
+      .returning({ id: payment.id });
+    if (!saved) {
+      const [exists] = await tx.select({ id: payment.id }).from(payment).where(target);
+      throw new OperationError(exists ? "conflict" : "not_found");
+    }
+    return { id, invoiceId, reversedAt: reversedAt.toISOString() };
+  },
+});

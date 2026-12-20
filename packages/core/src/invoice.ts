@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { invoiceSettlement } from "./invoice-payment.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
 import { calculateDraftTotals } from "./draft-totals.ts";
 import { catalogRecord } from "./directory.ts";
@@ -8,6 +9,7 @@ export * from "./draft-snapshots.ts";
 export * from "./draft-totals.ts";
 export { invoiceChanges } from "./invoice-changes.ts";
 export * from "./payment-qr.ts";
+export * from "./invoice-payment.ts";
 
 const organizationId = supplierSettings.shape.organizationId;
 const version = supplierSettings.shape.version;
@@ -161,6 +163,7 @@ export type Invoice = z.output<typeof invoiceRecord>;
 export const invoiceDetail = z.strictObject({
   invoice: invoiceRecord,
   latestVersion: version.positive(),
+  settlement: invoiceSettlement.nullable(),
   events: z.array(
     z.strictObject({
       type: z.enum(["created", "updated", "issued", "corrected"]),
@@ -183,14 +186,16 @@ export type InvoiceDetail = z.output<typeof invoiceDetail>;
 export const invoiceListInput = z.strictObject({
   organizationId,
   search: line(200).default(""),
-  status: z.enum(["all", "draft", "issued", "overdue"]).default("all"),
+  status: z.enum(["all", "draft", "issued", "unpaid", "paid", "overdue"]).default("all"),
   offset: z.int().min(0).max(2147483647).default(0),
   limit: z.int().min(1).max(100).default(25),
 });
 export type InvoiceListInput = z.input<typeof invoiceListInput>;
 
 export const invoiceList = z.strictObject({
-  items: z.array(invoiceRecord),
+  items: z.array(invoiceRecord.extend({ settlement: invoiceSettlement.nullable() })),
+  paidCount: z.int().nonnegative(),
+  unpaidCount: z.int().nonnegative(),
   total: z.int().nonnegative(),
   issuedCount: z.int().nonnegative(),
   draftCount: z.int().nonnegative(),
