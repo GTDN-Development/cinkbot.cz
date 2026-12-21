@@ -32,6 +32,12 @@ Issuance assigns a number per profile and year. The editor saves corrections as 
 
 **Verify** that concurrent requests cannot issue the same draft twice. An authorized agent can issue and send autonomously. A failed delivery can be retried with the original invoice number and revision even after a later correction. Changing the supplier, logo, stamp or template leaves the issued revision intact. Generated PDFs never enter object storage.
 
+### Planned bulk corrections to supplier details
+
+Today, users can correct issued invoices one at a time. Saving supplier settings must continue to leave existing documents untouched. Add a separate action under **Fakturační údaje** so the owner can choose the fields to update and the earliest issue date, inclusive, for the current business.
+
+Show a preview with counts by document type, the changes on each invoice and the reasons for any exclusions. Skip unchanged invoices, credit notes and originals locked by a credit. On explicit confirmation, check for intervening edits and apply only the approved changes to the selected invoices. Use the existing revision history to preserve invoice numbers and access to earlier PDFs. Do not send corrected invoices automatically.
+
 ### Recurring invoices
 
 Owners and clerks can [schedule automatic issuance](architecture.md#recurring-invoices), view a forecast and check the history of each template. Accountants have read access. Email delivery remains a separate manual action.
@@ -43,6 +49,14 @@ Owners and clerks can [schedule automatic issuance](architecture.md#recurring-in
 The invoice detail supports manual full and partial payments, refunds and reversals. The list shows outstanding balances and filters paid, unpaid and overdue invoices. The [dashboard](architecture.md#dashboard) shows remaining balances, invoicing and receipts over time, customer rankings and shortcuts for follow-up. Owners and clerks can send a reminder for the outstanding amount of an overdue invoice and review its history. [Test transactions](architecture.md#test-transactions) support automatic matching and manual discrepancy review by the profile owner. Live bank email ingestion and automatic reminders are deferred.
 
 **Verify** that an intervening payment cancels a queued reminder and partial payments reduce the requested amount. For bank matching, test exact matches, duplicates, partial payments and overpayments. A mismatch must stay visible for review without marking the invoice paid. Users who can see invoice status but lack bank access must receive no bank transaction details.
+
+### Planned notification center
+
+Add **Upozornění** with a bell, an unread count per user and business, and filters for all alerts, unmatched payments, reminders and other events. Use the announcements in Hodnocení rizik as a reference for recording when each user opens an item and updating the unread count.
+
+Start with unmatched test payments. **Vyřešit** should open the existing payment review. Reading an alert must leave the payment unresolved until the owner matches or dismisses it. Other useful events include invoices still unpaid after a reminder, failed email delivery and blocked recurring invoices.
+
+Let each user opt into a morning email summary by event type for each business. Keep these internal alerts separate from payment reminders sent to customers. Avoid duplicates and recheck access before displaying or emailing an alert. Test with local email before enabling production delivery.
 
 ## 7. Exports and standalone deployment
 
