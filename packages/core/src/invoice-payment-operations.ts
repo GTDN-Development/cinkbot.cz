@@ -9,7 +9,13 @@ import {
   paymentFields,
   type InvoiceSettlement,
 } from "./invoice-payment.ts";
-import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
+import {
+  businessInput,
+  defineOperation,
+  OperationError,
+  type Transaction,
+  type Actor,
+} from "./operations.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
 const key = businessInput.extend({ id: z.uuid().describe("ID of the issued invoice.") });
@@ -205,13 +211,41 @@ export const recordInvoicePayment = defineOperation({
   kind: "write",
   input: record,
   output: invoicePayment,
-  async run({ tx, actor }, input) {
-    const receipt = await prepare(tx, input);
-    let id = receipt.previous?.id;
-    if (!receipt.previous) {
-      const {
+  run: (context, input) => recordPayment(context, input),
+});
+
+// Only the owner review of a received transfer may explicitly book a surplus.
+export async function recordPayment(
+  { tx, actor }: { tx: Transaction; actor: Actor },
+  input: z.output<typeof record>,
+  reviewedTransfer = false
+) {
+  const receipt = await prepare(tx, input);
+  let id = receipt.previous?.id;
+  if (!receipt.previous) {
+    const {
+      organizationId,
+      id: invoiceId,
+      version,
+      amountHalere,
+      refund,
+      paidOn,
+      method,
+      note,
+      requestId,
+    } = input;
+    const limit = refund ? receipt.settlement.overpaidHalere : receipt.settlement.outstandingHalere;
+    if (
+      (amountHalere > limit && !(reviewedTransfer && !refund && limit > 0)) ||
+      (!refund && !Number.isSafeInteger(receipt.settlement.paidHalere + amountHalere)) ||
+      paidOn > pragueToday()
+    )
+      throw new OperationError("invalid_input");
+    const [saved] = await tx
+      .insert(payment)
+      .values({
         organizationId,
-        id: invoiceId,
+        invoiceId,
         version,
         amountHalere,
         refund,
@@ -219,34 +253,16 @@ export const recordInvoicePayment = defineOperation({
         method,
         note,
         requestId,
-      } = input;
-      const limit = refund
-        ? receipt.settlement.overpaidHalere
-        : receipt.settlement.outstandingHalere;
-      if (amountHalere > limit || paidOn > pragueToday()) throw new OperationError("invalid_input");
-      const [saved] = await tx
-        .insert(payment)
-        .values({
-          organizationId,
-          invoiceId,
-          version,
-          amountHalere,
-          refund,
-          paidOn,
-          method,
-          note,
-          requestId,
-          requestHash: receipt.requestHash,
-          userId: actor.userId,
-          surface: actor.surface ?? "ui",
-        })
-        .returning({ id: payment.id });
-      id = saved.id;
-    }
-    const [row] = await history(tx, input, id);
-    return visible(row);
-  },
-});
+        requestHash: receipt.requestHash,
+        userId: actor.userId,
+        surface: actor.surface ?? "ui",
+      })
+      .returning({ id: payment.id });
+    id = saved.id;
+  }
+  const [row] = await history(tx, input, id);
+  return visible(row);
+}
 
 export const reverseInvoicePayment = defineOperation({
   name: "reverse_invoice_payment",

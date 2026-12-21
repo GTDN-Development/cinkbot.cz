@@ -122,6 +122,9 @@ export const invoice = pgTable(
       columns: [table.organizationId, table.recurringId],
       foreignColumns: [recurringInvoice.organizationId, recurringInvoice.id],
     }),
+    index("invoice_symbol_idx")
+      .on(table.organizationId, table.variableSymbol)
+      .where(sql`${table.number} is not null and ${table.creditOfId} is null`),
     uniqueIndex("invoice_recurring_date_uidx")
       .on(table.organizationId, table.recurringId, table.recurringDate)
       .where(sql`${table.recurringId} is not null`),
@@ -322,8 +325,61 @@ export const invoicePayment = pgTable(
       "invoice_payment_reversal",
       sql`num_nonnulls(${t.reversedAt}, ${t.reversedBy}, ${t.reversedSurface}, ${t.reverseRequestId}, ${t.reverseRequestHash}) in (0, 5)`
     ),
+    uniqueIndex("invoice_payment_profile_uidx").on(t.organizationId, t.id),
     uniqueIndex("invoice_payment_request_uidx").on(t.organizationId, t.requestId),
     uniqueIndex("invoice_payment_reverse_request_uidx").on(t.organizationId, t.reverseRequestId),
     index("invoice_payment_history_idx").on(t.organizationId, t.invoiceId, t.createdAt),
+  ]
+);
+
+// Keep the original receipt and discrepancy separate from ordinary payment history.
+// A linked payment (including a reversed one) always consumes the receipt.
+export const bankTransaction = pgTable(
+  "bank_transaction",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: profile(),
+    source: text("source").notNull(),
+    externalId: text("external_id").notNull(),
+    account: text("account").notNull(),
+    variableSymbol: text("variable_symbol").notNull(),
+    amountHalere: bigint("amount_halere", { mode: "number" }).notNull(),
+    paidOn: date("paid_on").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    userId: text("user_id").notNull(),
+    expectedHalere: bigint("expected_halere", { mode: "number" }),
+    reason: text("reason", {
+      enum: [
+        "missing_symbol",
+        "unknown_symbol",
+        "ambiguous",
+        "cash",
+        "account",
+        "date",
+        "settled",
+        "partial",
+        "overpayment",
+      ],
+    }),
+    paymentId: uuid("payment_id"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: text("reviewed_by"),
+  },
+  (t) => [
+    uniqueIndex("bank_transaction_receipt_uidx").on(t.organizationId, t.source, t.externalId),
+    uniqueIndex("bank_transaction_payment_uidx").on(t.paymentId),
+    index("bank_transaction_history_idx").on(t.organizationId, t.createdAt),
+    foreignKey({
+      name: "bank_transaction_payment_fk",
+      columns: [t.organizationId, t.paymentId],
+      foreignColumns: [invoicePayment.organizationId, invoicePayment.id],
+    }),
+    check("bank_transaction_amount", sql`${t.amountHalere} between 1 and 9007199254740991`),
+    check(
+      "bank_transaction_review",
+      sql`
+      (${t.reviewedAt} is null) = (${t.reviewedBy} is null)
+      and (${t.reason} is not null or (${t.paymentId} is not null and ${t.reviewedAt} is null))`
+    ),
   ]
 );

@@ -44,6 +44,7 @@ export type Permission =
   | "business:read"
   | "team:manage"
   | "supplier:manage"
+  | "bank:manage"
   | "integration:manage"
   | "directory:read"
   | "directory:write"
@@ -174,7 +175,8 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
     if (!permissions.length) throw new OperationError("access_denied");
   } else if (actor.surface !== "webmcp") {
     permissions.push("business:read", "integration:manage");
-    if (business.data.role === "owner") permissions.push("team:manage", "supplier:manage");
+    if (business.data.role === "owner")
+      permissions.push("team:manage", "supplier:manage", "bank:manage");
   }
   return { business: business.data, permissions };
 }

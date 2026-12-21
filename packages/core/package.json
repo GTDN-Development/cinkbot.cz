@@ -7,6 +7,7 @@
     "./dashboard": "./src/dashboard.ts",
     "./directory": "./src/directory.ts",
     "./recurring": "./src/recurring.ts",
+    "./bank": "./src/bank.ts",
     "./invoice": "./src/invoice.ts",
     "./logos": "./src/logos.ts",
     "./smtp": "./src/smtp.ts",

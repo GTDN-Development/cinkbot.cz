@@ -5,6 +5,7 @@ export { readDashboard } from "./dashboard-operations.ts";
 export { readCustomerBilling } from "./customer-billing-operations.ts";
 export * from "./directory-operations.ts";
 export * from "./invoice-operations.ts";
+export * from "./bank-operations.ts";
 export * from "./recurring-operations.ts";
 export * from "./invoice-email-operations.ts";
 export * from "./oauth.ts";

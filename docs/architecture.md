@@ -231,6 +231,12 @@ Read the current invoice or payment list and supply the invoice `version`, `sett
 
 Payments belong to the invoice across revisions. Each payment, refund, reversal and credit advances the payment version independently of invoice edits. A credit reduces the collectible amount. If receipts exceed this amount, record money already returned using `record_invoice_payment` on the original invoice with `refund: true` and a positive amount up to the overpayment. Reversing a payment cannot leave more active refunds than receipts. Only active payments count toward the balance. A correction can reopen a paid invoice or result in an overpayment. Reversals retain the original record and the actors and timestamps of both actions.
 
-### Planned bank notifications
+### Test transactions
 
-Start with Air Bank email notifications. Deduplicate incoming events and automatically match only an unambiguous reference and amount for the right business and account. A payment of CZK 9,000 against CZK 9,600 stays pending review. Only an authorized reconciliation changes the balance. Replaying a notification must never create a second payment or alert.
+The [test inbox](../packages/core/src/bank-operations.ts) requires `CINKBOT_TEST_TRANSACTIONS=1` and the profile owner's UI session. The `bank:manage` permission cannot be delegated. Invoice readers see their usual balance and payment details under their existing permissions. The transfer identifier, destination account on the receipt and discrepancy stay in the owner inbox.
+
+An incoming CZK transfer must name one of the profile's registered accounts. Exactly one issued original must have the supplied variable symbol. Automatic matching also requires a bank transfer to the account saved on that invoice, a payment date on or after issue and an exact match to the positive outstanding balance after credits, payments and reversals. The import never takes a target invoice ID.
+
+For CZK 9,000 against CZK 9,600 the inbox records both figures and leaves the invoice unchanged. The owner can ignore the receipt or select an open invoice, check its current balance and confirm the full amount. A confirmed excess creates a refundable overpayment. The review checks both invoice and payment versions before posting.
+
+The profile write lock serializes receipts and manual payments. The receipt and any payment commit in one transaction. Each profile and source has a unique external transaction ID per receipt. An identical retry returns the existing result, including after review or payment reversal. Changed data under the same ID produces a conflict. Live Air Bank notifications remain planned.

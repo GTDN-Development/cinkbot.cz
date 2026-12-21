@@ -106,6 +106,13 @@
       "when": 1797834469804,
       "tag": "0014_recurring_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797838285598,
+      "tag": "0015_bank_transactions",
+      "breakpoints": true
     }
   ]
 }
