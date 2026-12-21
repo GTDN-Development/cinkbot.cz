@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-The app supports shared drafts, issuance, revision history, on-demand PDF generation, linked credit notes and cancellations, invoice email, manual payments and refunds, overdue reminders and a profile dashboard. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
+The app supports shared drafts, scheduled and manual issuance, revision history, on-demand PDF generation, linked credit notes and cancellations, invoice email, manual payments and refunds, overdue reminders and a profile dashboard. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
 ## 1. Accounts and businesses
 
@@ -31,6 +31,12 @@ The responsive editor supports customer and catalog selection, due dates, CZK an
 Issuance assigns a number per profile and year. The editor saves corrections as revisions under the same number. History shows field changes and links to previous PDFs. Gotenberg renders versioned templates on demand. Owners can preview and save a default design and logo. The editor supports per-invoice overrides and payment QR codes for eligible bank transfers. The mail worker attaches the selected revision. The invoice detail shows the email history and flags later edits. [Linked credits](architecture.md#credit-notes-and-cancellations) preserve the original document. Operators can check SMTP without sending mail and [record a verified permanent bounce](self-hosting.md#record-a-returned-message). Before public launch, verify the production sender and inbox delivery, arrange monitoring of bounces and abuse reports, and review tax treatment and accounting imports on the target system.
 
 **Verify** that concurrent requests cannot issue the same draft twice. An authorized agent can issue and send autonomously. A failed delivery can be retried with the original invoice number and revision even after a later correction. Changing the supplier, logo or template leaves the issued revision intact. Generated PDFs never enter object storage.
+
+### Recurring invoices
+
+Owners and clerks can [schedule automatic issuance](architecture.md#recurring-invoices), view a forecast and check the history of each template. Accountants have read access. Email delivery remains a separate manual action.
+
+**Verify** the first issue today, future schedules after a worker restart, the return to the 31st after February, pause and resume without catch-up, and isolation of a blocked template. A correction or template deletion must leave each original issuance traceable.
 
 ## 6. Payments and receivables
 

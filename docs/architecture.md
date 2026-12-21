@@ -12,7 +12,7 @@ Keep one pnpm and Turborepo workspace on Node.js 24 with strict TypeScript. The 
 | -------------------- | ------------------------------------------------------------------------------ |
 | `apps/web`           | Static Czech website built with Astro and Tailwind CSS 4                       |
 | `apps/app`           | SvelteKit with adapter-node, Svelte 5, authentication and interface adapters   |
-| `apps/worker`        | Graphile Worker jobs for invoice email and interrupted sends                   |
+| `apps/worker`        | Scheduled invoice issuance, invoice email and interrupted sends                |
 | `packages/ui`        | Design tokens, fonts, artwork, responsive layouts and shadcn-svelte components |
 | `packages/core`      | Business operations, permissions, invoice calculations and payment matching    |
 | `packages/db`        | PostgreSQL schema, migrations and queries using Drizzle ORM and pg             |
@@ -59,22 +59,26 @@ REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE 
 
 The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](../apps/app/src/lib/invoices.remote.ts) use the same [invoice operations](../packages/core/src/invoice-operations.ts) as the API and tools. The invoice permissions are independent of directory access. An application with only directory permissions cannot see drafts or issue invoices.
 
-| Action                                     | REST path under `/api/v1`                                                   | Required scope              |
-| ------------------------------------------ | --------------------------------------------------------------------------- | --------------------------- |
-| Search by number, party, amount or line    | `GET /invoices` with `customerId`, `search`, `status`, `limit` and `offset` | `invoice:read`              |
-| Read a contact’s billing summary           | `GET /invoices/customer-billing` with `customerId` and optional `year`      | `invoice:read`              |
-| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                                | `invoice:read`              |
-| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                                | `invoice:read`              |
-| List saved bank accounts                   | `GET /invoices/bank-accounts`                                               | `invoice:write`             |
-| Start with supplier details and dates      | `GET /invoices/prepare`                                                     | `invoice:write`             |
-| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`                 | `directory:read`            |
-| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                               | `invoice:write`             |
-| Save a draft                               | `PUT /invoices/{id}`                                                        | `invoice:write`             |
-| Delete a draft                             | `DELETE /invoices/{id}` with `version`                                      | `invoice:write`             |
-| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                                 | `invoice:write`             |
-| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                                   | `invoice:corrections:write` |
-| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                                           | `invoice:corrections:write` |
-| Issue a linked credit or cancellation      | `POST /invoices/{id}/credits`                                               | `invoice:credits:write`     |
+| Action                                     | REST path under `/api/v1`                                                                  | Required scope              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------- |
+| Search by number, party, amount or line    | `GET /invoices` with `customerId`, `recurringId`, `search`, `status`, `limit` and `offset` | `invoice:read`              |
+| Read a contact’s billing summary           | `GET /invoices/customer-billing` with `customerId` and optional `year`                     | `invoice:read`              |
+| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                                               | `invoice:read`              |
+| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                                               | `invoice:read`              |
+| List templates and forecast                | `GET /recurring-invoices` with `search`, `offset` and `limit`                              | `invoice:read`              |
+| Read one template                          | `GET /recurring-invoices/{id}`                                                             | `invoice:read`              |
+| Create or edit a template                  | `PUT /recurring-invoices/{id}`                                                             | `invoice:recurring:write`   |
+| Pause, resume or delete a template         | `PATCH /recurring-invoices/{id}` with `version` and `action`                               | `invoice:recurring:write`   |
+| List saved bank accounts                   | `GET /invoices/bank-accounts`                                                              | `invoice:write`             |
+| Start with supplier details and dates      | `GET /invoices/prepare`                                                                    | `invoice:write`             |
+| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`                                | `directory:read`            |
+| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                                              | `invoice:write`             |
+| Save a draft                               | `PUT /invoices/{id}`                                                                       | `invoice:write`             |
+| Delete a draft                             | `DELETE /invoices/{id}` with `version`                                                     | `invoice:write`             |
+| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                                                | `invoice:write`             |
+| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                                                  | `invoice:corrections:write` |
+| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                                                          | `invoice:corrections:write` |
+| Issue a linked credit or cancellation      | `POST /invoices/{id}/credits`                                                              | `invoice:credits:write`     |
 
 The contact page at `/p/[slug]/kontakty/[id]` combines the directory record with `list_invoices` and [`read_customer_billing`](../packages/core/src/customer-billing-operations.ts). Both invoice operations match the profile and contact IDs. Renaming or archiving a contact preserves its history and the billing details on each invoice. A grant with only `invoice:read` can read the figures without access to directory notes.
 
@@ -91,6 +95,16 @@ Use `read_invoice` with a positive `version` to fetch a specific issued revision
 The optional `appearance` object accepts a versioned `template` (`classic-v1` or `bold-v1`), a `color` (`plum`, `graphite`, `navy`, `forest` or `rust`) and a `qrPayment` boolean. `prepare_invoice` returns the profile defaults. Omitting `appearance` on an existing invoice preserves its saved selection. New documents, including duplicates, start with the current profile defaults. Older issued invoices without an appearance snapshot retain the legacy renderer. Give visual changes a new template version and keep earlier versions available.
 
 The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
+
+### Recurring invoices
+
+The [recurring operations](../packages/core/src/recurring-operations.ts) use a caller-generated template UUID and version 0 for creation. Refresh the version before changes. A schedule belongs to the billing profile and keeps running after sign-out or disconnection of the client that set it up. Owners and clerks can change it. Integrations need explicit permission to schedule invoices.
+
+Schedules use Prague calendar days. For months, the [calendar](../packages/core/src/recurring-calendar.ts) keeps the requested day across shorter months. Month-end mode starts at the end of the selected month. The optional end date is inclusive. When the next issue date is today, creating, resuming or saving an active schedule issues an invoice immediately. Resuming skips past dates. Deleting a template stops issuance and hides it while preserving the original links. Use `list_invoices` with `recurringId` for the history. The forecast sums net amounts for matching active templates from today through the end of the twelfth displayed month.
+
+Each issue uses current supplier and customer details, default appearance and the saved line prices and payment terms. An explicit bank account must still be available. The worker expands `{datum}`, `{mesic}`, `{rok}`, `{obdobi}` and `{minule_obdobi}` in names, descriptions and notes using the scheduled issue date. An archived customer, changed VAT payer status or invalid invoice blocks the template for review. Edit and save it to resume.
+
+Graphile Worker checks the indexed schedule every minute. After downtime it processes at most 50 templates per tick, one outstanding date per template, oldest first. Under the same profile lock as manual issues, it rechecks the template version and state. Number allocation, the invoice, the audit entry and advancing the schedule commit together. A unique profile, template and scheduled date key survives later changes to the invoice date. Automatic issuance does not queue mail or need SMTP.
 
 ### Credit notes and cancellations
 
