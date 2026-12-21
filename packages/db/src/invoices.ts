@@ -24,6 +24,54 @@ function profile() {
     .references(() => organization.id, { onDelete: "cascade" });
 }
 
+export const recurringInvoice = pgTable(
+  "recurring_invoice",
+  {
+    organizationId: profile(),
+    id: uuid("id").notNull(),
+    version: integer("version").notNull(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customer.id),
+    status: text("status", { enum: ["active", "paused", "ended", "blocked", "deleted"] }).notNull(),
+    problem: text("problem"),
+    startDate: date("start_date").notNull(),
+    nextDate: date("next_date").notNull(),
+    lastDate: date("last_date"),
+    endDate: date("end_date"),
+    unit: text("unit", { enum: ["days", "months"] }).notNull(),
+    every: integer("every").notNull(),
+    monthEnd: boolean("month_end").notNull(),
+    anchorDay: integer("anchor_day").notNull(),
+    // Only the agreed invoice fields, never a draft, number or delivery request.
+    terms: jsonb("terms").notNull(),
+    netHalere: bigint("net_halere", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.id] }),
+    index("recurring_invoice_due_idx")
+      .on(table.nextDate, table.organizationId, table.id)
+      .where(sql`${table.status} = 'active'`),
+    check(
+      "recurring_invoice_period",
+      sql`${table.anchorDay} between 1 and 31 and (
+      (${table.unit} = 'days' and ${table.every} between 1 and 3650 and not ${table.monthEnd})
+      or (${table.unit} = 'months' and ${table.every} between 1 and 120))`
+    ),
+    check(
+      "recurring_invoice_state",
+      sql`${table.version} > 0 and ${table.netHalere} >= 0
+      and ${table.status} in ('active','paused','ended','blocked','deleted')
+      and (${table.status} = 'blocked') = (${table.problem} is not null)
+      and (${table.status} <> 'active' or (
+        (${table.lastDate} is null or ${table.nextDate} > ${table.lastDate})
+        and (${table.endDate} is null or ${table.nextDate} <= ${table.endDate})))`
+    ),
+  ]
+);
+
 // The number, series and timestamp are fixed at issuance, even when a correction
 // moves the issue date to another year. The invoice row holds the latest revision.
 export const invoice = pgTable(
@@ -34,6 +82,9 @@ export const invoice = pgTable(
     version: integer("version").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    // Immutable scheduling key, independent of corrections to issueDate.
+    recurringId: uuid("recurring_id"),
+    recurringDate: date("recurring_date"),
     issuedAt: timestamp("issued_at", { withTimezone: true }),
     number: text("number"),
     seriesYear: integer("series_year"),
@@ -66,6 +117,19 @@ export const invoice = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.organizationId, table.id] }),
+    foreignKey({
+      name: "invoice_recurring_fk",
+      columns: [table.organizationId, table.recurringId],
+      foreignColumns: [recurringInvoice.organizationId, recurringInvoice.id],
+    }),
+    uniqueIndex("invoice_recurring_date_uidx")
+      .on(table.organizationId, table.recurringId, table.recurringDate)
+      .where(sql`${table.recurringId} is not null`),
+    check(
+      "invoice_recurring",
+      sql`(${table.recurringId} is null and ${table.recurringDate} is null) or
+      (${table.recurringId} is not null and ${table.recurringDate} is not null and ${table.number} is not null and ${table.creditOfId} is null)`
+    ),
     uniqueIndex("invoice_number_uidx").on(table.organizationId, table.number),
     uniqueIndex("invoice_sequence_uidx").on(table.organizationId, table.seriesYear, table.sequence),
     index("invoice_updated_idx").on(table.organizationId, table.updatedAt, table.id),

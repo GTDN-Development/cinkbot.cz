@@ -1,0 +1,362 @@
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { invoiceDelivery, member, operationEvent } from "@cinkbot/db";
+import {
+  createCatalogItem,
+  setCatalogItemArchived,
+  createCustomer,
+  setCustomerArchived,
+  updateCustomer,
+} from "../src/directory-operations.ts";
+import { correctInvoice, listInvoices, readInvoice } from "../src/invoice-operations.ts";
+import { execute } from "../src/operations.ts";
+import {
+  saveRecurringInvoice,
+  changeRecurringInvoice,
+  readRecurringInvoice,
+  listRecurringInvoices,
+  runRecurringInvoices,
+} from "../src/recurring-operations.ts";
+import { type RecurringWrite } from "../src/recurring.ts";
+import { updateSupplierSettings } from "../src/supplier-operations.ts";
+import { defaultSupplierSettings } from "../src/supplier.ts";
+import { db, delegateGrant, fixture } from "./profile-fixture.ts";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // Already January 31 in Prague.
+  vi.setSystemTime(new Date("2032-01-30T23:10:00Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function example() {
+  const profile = await fixture();
+  const { actor, organizationId } = profile;
+  const supplier = await execute(db, actor, updateSupplierSettings, {
+    ...defaultSupplierSettings(organizationId, "Školení"),
+    ico: "01234567",
+    street: "U Lesa 8",
+    city: "Písek",
+    postalCode: "397 01",
+    dic: "CZ01234567",
+    vatStatus: "payer",
+    bankAccount: "1234567/0100",
+  });
+  const buyer = await execute(db, actor, createCustomer, {
+    organizationId,
+    name: "Pekárna",
+    email: "billing@example.test",
+  });
+  const key = { organizationId, id: randomUUID() };
+  const input: RecurringWrite = {
+    ...key,
+    version: 0,
+    name: "Údržba",
+    customerId: buyer.id,
+    nextDate: "2032-01-31",
+    endDate: "2032-03-31",
+    every: 1,
+    unit: "months",
+    monthEnd: false,
+    previousMonthTax: true,
+    dueDays: 7,
+    items: [
+      {
+        id: randomUUID(),
+        sourceId: null,
+        sourceVersion: null,
+        name: "Servis – {obdobi}",
+        quantity: "2",
+        unit: "hod",
+        description: "Dne {datum}",
+        priceHalere: 40000,
+        vatRate: 21,
+      },
+    ],
+    paymentMethod: "bank",
+    bankAccountOverride: null,
+    note: "Za {minule_obdobi}",
+    orderNumber: "Z01",
+  };
+  return { ...profile, input, key, buyer, supplier };
+}
+
+it("issues immediately in Prague, serializes concurrent workers, and keeps the original monthly day after February edits", async () => {
+  const { actor, input, key, buyer, organizationId } = await example();
+  const first = await execute(db, actor, saveRecurringInvoice, input);
+  expect(first).toMatchObject({
+    nextDate: "2032-02-29",
+    lastDate: "2032-01-31",
+    interval: { anchorDay: 31 },
+    status: "active",
+  });
+  await expect(execute(db, actor, saveRecurringInvoice, input)).rejects.toMatchObject({
+    code: "conflict",
+  });
+  const history = () => execute(db, actor, listInvoices, { organizationId, recurringId: key.id });
+  const [january] = (await history()).items;
+  expect(january).toMatchObject({
+    number: "2032-001",
+    issueDate: "2032-01-31",
+    dueDate: "2032-02-07",
+    taxDate: "2031-12-31",
+    note: "Za prosinec 2031",
+    items: [{ name: "Servis – leden 2032", description: "Dne 31. 1. 2032" }],
+    totals: { netHalere: 80000, vatHalere: 16800, grossHalere: 96800 },
+    customer: { fields: { name: "Pekárna" } },
+  });
+  const invoiceKey = { organizationId, id: january.id };
+  expect(await execute(db, actor, readInvoice, invoiceKey)).toMatchObject({
+    recurring: { id: key.id, date: "2032-01-31", deleted: false },
+    events: [{ actor: "Automaticky podle šablony" }],
+  });
+  await expect(
+    execute(db, actor, saveRecurringInvoice, { ...input, version: first.version })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+  const edited = await execute(db, actor, saveRecurringInvoice, {
+    ...input,
+    version: first.version,
+    nextDate: first.nextDate,
+    note: "Nová poznámka",
+  });
+  expect(edited.interval.anchorDay).toBe(31);
+  const { archived: _, ...contact } = buyer;
+  await execute(db, actor, updateCustomer, { ...contact, name: "Nová pekárna" });
+  await Promise.all([
+    runRecurringInvoices(db, "2032-02-29"),
+    runRecurringInvoices(db, "2032-02-29"),
+  ]);
+  expect((await history()).items).toMatchObject([
+    {
+      issueDate: "2032-02-29",
+      number: "2032-002",
+      note: "Nová poznámka",
+      customer: { fields: { name: "Nová pekárna" } },
+    },
+    { id: january.id, customer: { fields: { name: "Pekárna" } } },
+  ]);
+  await runRecurringInvoices(db, "2032-04-04");
+  await runRecurringInvoices(db, "2032-04-05");
+  const ended = await execute(db, actor, readRecurringInvoice, key);
+  expect(ended).toMatchObject({ status: "ended", lastDate: "2032-03-31" });
+  expect((await history()).total).toBe(3);
+  const events = await db
+    .select()
+    .from(operationEvent)
+    .where(eq(operationEvent.organizationId, organizationId));
+  expect(events.filter((event) => event.surface === "scheduler")).toHaveLength(3);
+  expect(
+    await db
+      .select()
+      .from(invoiceDelivery)
+      .where(eq(invoiceDelivery.organizationId, organizationId))
+  ).toHaveLength(0);
+
+  const {
+    supplier,
+    customer,
+    issueDate,
+    dueDate,
+    taxDate,
+    paymentMethod,
+    items,
+    bankAccountOverride,
+    orderNumber,
+  } = january;
+  await execute(db, actor, correctInvoice, {
+    ...invoiceKey,
+    version: 1,
+    requestId: randomUUID(),
+    invoice: {
+      organizationId,
+      supplier,
+      customer,
+      issueDate,
+      dueDate,
+      taxDate,
+      paymentMethod,
+      items,
+      bankAccountOverride,
+      orderNumber,
+      note: "Oprava",
+    },
+  });
+  await execute(db, actor, changeRecurringInvoice, {
+    ...key,
+    version: ended.version,
+    action: "delete",
+  });
+  await expect(execute(db, actor, readRecurringInvoice, key)).rejects.toMatchObject({
+    code: "not_found",
+  });
+  expect((await history()).items.map((row) => row.number)).toEqual([
+    "2032-003",
+    "2032-002",
+    "2032-001",
+  ]);
+  expect((await execute(db, actor, readInvoice, invoiceKey)).recurring?.deleted).toBe(true);
+});
+
+it("skips paused dates, reports an inclusive forecast and rejects stale commands", async () => {
+  const { actor, input, organizationId, key } = await example();
+  const saved = await execute(db, actor, saveRecurringInvoice, {
+    ...input,
+    nextDate: "2032-02-01",
+    monthEnd: true,
+  });
+  expect(saved.nextDate).toBe("2032-02-29");
+  const summary = await execute(db, actor, listRecurringInvoices, {
+    organizationId,
+    search: "pekarna",
+  });
+  expect(summary).toMatchObject({
+    activeCount: 1,
+    forecast: {
+      next30: { count: 1, netHalere: "80000" },
+      total: { count: 2, netHalere: "160000" },
+    },
+  });
+  const pause = { ...key, version: saved.version, action: "pause" };
+  const paused = await execute(db, actor, changeRecurringInvoice, pause);
+  await expect(execute(db, actor, changeRecurringInvoice, pause)).rejects.toMatchObject({
+    code: "conflict",
+  });
+  await runRecurringInvoices(db, "2032-03-10");
+  expect(
+    await execute(db, actor, listRecurringInvoices, { organizationId, search: "udrzba" })
+  ).toMatchObject({ total: 1, activeCount: 0, forecast: { total: { count: 0 } } });
+  vi.setSystemTime(new Date("2032-03-10T12:00Z"));
+  await execute(db, actor, changeRecurringInvoice, {
+    ...key,
+    version: paused.version,
+    action: "resume",
+  });
+  expect((await execute(db, actor, readRecurringInvoice, key)).nextDate).toBe("2032-03-31");
+  await runRecurringInvoices(db, "2032-05-01");
+  const list = await execute(db, actor, listInvoices, { organizationId });
+  expect(list.items.map((row) => row.issueDate)).toEqual(["2032-03-31"]);
+});
+
+it("blocks an archived contact or changed VAT status without consuming a number or stopping other schedules", async () => {
+  const { actor, input, key, buyer, supplier, organizationId } = await example();
+  const future = { ...input, nextDate: "2032-02-01", endDate: "2032-02-01" };
+  await execute(db, actor, saveRecurringInvoice, future);
+  const second = await execute(db, actor, createCustomer, { organizationId, name: "Kavárna" });
+  await execute(db, actor, saveRecurringInvoice, {
+    ...future,
+    id: randomUUID(),
+    customerId: second.id,
+  });
+  await execute(db, actor, setCustomerArchived, {
+    organizationId,
+    id: buyer.id,
+    version: buyer.version,
+    archived: true,
+  });
+  await runRecurringInvoices(db, "2032-02-01");
+  const blocked = await execute(db, actor, readRecurringInvoice, key);
+  expect(blocked.status).toBe("blocked");
+  expect(blocked.problem).toMatch(/archivu/);
+  const changed = await execute(db, actor, saveRecurringInvoice, {
+    ...future,
+    version: blocked.version,
+    customerId: second.id,
+  });
+  expect(changed.status).toBe("active");
+  await execute(db, actor, updateSupplierSettings, {
+    ...supplier,
+    nextNumber: 2,
+    vatStatus: "nonpayer",
+    dic: "",
+  });
+  await runRecurringInvoices(db, "2032-02-02");
+  expect((await execute(db, actor, readRecurringInvoice, key)).problem).toMatch(/DPH/);
+  expect(
+    (await execute(db, actor, listInvoices, { organizationId })).items.map((item) => item.number)
+  ).toEqual(["2032-001"]);
+});
+
+it("isolates profiles, permissions and schedule inputs", async () => {
+  const ctx = await example();
+  const { actor, organizationId, input, other, key } = ctx;
+  const writer = await delegateGrant(ctx, ["invoice:write"]);
+  await expect(execute(db, writer, saveRecurringInvoice, input)).rejects.toMatchObject({
+    code: "access_denied",
+  });
+  await expect(
+    execute(db, actor, saveRecurringInvoice, { ...input, organizationId: other })
+  ).rejects.toMatchObject({ code: "not_found" });
+  for (const changes of [
+    { every: 0 },
+    { every: 121 },
+    { unit: "days", monthEnd: true },
+    { items: [] },
+    { endDate: "2032-01-30" },
+    { nextDate: "2032-01-30" },
+    { dueDays: 366 },
+    { sendEmail: true },
+  ]) {
+    await expect(
+      execute(db, actor, saveRecurringInvoice, { ...input, ...changes })
+    ).rejects.toMatchObject({ code: "invalid_input" });
+  }
+  const scheduler = await delegateGrant(ctx, ["invoice:recurring:write"]);
+  const saved = await execute(db, scheduler, saveRecurringInvoice, {
+    ...input,
+    endDate: input.nextDate,
+  });
+  await expect(
+    execute(db, actor, readRecurringInvoice, { ...key, organizationId: other })
+  ).rejects.toMatchObject({ code: "not_found" });
+  await db.update(member).set({ role: "accountant" }).where(eq(member.id, ctx.memberId));
+  expect((await execute(db, actor, listRecurringInvoices, { organizationId })).total).toBe(1);
+  await expect(
+    execute(db, actor, changeRecurringInvoice, { ...key, version: saved.version, action: "delete" })
+  ).rejects.toMatchObject({ code: "access_denied" });
+});
+
+it("catches up one date per tick across New Year with fixed prices after catalog archival", async () => {
+  const { actor, input, organizationId } = await example();
+  const catalog = await execute(db, actor, createCatalogItem, {
+    organizationId,
+    name: "Servis",
+    description: "",
+    unit: "hod",
+    priceHalere: 40000,
+  });
+  const scheduled = await execute(db, actor, saveRecurringInvoice, {
+    ...input,
+    nextDate: "2032-12-31",
+    endDate: "2033-01-07",
+    every: 7,
+    unit: "days",
+    items: [{ ...input.items[0], sourceId: catalog.id, sourceVersion: catalog.version }],
+  });
+  await execute(db, actor, setCatalogItemArchived, {
+    organizationId,
+    id: catalog.id,
+    version: catalog.version,
+    archived: true,
+  });
+  const history = () =>
+    execute(db, actor, listInvoices, { organizationId, recurringId: scheduled.id });
+  await runRecurringInvoices(db, "2033-01-15");
+  expect((await history()).total).toBe(1);
+  await runRecurringInvoices(db, "2033-01-15");
+  await runRecurringInvoices(db, "2033-01-15");
+  expect((await history()).items).toMatchObject([
+    {
+      issueDate: "2033-01-07",
+      number: "2033-001",
+      items: [{ priceHalere: 40000, name: "Servis – leden 2033" }],
+    },
+    {
+      issueDate: "2032-12-31",
+      number: "2032-001",
+      items: [{ priceHalere: 40000, name: "Servis – prosinec 2032" }],
+    },
+  ]);
+});

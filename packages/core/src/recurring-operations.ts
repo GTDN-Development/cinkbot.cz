@@ -1,0 +1,452 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { z } from "zod";
+import {
+  customer,
+  operationEvent,
+  organization,
+  recurringInvoice as template,
+  type Database,
+} from "@cinkbot/db";
+import {
+  calculateDraftTotals,
+  copyCustomer,
+  copySupplier,
+  draftSnapshot,
+  invoiceInput,
+  invoiceIssues,
+} from "./invoice.ts";
+import { issueScheduledInvoice, previewInvoice } from "./invoice-operations.ts";
+import { defineOperation, OperationError, type Transaction } from "./operations.ts";
+import { pragueToday, supplierForYear } from "./supplier-operations.ts";
+import {
+  expandRecurring,
+  firstOnOrAfter,
+  followingDate,
+  forecast,
+  offsetDate,
+  previousMonthEnd,
+  recurringChange,
+  recurringKey,
+  recurringList,
+  recurringRecord,
+  recurringSearch,
+  recurringTerms,
+  recurringInterval,
+  recurringWrite,
+  scheduleDate,
+  type Interval,
+  type RecurringInvoice,
+} from "./recurring.ts";
+
+type Key = z.output<typeof recurringKey>;
+type Row = typeof template.$inferSelect;
+type Business = { id: string; name: string };
+type Terms = z.output<typeof recurringTerms>;
+
+const key = (input: Key) =>
+  and(eq(template.organizationId, input.organizationId), eq(template.id, input.id));
+const buyerJoin = and(
+  eq(template.organizationId, customer.organizationId),
+  eq(template.customerId, customer.id)
+);
+function period({ unit, every, monthEnd, anchorDay }: Interval) {
+  return { unit, every, monthEnd, anchorDay };
+}
+
+function record(row: Row, buyer: typeof customer.$inferSelect): RecurringInvoice {
+  const {
+    organizationId,
+    id,
+    version,
+    name,
+    customerId,
+    startDate,
+    nextDate,
+    lastDate,
+    endDate,
+    status,
+    problem,
+  } = row;
+  if (status === "deleted") throw new OperationError("not_found");
+  const terms = recurringTerms.parse(row.terms);
+  return {
+    organizationId,
+    id,
+    version,
+    name,
+    customerId,
+    startDate,
+    nextDate,
+    lastDate,
+    endDate,
+    status,
+    problem,
+    interval: period(row),
+    ...terms,
+    totals: calculateDraftTotals(terms.items),
+    // Archived contacts remain visible for repair, but cannot be used for issuance.
+    customerArchived: buyer.archived,
+    customer: {
+      kind: "customer",
+      organizationId,
+      sourceId: buyer.id,
+      sourceVersion: buyer.version,
+      fields: draftSnapshot.options[1].shape.fields.parse(buyer),
+    },
+  };
+}
+
+async function find(tx: Transaction, input: Key) {
+  const [result] = await tx
+    .select({ row: template, buyer: customer })
+    .from(template)
+    .innerJoin(customer, buyerJoin)
+    .where(and(key(input), ne(template.status, "deleted")));
+  if (!result) throw new OperationError("not_found");
+  return result;
+}
+
+export const readRecurringInvoice = defineOperation({
+  name: "read_recurring_invoice",
+  description:
+    "Read a recurring template. Use list_invoices with recurringId for its issued documents.",
+  permission: "invoice:read",
+  kind: "read",
+  input: recurringKey,
+  output: recurringRecord,
+  async run({ tx }, input) {
+    const { row, buyer } = await find(tx, input);
+    return record(row, buyer);
+  },
+});
+
+function fold(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+export const listRecurringInvoices = defineOperation({
+  name: "list_recurring_invoices",
+  description:
+    "Search recurring templates by name or customer, with the next twelve calendar months of expected net amounts for all matching active schedules.",
+  permission: "invoice:read",
+  kind: "read",
+  input: recurringSearch,
+  output: recurringList,
+  async run({ tx }, input) {
+    const { organizationId, search, offset, limit } = input;
+    // Keep item descriptions and billing data out of the forecast scan.
+    const rows = await tx
+      .select({
+        id: template.id,
+        name: template.name,
+        buyer: customer.name,
+        status: template.status,
+        nextDate: template.nextDate,
+        endDate: template.endDate,
+        netHalere: template.netHalere,
+        unit: template.unit,
+        every: template.every,
+        monthEnd: template.monthEnd,
+        anchorDay: template.anchorDay,
+      })
+      .from(template)
+      .innerJoin(customer, buyerJoin)
+      .where(and(eq(template.organizationId, organizationId), ne(template.status, "deleted")))
+      .orderBy(
+        sql`case ${template.status} when 'blocked' then 0 when 'active' then 1 when 'paused' then 2 else 3 end`,
+        template.nextDate,
+        template.name,
+        template.id
+      );
+    const query = fold(search);
+    const matches = query
+      ? rows.filter((row) => fold(row.name + " " + row.buyer).includes(query))
+      : rows;
+    const active = matches.filter((row) => row.status === "active");
+    const page = matches.slice(offset, offset + limit);
+    const details = page.length
+      ? await tx
+          .select({ row: template, buyer: customer })
+          .from(template)
+          .innerJoin(customer, buyerJoin)
+          .where(
+            and(
+              eq(template.organizationId, organizationId),
+              ne(template.status, "deleted"),
+              inArray(
+                template.id,
+                page.map((t) => t.id)
+              )
+            )
+          )
+      : [];
+    const byId = new Map(details.map(({ row, buyer }) => [row.id, record(row, buyer)]));
+    return {
+      items: page.flatMap(({ id }) => byId.get(id) ?? []),
+      total: matches.length,
+      activeCount: active.length,
+      forecast: forecast(
+        active.map((row) => ({ ...row, interval: period(row) })),
+        pragueToday()
+      ),
+    };
+  },
+});
+
+function contents(
+  terms: Terms,
+  issueDate: string,
+  supplier: ReturnType<typeof copySupplier>,
+  buyer: typeof customer.$inferSelect
+) {
+  const { organizationId } = supplier;
+  const { dueDays, previousMonthTax, payer, items, note, ...rest } = terms;
+  const expand = (text: string) => expandRecurring(text, issueDate);
+  const { searchText: _, ...contact } = buyer;
+  const result = invoiceInput.safeParse({
+    organizationId,
+    supplier,
+    customer: copyCustomer(organizationId, contact),
+    issueDate,
+    dueDate: offsetDate(issueDate, dueDays),
+    taxDate: payer ? (previousMonthTax ? previousMonthEnd(issueDate) : issueDate) : "",
+    items: items.map((item) => ({
+      ...item,
+      name: expand(item.name),
+      description: expand(item.description),
+    })),
+    note: expand(note),
+    ...rest,
+  });
+  if (!result.success || invoiceIssues(result.data).length)
+    throw new OperationError("invalid_input");
+  return result.data;
+}
+
+async function update(tx: Transaction, row: Row, values: Partial<Row>) {
+  const [updated] = await tx
+    .update(template)
+    .set({ ...values, version: row.version + 1 })
+    .where(and(key(row), eq(template.version, row.version)))
+    .returning();
+  if (!updated) throw new OperationError("conflict");
+  return updated;
+}
+
+// The caller holds the profile write lock. One occurrence, its number, audit
+// entry and the schedule transition always commit together.
+async function issueDue(
+  tx: Transaction,
+  business: Business,
+  row: Row,
+  buyer: typeof customer.$inferSelect
+) {
+  const { nextDate, organizationId, id, userId } = row;
+  const block = (problem: string) => update(tx, row, { status: "blocked", problem });
+  if (buyer.archived) return block("Odběratel je v archivu. Vyberte jiný kontakt nebo ho obnovte.");
+  const terms = recurringTerms.parse(row.terms);
+  const { supplier } = await supplierForYear(tx, business, Number(nextDate.slice(0, 4)));
+  if (terms.payer !== (supplier.vatStatus === "payer"))
+    return block(
+      "Změnilo se plátcovství DPH. Zkontrolujte sazby na položkách a šablonu znovu uložte."
+    );
+  try {
+    const values = contents(terms, nextDate, copySupplier(organizationId, supplier), buyer);
+    const next = followingDate(nextDate, period(row));
+    const issued = await issueScheduledInvoice(tx, business, userId, id, values);
+    await tx.insert(operationEvent).values({
+      id: randomUUID(),
+      organizationId,
+      userId,
+      surface: "scheduler",
+      operation: "issue_recurring_invoice",
+      recordId: issued.id,
+    });
+    return update(tx, row, {
+      lastDate: nextDate,
+      nextDate: next,
+      status: row.endDate && next > row.endDate ? "ended" : "active",
+    });
+  } catch (cause) {
+    if (!(cause instanceof OperationError || cause instanceof RangeError)) throw cause;
+    return block(
+      "Fakturu se nepodařilo vystavit. Zkontrolujte údaje dodavatele, účet, číslování a položky šablony."
+    );
+  }
+}
+
+export const saveRecurringInvoice = defineOperation({
+  name: "save_recurring_invoice",
+  description:
+    "Create with a new UUID and version 0 or edit at the current version. Active templates automatically issue numbered invoices without email, immediately if due today. Every 1–3650 days or 1–120 months. Use {obdobi}, {minule_obdobi}, {mesic}, {rok}, {datum} in items or notes.",
+  permission: "invoice:recurring:write",
+  kind: "write",
+  input: recurringWrite,
+  output: recurringRecord,
+  async run(context, input) {
+    const { tx, business, actor } = context;
+    const {
+      id,
+      organizationId,
+      version,
+      customerId,
+      name,
+      nextDate: requested,
+      endDate,
+      unit,
+      every,
+      monthEnd,
+      ...fields
+    } = input;
+    const saved = version ? (await find(tx, input)).row : null;
+    if (saved && (saved.version !== version || saved.status === "ended"))
+      throw new OperationError("conflict");
+    const [buyer] = await tx
+      .select()
+      .from(customer)
+      .where(
+        and(
+          eq(customer.id, customerId),
+          eq(customer.organizationId, organizationId),
+          eq(customer.archived, false)
+        )
+      );
+    if (!buyer) throw new OperationError("not_found");
+    // Editing a price in February must not turn a schedule for the 31st into the 28th.
+    const interval = recurringInterval(
+      requested,
+      unit,
+      every,
+      monthEnd,
+      saved ? { nextDate: saved.nextDate, interval: period(saved) } : null
+    );
+    const today = pragueToday();
+    const nextDate = scheduleDate(requested, interval);
+    if (
+      nextDate < today ||
+      (saved?.lastDate && nextDate <= saved.lastDate) ||
+      (endDate && endDate < nextDate)
+    )
+      throw new OperationError("invalid_input");
+    const { supplier } = await supplierForYear(tx, business, Number(nextDate.slice(0, 4)));
+    const payer = supplier.vatStatus === "payer";
+    if (!payer && fields.previousMonthTax) throw new OperationError("invalid_input");
+    const terms = { ...fields, payer };
+    try {
+      followingDate(nextDate, interval);
+      const values = contents(terms, nextDate, copySupplier(organizationId, supplier), buyer);
+      await previewInvoice.run(context, {
+        id: randomUUID(),
+        organizationId,
+        version: 0,
+        invoice: values,
+      });
+    } catch (cause) {
+      if (cause instanceof RangeError) throw new OperationError("invalid_input");
+      throw cause;
+    }
+    // Validate catalog references on selection, then keep the agreed prices
+    // independent of future edits or archival in the catalog.
+    terms.items = terms.items.map((item) => ({ ...item, sourceId: null, sourceVersion: null }));
+    const data = {
+      organizationId,
+      id,
+      userId: actor.userId,
+      customerId,
+      name,
+      terms,
+      ...interval,
+      netHalere: calculateDraftTotals(terms.items).netHalere,
+      startDate: saved?.lastDate ? saved.startDate : nextDate,
+      nextDate,
+      endDate,
+      status: saved?.status === "paused" ? ("paused" as const) : ("active" as const),
+      problem: null,
+    };
+    let row = saved
+      ? await update(tx, saved, data)
+      : (
+          await tx
+            .insert(template)
+            .values({ ...data, version: 1 })
+            .onConflictDoNothing()
+            .returning()
+        )[0];
+    if (!row) throw new OperationError("conflict");
+    if (row.status === "active" && nextDate === today)
+      row = await issueDue(tx, business, row, buyer);
+    return record(row, buyer);
+  },
+});
+
+export const changeRecurringInvoice = defineOperation({
+  name: "change_recurring_invoice",
+  description:
+    "Pause, resume (skip paused dates, issue today if due), or delete a recurring template. Previously issued invoices are retained.",
+  permission: "invoice:recurring:write",
+  kind: "write",
+  input: recurringChange,
+  output: recurringKey
+    .omit({ organizationId: true })
+    .extend({ version: recurringRecord.shape.version }),
+  async run({ tx, business, actor }, input) {
+    const { row, buyer } = await find(tx, input);
+    if (row.version !== input.version) throw new OperationError("conflict");
+    let changed: Row;
+    if (input.action === "delete")
+      changed = await update(tx, row, { status: "deleted", problem: null });
+    else if (input.action === "pause" && (row.status === "active" || row.status === "blocked"))
+      changed = await update(tx, row, { status: "paused", problem: null });
+    else if (input.action === "resume" && row.status === "paused") {
+      const today = pragueToday();
+      const nextDate = firstOnOrAfter(row.nextDate, period(row), today);
+      changed = await update(tx, row, {
+        nextDate,
+        userId: actor.userId,
+        status: row.endDate && nextDate > row.endDate ? "ended" : "active",
+      });
+      if (changed.status === "active" && nextDate === today)
+        changed = await issueDue(tx, business, changed, buyer);
+    } else throw new OperationError("conflict");
+    return { id: changed.id, version: changed.version };
+  },
+});
+
+// One indexed scan per tick, then a short transaction per template. A restart
+// catches up an overdue schedule one date at a time without flooding the queue.
+export async function runRecurringInvoices(db: Database, today = pragueToday()) {
+  const due = await db
+    .select({ organizationId: template.organizationId, id: template.id, version: template.version })
+    .from(template)
+    .where(and(eq(template.status, "active"), lte(template.nextDate, today)))
+    .orderBy(template.nextDate, template.organizationId, template.id)
+    .limit(50);
+  let issued = 0;
+  for (const candidate of due) {
+    const result = await db.transaction(async (tx) => {
+      const [business] = await tx
+        .select({ id: organization.id, name: organization.name })
+        .from(organization)
+        .where(eq(organization.id, candidate.organizationId))
+        .for("no key update");
+      if (!business) return;
+      const [current] = await tx
+        .select({ row: template, buyer: customer })
+        .from(template)
+        .innerJoin(customer, buyerJoin)
+        .where(
+          and(
+            key(candidate),
+            eq(template.status, "active"),
+            eq(template.version, candidate.version),
+            lte(template.nextDate, today)
+          )
+        );
+      if (!current) return;
+      return issueDue(tx, business, current.row, current.buyer);
+    });
+    if (result?.status === "active" || result?.status === "ended") issued++;
+  }
+  return issued;
+}

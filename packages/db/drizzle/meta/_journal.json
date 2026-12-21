@@ -99,6 +99,13 @@
       "when": 1797802123190,
       "tag": "0013_invoice_bounces",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797834469804,
+      "tag": "0014_recurring_invoices",
+      "breakpoints": true
     }
   ]
 }

@@ -55,6 +55,7 @@ export type Permission =
   | "invoice:write"
   | "invoice:corrections:write"
   | "invoice:credits:write"
+  | "invoice:recurring:write"
   | "invoice:send"
   | "invoice:remind";
 export function directoryPermissions(current: z.output<typeof role>): Permission[] {
@@ -74,6 +75,7 @@ export function delegatedPermissions(current: z.output<typeof role>): Permission
           "invoice:write",
           "invoice:corrections:write",
           "invoice:credits:write",
+          "invoice:recurring:write",
           "invoice:send",
           "invoice:remind",
           "invoice:payments:write",

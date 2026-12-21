@@ -8,6 +8,7 @@ import {
   invoice,
   invoiceChange,
   invoiceDelivery,
+  recurringInvoice,
   supplierSettings,
   user,
 } from "@cinkbot/db";
@@ -51,7 +52,11 @@ import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
 type Key = z.output<typeof recordKey>;
-type Context = { tx: Transaction; actor: Actor; business: { id: string; name: string } };
+type Context = {
+  tx: Transaction;
+  actor: Actor | { userId: string; surface: "scheduler" };
+  business: { id: string; name: string };
+};
 
 function key({ organizationId, id }: Key) {
   return and(eq(invoice.organizationId, organizationId), eq(invoice.id, id));
@@ -61,6 +66,8 @@ function key({ organizationId, id }: Key) {
 function toRecord(row: typeof invoice.$inferSelect) {
   const {
     customerId: _,
+    recurringId: _recurringId,
+    recurringDate: _recurringDate,
     currency: _currency,
     seriesYear: _seriesYear,
     sequence: _sequence,
@@ -161,6 +168,7 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
   const matches = and(
     eq(invoice.organizationId, input.organizationId),
     input.customerId ? eq(invoice.customerId, input.customerId) : undefined,
+    input.recurringId ? eq(invoice.recurringId, input.recurringId) : undefined,
     input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
   );
   const issued = isNotNull(invoice.number);
@@ -205,7 +213,10 @@ export const listInvoices = defineOperation({
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(and(matches, filter))
-      .orderBy(desc(invoice.updatedAt), desc(invoice.id))
+      .orderBy(
+        desc(input.recurringId ? invoice.recurringDate : invoice.updatedAt),
+        desc(invoice.id)
+      )
       .limit(input.limit)
       .offset(input.offset);
     const mail = await mailSummaries(
@@ -394,18 +405,46 @@ export const readInvoice = defineOperation({
         version,
         changes,
         at: at.toISOString(),
-        actor: [
-          name || "Uživatel",
-          surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase(),
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        actor:
+          surface === "scheduler"
+            ? "Automaticky podle šablony"
+            : [
+                name || "Uživatel",
+                surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase(),
+              ]
+                .filter(Boolean)
+                .join(" · "),
       };
     });
     if (!selected) throw new OperationError("not_found");
+    const [source] = row.recurringId
+      ? await tx
+          .select({
+            id: recurringInvoice.id,
+            name: recurringInvoice.name,
+            status: recurringInvoice.status,
+          })
+          .from(recurringInvoice)
+          .where(
+            and(
+              eq(recurringInvoice.organizationId, input.organizationId),
+              eq(recurringInvoice.id, row.recurringId)
+            )
+          )
+      : [];
     const current = !!selected.number && selected.version === latest.version;
     return {
       invoice: selected,
+      ...(source && row.recurringDate
+        ? {
+            recurring: {
+              id: source.id,
+              name: source.name,
+              date: row.recurringDate,
+              deleted: source.status === "deleted",
+            },
+          }
+        : {}),
       latestVersion: latest.version,
       events,
       settlement: current ? settlement(row.grossHalere, totals) : null,
@@ -678,7 +717,12 @@ export const previewInvoiceCorrection = defineOperation({
   run: (context, input) => preview(context, input, "correction"),
 });
 
-async function persist(context: Context, input: z.output<typeof invoiceWrite>, mode: WriteMode) {
+async function persist(
+  context: Context,
+  input: z.output<typeof invoiceWrite>,
+  mode: WriteMode,
+  recurringId?: string
+) {
   const { tx, actor } = context;
   const { organizationId, id, version, invoice: values, requestId } = input;
   const type =
@@ -762,7 +806,11 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, m
         .returning()
     : await tx
         .insert(invoice)
-        .values({ ...changes, createdAt: now })
+        .values({
+          ...changes,
+          createdAt: now,
+          ...(recurringId ? { recurringId, recurringDate: values.issueDate } : {}),
+        })
         .onConflictDoNothing()
         .returning();
   if (!saved) throw new OperationError("conflict");
@@ -779,6 +827,28 @@ async function persist(context: Context, input: z.output<typeof invoiceWrite>, m
     surface: actor.surface ?? "ui",
   });
   return toRecord(saved);
+}
+
+// Internal only. Called with the same organization lock as an interactive issue.
+export function issueScheduledInvoice(
+  tx: Transaction,
+  business: Context["business"],
+  userId: string,
+  recurringId: string,
+  values: z.output<typeof invoiceInput>
+) {
+  return persist(
+    { tx, business, actor: { userId, surface: "scheduler" } },
+    {
+      organizationId: business.id,
+      invoice: values,
+      version: 0,
+      id: randomUUID(),
+      requestId: randomUUID(),
+    },
+    "issue",
+    recurringId
+  );
 }
 
 export const saveInvoiceDraft = defineOperation({
