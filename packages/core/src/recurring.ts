@@ -1,0 +1,126 @@
+import { z } from "zod";
+import { invoiceInput, invoiceListInput, invoiceRecord, invoiceWrite } from "./invoice.ts";
+import { supplierSettings } from "./supplier.ts";
+import { previousMonthEnd, type Interval } from "./recurring-calendar.ts";
+
+export * from "./recurring-calendar.ts";
+
+export function recurringInterval(
+  nextDate: string,
+  unit: Interval["unit"],
+  every: number,
+  monthEnd: boolean,
+  saved?: { nextDate: string; interval: Interval } | null
+): Interval {
+  // An unrelated edit in February must not move a monthly schedule from the 31st to the 28th.
+  const anchorDay =
+    saved &&
+    saved.nextDate === nextDate &&
+    saved.interval.unit === unit &&
+    saved.interval.monthEnd === monthEnd
+      ? saved.interval.anchorDay
+      : Number(nextDate.slice(-2));
+  return { unit, every, monthEnd, anchorDay };
+}
+
+const date = z.iso.date().regex(/^[1-9]/);
+const invoice = invoiceInput.shape;
+const interval = z.strictObject({
+  unit: z.enum(["days", "months"]),
+  every: z.int().min(1).max(3650),
+  monthEnd: z.boolean(),
+  anchorDay: z.int().min(1).max(31),
+});
+export const recurringKey = z.strictObject({
+  organizationId: invoice.organizationId,
+  id: z.uuid(),
+});
+const editable = {
+  ...recurringKey.shape,
+  version: invoiceWrite.shape.version,
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[^\0\r\n]*$/),
+  customerId: z.uuid(),
+  nextDate: date.describe("First or next issue day in Prague. Today issues immediately if active."),
+  endDate: date.nullable().describe("Inclusive last day. Null keeps the schedule open."),
+};
+export const recurringTerms = z.strictObject({
+  payer: z.boolean(),
+  dueDays: supplierSettings.shape.dueDays,
+  previousMonthTax: z.boolean(),
+  paymentMethod: invoice.paymentMethod,
+  bankAccountOverride: invoice.bankAccountOverride.removeDefault(),
+  items: invoice.items.min(1),
+  note: invoice.note,
+  orderNumber: invoice.orderNumber,
+});
+export const recurringWrite = z
+  .strictObject({
+    ...editable,
+    ...interval.omit({ anchorDay: true }).shape,
+    ...recurringTerms.omit({ payer: true }).shape,
+  })
+  .refine((value) => (value.unit === "months" ? value.every <= 120 : !value.monthEnd));
+export type RecurringWrite = z.input<typeof recurringWrite>;
+
+export const recurringRecord = z.strictObject({
+  ...editable,
+  ...recurringTerms.shape,
+  customer: invoice.customer.unwrap(),
+  customerArchived: z.boolean(),
+  interval,
+  startDate: date,
+  lastDate: date.nullable(),
+  status: z.enum(["active", "paused", "blocked", "ended"]),
+  problem: z.string().nullable(),
+  totals: invoiceRecord.shape.totals,
+});
+export type RecurringInvoice = z.output<typeof recurringRecord>;
+export const recurringChange = recurringKey.extend({
+  version: invoiceRecord.shape.version,
+  action: z.enum(["pause", "resume", "delete"]),
+});
+export const recurringSearch = invoiceListInput.pick({
+  organizationId: true,
+  search: true,
+  offset: true,
+  limit: true,
+});
+const sum = z.strictObject({
+  count: z.int().nonnegative(),
+  netHalere: z.string().regex(/^\d+$/).describe("Amount excluding VAT in whole haléře."),
+});
+export const recurringList = z.strictObject({
+  items: z.array(recurringRecord),
+  total: z.int().nonnegative(),
+  activeCount: z.int().nonnegative(),
+  forecast: z.strictObject({
+    months: z.array(sum.extend({ month: z.string() })).length(12),
+    next30: sum,
+    thisYear: sum,
+    total: sum,
+  }),
+});
+export type RecurringList = z.output<typeof recurringList>;
+
+const month = new Intl.DateTimeFormat("cs-CZ", { month: "long", timeZone: "UTC" });
+const czechDate = new Intl.DateTimeFormat("cs-CZ", {
+  day: "numeric",
+  month: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function expandRecurring(text: string, date: string) {
+  return text.replace(/\{(mesic|rok|obdobi|minule_obdobi|datum)\}/g, (_, key: string) => {
+    const day = new Date(key === "minule_obdobi" ? previousMonthEnd(date) : date);
+    if (key === "datum") return czechDate.format(day);
+    if (key === "mesic") return month.format(day);
+    if (key === "rok") return String(day.getUTCFullYear());
+    return month.format(day) + " " + day.getUTCFullYear();
+  });
+}
