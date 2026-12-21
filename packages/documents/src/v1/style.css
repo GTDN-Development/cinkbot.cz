@@ -346,6 +346,12 @@ figcaption {
 .placeholder svg {
   width: 11mm;
 }
+.intro {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  break-after: avoid;
+  margin: 0 0 4mm;
+}
 .note,
 .registration {
   white-space: pre-wrap;

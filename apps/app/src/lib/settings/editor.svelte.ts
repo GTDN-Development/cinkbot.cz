@@ -45,7 +45,8 @@ export class SupplierEditor {
     stampChange: imageData(this.images.stamp),
   });
   readingImage = $state<ImageKind | null>(null);
-  validation = $derived(validateSupplier(this.draft));
+  minimumNumber = $derived(this.saved.nextNumber);
+  validation = $derived(validateSupplier(this.draft, this.minimumNumber));
   dirty = $derived(
     this.addressChanged ||
       !!this.avatar?.hasChanges() ||

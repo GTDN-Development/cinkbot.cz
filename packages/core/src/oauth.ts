@@ -26,6 +26,9 @@ export const oauthScopes = [
   "invoice:emails:read",
   "invoice:payments:read",
   "invoice:payments:write",
+  "invoice:locks:write",
+  "invoice:notes:read",
+  "invoice:notes:write",
   "invoice:write",
   "invoice:corrections:write",
   "invoice:credits:write",
@@ -166,6 +169,7 @@ export const listGrants = defineOperation({
         id,
         name: z.string(),
         scopes: z.array(z.string()),
+        activeScopes: z.array(z.string()),
         createdAt: z.string(),
         resource: z.string(),
       })
@@ -193,12 +197,14 @@ export const listGrants = defineOperation({
         )
       )
       .orderBy(desc(oauthConsent.createdAt));
+    const allowed = new Set<string>([...delegatedPermissions(business.role), "offline_access"]);
     return {
-      canWrite: delegatedPermissions(business.role).includes("directory:write"),
+      canWrite: allowed.has("directory:write"),
       grants: rows.map((row) => ({
         id: row.id,
         name: row.name || row.clientId,
         scopes: row.scopes,
+        activeScopes: row.scopes.filter((scope) => allowed.has(scope)),
         createdAt: row.createdAt.toISOString(),
         resource: row.resources?.[0] ?? "",
       })),

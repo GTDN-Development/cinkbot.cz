@@ -64,6 +64,11 @@
     { label: "Upravovat kontakty a ceník", allowed: ["owner", "clerk"] },
     { label: "Prohlížet a exportovat faktury", allowed: ["owner", "clerk", "accountant"] },
     { label: "Prohlížet úhrady včetně poznámek", allowed: ["owner", "clerk", "accountant"] },
+    {
+      label: "Číst interní poznámky a psát i upravovat vlastní",
+      allowed: ["owner", "clerk", "accountant"],
+    },
+    { label: "Zamykat a odemykat vystavené doklady", allowed: ["owner", "accountant"] },
     { label: "Zapisovat a rušit úhrady faktur", allowed: ["owner", "clerk"] },
     { label: "Spravovat koncepty a vystavovat faktury", allowed: ["owner", "clerk"] },
   ];
@@ -140,7 +145,7 @@
             method="POST"
             action="?/inviteMember"
             use:enhance={submit}
-            class="mt-4 grid items-end gap-3 @xl/team:grid-cols-[minmax(0,1fr)_8rem_auto]"
+            class="group/invite mt-4 grid items-end gap-3 @xl/team:grid-cols-[minmax(0,1fr)_8rem_auto]"
           >
             <input type="hidden" name="organizationId" value={organizationId} />
             <Field.Field class="min-w-0 gap-1.5" data-invalid={!!inviteError}>
@@ -170,12 +175,26 @@
             {#if inviteError}
               <Field.Error id="invite-error" class="col-span-full">{inviteError}</Field.Error>
             {/if}
-            <Field.Description id="roles-hint" class="col-span-full">
-              Pozvánku pošleme e-mailem. Odkaz platí 48 hodin. Obě role uvidí všechny kontakty
-              včetně poznámek v profilu <strong>
-                {data.profile?.name}
-              </strong>. Mohou exportovat faktury včetně starších dokladů, kontakty a ceník.
-              Fakturant může upravovat kontakty a ceník, spravovat koncepty a vystavovat faktury.
+            <Field.Description
+              id="roles-hint"
+              aria-live="polite"
+              class="col-span-full wrap-anywhere"
+            >
+              <span
+                class="mb-1 hidden font-medium text-foreground group-has-[option[value=accountant]:checked]/invite:block"
+              >
+                Účetní může zamykat a odemykat doklady. Nemůže měnit faktury, úhrady ani nastavení
+                firmy.
+              </span>
+              <span
+                class="mb-1 hidden font-medium text-foreground group-has-[option[value=clerk]:checked]/invite:block"
+              >
+                Fakturant může vystavovat a odesílat faktury, upravovat odemčené faktury, kontakty a
+                ceník a zapisovat úhrady. Doklady nemůže zamykat ani odemykat.
+              </span>
+              Pozvaný uživatel uvidí i starší faktury, kontakty a úhrady včetně poznámek v profilu
+              <strong>{data.profile?.name}</strong>. Může exportovat faktury, kontakty a ceník a
+              přidávat a upravovat vlastní interní poznámky. Odkaz v e-mailu platí 48 hodin.
             </Field.Description>
             <Button
               type="submit"
@@ -325,20 +344,22 @@
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.owner}</dt>
           <dd class="text-muted-foreground">
-            Spravuje tým, fakturační údaje a bankovní účet. Může upravovat i exportovat kontakty a
-            ceník.
+            Spravuje tým, fakturační údaje a bankovní účet. Má také všechna oprávnění fakturanta a
+            účetní.
           </dd>
         </div>
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.clerk}</dt>
           <dd class="text-muted-foreground">
-            Může přidávat, upravovat a exportovat kontakty a položky ceníku.
+            Spravuje faktury, úhrady, kontakty a ceník. Může psát a upravovat vlastní interní
+            poznámky. Doklady nemůže zamykat ani odemykat.
           </dd>
         </div>
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.accountant}</dt>
           <dd class="text-muted-foreground">
-            Může prohlížet a exportovat faktury, kontakty a ceník.
+            Může prohlížet a exportovat faktury, kontakty a ceník, zamykat i odemykat doklady a psát
+            a upravovat vlastní interní poznámky.
           </dd>
         </div>
       </dl>

@@ -15,6 +15,7 @@
   import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
   import QuickSearch from "./QuickSearch.svelte";
+  import NotificationBell from "./NotificationBell.svelte";
 
   let {
     data,
@@ -142,13 +143,16 @@
         class="shrink-0 rounded-sm py-1 lg:mr-5"
         aria-label="Cinkbot, na přehled"
       >
-        <img src={logo} alt="Cinkbot" width="112" class="max-[22rem]:hidden" />
-        <img src={symbol} alt="Cinkbot" width="26" class="min-[22rem]:hidden" />
+        <img src={logo} alt="Cinkbot" width="112" class="max-[25rem]:hidden" />
+        <img src={symbol} alt="Cinkbot" width="26" class="min-[25rem]:hidden" />
       </a>
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
         <QuickSearch {profileId} {slug} {view} {owner} testTransactions={data.testTransactions} />
+        {#if mounted}
+          <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
+        {/if}
         <Separator
           orientation="vertical"
           class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"

@@ -1,12 +1,18 @@
 # Accounting exports
 
-Open **Faktury → Exportovat** in the supplier’s profile. The dialog starts with the current month, search and payment filter. For a full monthly handoff, clear the search and select **Všechny vystavené**. Check the count and gross amount across all pages before downloading.
+Open **Faktury → Exportovat** in the supplier’s profile. The dialog starts with the current month, search and payment filter. Choose **Podklady za minulý měsíc** for the whole previous month. This clears the search and selects **Všechny vystavené** inside the dialog. The invoice list keeps its filters. Owners can set the initial format in **Nastavení → Daně a účetnictví**. Check the count and gross amount across all pages before downloading.
+
+## Checking for changes
+
+A complete file export sets the comparison point for everyone in the profile. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.
+
+The server records the comparison when it has built the entire file and rechecked the selection. It cannot confirm that the browser saved it or that the accountant imported it. Previewing a period, requesting JSON, using search or a payment filter, or failing to generate the file leaves the previous comparison in place. Exporting never locks a document.
 
 ## What goes into a period
 
 Both dates are inclusive. **Vystavení** uses the issue date. **DUZP** uses the tax date shown on the invoice and falls back to the issue date when absent. An invoice issued on 2 April with a tax date of 31 March belongs to April by issue date and March by DUZP.
 
-Each issued document appears once at its latest revision. The parties, items, payment instructions and amounts come from that revision. Drafts, previous versions and internal payment notes stay out. If you revise an invoice after exporting it, identify the invoice number and replacement version for the accountant.
+Each issued document appears once at its latest revision. The parties, items, payment instructions and amounts come from that revision. Drafts, previous versions, internal invoice notes and payment notes stay out. If you revise an invoice after exporting it, identify the invoice number and replacement version for the accountant.
 
 PDF and ISDOC retain the full issued amount. Payment filters and CSV balances reflect payments recorded **at export time**, including payments after the period ended. For example, an invoice for CZK 1,000 with a later payment of CZK 250 still shows CZK 1,000 in ISDOC. The CSV shows CZK 250 paid and CZK 750 outstanding.
 

@@ -8,6 +8,7 @@ import {
   invoice,
   invoiceChange,
   invoiceDelivery,
+  invoiceLockEvent,
   recurringInvoice,
   supplierSettings,
   user,
@@ -47,7 +48,7 @@ import {
 } from "./operations.ts";
 import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
-import { defaultAppearance, formatInvoiceNumber } from "./supplier.ts";
+import { defaultAppearance, formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
@@ -63,7 +64,7 @@ function key({ organizationId, id }: Key) {
 }
 
 // Only return public invoice values. Search tokens and sequence internals stay in the database.
-function toRecord(row: typeof invoice.$inferSelect) {
+export function toRecord(row: typeof invoice.$inferSelect) {
   const {
     customerId: _,
     recurringId: _recurringId,
@@ -75,6 +76,8 @@ function toRecord(row: typeof invoice.$inferSelect) {
     creditOfId: _original,
     creditVersion: _creditVersion,
     creditedHalere: _credited,
+    lockedAt: _lockedAt,
+    lockVersion: _lockVersion,
     credit,
     netHalere,
     vatHalere,
@@ -230,6 +233,7 @@ export const listInvoices = defineOperation({
         const summary = mail.get(row.id);
         return {
           ...toRecord(row),
+          ...(row.lockedAt ? { lockedAt: row.lockedAt.toISOString() } : {}),
           settlement: row.number ? settlement(row.grossHalere, totals) : null,
           ...(summary ?? { reminderCount: 0, lastReminderAt: null }),
         };
@@ -237,6 +241,20 @@ export const listInvoices = defineOperation({
     };
   },
 });
+
+export function invoicePeriod(
+  input: Pick<z.output<typeof invoiceExportInput>, "dateBy" | "from" | "to">
+) {
+  // Match the date printed on the issued document. The editor can retain a
+  // hidden tax date after switching the supplier to a non-payer.
+  const taxDate = sql<string | null>`case when ${invoice.supplier}->'fields'->>'vatStatus' = 'payer'
+      then ${invoice.taxDate} end`;
+  const day =
+    input.dateBy === "tax"
+      ? sql<string>`coalesce(${taxDate}, ${invoice.issueDate})`
+      : sql<string>`${invoice.issueDate}`;
+  return { taxDate, day, inPeriod: between(day, input.from, input.to) };
+}
 
 export const exportInvoices = defineOperation({
   name: "export_invoices",
@@ -249,17 +267,8 @@ export const exportInvoices = defineOperation({
   async run({ tx }, input) {
     const { matches, source, totals, filter } = invoiceSelection(tx, input);
     const { limit, offset, snapshot: expected, ...selection } = input;
-    // Match the date printed on the issued document. The editor can retain a
-    // hidden tax date after switching the supplier to a non-payer.
-    const taxDate = sql<
-      string | null
-    >`case when ${invoice.supplier}->'fields'->>'vatStatus' = 'payer'
-      then ${invoice.taxDate} end`;
-    const day =
-      input.dateBy === "tax"
-        ? sql<string>`coalesce(${taxDate}, ${invoice.issueDate})`
-        : sql<string>`${invoice.issueDate}`;
-    const where = and(matches, filter, between(day, input.from, input.to));
+    const { taxDate, day, inPeriod } = invoicePeriod(input);
+    const where = and(matches, filter, inPeriod);
 
     // Keep the summary constant in size even for a long period. Each matching id
     // occurs once, and both corrections and payment reversals change its checksum.
@@ -356,6 +365,12 @@ async function invoiceWithBalance(tx: Transaction, input: Key) {
   return result;
 }
 
+function eventActor(name: string | null, surface: string) {
+  if (surface === "scheduler") return "Automaticky podle šablony";
+  const channel = surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase();
+  return [name || "Uživatel", channel].filter(Boolean).join(" · ");
+}
+
 export const readInvoice = defineOperation({
   name: "read_invoice",
   description:
@@ -391,32 +406,50 @@ export const readInvoice = defineOperation({
     const latest = toRecord(row);
     let after = latest;
     let selected = input.version === undefined || input.version === latest.version ? latest : null;
-    const events = rows.map(({ type, version, previousInvoice, at, name, surface }) => {
-      let changes: ReturnType<typeof invoiceChanges> = [];
-      if (type === "corrected") {
-        if (version !== after.version) throw new OperationError("not_found");
-        const before = storedRevision(latest, version - 1, previousInvoice);
-        changes = invoiceChanges(before, after);
-        after = before;
-        if (input.version === after.version) selected = after;
+    const events: z.output<typeof invoiceDetail>["events"] = rows.map(
+      ({ type, version, previousInvoice, at, name, surface }) => {
+        let changes: ReturnType<typeof invoiceChanges> = [];
+        if (type === "corrected") {
+          if (version !== after.version) throw new OperationError("not_found");
+          const before = storedRevision(latest, version - 1, previousInvoice);
+          changes = invoiceChanges(before, after);
+          after = before;
+          if (input.version === after.version) selected = after;
+        }
+        return {
+          type,
+          version,
+          changes,
+          at: at.toISOString(),
+          actor: eventActor(name, surface),
+        };
       }
-      return {
-        type,
-        version,
-        changes,
-        at: at.toISOString(),
-        actor:
-          surface === "scheduler"
-            ? "Automaticky podle šablony"
-            : [
-                name || "Uživatel",
-                surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase(),
-              ]
-                .filter(Boolean)
-                .join(" · "),
-      };
-    });
+    );
     if (!selected) throw new OperationError("not_found");
+    if (row.lockVersion) {
+      const locks = await tx
+        .select({ lock: invoiceLockEvent, name: user.name })
+        .from(invoiceLockEvent)
+        .leftJoin(user, eq(invoiceLockEvent.userId, user.id))
+        .where(
+          and(
+            eq(invoiceLockEvent.organizationId, input.organizationId),
+            eq(invoiceLockEvent.invoiceId, input.id)
+          )
+        );
+      for (const { lock, name } of locks) {
+        events.push({
+          type: lock.locked ? "locked" : "unlocked",
+          version: lock.version,
+          lockVersion: lock.lockVersion,
+          changes: [],
+          at: lock.at.toISOString(),
+          actor: eventActor(name, lock.surface),
+        });
+      }
+      // The write order is authoritative even when two actions share a timestamp.
+      events.sort((a, b) => b.version - a.version || (b.lockVersion ?? 0) - (a.lockVersion ?? 0));
+    }
     const [source] = row.recurringId
       ? await tx
           .select({
@@ -446,6 +479,8 @@ export const readInvoice = defineOperation({
           }
         : {}),
       latestVersion: latest.version,
+      lockVersion: row.lockVersion,
+      lockedAt: row.lockedAt?.toISOString() ?? null,
       events,
       settlement: current ? settlement(row.grossHalere, totals) : null,
       ...(current && !latest.credit ? await creditDetails(tx, latest, row.creditVersion) : {}),
@@ -453,33 +488,50 @@ export const readInvoice = defineOperation({
   },
 });
 
-export const prepareInvoice = defineOperation({
-  name: "prepare_invoice",
-  description:
-    "Get supplier billing fields, appearance and default dates for a new invoice, without saving it.",
+// The unit is a suggestion for new manual lines, not part of the issued document.
+export const prepareInvoiceEditor = defineOperation({
+  name: "prepare_invoice_editor",
+  description: "Get the current invoice defaults and the unit for manual lines.",
   permission: "invoice:write",
   kind: "read",
   input: businessInput,
-  output: invoiceInput,
+  output: z.strictObject({ draft: invoiceInput, defaultUnit: z.string() }),
   async run({ tx, business }) {
     const issueDate = pragueToday();
     const { supplier } = await supplierForYear(tx, business, Number(issueDate.slice(0, 4)));
     const date = new Date(issueDate);
     date.setUTCDate(date.getUTCDate() + supplier.dueDays);
     return {
-      organizationId: business.id,
-      supplier: copySupplier(business.id, supplier),
-      customer: null,
-      appearance: supplier.appearance,
-      issueDate,
-      dueDate: date.toISOString().slice(0, 10),
-      taxDate: supplier.vatStatus === "payer" ? issueDate : "",
-      paymentMethod: "bank" as const,
-      bankAccountOverride: null,
-      items: [],
-      note: "",
-      orderNumber: "",
+      defaultUnit: supplier.defaultUnit,
+      draft: {
+        organizationId: business.id,
+        supplier: copySupplier(business.id, supplier),
+        customer: null,
+        appearance: supplier.appearance,
+        issueDate,
+        dueDate: date.toISOString().slice(0, 10),
+        taxDate: supplier.vatStatus === "payer" ? issueDate : "",
+        paymentMethod: supplier.defaultPaymentMethod,
+        bankAccountOverride: null,
+        items: [],
+        intro: supplier.defaultIntro,
+        note: "",
+        orderNumber: "",
+      },
     };
+  },
+});
+
+export const prepareInvoice = defineOperation({
+  name: "prepare_invoice",
+  description:
+    "Get supplier billing fields, appearance, payment method, introduction and default dates for a new invoice, without saving it.",
+  permission: "invoice:write",
+  kind: "read",
+  input: businessInput,
+  output: invoiceInput,
+  async run(context, input) {
+    return (await prepareInvoiceEditor.run(context, input)).draft;
   },
 });
 
@@ -626,7 +678,8 @@ async function checkForm(
   const [stored] = await tx.select().from(invoice).where(key(input));
   if (version && !stored) throw new OperationError("not_found");
   if ((stored?.version ?? 0) !== version) throw new OperationError("conflict");
-  if (stored?.creditOfId || stored?.creditVersion) throw new OperationError("conflict");
+  if (stored?.lockedAt || stored?.creditOfId || stored?.creditVersion)
+    throw new OperationError("conflict");
   if ((target === "correction") !== Boolean(stored?.number)) throw new OperationError("conflict");
   if (!version) {
     const [deleted] = await tx
@@ -669,6 +722,7 @@ async function checkForm(
     nextNumber,
     year,
     appearance,
+    intro: values.intro ?? previous?.intro ?? supplier.defaultIntro,
     totals: calculateDraftTotals(values.items),
   };
 }
@@ -685,9 +739,9 @@ async function preview(
   input: z.output<typeof invoicePreviewInput>,
   target: FormTarget
 ) {
-  const { previous, appearance, totals } = await checkForm(context, input, target);
+  const { previous, appearance, intro, totals } = await checkForm(context, input, target);
   return {
-    invoice: { ...input.invoice, appearance },
+    invoice: { ...input.invoice, appearance, intro },
     totals,
     ...(previous?.number ? { number: previous.number, symbol: previous.variableSymbol } : {}),
   };
@@ -744,7 +798,7 @@ async function persist(
     return toRecord(existing);
   }
   if (mode !== "save" && invoiceIssues(values).length) throw new OperationError("invalid_input");
-  const { previous, supplier, nextNumber, year, appearance, totals } = await checkForm(
+  const { previous, supplier, nextNumber, year, appearance, intro, totals } = await checkForm(
     context,
     input,
     mode === "correct" ? "correction" : "draft"
@@ -752,7 +806,7 @@ async function persist(
   if (
     mode === "correct" &&
     previous &&
-    !invoiceChanges(previous, { ...previous, ...values, appearance, totals }).length
+    !invoiceChanges(previous, { ...previous, ...values, appearance, intro, totals }).length
   )
     throw new OperationError("invalid_input");
   if (mode === "issue" && nextNumber > 999999) throw new OperationError("conflict");
@@ -767,12 +821,13 @@ async function persist(
           sequence: nextNumber,
           seriesYear: year,
           variableSymbol: supplier.variableSymbol
-            ? String(year) + String(nextNumber).padStart(3, "0")
+            ? formatVariableSymbol({ ...supplier, nextNumber }, year)
             : null,
         }
       : null;
   const changes = {
     ...values,
+    intro,
     appearance: appearance ?? null,
     ...totals,
     ...issuance,
@@ -798,6 +853,7 @@ async function persist(
           and(
             key(input),
             eq(invoice.version, version),
+            isNull(invoice.lockedAt),
             mode === "correct" ? isNotNull(invoice.number) : isNull(invoice.number)
           )
         )

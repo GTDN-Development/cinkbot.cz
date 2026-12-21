@@ -14,6 +14,7 @@ const fields: Record<string, string> = {
   bankAccount: "Bankovní účet",
   bankAccountOverride: "Volba účtu",
   orderNumber: "Číslo objednávky",
+  intro: "Úvodní text",
   note: "Poznámka",
   "appearance.color": "Barva",
   "appearance.template": "Šablona",

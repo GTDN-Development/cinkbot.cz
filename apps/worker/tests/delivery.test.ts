@@ -13,8 +13,10 @@ import {
   readSupplierSettings,
   recordInvoicePayment,
   reverseInvoicePayment,
+  saveInvoiceNote,
   sendInvoiceEmail,
   sendInvoiceReminder,
+  setInvoiceLock,
   updateSupplierSettings,
 } from "@cinkbot/core";
 import { copyCustomer } from "@cinkbot/core/invoice";
@@ -124,6 +126,34 @@ async function queued(kind: "invoice" | "reminder" = "invoice", paidHalere = 0) 
     send,
   };
 }
+
+it.each(["invoice", "reminder"] as const)(
+  "keeps a later internal note out of the PDF renderer and %s message after locking",
+  async (kind) => {
+    const { actor, id, organizationId, run, render, send } = await queued(kind);
+    const text = "Soukromá poznámka pro kolegy";
+    await execute(db, actor, setInvoiceLock, {
+      id,
+      organizationId,
+      version: 1,
+      locked: true,
+      lockVersion: 0,
+      requestId: randomUUID(),
+    });
+    await execute(db, actor, saveInvoiceNote, {
+      id,
+      organizationId,
+      noteId: randomUUID(),
+      text,
+      version: 0,
+    });
+    await run();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(kind === "invoice" ? 1 : 0);
+    expect(JSON.stringify(render.mock.calls)).not.toContain(text);
+    expect(JSON.stringify(send.mock.calls)).not.toContain(text);
+  }
+);
 
 it("sends the approved revision once even after a later edit and concurrent job replays", async () => {
   const { actor, id, organizationId, invoice, delivery, run, send, read } = await queued();

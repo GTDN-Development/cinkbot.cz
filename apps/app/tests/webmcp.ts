@@ -63,6 +63,8 @@ export async function expectTools(page: Page, writer: boolean) {
           payments: annotations("list_invoice_payments"),
           record: annotations("record_invoice_payment"),
           reverse: annotations("reverse_invoice_payment"),
+          notes: annotations("list_invoice_notes"),
+          annotate: annotations("save_invoice_note"),
         };
       })
     )
@@ -85,6 +87,8 @@ export async function expectTools(page: Page, writer: boolean) {
       payments: { readOnlyHint: true, consequentialHint: false },
       record: writer ? { readOnlyHint: false, consequentialHint: true } : null,
       reverse: writer ? { readOnlyHint: false, consequentialHint: true } : null,
+      notes: { readOnlyHint: true, consequentialHint: false },
+      annotate: { readOnlyHint: false, consequentialHint: true },
     });
 }
 

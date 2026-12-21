@@ -26,6 +26,9 @@ import {
   listInvoicePayments,
   recordInvoicePayment,
   reverseInvoicePayment,
+  listInvoiceNotes,
+  saveInvoiceNote,
+  setInvoiceLock,
   saveInvoiceDraft,
   deleteInvoiceDraft,
   createCustomer,
@@ -89,6 +92,9 @@ export const routes = [
   ["GET", "invoices/{id}/payments", listInvoicePayments],
   ["POST", "invoices/{id}/payments", recordInvoicePayment],
   ["POST", "invoices/{id}/payments/reverse", reverseInvoicePayment],
+  ["PUT", "invoices/{id}/lock", setInvoiceLock],
+  ["GET", "invoices/{id}/notes", listInvoiceNotes],
+  ["PUT", "invoices/{id}/notes", saveInvoiceNote],
 ] as const;
 
 const operations: Parameters<typeof execute>[2][] = routes.map(([, , operation]) => operation);

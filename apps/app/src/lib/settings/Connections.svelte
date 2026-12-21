@@ -80,31 +80,30 @@
   {:else if connections.current}
     <ul class="grid gap-3">
       {#each connections.current.grants as grant (grant.id)}
-        {@const read = grant.scopes.includes("directory:read")}
-        {@const restricted =
-          !connections.current.canWrite &&
-          grant.scopes.some(
-            (scope) =>
-              scope.endsWith(":write") || scope === "invoice:send" || scope === "invoice:remind"
-          )}
-        {@const write = grant.scopes.includes("directory:write") && !restricted}
-        {@const dashboard = grant.scopes.includes("dashboard:read")}
-        {@const invoices = grant.scopes.includes("invoice:read")}
-        {@const emails = grant.scopes.includes("invoice:emails:read")}
-        {@const payments = grant.scopes.includes("invoice:payments:read")}
-        {@const recordPayments = grant.scopes.includes("invoice:payments:write") && !restricted}
-        {@const issue = grant.scopes.includes("invoice:write") && !restricted}
-        {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
-        {@const recurring = grant.scopes.includes("invoice:recurring:write") && !restricted}
-        {@const credits = grant.scopes.includes("invoice:credits:write") && !restricted}
-        {@const send = grant.scopes.includes("invoice:send") && !restricted}
-        {@const remind = grant.scopes.includes("invoice:remind") && !restricted}
+        {@const scopes = grant.activeScopes}
+        {@const blocked = scopes.length !== grant.scopes.length}
+        {@const read = scopes.includes("directory:read")}
+        {@const write = scopes.includes("directory:write")}
+        {@const dashboard = scopes.includes("dashboard:read")}
+        {@const invoices = scopes.includes("invoice:read")}
+        {@const emails = scopes.includes("invoice:emails:read")}
+        {@const payments = scopes.includes("invoice:payments:read")}
+        {@const recordPayments = scopes.includes("invoice:payments:write")}
+        {@const issue = scopes.includes("invoice:write")}
+        {@const correct = scopes.includes("invoice:corrections:write")}
+        {@const recurring = scopes.includes("invoice:recurring:write")}
+        {@const credits = scopes.includes("invoice:credits:write")}
+        {@const send = scopes.includes("invoice:send")}
+        {@const remind = scopes.includes("invoice:remind")}
         {@const billingPermissions = [
           dashboard && "Čtení přehledu fakturace",
           invoices && "Čtení faktur a konceptů, export vystavených faktur",
           emails && "Čtení historie e-mailů s fakturami a upomínkami",
           payments && "Čtení jednotlivých úhrad faktur",
           recordPayments && "Zápis a rušení úhrad faktur",
+          scopes.includes("invoice:locks:write") && "Zamykání a odemykání dokladů",
+          scopes.includes("invoice:notes:read") && "Čtení interních poznámek u dokladů",
+          scopes.includes("invoice:notes:write") && "Psaní a úpravy vlastních interních poznámek",
           issue && "Správa konceptů a vystavování faktur",
           correct && "Opravy vystavených faktur",
           recurring && "Správa pravidelných faktur",
@@ -136,12 +135,12 @@
                   {billingPermissions}
                 {/if}
                 {#if read || write || billingPermissions}
-                  {grant.scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
+                  {scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
                 {:else}
                   Aktuálně bez přístupu
                 {/if}
-                {#if restricted}
-                  <br />Vaše role účetní umožňuje aplikaci pouze čtení.
+                {#if blocked}
+                  <br />Vaše současná role některá udělená oprávnění omezuje.
                 {/if}
               </Item.Description>
             </Item.Content>

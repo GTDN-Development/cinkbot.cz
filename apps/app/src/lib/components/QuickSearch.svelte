@@ -85,8 +85,12 @@
   }
 
   const keywords: Partial<Record<View, string>> = {
-    supplier: "fakturační údaje adresa profilu obrázek IČO DPH",
-    defaults: "nastavení faktur splatnost číselné řady",
+    supplier: "fakturační údaje adresa profilu obrázek IČO DPH hromadná oprava",
+    accounting: "evidence paušální daň export podklady pro účetní",
+    defaults:
+      "nastavení faktur splatnost číselné řady šablony e-mailů upomínka jednotka způsob úhrady",
+    team: "uživatelé a oprávnění účetní",
+    notifications: "ranní souhrn nepřečtené",
     integrations: "propojené aplikace",
     account: "můj profil heslo fotka",
   };

@@ -9,13 +9,17 @@ const messages: Partial<Record<keyof SupplierSettings, string>> = {
   email: "Zadejte platnou e-mailovou adresu.",
   phone: "Zkontrolujte formát telefonu.",
   numberPrefix: "Zadejte předponu do 20 znaků.",
+  numberDigits: "Vyberte počet číslic od 1 do 6.",
+  numberSeparator: "Vyberte oddělovač roku a pořadí.",
+  emailSubject: "Zadejte předmět na jeden řádek do 200 znaků.",
+  reminderSubject: "Zadejte předmět na jeden řádek do 200 znaků.",
   nextNumber: "Zadejte celé číslo od 1 do 999 999.",
   dueDays: "Zadejte počet dní od 0 do 365.",
   bankAccount: bankAccountError,
   additionalBankAccounts: "Zkontrolujte čísla účtů a kódy bank.",
 };
 
-export function validateSupplier(input: SupplierSettings) {
+export function validateSupplier(input: SupplierSettings, minimumNumber = 1) {
   const parsed = supplierSettings.safeParse(input);
   const errors: Partial<Record<keyof SupplierSettings, string>> = {};
   const accountErrors: Record<number, string> = {};
@@ -36,7 +40,10 @@ export function validateSupplier(input: SupplierSettings) {
       });
     }
   }
-  return { errors, accountErrors, value: parsed.data };
+  if (input.nextNumber < minimumNumber && !errors.nextNumber) {
+    errors.nextNumber = `Číselnou řadu nelze vrátit zpět. Zadejte alespoň ${minimumNumber}.`;
+  }
+  return { errors, accountErrors, value: errors.nextNumber ? undefined : parsed.data };
 }
 
 export function setDefaultBankAccount(draft: SupplierSettings, index: number) {

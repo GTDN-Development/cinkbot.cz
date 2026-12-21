@@ -27,6 +27,7 @@ export function invoiceChanges(before: Invoice, after: Invoice): Change[] {
     "taxDate",
     "paymentMethod",
     "orderNumber",
+    "intro",
     "note",
   ] as const) {
     compare(field, before[field], after[field]);

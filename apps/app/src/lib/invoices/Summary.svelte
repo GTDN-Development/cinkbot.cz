@@ -15,7 +15,6 @@
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { money } from "./format.ts";
-  import { isBlankLine } from "./line.ts";
 
   let {
     profile,
@@ -63,7 +62,7 @@
       draft.paymentMethod === "bank" &&
       invoiceBankAccount(draft) &&
       totals &&
-      draft.items.some((item) => !isBlankLine(item)) &&
+      draft.items.length > 0 &&
       !paymentQrPayload(invoiceBankAccount(draft), totals.grossHalere, null)
   );
   const amountsChanged = $derived(

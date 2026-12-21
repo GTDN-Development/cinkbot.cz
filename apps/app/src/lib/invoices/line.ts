@@ -1,6 +1,10 @@
 import { calculateLineTotals, invoiceLine, type InvoiceLine } from "@cinkbot/core/invoice";
 
-export function emptyLine(vat: boolean, id: string = crypto.randomUUID()): InvoiceLine {
+export function emptyLine(
+  vat: boolean,
+  unit: string,
+  id: string = crypto.randomUUID()
+): InvoiceLine {
   return {
     id,
     sourceId: null,
@@ -8,19 +12,19 @@ export function emptyLine(vat: boolean, id: string = crypto.randomUUID()): Invoi
     name: "",
     description: "",
     quantity: "1",
-    unit: "ks",
+    unit,
     priceHalere: 0,
     vatRate: vat ? 21 : 0,
   };
 }
 
-export function isBlankLine(item: InvoiceLine) {
+export function isBlankLine(item: InvoiceLine, defaultUnit: string) {
   return (
     !item.sourceId &&
     !item.name.trim() &&
     !item.description.trim() &&
     item.quantity.trim() === "1" &&
-    (!item.unit.trim() || item.unit.trim() === "ks") &&
+    (!item.unit.trim() || item.unit.trim() === defaultUnit) &&
     item.priceHalere === 0 &&
     (item.vatRate === 0 || item.vatRate === 21)
   );

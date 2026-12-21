@@ -1,0 +1,338 @@
+<script lang="ts">
+  import { goto, invalidate } from "$app/navigation";
+  import { onDestroy } from "svelte";
+  import {
+    BellRing,
+    Bell,
+    CalendarClock,
+    Clock3,
+    Landmark,
+    Mail,
+    MailWarning,
+  } from "@lucide/svelte";
+  import type { BankEntry } from "@cinkbot/core/bank";
+  import {
+    notificationLabels,
+    notificationPageSize,
+    type NotificationItem,
+    type NotificationKind,
+  } from "@cinkbot/core/notifications";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
+  import * as Dialog from "@cinkbot/ui/dialog";
+  import { Checkbox } from "@cinkbot/ui/checkbox";
+  import { invoiceHref, recurringHref, viewHref } from "#lib/navigation.ts";
+  import { getUnreadCount, openAlert, saveDigest } from "#lib/notifications.remote.ts";
+  import { date, money } from "#lib/invoices/format.ts";
+  import BankDialog from "#lib/invoices/BankDialog.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
+  const profile = $derived(data.profile);
+  const list = $derived(data.list);
+  const filters = [
+    ["all", "Vše"],
+    ["payment", "Nespárované platby"],
+    ["reminder", "Upomínky"],
+    ["other", "Ostatní"],
+  ] as const;
+  const icons = {
+    payment: Landmark,
+    reminder: Clock3,
+    delivery: MailWarning,
+    recurring: CalendarClock,
+  };
+  const labels = {
+    payment: "Vyřešit",
+    reminder: "Otevřít fakturu",
+    delivery: "Otevřít fakturu",
+    recurring: "Otevřít šablonu",
+  };
+
+  let pending = $state("");
+  let problem = $state("");
+  let message = $state("");
+  let digestOpen = $state(false);
+  let digestError = $state("");
+  let kinds = $state<NotificationKind[]>([]);
+  let transfer = $state.raw<BankEntry>();
+  let trigger: HTMLElement | null;
+  let active = true;
+  onDestroy(() => {
+    active = false;
+  });
+
+  function url(filter: typeof data.filter, offset = 0) {
+    const params = new URLSearchParams();
+    if (filter !== "all") params.set("filter", filter);
+    if (offset > 0) params.set("offset", String(offset));
+    return viewHref(profile.slug, "notifications") + (params.size ? "?" + params : "");
+  }
+
+  function title(row: NotificationItem) {
+    if (row.kind === "payment") return "Nespárovaná testovací platba";
+    if (row.kind === "reminder")
+      return "Faktura " + row.reference + " zůstává po upomínce neuhrazená";
+    if (row.kind === "recurring") return "Vystavení se nezdařilo · " + row.reference;
+    const label =
+      row.detail === "bounced"
+        ? "E-mail se vrátil"
+        : row.detail === "unknown"
+          ? "Odeslání e-mailu se nepodařilo ověřit"
+          : "E-mail se nepodařilo odeslat";
+    return label + " · " + row.reference;
+  }
+
+  async function refresh() {
+    try {
+      await invalidate("app:notifications", true);
+    } catch {
+      problem = "Přehled se nepodařilo obnovit. Načtěte stránku znovu.";
+    }
+  }
+
+  async function openItem(button: HTMLElement, id: string) {
+    if (pending) return;
+    const organizationId = profile.id;
+    pending = id;
+    problem = message = "";
+    try {
+      const result = await openAlert({ organizationId, id });
+      if (!active || organizationId !== profile.id) return;
+      void getUnreadCount({ organizationId })
+        .refresh()
+        .catch(() => {});
+      if (!result.ok) {
+        problem = "Upozornění už není dostupné.";
+        await refresh();
+        return;
+      }
+      const { kind, target, payment } = result.record;
+      if (payment) {
+        trigger = button;
+        transfer = payment;
+        await refresh();
+      } else {
+        await goto(
+          kind === "recurring"
+            ? recurringHref(profile.slug, target)
+            : invoiceHref(profile.slug, target)
+        );
+      }
+    } catch {
+      problem = "Upozornění se nepodařilo otevřít. Zkuste to znovu.";
+    } finally {
+      pending = "";
+    }
+  }
+
+  async function updateDigest() {
+    if (pending) return;
+    pending = "digest";
+    digestError = problem = message = "";
+    try {
+      const result = await saveDigest({ organizationId: profile.id, kinds });
+      if (!result.ok) {
+        digestError = "Zkontrolujte přístup k profilu a obnovte stránku.";
+        return;
+      }
+      digestOpen = false;
+      message = result.record.length ? "Ranní souhrn jsme nastavili." : "Ranní souhrn je vypnutý.";
+      await refresh();
+    } catch {
+      digestError = "Nastavení se nepodařilo uložit. Zkuste to znovu.";
+    } finally {
+      pending = "";
+    }
+  }
+</script>
+
+<header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <div class="min-w-0">
+    <h1 class="text-2xl font-semibold tracking-tight">Upozornění</h1>
+    <p class="mt-1 wrap-anywhere text-muted-foreground">{profile.name}</p>
+  </div>
+  <Dialog.Root
+    bind:open={
+      () => digestOpen,
+      (open) => {
+        if (pending) return;
+        digestOpen = open;
+        if (open) {
+          kinds = [...list.digestKinds];
+          digestError = "";
+        }
+      }
+    }
+  >
+    <Dialog.Trigger class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}>
+      <Mail /> Ranní souhrn
+      {#if list.digestKinds.length}
+        <span class="size-2 rounded-full bg-emerald-600" aria-hidden="true"></span>
+        <span class="sr-only">Zapnuto</span>
+      {/if}
+    </Dialog.Trigger>
+    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <Dialog.Header>
+        <Dialog.Title>Ranní souhrn</Dialog.Title>
+        <Dialog.Description class="wrap-anywhere">
+          Kolem 7 hodin ráno pošleme na {data.user.email} přehled nových nepřečtených upozornění pro profil
+          {profile.name}. Každé upozornění zahrneme jen jednou.
+        </Dialog.Description>
+      </Dialog.Header>
+      <fieldset disabled={!!pending} class="grid text-sm">
+        <legend class="mb-1 font-medium">Co zahrnout do souhrnu</legend>
+        {#each list.kinds as kind}
+          <div class="flex items-center gap-3">
+            <Checkbox
+              id={"digest-" + kind}
+              checked={kinds.includes(kind)}
+              onCheckedChange={(checked) =>
+                (kinds = checked ? [...kinds, kind] : kinds.filter((k) => k !== kind))}
+            />
+            <label for={"digest-" + kind} class="flex min-h-11 flex-1 items-center">
+              {notificationLabels[kind]}
+            </label>
+          </div>
+        {/each}
+      </fieldset>
+      <p class="text-sm text-muted-foreground">Pro vypnutí souhrnu zrušte všechny volby.</p>
+      {#if digestError}<p class="text-destructive text-sm" role="alert">{digestError}</p>{/if}
+      <Dialog.Footer>
+        <Button variant="outline" onclick={() => (digestOpen = false)} disabled={!!pending}>
+          Zrušit
+        </Button>
+        <Button onclick={updateDigest} disabled={!!pending}>
+          {pending ? "Ukládám…" : "Uložit"}
+        </Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
+</header>
+
+<nav aria-label="Druh upozornění" class="mb-4 flex flex-wrap gap-1">
+  {#each filters as [filter, label]}
+    {#if filter !== "payment" || data.testTransactions}
+      <Button
+        href={url(filter)}
+        aria-current={filter === data.filter ? "page" : undefined}
+        variant={filter === data.filter ? "secondary" : "ghost"}
+        size="sm"
+        class="max-md:h-11"
+        onclick={() => (problem = message = "")}
+      >
+        {label}
+      </Button>
+    {/if}
+  {/each}
+</nav>
+
+{#if problem}<p role="alert" class="text-destructive mb-4 text-sm">{problem}</p>{/if}
+{#if message}<p role="status" class="mb-4 text-sm">{message}</p>{/if}
+
+{#if list.items.length}
+  <ul class="divide-y rounded-xl border">
+    {#each list.items as row (row.id)}
+      {@const Icon = icons[row.kind]}
+      <li
+        class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 p-4 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:p-5"
+      >
+        <div
+          class={[
+            "rounded-full p-2.5",
+            row.openedAt
+              ? "bg-muted text-muted-foreground"
+              : "bg-secondary text-secondary-foreground",
+          ]}
+        >
+          <Icon class="size-4" aria-hidden="true" />
+        </div>
+        <div class="grid min-w-0 gap-1 wrap-anywhere">
+          <h2 class={row.openedAt ? "font-medium" : "font-semibold"}>
+            {#if !row.openedAt}
+              <span class="bg-primary mr-1 inline-block size-2 rounded-full align-middle">
+                <span class="sr-only">Nepřečteno</span>
+              </span>
+            {/if}
+            {title(row)}
+          </h2>
+          <p class="text-muted-foreground">
+            {date(row.at.toISOString())}
+            {#if row.kind === "payment"}
+              · {row.reference ? "VS " + row.reference : "Bez VS"}{/if}
+            {#if row.amountHalere}
+              · {row.kind === "reminder" ? "Zbývá uhradit " : ""}{money(row.amountHalere)}{/if}
+            {#if row.kind === "recurring"}
+              · {row.detail}{/if}
+          </p>
+        </div>
+        <Button
+          class="max-sm:col-start-2 max-sm:h-11 max-sm:w-fit"
+          variant="outline"
+          disabled={!!pending}
+          onclick={(event) => openItem(event.currentTarget, row.id)}
+        >
+          {pending === row.id ? "Otevírám…" : labels[row.kind]}
+        </Button>
+      </li>
+    {/each}
+  </ul>
+  {#if data.offset || list.more}
+    <nav
+      class="mt-4 flex items-center justify-between gap-1 text-sm"
+      aria-label="Stránky upozornění"
+    >
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!data.offset}
+        href={data.offset ? url(data.filter, data.offset - notificationPageSize) : undefined}
+      >
+        Předchozí
+      </Button>
+      <span>{data.offset + 1}–{data.offset + list.items.length}</span>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!list.more}
+        href={list.more ? url(data.filter, data.offset + notificationPageSize) : undefined}
+      >
+        Další
+      </Button>
+    </nav>
+  {/if}
+{:else}
+  <div
+    class="grid justify-items-center gap-2 rounded-xl border border-dashed px-5 py-12 text-center"
+  >
+    {#if data.filter === "all"}<Bell class="mb-2 size-6 text-muted-foreground" />{:else}<BellRing
+        class="mb-2 size-6 text-muted-foreground"
+      />{/if}
+    <h2 class="font-semibold">
+      {data.filter === "all"
+        ? "Žádná aktuální upozornění"
+        : "V tomto výběru nejsou žádná upozornění"}
+    </h2>
+    <p class="max-w-md text-sm text-muted-foreground">
+      {#if data.filter === "payment"}Nespárované platby tu zůstanou až do spárování nebo vyřazení.
+      {:else if data.filter === "reminder"}Neuhrazené faktury se tu objeví den po odeslání upomínky.
+      {:else}Upozorníme vás na potíže s doručením e-mailů a vystavením pravidelných faktur.{/if}
+    </p>
+  </div>
+{/if}
+
+{#if transfer}
+  <BankDialog
+    organizationId={profile.id}
+    accounts={[]}
+    row={transfer}
+    onresult={async (entry) => {
+      message = entry.status === "matched" ? "Platba je spárovaná." : "Platba je vyřazená.";
+      await refresh();
+    }}
+    onclose={() => {
+      transfer = undefined;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else document.getElementById("main")?.focus({ preventScroll: true });
+    }}
+  />
+{/if}

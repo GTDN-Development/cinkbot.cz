@@ -23,6 +23,7 @@ import {
   listInvoiceBankAccounts,
   listInvoices,
   prepareInvoice,
+  prepareInvoiceEditor,
   previewInvoice,
   previewInvoiceCorrection,
   readInvoice,
@@ -400,17 +401,26 @@ it("shows invoice readers only the count and latest send time of successful remi
   } as const;
   const latest = new Date("2020-01-23T23:15:00Z");
   await db.insert(invoiceDelivery).values([
-    { ...reminder, requestId: randomUUID(), status: "sent", sentAt: latest },
+    { ...reminder, requestId: randomUUID(), status: "sent", createdAt: latest, sentAt: latest },
     {
       ...reminder,
       requestId: randomUUID(),
       version: issued.version,
       status: "sent",
+      createdAt: new Date("2020-01-16"),
       sentAt: new Date("2020-01-16"),
     },
-    { ...reminder, requestId: randomUUID(), status: "failed" },
-    { ...reminder, requestId: randomUUID(), status: "queued" },
-    { ...delivery, requestId: randomUUID(), status: "sent", sentAt: new Date("2020-01-25") },
+    // A prior failure must not randomly outrank a successful retry when a
+    // multi-row insert assigns all deliveries the same creation timestamp.
+    { ...reminder, requestId: randomUUID(), status: "failed", createdAt: new Date("2020-01-15") },
+    { ...reminder, requestId: randomUUID(), status: "queued", createdAt: new Date("2020-01-26") },
+    {
+      ...delivery,
+      requestId: randomUUID(),
+      status: "sent",
+      createdAt: new Date("2020-01-25"),
+      sentAt: new Date("2020-01-25"),
+    },
   ]);
   const list = await execute(db, reader, listInvoices, { organizationId, status: "overdue" });
   expect(list.items).toEqual(
@@ -525,6 +535,60 @@ it("keeps historical copies across edits and archives and refreshes only selecte
   await expect(
     execute(db, actor, saveInvoiceDraft, write({ ...refreshed, customer: null }))
   ).rejects.toMatchObject(missing);
+});
+
+it("continues a padded series and snapshots invoice defaults independently of catalog and future changes", async () => {
+  const { actor, organizationId, settings, invoice } = await example();
+  const key = { organizationId };
+  const saved = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    defaultPaymentMethod: "cash",
+    defaultUnit: "hod",
+    defaultIntro: "Školení za měsíc",
+    numberFormat: "custom",
+    numberPrefix: "FB",
+    numberSeparator: "",
+    numberDigits: 4,
+    nextNumber: 43,
+  });
+  const { draft, defaultUnit } = await execute(db, actor, prepareInvoiceEditor, key);
+  expect(defaultUnit).toBe("hod");
+  expect(draft).toMatchObject({ paymentMethod: "cash", intro: "Školení za měsíc" });
+  const input = { ...draft, customer: invoice.customer, items: invoice.items };
+  const year = input.issueDate.slice(0, 4);
+  const first = await execute(db, actor, saveInvoiceDraft, write(input));
+  const changed = await execute(db, actor, updateSupplierSettings, {
+    ...saved,
+    defaultPaymentMethod: "bank",
+    defaultIntro: "Jiné služby",
+    defaultUnit: "ks",
+  });
+  expect((await execute(db, actor, readInvoice, { ...key, id: first.id })).invoice).toEqual(first);
+  const issued = await execute(db, actor, issueInvoice, write(input, first.id, first.version));
+  expect(issued).toMatchObject({
+    number: "FB" + year + "0043",
+    variableSymbol: year + "0043",
+    intro: draft.intro,
+    paymentMethod: "cash",
+    items: [{ unit: "osoba" }],
+  });
+  await expect(execute(db, actor, updateSupplierSettings, changed)).rejects.toMatchObject(conflict);
+  const corrected = await execute(
+    db,
+    actor,
+    correctInvoice,
+    write({ ...input, intro: "Opravený úvod" }, first.id, issued.version)
+  );
+  expect(corrected.intro).toBe("Opravený úvod");
+  const before = await execute(db, actor, readInvoice, {
+    ...key,
+    id: first.id,
+    version: issued.version,
+  });
+  expect(before.invoice.intro).toBe(draft.intro);
+  expect(before.events[0].changes).toEqual([
+    { field: "intro", before: draft.intro, after: corrected.intro },
+  ]);
 });
 
 it("calculates VAT from net line prices and freezes the chosen numbering and payment defaults", async () => {

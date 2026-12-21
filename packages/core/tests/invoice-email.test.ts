@@ -133,6 +133,42 @@ it("prepares the issued recipient with current profile defaults without queuing 
   expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [] });
 });
 
+it("expands separate invoice and reminder templates and preserves previously queued text", async () => {
+  const { actor, key, settings, issued } = await example();
+  const saved = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    emailSubject: "Doklad {číslo}",
+    emailTemplate: "Fakturováno {částka}",
+    reminderSubject: "Doplatit {částka}",
+    reminderTemplate: "U faktury {číslo} po splatnosti {splatnost} zbývá {částka}.",
+  });
+  await execute(db, actor, recordInvoicePayment, {
+    ...key,
+    version: issued.version,
+    paymentVersion: 0,
+    requestId: randomUUID(),
+    amountHalere: 1_200_000,
+    paidOn: "2002-03-16",
+    method: "cash",
+  });
+  const ordinary = await execute(db, actor, prepareInvoiceEmail, key);
+  expect(ordinary.subject).toBe("Doklad " + issued.number);
+  expect(ordinary.message.replace(/\s/g, " ")).toBe("Fakturováno 12 345,67 Kč");
+  const reminder = await execute(db, actor, prepareInvoiceReminder, key);
+  expect(reminder.subject.replace(/\s/g, " ")).toBe("Doplatit 345,67 Kč");
+  expect(reminder.message.replace(/\s/g, " ")).toBe(
+    "U faktury " + issued.number + " po splatnosti 15. 3. 2002 zbývá 345,67 Kč."
+  );
+  await execute(db, actor, sendInvoiceReminder, reminderRequest(key, reminder));
+  await execute(db, actor, updateSupplierSettings, {
+    ...saved,
+    reminderSubject: "Nový předmět",
+    reminderTemplate: "Nový text",
+  });
+  const history = await execute(db, actor, listInvoiceEmails, key);
+  expect(history.items[0]).toMatchObject({ subject: reminder.subject, message: reminder.message });
+});
+
 it("rejects unconfigured senders, forged headers and invalid messages", async () => {
   const { actor, key, command } = await example();
   for (const change of [

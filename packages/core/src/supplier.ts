@@ -55,8 +55,27 @@ export const defaultAppearance: InvoiceAppearance = {
   qrPayment: true,
 };
 
-// An empty string explicitly clears an optional field. Older clients omit appearance,
-// so leave it out of the database update instead of resetting a saved preference.
+const numberDigits = z.int().min(1).max(6);
+const numberSeparator = z.enum(["-", "", "/", "."]);
+const paymentMethod = z.enum(["bank", "cash"]);
+const unit = line(40);
+const intro = z
+  .string()
+  .trim()
+  .max(1000)
+  .regex(/^[^\0]*$/);
+const subject = z
+  .string()
+  .regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*$/)
+  .trim()
+  .max(200);
+const message = z
+  .string()
+  .max(5000)
+  .regex(/^[^\0]*$/);
+
+// An empty string explicitly clears an optional field. Omit new settings in
+// legacy writes so an older client cannot reset saved preferences.
 export const supplierWrite = z
   .strictObject({
     organizationId: z.string().min(1).max(128),
@@ -80,13 +99,18 @@ export const supplierWrite = z
     vatStatus: z.enum(["nonpayer", "payer", "identified"]),
     numberFormat: z.enum(["year-dash", "year", "custom"]),
     numberPrefix: line(20),
+    numberDigits: numberDigits.optional(),
+    numberSeparator: numberSeparator.optional(),
     nextNumber: z.int().min(1).max(999999),
     variableSymbol: z.boolean(),
     dueDays: z.int().min(0).max(365),
-    emailTemplate: z
-      .string()
-      .max(5000)
-      .regex(/^[^\0]*$/),
+    defaultPaymentMethod: paymentMethod.optional(),
+    defaultUnit: unit.optional(),
+    defaultIntro: intro.optional(),
+    emailSubject: subject.optional(),
+    emailTemplate: message,
+    reminderSubject: subject.optional(),
+    reminderTemplate: message.optional(),
     bankAccount,
     additionalBankAccounts: z.array(bankAccount.min(1)).default([]),
     appearance: invoiceAppearance.optional(),
@@ -105,13 +129,28 @@ export const supplierWrite = z
     path: ["dic"],
     message: "A VAT ID is required for the selected VAT status.",
   })
-  .refine((value) => value.numberFormat !== "custom" || value.numberPrefix !== "", {
-    path: ["numberPrefix"],
-    message: "Enter a custom invoice prefix.",
-  });
+  .refine(
+    (value) =>
+      value.numberFormat !== "custom" ||
+      value.numberPrefix !== "" ||
+      value.numberSeparator === "/" ||
+      value.numberSeparator === ".",
+    {
+      path: ["numberPrefix"],
+      message: "Enter a custom invoice prefix.",
+    }
+  );
 
 export const supplierSettings = supplierWrite.safeExtend({
   appearance: invoiceAppearance.default(defaultAppearance),
+  numberDigits: numberDigits.default(3),
+  numberSeparator: numberSeparator.default("-"),
+  defaultPaymentMethod: paymentMethod.default("bank"),
+  defaultUnit: unit.default("ks"),
+  defaultIntro: intro.default(""),
+  emailSubject: subject.default(""),
+  reminderSubject: subject.default(""),
+  reminderTemplate: message.default(""),
 });
 export type SupplierSettings = z.infer<typeof supplierSettings>;
 
@@ -142,21 +181,77 @@ export function defaultSupplierSettings(organizationId: string, name: string): S
     vatStatus: "nonpayer",
     numberFormat: "year-dash",
     numberPrefix: "",
+    numberDigits: 3,
+    numberSeparator: "-",
     nextNumber: 1,
     variableSymbol: true,
     dueDays: 14,
+    defaultPaymentMethod: "bank",
+    defaultUnit: "ks",
+    defaultIntro: "",
+    emailSubject: "",
     emailTemplate: "",
+    reminderSubject: "",
+    reminderTemplate: "",
     bankAccount: "",
     additionalBankAccounts: [],
     appearance: { ...defaultAppearance },
   };
 }
 
-export function formatInvoiceNumber(
-  settings: Pick<SupplierSettings, "numberFormat" | "numberPrefix" | "nextNumber">,
+type NumberSeries = Pick<
+  SupplierSettings,
+  "numberFormat" | "numberPrefix" | "numberSeparator" | "numberDigits" | "nextNumber"
+>;
+
+// A caller can still preview older three-field numbering settings.
+type PreviewSeries = Pick<NumberSeries, "numberFormat" | "numberPrefix" | "nextNumber"> &
+  Partial<Pick<NumberSeries, "numberSeparator" | "numberDigits">>;
+
+function sequence(settings: Pick<PreviewSeries, "numberDigits" | "nextNumber">) {
+  // Settings previews may contain invalid values from a form submission.
+  return String(settings.nextNumber).padStart(Math.min(6, settings.numberDigits ?? 3), "0");
+}
+
+export function formatVariableSymbol(
+  settings: Pick<PreviewSeries, "numberDigits" | "nextNumber">,
   year: number
 ) {
+  return String(year) + sequence(settings);
+}
+
+export function formatInvoiceNumber(settings: PreviewSeries, year: number) {
   const prefix = settings.numberFormat === "custom" ? settings.numberPrefix : "";
-  const separator = settings.numberFormat === "year" ? "" : "-";
-  return prefix + year + separator + String(settings.nextNumber).padStart(3, "0");
+  const separator =
+    settings.numberFormat === "custom"
+      ? (settings.numberSeparator ?? "-")
+      : settings.numberFormat === "year"
+        ? ""
+        : "-";
+  return prefix + year + separator + sequence(settings);
+}
+
+// Require the year in the pasted value. A short sequence alone is ambiguous
+// and can still be entered via the manual counter field.
+export function continueInvoiceSeries(last: string, year: number): NumberSeries | null {
+  if (!Number.isInteger(year) || year < 1000 || year > 9999) return null;
+  const match = new RegExp("^(.{0,20}?)" + year + "([-./]?)([0-9]{1,6})$").exec(last.trim());
+  if (!match || match[1] !== match[1].trim()) return null;
+  const numberPrefix = match[1];
+  const separator = numberSeparator.parse(match[2]);
+  const nextNumber = Number(match[3]) + 1;
+  if (nextNumber <= 1 || nextNumber > 999999) return null;
+  const numberFormat =
+    numberPrefix || separator === "/" || separator === "."
+      ? "custom"
+      : separator === "-"
+        ? "year-dash"
+        : "year";
+  return {
+    numberPrefix,
+    numberFormat,
+    numberSeparator: separator,
+    numberDigits: match[3].length,
+    nextNumber,
+  };
 }

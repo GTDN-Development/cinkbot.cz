@@ -49,7 +49,7 @@ CINKBOT_SMTP_USER=invoices@example.org
 CINKBOT_SMTP_PASSWORD='replace-with-provider-secret'
 ```
 
-The app and worker share the SMTP configuration. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
+The app and worker share the SMTP configuration. Compose passes `CINKBOT_ORIGIN` to both as `BETTER_AUTH_URL`. The worker needs this URL to link to **Upozornění** in opt-in morning summaries. The scheduler checks every ten minutes in the 07:00 hour in Prague. A stopped worker skips that morning and can include still-unread alerts on the next run. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
 
 Both processes use STARTTLS on port 587 and implicit TLS on 465. Local capture accepts only `mailpit:1025` without credentials.
 

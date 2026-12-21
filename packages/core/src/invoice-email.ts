@@ -59,3 +59,67 @@ export const invoiceDelivery = invoiceEmailInput.extend({
   retryOf: z.uuid().nullable(),
 });
 export type InvoiceDelivery = z.output<typeof invoiceDelivery>;
+
+const crowns = new Intl.NumberFormat("cs-CZ");
+const day = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague" });
+
+export function formatEmailAmount(halere: number) {
+  // Format the two parts separately to retain every haléř for large totals.
+  const digits = String(halere).padStart(3, "0");
+  const fraction = digits.slice(-2);
+  return (
+    crowns.format(Number(digits.slice(0, -2))) +
+    (fraction === "00" ? "" : "," + fraction) +
+    "\u00a0Kč"
+  );
+}
+
+type TemplateData = {
+  number: string;
+  dueDate: string;
+  amountHalere: number;
+  supplierName: string;
+  bankAccount?: string;
+  variableSymbol?: string | null;
+};
+
+// Use the same substitution and fallbacks in settings and the send dialog.
+// The caller supplies the original total for an invoice or the open balance for a reminder.
+export function renderEmailTemplate(
+  kind: "invoice" | "reminder",
+  subject: string,
+  body: string,
+  data: TemplateData
+) {
+  const values: Record<string, string> = {
+    "{číslo}": data.number,
+    "{částka}": formatEmailAmount(data.amountHalere),
+    "{splatnost}": day.format(new Date(data.dueDate)),
+  };
+  const expand = (value: string) =>
+    value.replace(/\{(?:číslo|částka|splatnost)\}/g, (token) => values[token]);
+  const reminder = kind === "reminder";
+  const defaultSubject = reminder
+    ? "Připomenutí úhrady faktury č. " + data.number
+    : "Faktura " + data.number + " – " + data.supplierName;
+  const payment = data.bankAccount
+    ? "Prosíme o úhradu na účet " +
+      data.bankAccount +
+      (data.variableSymbol ? " s variabilním symbolem " + data.variableSymbol : "") +
+      "."
+    : "Prosíme, ozvěte se nám a domluvíme se na úhradě.";
+  const defaultBody = reminder
+    ? [
+        "Dobrý den,",
+        expand("u faktury č. {číslo} se splatností {splatnost} zbývá uhradit {částka}. ") + payment,
+        "Pokud jste už platbu odeslali, považujte prosím tuto zprávu za bezpředmětnou.",
+        "Děkujeme a přejeme hezký den.\n" + data.supplierName,
+      ].join("\n\n")
+    : expand(
+        "Dobrý den,\n\nv příloze posílám fakturu {číslo} na {částka} se splatností {splatnost}.\n\nS pozdravem\n"
+      ) + data.supplierName;
+  return {
+    subject: subject.trim() ? expand(subject.trim()) : defaultSubject,
+    message: body.trim() ? expand(body) : defaultBody,
+  };
+}

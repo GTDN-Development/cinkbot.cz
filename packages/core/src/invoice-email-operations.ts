@@ -4,6 +4,8 @@ import { z } from "zod";
 import { invoiceDelivery as delivery, supplierSettings, user } from "@cinkbot/db";
 import {
   invoiceDelivery,
+  renderEmailTemplate,
+  formatEmailAmount,
   invoiceEmailForm,
   invoiceEmailInput,
   invoiceReminderForm,
@@ -47,37 +49,29 @@ const retryInput = recordKey.extend({
   requestId,
 });
 
-function fromAddress() {
+export function invoiceFromAddress() {
   const result = invoiceDelivery.shape.fromAddress.safeParse(process.env.INVOICE_MAIL_FROM);
   return result.success ? result.data : "";
 }
 
 async function defaults(tx: Transaction, invoice: Invoice) {
   const [settings] = await tx
-    .select({ email: supplierSettings.email, template: supplierSettings.emailTemplate })
+    .select({
+      email: supplierSettings.email,
+      emailSubject: supplierSettings.emailSubject,
+      emailTemplate: supplierSettings.emailTemplate,
+      reminderSubject: supplierSettings.reminderSubject,
+      reminderTemplate: supplierSettings.reminderTemplate,
+    })
     .from(supplierSettings)
     .where(eq(supplierSettings.organizationId, invoice.organizationId));
   return {
     replyTo: settings?.email || invoice.supplier.fields.email,
-    template: settings?.template || "",
+    settings,
   };
 }
 
-const crowns = new Intl.NumberFormat("cs-CZ");
-const day = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague" });
-
-function formatAmount(halere: number) {
-  // Format the two parts separately to retain every haléř for large totals.
-  const digits = String(halere).padStart(3, "0");
-  const fraction = digits.slice(-2);
-  return (
-    crowns.format(Number(digits.slice(0, -2))) +
-    (fraction === "00" ? "" : "," + fraction) +
-    "\u00a0Kč"
-  );
-}
-
-function compose(invoice: Invoice, template: string, creditedHalere?: number) {
+function creditMessage(invoice: Invoice, creditedHalere?: number) {
   if (creditedHalere)
     return [
       "Dobrý den,",
@@ -98,21 +92,22 @@ function compose(invoice: Invoice, template: string, creditedHalere?: number) {
         " k faktuře č. " +
         invoice.credit.originalNumber +
         ". Původní částka se snižuje o " +
-        formatAmount(-invoice.totals.grossHalere) +
+        formatEmailAmount(-invoice.totals.grossHalere) +
         ".",
       "S pozdravem\n" + invoice.supplier.fields.name,
     ].join("\n\n");
   }
-  const values: Record<string, string> = {
-    "{číslo}": invoice.number!,
-    "{částka}": formatAmount(invoice.totals.grossHalere),
-    "{splatnost}": day.format(new Date(invoice.dueDate)),
+}
+
+function templateData(invoice: Invoice, amountHalere: number) {
+  return {
+    number: invoice.number!,
+    dueDate: invoice.dueDate,
+    amountHalere,
+    supplierName: invoice.supplier.fields.name,
+    bankAccount: invoice.paymentMethod === "bank" ? invoiceBankAccount(invoice) : "",
+    variableSymbol: invoice.variableSymbol,
   };
-  const body = template.trim()
-    ? template
-    : "Dobrý den,\n\nv příloze posílám fakturu {číslo} na {částka} se splatností {splatnost}.\n\nS pozdravem\n" +
-      invoice.supplier.fields.name;
-  return body.replace(/\{(?:číslo|částka|splatnost)\}/g, (token) => values[token]);
 }
 
 export const prepareInvoiceEmail = defineOperation({
@@ -125,51 +120,36 @@ export const prepareInvoiceEmail = defineOperation({
   output: invoiceEmailForm,
   async run({ tx }, input) {
     const invoice = await getIssuedRevision(tx, input);
-    const { replyTo, template } = await defaults(tx, invoice);
+    const { replyTo, settings } = await defaults(tx, invoice);
+    // Keep dedicated corrective wording even when the owner customizes ordinary invoices.
+    const message = creditMessage(
+      invoice,
+      invoice.credit ? undefined : (await currentPaymentState(tx, input)).settlement.creditedHalere
+    );
     return {
       version: invoice.version,
       recipient: invoice.customer?.fields.email ?? "",
-      subject:
-        (invoice.credit ? creditTitle(invoice) : "Faktura") +
-        " " +
-        invoice.number +
-        " – " +
-        invoice.supplier.fields.name,
-      message: compose(
-        invoice,
-        template,
-        invoice.credit
-          ? undefined
-          : (await currentPaymentState(tx, input)).settlement.creditedHalere
-      ),
+      ...(message
+        ? {
+            subject:
+              (invoice.credit ? creditTitle(invoice) : "Faktura") +
+              " " +
+              invoice.number +
+              " – " +
+              invoice.supplier.fields.name,
+            message,
+          }
+        : renderEmailTemplate(
+            "invoice",
+            settings?.emailSubject ?? "",
+            settings?.emailTemplate ?? "",
+            templateData(invoice, invoice.totals.grossHalere)
+          )),
       replyTo,
-      fromAddress: fromAddress(),
+      fromAddress: invoiceFromAddress(),
     };
   },
 });
-
-function reminderMessage(invoice: Invoice, remaining: number) {
-  const payment =
-    invoice.paymentMethod === "bank"
-      ? "Prosíme o úhradu na účet " +
-        invoiceBankAccount(invoice) +
-        (invoice.variableSymbol ? " s variabilním symbolem " + invoice.variableSymbol : "") +
-        "."
-      : "Prosíme, ozvěte se nám a domluvíme se na úhradě.";
-  return [
-    "Dobrý den,",
-    "u faktury č. " +
-      invoice.number +
-      " se splatností " +
-      day.format(new Date(invoice.dueDate)) +
-      " zbývá uhradit " +
-      formatAmount(remaining) +
-      ". " +
-      payment,
-    "Pokud jste už platbu odeslali, považujte prosím tuto zprávu za bezpředmětnou.",
-    "Děkujeme a přejeme hezký den.\n" + invoice.supplier.fields.name,
-  ].join("\n\n");
-}
 
 // execute() and the mail worker both lock the profile before checking the
 // revision and payment ledger. A reversal invalidates the review even when
@@ -224,15 +204,19 @@ export const prepareInvoiceReminder = defineOperation({
     const invoice = await getIssuedRevision(tx, input);
     const balance = await reminderBalance(tx, invoice);
     if (!balance) throw new OperationError("conflict");
-    const { replyTo } = await defaults(tx, invoice);
+    const { replyTo, settings } = await defaults(tx, invoice);
     return {
       version: invoice.version,
       paymentVersion: balance.paymentVersion,
       outstandingHalere: balance.outstandingHalere,
       recipient: invoice.customer?.fields.email ?? "",
-      subject: "Připomenutí úhrady faktury č. " + invoice.number,
-      message: reminderMessage(invoice, balance.outstandingHalere),
-      fromAddress: fromAddress(),
+      ...renderEmailTemplate(
+        "reminder",
+        settings?.reminderSubject ?? "",
+        settings?.reminderTemplate ?? "",
+        templateData(invoice, balance.outstandingHalere)
+      ),
+      fromAddress: invoiceFromAddress(),
       replyTo,
       ...(await reminderHistory(tx, input)),
     };
@@ -331,7 +315,7 @@ type MailRequest =
 
 async function approvedMessage(tx: Transaction, input: MailRequest) {
   const { organizationId, id } = input;
-  const from = fromAddress();
+  const from = invoiceFromAddress();
   if (!from) throw new OperationError("invalid_input");
 
   if ("deliveryId" in input) {

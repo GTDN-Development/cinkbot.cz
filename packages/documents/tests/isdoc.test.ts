@@ -87,7 +87,9 @@ function issued(items: InvoiceLine[] = [item(21), item(12, 100, "2")]): Invoice 
 
 it("exports the original CZK amount and the chosen bank account, independent of later payments", () => {
   const invoice = issued();
+  invoice.intro = "Práce & služby za duben";
   const xml = sample("invoice", invoice);
+  expect(xml).toContain("<Note>Práce &amp; služby za duben\n⚙&#13;\nPoznámka &lt;/Note&gt;</Note>");
   expect(xml).toContain('<Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">');
   expect(xml).toContain("<DocumentType>1</DocumentType>");
   expect(xml).toContain("<TaxPointDate>2026-04-30</TaxPointDate>");

@@ -1,10 +1,15 @@
 import { run } from "graphile-worker";
 import { z } from "zod";
-import { runRecurringInvoices } from "@cinkbot/core";
+import {
+  runRecurringInvoices,
+  scheduleNotificationDigests,
+  deliverNotificationDigest,
+} from "@cinkbot/core";
 import { createDatabase } from "@cinkbot/db";
 import { convertInvoice } from "@cinkbot/documents";
 import { deliverInvoice, recoverInterrupted, type Transport } from "./delivery.ts";
 import { mailTransport } from "./smtp.ts";
+import { sendDigest } from "./digest.ts";
 
 // Issuing recurring invoices does not require an SMTP transport.
 let mail: ReturnType<typeof mailTransport> | undefined;
@@ -39,8 +44,21 @@ try {
       .min(1)
       .max(16)
       .parse(process.env.WORKER_CONCURRENCY ?? 3),
-    crontab: "*/5 * * * * recover_invoice_email\n* * * * * issue_recurring_invoices",
+    crontab: [
+      "*/5 * * * * recover_invoice_email",
+      "* * * * * issue_recurring_invoices",
+      "*/10 * * * * send_notification_digests",
+    ].join("\n"),
     taskList: {
+      async send_notification_digests() {
+        await scheduleNotificationDigests(db);
+      },
+      async deliver_notification_digest(payload) {
+        const job = z
+          .strictObject({ memberId: z.string().min(1), day: z.iso.date() })
+          .parse(payload);
+        await deliverNotificationDigest(db, sendDigest, job);
+      },
       async issue_recurring_invoices() {
         await runRecurringInvoices(db);
       },

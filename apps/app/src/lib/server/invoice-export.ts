@@ -1,4 +1,11 @@
-import { execute, exportInvoices, OperationError, type Actor } from "@cinkbot/core";
+import {
+  execute,
+  exportInvoices,
+  isFullExport,
+  recordAccountingExport,
+  OperationError,
+  type Actor,
+} from "@cinkbot/core";
 import { invoiceExportInput, invoiceFilePrefix, type InvoiceExport } from "@cinkbot/core/invoice";
 import { convertInvoice, invoiceCsv, invoiceIsdoc, InvoiceIsdocError } from "@cinkbot/documents";
 import { zipSync, type Zippable } from "fflate";
@@ -135,6 +142,10 @@ export async function downloadInvoices(
     const csv = kind === "csv" || kind === "excel";
     const content = csv ? Buffer.from(invoiceCsv(rows, kind)) : await archive(rows, kind, signal);
     if (content.byteLength > maxFileBytes) throw new ExportError("too_large");
+    signal.throwIfAborted();
+    if (isFullExport(selection.data)) {
+      await execute(services().db, actor, recordAccountingExport, { ...selection.data, snapshot });
+    }
     const filename = exportName(format.data, from, to);
     return new Response(new Uint8Array(content), {
       headers: {

@@ -64,6 +64,20 @@ async function entry(tx: Transaction, organizationId: string, id: string) {
   return row;
 }
 
+export const readBankTransaction = defineOperation({
+  name: "read_bank_transaction",
+  description: "Open the transfer review directly from one notification.",
+  permission: "bank:manage",
+  kind: "read",
+  input: businessInput.extend({ id: z.uuid() }),
+  output: bankEntry,
+  async run({ tx, business }, { id }) {
+    requireTestMode();
+    if (business.role !== "owner") throw new OperationError("access_denied");
+    return entry(tx, business.id, id);
+  },
+});
+
 export const listBankTransactions = defineOperation({
   name: "list_bank_transactions",
   description: "List incoming test transfers and review outcomes for the profile owner.",

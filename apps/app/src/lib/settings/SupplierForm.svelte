@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import { Check, ExternalLink, Landmark, LoaderCircle, Plus, Star, Trash2 } from "@lucide/svelte";
+  import {
+    Check,
+    ChevronDown,
+    ExternalLink,
+    Landmark,
+    LoaderCircle,
+    Plus,
+    Star,
+    Trash2,
+  } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
@@ -11,7 +20,13 @@
   import { Separator } from "@cinkbot/ui/separator";
   import { Input } from "@cinkbot/ui/input";
   import { Textarea } from "@cinkbot/ui/textarea";
-  import { formatInvoiceNumber, type SupplierSettings } from "@cinkbot/core/supplier";
+  import {
+    continueInvoiceSeries,
+    formatInvoiceNumber,
+    formatVariableSymbol,
+    type SupplierSettings,
+  } from "@cinkbot/core/supplier";
+  import EmailTemplates from "./EmailTemplates.svelte";
   import Appearance from "../invoices/Appearance.svelte";
   import { showPdf } from "../invoices/print.ts";
   import { setDefaultBankAccount } from "../supplier-form.ts";
@@ -25,6 +40,7 @@
     editor,
     view,
     year,
+    fromAddress,
     slug,
     testTransactions,
   }: {
@@ -32,6 +48,7 @@
     view: SupplierView;
     testTransactions: boolean;
     year: number;
+    fromAddress: string;
     slug: string;
   } = $props();
   const draft = $derived(editor.draft);
@@ -43,6 +60,30 @@
   const stamp = $derived(imagePreview(editor.images.stamp, "razitko", draft.appearance.stampId));
   const errors = $derived(editor.validation.errors);
   const next = $derived(formatInvoiceNumber(draft, year));
+  const invalidNumber = $derived(
+    !!(errors.nextNumber || errors.numberPrefix || errors.numberSeparator || errors.numberDigits)
+  );
+  let lastNumber = $state("");
+  let continuing = $state(false);
+  const continuation = $derived(continueInvoiceSeries(lastNumber, year));
+  const seriesError = $derived(
+    !lastNumber.trim()
+      ? ""
+      : !continuation
+        ? `Zadejte číslo s rokem ${year} a pořadím 1 až 999 998, nebo nastavte řadu ručně.`
+        : continuation.nextNumber < editor.minimumNumber
+          ? `V Cinkbotu už řada pokračuje od ${editor.minimumNumber}. Číslo nelze snížit.`
+          : ""
+  );
+  async function applySeries() {
+    if (!continuation || seriesError) return;
+    Object.assign(draft, continuation);
+    editingNumber = true;
+    lastNumber = "";
+    continuing = false;
+    await tick();
+    document.getElementById("nextNumber")?.focus();
+  }
   const vatChoices = [
     { value: "nonpayer", label: "Neplátce DPH", hint: "Faktury bez DPH." },
     { value: "payer", label: "Plátce DPH", hint: "Sazby a rekapitulace DPH." },
@@ -161,6 +202,8 @@
     submitted = false;
     customDays = !duePresets.includes(editor.draft.dueDays);
     editingNumber = false;
+    continuing = false;
+    lastNumber = "";
   }
 </script>
 
@@ -502,11 +545,11 @@
     <div>
       <h2 class="text-lg font-semibold tracking-tight">Výchozí hodnoty</h2>
       <p class="text-sm text-muted-foreground">
-        Splatnost nové faktury i předvyplněný text e-mailu můžete pokaždé upravit.
+        Předvyplněné údaje můžete na každé nové faktuře změnit.
       </p>
     </div>
     <Field.Set class="gap-0">
-      <Field.Legend class="sr-only">Výchozí splatnost a text e-mailu</Field.Legend>
+      <Field.Legend class="sr-only">Výchozí hodnoty pro nové faktury</Field.Legend>
       <Field.Group class="gap-4">
         <Field.Field class="gap-1.5 noscript:hidden">
           <Field.Title id="due-label">Splatnost</Field.Title>
@@ -546,21 +589,43 @@
             {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
           </div>
         {/if}
-        <Field.Field class="gap-1.5" data-invalid={!!errors.emailTemplate}>
-          <Field.Label for="emailTemplate">Text e-mailu s fakturou</Field.Label>
+        <div class="grid min-w-0 items-start gap-4 @min-[28rem]/panel:grid-cols-2">
+          <Field.Field class="min-w-0 gap-1.5">
+            <Field.Label for="defaultPaymentMethod">Způsob úhrady</Field.Label>
+            <NativeSelect.Root
+              id="defaultPaymentMethod"
+              name="defaultPaymentMethod"
+              class="w-full max-md:[&_select]:h-11"
+              bind:value={draft.defaultPaymentMethod}
+            >
+              <NativeSelect.Option value="bank" selected={draft.defaultPaymentMethod === "bank"}>
+                Převodem na účet
+              </NativeSelect.Option>
+              <NativeSelect.Option value="cash" selected={draft.defaultPaymentMethod === "cash"}>
+                Hotově
+              </NativeSelect.Option>
+            </NativeSelect.Root>
+            {@render issue("defaultPaymentMethod")}
+          </Field.Field>
+          {@render textField(
+            "defaultUnit",
+            "Výchozí jednotka",
+            "např. hod",
+            "Položky z ceníku si ponechají vlastní jednotku."
+          )}
+        </div>
+        <Field.Field class="min-w-0 gap-1.5" data-invalid={!!errors.defaultIntro}>
+          <Field.Label for="defaultIntro">Úvodní text nad položkami</Field.Label>
           <Textarea
-            id="emailTemplate"
-            name="emailTemplate"
-            bind:value={draft.emailTemplate}
-            maxlength={5000}
-            class="min-h-28"
-            aria-describedby="email-hint"
-            placeholder={"Dobrý den, v příloze posílám fakturu {číslo} na {částka} se splatností {splatnost}."}
+            id="defaultIntro"
+            name="defaultIntro"
+            bind:value={draft.defaultIntro}
+            maxlength={1000}
+            class="min-h-16"
+            placeholder="Například Fakturujeme vám za poskytnuté služby."
+            aria-invalid={!!errors.defaultIntro}
           />
-          <Field.Description class="text-[13px]" id="email-hint">
-            Do textu můžete vložit proměnné {"{číslo}"}, {"{částka}"} a {"{splatnost}"}.
-          </Field.Description>
-          {@render issue("emailTemplate")}
+          {@render issue("defaultIntro")}
         </Field.Field>
       </Field.Group>
     </Field.Set>
@@ -574,24 +639,130 @@
     <Field.Set id="numbering" class="gap-0">
       <Field.Legend class="sr-only">Číselná řada a variabilní symbol</Field.Legend>
       <Field.Group class="gap-4">
+        <details class="group/series noscript:hidden" bind:open={continuing}>
+          <summary
+            class="flex w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium hover:underline max-md:min-h-11 [&::-webkit-details-marker]:hidden"
+          >
+            Navázat na poslední fakturu
+            <ChevronDown class="size-4 group-open/series:rotate-180" />
+          </summary>
+          <Field.Field class="mt-3 min-w-0 gap-1.5">
+            <Field.Label for="lastNumber">Číslo poslední vystavené faktury</Field.Label>
+            <div class="flex min-w-0 flex-wrap gap-2">
+              <Input
+                id="lastNumber"
+                class="min-w-40 flex-1 max-md:h-11"
+                maxlength={128}
+                autocomplete="off"
+                placeholder={"FB" + year + "0042"}
+                bind:value={lastNumber}
+                aria-invalid={!!seriesError}
+                aria-describedby="series-help"
+                onkeydown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void applySeries();
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                class="max-md:h-11"
+                variant="outline"
+                onclick={applySeries}
+                disabled={!continuation || !!seriesError}
+              >
+                Převzít řadu
+              </Button>
+            </div>
+            {#if seriesError}
+              <Field.Error id="series-help">{seriesError}</Field.Error>
+            {:else}
+              <Field.Description
+                class="text-[13px] wrap-anywhere"
+                id="series-help"
+                aria-live="polite"
+              >
+                {#if continuation}
+                  Další číslo bude <strong>{formatInvoiceNumber(continuation, year)}</strong>. Po
+                  převzetí můžete řadu ještě upravit.
+                {:else}
+                  Zkopírujte číslo z původního programu včetně předpony, roku a nul.
+                {/if}
+              </Field.Description>
+            {/if}
+          </Field.Field>
+        </details>
         {@render choices("numberFormat", "Formát čísla faktury", numberChoices)}
-        {#if draft.numberFormat === "custom"}
-          {@render textField("numberPrefix", "Předpona vlastní řady", "FA-")}
-        {:else if !ready}
-          <div class="hidden noscript:block">
-            {@render textField("numberPrefix", "Předpona vlastní řady", "FA-")}
-          </div>
-        {/if}
+        <div
+          class={[
+            "grid min-w-0 items-start gap-4",
+            draft.numberFormat === "custom" ? "@min-[32rem]/panel:grid-cols-3" : "max-w-56",
+          ]}
+        >
+          {#if draft.numberFormat === "custom" || !ready}
+            <div class={draft.numberFormat !== "custom" ? "hidden noscript:block" : "min-w-0"}>
+              {@render textField("numberPrefix", "Předpona vlastní řady", "FA-")}
+            </div>
+            <Field.Field
+              class={["min-w-0 gap-1.5", draft.numberFormat !== "custom" && "hidden noscript:flex"]}
+            >
+              <Field.Label for="numberSeparator">Za rokem</Field.Label>
+              <NativeSelect.Root
+                id="numberSeparator"
+                name="numberSeparator"
+                class="w-full max-md:[&_select]:h-11"
+                bind:value={draft.numberSeparator}
+              >
+                <NativeSelect.Option value="-" selected={draft.numberSeparator === "-"}>
+                  Pomlčka
+                </NativeSelect.Option>
+                <NativeSelect.Option value="" selected={draft.numberSeparator === ""}>
+                  Bez oddělovače
+                </NativeSelect.Option>
+                <NativeSelect.Option value="/" selected={draft.numberSeparator === "/"}>
+                  Lomítko
+                </NativeSelect.Option>
+                <NativeSelect.Option value="." selected={draft.numberSeparator === "."}>
+                  Tečka
+                </NativeSelect.Option>
+              </NativeSelect.Root>
+              {@render issue("numberSeparator")}
+            </Field.Field>
+          {/if}
+          <Field.Field class="min-w-0 gap-1.5">
+            <Field.Label for="numberDigits">Počet číslic pořadí</Field.Label>
+            <NativeSelect.Root
+              id="numberDigits"
+              name="numberDigits"
+              class="w-full max-md:[&_select]:h-11"
+              bind:value={
+                () => String(draft.numberDigits), (value) => (draft.numberDigits = Number(value))
+              }
+            >
+              {#each [1, 2, 3, 4, 5, 6] as width (width)}
+                <NativeSelect.Option value={String(width)} selected={draft.numberDigits === width}>
+                  {width} · {"1".padStart(width, "0")}
+                </NativeSelect.Option>
+              {/each}
+            </NativeSelect.Root>
+            {@render issue("numberDigits")}
+          </Field.Field>
+        </div>
         <div
           class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3"
         >
-          <div>
+          <div class="min-w-0 wrap-anywhere" aria-live="polite">
             <p class="text-sm">
               Další faktura dostane číslo <strong class="font-semibold tabular-nums">
-                {errors.nextNumber || errors.numberPrefix ? "—" : next}
+                {invalidNumber ? "—" : next}
               </strong>
             </p>
-            <p class="text-[13px] text-muted-foreground">Každý nový rok začíná řada od 001.</p>
+            <p class="text-[13px] text-muted-foreground">
+              První číslo v roce {year + 1} bude {invalidNumber
+                ? "—"
+                : formatInvoiceNumber({ ...draft, nextNumber: 1 }, year + 1)}.
+            </p>
           </div>
           {#if ready}
             <Button
@@ -605,8 +776,12 @@
             </Button>
           {/if}
         </div>
-        <div id="sequence" class:hidden={!editingNumber} class="noscript:block">
-          {@render integer("nextNumber", "Další pořadové číslo", 1, 999999)}
+        <div
+          id="sequence"
+          class:hidden={!editingNumber && !errors.nextNumber}
+          class="noscript:block"
+        >
+          {@render integer("nextNumber", "Další pořadové číslo", editor.minimumNumber, 999999)}
         </div>
         <Field.Field orientation="horizontal" class="justify-between">
           <Field.Content>
@@ -614,11 +789,10 @@
             <Field.Description class="text-[13px]">
               {!draft.variableSymbol
                 ? "Variabilní symbol se nebude odvozovat z čísla faktury."
-                : errors.nextNumber
+                : invalidNumber
                   ? "Pro platby použijeme rok a pořadí."
                   : "Pro další fakturu bude variabilní symbol " +
-                    year +
-                    String(draft.nextNumber).padStart(3, "0") +
+                    formatVariableSymbol(draft, year) +
                     "."}
             </Field.Description>
           </Field.Content>
@@ -637,6 +811,8 @@
         </Field.Field>
       </Field.Group>
     </Field.Set>
+    <Separator />
+    <EmailTemplates bind:draft={editor.draft} {errors} {year} {fromAddress} {ready} />
   {/if}
   {#if !ready || editor.dirty || editor.pending || editor.savedAt}
     <div

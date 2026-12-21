@@ -13,7 +13,7 @@
   import * as Table from "@cinkbot/ui/table";
   import { money } from "./format.ts";
 
-  type Breakdown = Pick<Invoice, "items" | "totals" | "credit"> &
+  type Breakdown = Pick<Invoice, "items" | "totals" | "credit" | "intro"> &
     (Pick<Invoice, "supplier" | "status"> | { payer: boolean });
 
   let { invoice, editHref }: { invoice: Breakdown; editHref?: string } = $props();
@@ -44,6 +44,9 @@
   <Card.Header class="pb-2">
     <Card.Title><h2>Položky</h2></Card.Title>
   </Card.Header>
+  {#if invoice.intro}
+    <Card.Content class="pb-3 wrap-anywhere whitespace-pre-line">{invoice.intro}</Card.Content>
+  {/if}
   {#if !invoice.items.length}
     <Card.Content class="flex flex-wrap items-center gap-x-3 pb-4 text-muted-foreground">
       Koncept zatím nemá žádné položky.

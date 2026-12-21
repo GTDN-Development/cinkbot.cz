@@ -5,7 +5,10 @@ export { readDashboard } from "./dashboard-operations.ts";
 export { readCustomerBilling } from "./customer-billing-operations.ts";
 export * from "./directory-operations.ts";
 export * from "./invoice-operations.ts";
+export * from "./invoice-review-operations.ts";
 export * from "./bank-operations.ts";
+export * from "./notification-operations.ts";
+export { scheduleNotificationDigests, deliverNotificationDigest } from "./notification-digest.ts";
 export * from "./recurring-operations.ts";
 export * from "./invoice-email-operations.ts";
 export * from "./oauth.ts";
@@ -22,3 +25,5 @@ export {
   recordInvoicePayment,
   reverseInvoicePayment,
 } from "./invoice-payment-operations.ts";
+export * from "./accounting-operations.ts";
+export * from "./bulk-corrections.ts";

@@ -55,6 +55,7 @@ export const recurringTerms = z.strictObject({
   paymentMethod: invoice.paymentMethod,
   bankAccountOverride: invoice.bankAccountOverride.removeDefault(),
   items: invoice.items.min(1),
+  intro: invoice.intro,
   note: invoice.note,
   orderNumber: invoice.orderNumber,
 });

@@ -24,9 +24,16 @@ test("dragging an invoice line keeps edits with it and only saves the new order 
 }) => {
   const { button, handle, name } = await openEditor(page);
   await button("Přidat podrobnosti k položce 1").click();
-  await page.getByLabel("Podrobnosti položky 1").fill("První varianta");
-  await page.getByLabel("Cena za jednotku 1").fill("12,");
-  await page.getByLabel("Cena za jednotku 1").blur();
+  const description = page.getByLabel("Podrobnosti položky 1");
+  const price = page.getByLabel("Cena za jednotku 1");
+  await expect(description).toBeFocused();
+  await description.fill("První varianta");
+  await price.click();
+  await expect(price).toBeFocused();
+  await price.fill("12,");
+  await price.blur();
+  await expect(description).toHaveValue("První varianta");
+  await expect(price).toHaveValue("12,");
   await handle(2).evaluate((element) => element.scrollIntoView({ block: "center" }));
   async function drag(cancel: boolean) {
     const from = (await handle(1).boundingBox())!;
@@ -69,7 +76,7 @@ test("dragging an invoice line keeps edits with it and only saves the new order 
 });
 
 test.describe("touch controls", () => {
-  test.use({ hasTouch: true });
+  test.use({ hasTouch: true, extraHTTPHeaders: { "x-test-client": "127.0.0.133" } });
 
   test("a tap offers single-step moves without dragging on narrow screens", async ({ page }) => {
     const { button, handle, name } = await openEditor(page);

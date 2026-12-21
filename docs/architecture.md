@@ -65,6 +65,9 @@ The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](
 | Read a contact’s billing summary           | `GET /invoices/customer-billing` with `customerId` and optional `year`                     | `invoice:read`              |
 | Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                                               | `invoice:read`              |
 | Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                                               | `invoice:read`              |
+| Lock or unlock a reviewed document         | `PUT /invoices/{id}/lock`                                                                  | `invoice:locks:write`       |
+| Read internal team notes                   | `GET /invoices/{id}/notes`                                                                 | `invoice:notes:read`        |
+| Add a note or update your own              | `PUT /invoices/{id}/notes`                                                                 | `invoice:notes:write`       |
 | List templates and forecast                | `GET /recurring-invoices` with `search`, `offset` and `limit`                              | `invoice:read`              |
 | Read one template                          | `GET /recurring-invoices/{id}`                                                             | `invoice:read`              |
 | Create or edit a template                  | `PUT /recurring-invoices/{id}`                                                             | `invoice:recurring:write`   |
@@ -96,6 +99,14 @@ The optional `appearance` object accepts a versioned `template` (`classic-v1` or
 
 The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected invoice account, gross CZK amount and optional variable symbol. The renderer encodes the [SPD format](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) locally. Previews and drafts never contain a scannable payment request. A cash payment, invalid domestic account checksum, unrepresentable symbol or amount outside CZK 0.01–9,999,999.99 suppresses the code. Account validation cannot establish account ownership or existence.
 
+### Invoice review
+
+`read_invoice` returns the current `lockedAt`, `lockVersion` and lock history. Owners and accountants can call `set_invoice_lock` with the current document `version`, `lockVersion`, the desired boolean `locked` and a fresh UUID `requestId`. Each transition increments the lock version independently. Locking blocks correction previews and edits. The team can still record payments according to its usual permissions, export the document and make a separate credit. Unlocking leaves credit restrictions in place.
+
+`list_invoice_notes` reads team notes on an issued document. Call `save_invoice_note` with `text`, a caller-generated UUID `noteId` and version zero to create an entry. Use its current version to edit it as the original author. Reuse an ID and payload for a retry. The [review operations](../packages/core/src/invoice-review-operations.ts) store notes outside invoice revisions, delivery payloads and exports. Each delegated action requires its own scope. Existing invoice grants alone do not include access to notes or permission to change locks.
+
+[Bulk corrections](../packages/core/src/bulk-corrections.ts) require an owner session. The preview uses the saved supplier version and returns each affected document's revision and lock version. Confirmation rechecks these values for up to 50 selected invoices, reconstructs the supplier fields from stored values and calls the usual correction operation in a single transaction. A conflict aborts the entire batch.
+
 ### Recurring invoices
 
 The [recurring operations](../packages/core/src/recurring-operations.ts) use a caller-generated template UUID and version 0 for creation. Refresh the version before changes. A schedule belongs to the billing profile and keeps running after sign-out or disconnection of the client that set it up. Owners and clerks can change it. Integrations need explicit permission to schedule invoices.
@@ -124,6 +135,8 @@ Use `offset` and `limit` (default 50, maximum 100) for JSON pages. Pass the orig
 
 For a complete [file download](accounting-exports.md), add `?format=bundle`, `pdf`, `isdoc`, `csv` or `excel` to the REST endpoint and omit pagination fields. The browser requires the snapshot from its preview. REST clients may supply it too. Each page rechecks access and the snapshot. Rendering starts after the read transactions finish. The server buffers the complete response, sets `Cache-Control: private, no-store` and discards the files after the request.
 
+The [accounting comparison](../packages/core/src/accounting-operations.ts) stores the last complete file's document IDs, numbers and revisions by profile, inclusive date range and date basis. Only a file rendered for all issued documents without search can replace that inventory. The server checks authorization and the snapshot again after rendering. Payment-only changes invalidate a stale download preview but do not appear in the revision comparison.
+
 ### Invoice email
 
 The [email operations](../packages/core/src/invoice-email-operations.ts) share authorization and validation across the web, REST, MCP and WebMCP. Owners and clerks can send. All profile members can view correspondence. OAuth clients need separate consent to send invoices, send reminders and read messages. Existing invoice grants confer neither permission.
@@ -137,7 +150,7 @@ The [email operations](../packages/core/src/invoice-email-operations.ts) share a
 | `send_invoice_reminder`    | `POST /invoices/{id}/reminders`    | `invoice:remind`      |
 | `list_invoice_emails`      | `GET /invoices/{id}/emails`        | `invoice:emails:read` |
 
-Prepare uses the invoice's customer email and the current profile template. The composer separately reads the contact with directory access and offers an updated address for one message. The sender must select it explicitly. It expands `{číslo}`, `{částka}` and `{splatnost}`. Replies go to the supplier email in settings, falling back to the invoice's saved supplier address. A missing reply address must be filled in before sending. The worker always uses the configured From mailbox.
+Prepare uses the invoice's customer email and the current profile template for that message type. The [shared renderer](../packages/core/src/invoice-email.ts) expands `{číslo}`, `{částka}` and `{splatnost}` in subjects and bodies. Invoice templates receive the total, reminders the outstanding balance. Credits, cancellations and credited originals retain their own wording. The composer separately reads the contact with directory access and offers an updated address for one message. The sender must select it explicitly. Replies go to the supplier email in settings, falling back to the invoice's saved supplier address. A missing reply address must be filled in before sending. The worker always uses the configured From mailbox.
 
 Send the reviewed `version`, `recipient`, `subject`, plain-text `message`, `replyTo`, `expectedFromAddress` (copy `fromAddress` from prepare) and a fresh UUID `requestId`. A stale version or sender returns a conflict. Reuse the same input and request ID on a lost response. An identical request returns its receipt. A second pending send to the same recipient for the same revision is rejected. Each profile can queue 100 messages per rolling 24 hours, including manual retries. Further requests return HTTP 429.
 
@@ -165,7 +178,7 @@ The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) reso
 
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
-Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices, edit issued invoices, email them and send overdue reminders. Accountants have read access and can download PDFs. All three roles can see earlier invoices in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
+Owners manage invitations and access. Owners and clerks can manage drafts, issue invoices, edit issued invoices, email them and send overdue reminders. Accountants can read and export invoices, change manual locks and add or edit their own internal notes. The owner manages accounting preferences. All three roles can see earlier invoices and internal notes in the profile. Explain this before inviting someone. A clerk can see whether an invoice is paid without seeing the underlying bank transaction.
 
 An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
 
@@ -180,6 +193,10 @@ Owners manage the default and additional CZK accounts in bank settings. A new in
 The supplier and bank forms validate edits locally. Only an explicit submission writes settings. Edits made while a save is in progress stay in the form until the next submission. Leaving the page or switching profiles prompts the user to keep editing or discard unsaved changes.
 
 The supplier and customer forms use a [public ARES lookup](../packages/core/src/ares.ts) by registration number. Clicking **Načíst z ARESu** fills the form immediately. The VAT choice, fields missing from the response and edits made while waiting stay intact. Saving remains a separate action. Invoice numbers shown in settings are examples. Issuance allocates them within the profile and year.
+
+The last-number helper recognizes a prefix, the current four-digit year, an optional separator and one to six sequence digits. Number and variable-symbol previews share the issuance formatter. New manual lines use the profile unit. Catalog lines carry their own unit. The public introductory text (`intro`) is part of each invoice and recurring template. Send an empty string to clear it.
+
+Accounting preferences use a separate versioned row per profile. The accounting method and flat-tax band are optional. Only the preferred file format is included in the team's export preview. VAT status comes from the existing supplier settings.
 
 ## Invoice lifecycle
 
@@ -240,3 +257,9 @@ An incoming CZK transfer must name one of the profile's registered accounts. Exa
 For CZK 9,000 against CZK 9,600 the inbox records both figures and leaves the invoice unchanged. The owner can ignore the receipt or select an open invoice, check its current balance and confirm the full amount. A confirmed excess creates a refundable overpayment. The review checks both invoice and payment versions before posting.
 
 The profile write lock serializes receipts and manual payments. The receipt and any payment commit in one transaction. Each profile and source has a unique external transaction ID per receipt. An identical retry returns the existing result, including after review or payment reversal. Changed data under the same ID produces a conflict. Live Air Bank notifications remain planned.
+
+## Team notifications
+
+The [feed](../packages/core/src/notification-feed.ts) derives active events from delivery attempts, balances, blocked schedules and unresolved test payments. The last category requires both an owner session and test mode. A reminder becomes eligible the next Prague calendar day if the invoice is still overdue and outstanding. Opening an event records its first open time for that membership. The underlying problem requires its own action. Deleting a membership clears receipts and subscriptions.
+
+The [digest scheduler](../packages/core/src/notification-digest.ts) queues a lower-priority job per opted-in membership during the Prague 07:00 hour. A job carries only the membership ID and day. It checks access, verified email and current preferences, claims unseen events once and rechecks the active unread set before SMTP. A definite temporary rejection allows another attempt the next morning. An uncertain handoff cannot cause an automatic duplicate. Summaries contain counts and a profile link.

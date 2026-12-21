@@ -13,6 +13,7 @@
     email: 254,
     phone: 30,
     numberPrefix: 20,
+    defaultUnit: 40,
     bankAccount: 22,
   } satisfies Partial<Record<keyof SupplierSettings, number>>;
   export type TextField = keyof typeof fieldLengths;
@@ -46,7 +47,9 @@
   const mandatory = $derived(
     field === "name" ||
       (field === "dic" && draft.vatStatus !== "nonpayer") ||
-      (field === "numberPrefix" && draft.numberFormat === "custom")
+      (field === "numberPrefix" &&
+        draft.numberFormat === "custom" &&
+        !["/", "."].includes(draft.numberSeparator))
   );
 </script>
 

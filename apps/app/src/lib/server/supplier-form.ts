@@ -59,10 +59,26 @@ export async function saveSettings(event: RequestEvent) {
   } else if (view === "defaults") {
     draft.numberFormat = value("numberFormat") as SupplierSettings["numberFormat"];
     if (form.has("numberPrefix")) draft.numberPrefix = value("numberPrefix");
+    if (form.has("numberDigits")) draft.numberDigits = number("numberDigits");
+    if (form.has("numberSeparator"))
+      draft.numberSeparator = value("numberSeparator") as SupplierSettings["numberSeparator"];
     draft.nextNumber = number("nextNumber");
     draft.variableSymbol = value("variableSymbol") === "yes";
     draft.dueDays = number("dueDays");
-    draft.emailTemplate = value("emailTemplate");
+    if (form.has("defaultPaymentMethod"))
+      draft.defaultPaymentMethod = value(
+        "defaultPaymentMethod"
+      ) as SupplierSettings["defaultPaymentMethod"];
+    for (const key of [
+      "defaultUnit",
+      "defaultIntro",
+      "emailSubject",
+      "emailTemplate",
+      "reminderSubject",
+      "reminderTemplate",
+    ] as const) {
+      if (form.has(key)) draft[key] = value(key).replaceAll("\r\n", "\n");
+    }
   } else {
     for (const key of [
       "name",
@@ -81,7 +97,7 @@ export async function saveSettings(event: RequestEvent) {
     draft.vatStatus = value("vatStatus") as SupplierSettings["vatStatus"];
   }
   const address = view === "supplier" && form.has("slug") ? value("slug").trim() : undefined;
-  const parsed = validateSupplier(draft);
+  const parsed = validateSupplier(draft, settings.nextNumber);
   if (!parsed.value) {
     return failure(400, saveErrors.invalid_input, draft, address);
   }

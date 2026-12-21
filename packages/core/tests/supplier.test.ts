@@ -3,11 +3,43 @@ import {
   defaultAppearance,
   defaultSupplierSettings,
   formatInvoiceNumber,
+  continueInvoiceSeries,
+  formatVariableSymbol,
   missingSupplierFields,
   supplierSettings,
 } from "@cinkbot/core/supplier";
 
 const initial = defaultSupplierSettings("supplier", "Supplier");
+
+it("previews the original three-digit format for legacy clients", () => {
+  const legacy = { numberFormat: "custom", numberPrefix: "FA-", nextNumber: 42 } as const;
+  expect(formatInvoiceNumber(legacy, 2026)).toBe("FA-2026-042");
+  expect(formatVariableSymbol(legacy, 2026)).toBe("2026042");
+});
+
+it.each([
+  ["FB20260042", "FB20260043", "FB20270001", "20260043"],
+  ["12026001", "12026002", "12027001", "2026002"],
+  ["A/2026-009", "A/2026-010", "A/2027-001", "2026010"],
+  ["2026/099", "2026/100", "2027/001", "2026100"],
+  ["2026.99", "2026.100", "2027.01", "2026100"],
+  ["2026000001", "2026000002", "2027000001", "2026000002"],
+  ["2026-5", "2026-6", "2027-1", "20266"],
+])("continues %s including the padding of the variable symbol", (last, next, reset, symbol) => {
+  const proposal = continueInvoiceSeries(last, 2026);
+  expect(proposal).not.toBeNull();
+  const settings = supplierSettings.parse({ ...initial, ...proposal });
+  expect(formatInvoiceNumber(settings, 2026)).toBe(next);
+  expect(formatInvoiceNumber({ ...settings, nextNumber: 1 }, 2027)).toBe(reset);
+  expect(formatVariableSymbol(settings, 2026)).toBe(symbol);
+});
+
+it.each(["", "42", "2026-0", "FA-2026-0000000", "FA-2026-999999", "FB20250042", "2026-008X"])(
+  "does not infer a series from %s",
+  (last) => {
+    expect(continueInvoiceSeries(last, 2026)).toBeNull();
+  }
+);
 
 it("accepts only known PDF templates, palette colors and a boolean QR setting", () => {
   const { appearance, ...legacy } = initial;
@@ -89,6 +121,14 @@ it.each([
   ["nextNumber", 0],
   ["nextNumber", 1000000],
   ["nextNumber", 2.5],
+  ["numberDigits", 0],
+  ["numberDigits", 7],
+  ["numberSeparator", "<"],
+  ["emailSubject", "Faktura\r\nBcc: extra@example.test"],
+  ["reminderSubject", "Upomínka\n"],
+  ["defaultPaymentMethod", "bitcoin"],
+  ["defaultUnit", "hod\nks"],
+  ["defaultIntro", "i".repeat(1001)],
   ["dueDays", -1],
   ["dueDays", 366],
   ["version", -1],

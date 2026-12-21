@@ -10,6 +10,7 @@
   import { saveErrors } from "../supplier-form.ts";
   import { SupplierEditor } from "./editor.svelte.ts";
   import ProfileSetup from "./ProfileSetup.svelte";
+  import BulkCorrections from "./BulkCorrections.svelte";
   import SupplierForm from "./SupplierForm.svelte";
 
   let {
@@ -20,6 +21,7 @@
     data: Pick<WorkspaceData, "profile" | "user" | "testTransactions"> & {
       settings: SupplierSettings;
       year: number;
+      fromAddress: string;
       saved: boolean;
     };
     form: { draft?: SupplierSettings; address?: string } | null;
@@ -77,9 +79,16 @@
     {editor}
     {view}
     year={data.year}
+    fromAddress={data.fromAddress}
     slug={data.profile.slug}
     testTransactions={data.testTransactions}
   />
 {/if}
 
+{#if view === "supplier"}
+  <BulkCorrections
+    settings={editor.draft}
+    disabled={editor.dirty || !!editor.pending || !!editor.problem}
+  />
+{/if}
 <UnsavedChanges dirty={editor.dirty} pending={editor.pending} ondiscard={() => editor.discard()} />

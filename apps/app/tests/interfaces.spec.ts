@@ -187,6 +187,9 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
       "invoice:emails:read",
       "invoice:payments:read",
       "invoice:payments:write",
+      "invoice:locks:write",
+      "invoice:notes:read",
+      "invoice:notes:write",
     ])
   );
   const api = await response.json();
@@ -305,6 +308,31 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect((await request.post("/api/v1/invoices/export?format=csv", { data: {} })).status()).toBe(
     401
   );
+  const lock = api.paths["/invoices/{id}/lock"].put;
+  expect(lock).toMatchObject({
+    operationId: "set_invoice_lock",
+    "x-required-scope": "invoice:locks:write",
+  });
+  expect(lock.requestBody.content["application/json"].schema.required.sort()).toEqual([
+    "lockVersion",
+    "locked",
+    "requestId",
+    "version",
+  ]);
+  const notes = api.paths["/invoices/{id}/notes"];
+  expect(notes.get).toMatchObject({
+    operationId: "list_invoice_notes",
+    "x-required-scope": "invoice:notes:read",
+  });
+  expect(notes.put).toMatchObject({
+    operationId: "save_invoice_note",
+    "x-required-scope": "invoice:notes:write",
+  });
+  expect(notes.put.requestBody.content["application/json"].schema.required.sort()).toEqual([
+    "noteId",
+    "text",
+    "version",
+  ]);
   const payments = api.paths["/invoices/{id}/payments"];
   const reverse = api.paths["/invoices/{id}/payments/reverse"].post;
   expect(payments.get).toMatchObject({

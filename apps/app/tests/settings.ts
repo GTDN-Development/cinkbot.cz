@@ -108,6 +108,10 @@ export async function checkNativeSettings(page: Page) {
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
   await settingsLink(page, "Fakturace a číslování").click();
   await page.getByLabel("Další pořadové číslo").fill("35");
+  await expect(page.getByLabel("Počet číslic pořadí")).toHaveValue("3");
+  await page.getByLabel("Počet číslic pořadí").selectOption("4");
+  await page.getByLabel("Způsob úhrady").selectOption("cash");
+  await page.getByLabel("Text upomínky").fill("Uhraďte prosím {částka}.");
   await page.getByLabel("Splatnost ve dnech").fill("21");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
@@ -121,6 +125,9 @@ export async function checkNativeSettings(page: Page) {
   await expect(page.getByLabel("Obec")).toHaveValue("Brno");
   await settingsLink(page, "Fakturace a číslování").click();
   await expect(page.getByLabel("Další pořadové číslo")).toHaveValue("35");
+  await expect(page.getByLabel("Počet číslic pořadí")).toHaveValue("4");
+  await expect(page.getByLabel("Způsob úhrady")).toHaveValue("cash");
+  await expect(page.getByLabel("Text upomínky")).toHaveValue("Uhraďte prosím {částka}.");
   await expect(page.getByLabel("Splatnost ve dnech")).toHaveValue("21");
   await page.getByLabel("Splatnost ve dnech").fill("14");
   await page.getByRole("button", { name: "Uložit změny" }).click();

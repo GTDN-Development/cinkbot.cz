@@ -34,6 +34,7 @@
 
   let {
     draft = $bindable(),
+    defaultUnit,
     issued,
     disabled,
     profile,
@@ -44,6 +45,7 @@
     itemHelp,
   }: {
     draft: InvoiceInput;
+    defaultUnit: string;
     issued: Invoice | null;
     disabled: boolean;
     profile: WorkspaceData["profile"];
@@ -77,12 +79,12 @@
       : ""
   );
 
-  const blank = $derived(draft.items.findIndex(isBlankLine));
-  const noItems = $derived(draft.items.every(isBlankLine));
+  const blank = $derived(draft.items.findIndex((item) => isBlankLine(item, defaultUnit)));
+  const noItems = $derived(draft.items.every((item) => isBlankLine(item, defaultUnit)));
   const limit = $derived(draft.items.length >= 100);
   const checks = $derived(
     draft.items.map((item, index) =>
-      checkLine(item, issuing && (!isBlankLine(item) || (noItems && index === 0)))
+      checkLine(item, issuing && (!isBlankLine(item, defaultUnit) || (noItems && index === 0)))
     )
   );
 
@@ -105,14 +107,14 @@
         draft.customer = copyCustomer(draft.organizationId, record);
     } else {
       const { sourceId, sourceVersion, fields } = copyCatalogItem(draft.organizationId, record);
-      const item = { ...emptyLine(vat), ...fields, sourceId, sourceVersion };
+      const item = { ...emptyLine(vat, defaultUnit), ...fields, sourceId, sourceVersion };
       if (blank >= 0) draft.items[blank] = item;
       else if (!limit) draft.items.push(item);
     }
   }
 
   function addItem() {
-    const item = emptyLine(vat);
+    const item = emptyLine(vat, defaultUnit);
     draft.items.push(item);
     void focus("line-" + item.id);
   }
@@ -401,6 +403,18 @@
       </div>
     {/if}
   </details>
+
+  <Field.Field class="min-w-0 gap-2">
+    <Field.Label for="invoice-intro">Úvodní text nad položkami</Field.Label>
+    <Textarea
+      id="invoice-intro"
+      rows={2}
+      maxlength={1000}
+      class="min-h-16"
+      placeholder="Například za jaké období fakturujete…"
+      bind:value={draft.intro}
+    />
+  </Field.Field>
 
   <Field.Set class="@container/lines min-w-0 gap-3">
     <Field.Legend variant="label" class="mb-2">Položky</Field.Legend>

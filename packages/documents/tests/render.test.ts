@@ -48,6 +48,21 @@ function issued(): InvoiceDocument {
   };
 }
 
+it("renders an escaped intro above the first line in every template", async () => {
+  const doc = issued();
+  doc.invoice.intro = "Školení <týmu>";
+  for (const appearance of [
+    undefined,
+    defaultAppearance,
+    { ...defaultAppearance, template: "bold-v1" as const },
+  ]) {
+    const html = await renderInvoiceHtml({ ...doc, invoice: { ...doc.invoice, appearance } });
+    expect(html).toContain("Školení &lt;týmu");
+    expect(html.indexOf("Školení")).toBeLessThan(html.indexOf("<table"));
+    expect(html).not.toContain("<týmu>");
+  }
+});
+
 it("puts the transfer code next to the total in classic and at the top in bold", async () => {
   const doc = issued();
   const classic = await renderInvoiceHtml(doc);

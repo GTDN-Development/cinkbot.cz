@@ -46,6 +46,7 @@ function editable(invoice: Invoice): InvoiceInput {
     bankAccountOverride,
     appearance,
     items,
+    intro,
     note,
     orderNumber,
   } = invoice;
@@ -60,6 +61,7 @@ function editable(invoice: Invoice): InvoiceInput {
     bankAccountOverride,
     appearance,
     items,
+    intro,
     note,
     orderNumber,
   };
@@ -77,9 +79,13 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
     }
     const saved = mode === "new" ? null : await detail(organizationId, params.id);
     const source = saved?.invoice;
-    if (source && (source.credit || (mode === "edit" && saved?.settlement?.creditedHalere))) {
+    if (
+      source &&
+      (source.credit || (mode === "edit" && (saved?.lockedAt || saved?.settlement?.creditedHalere)))
+    ) {
       redirect(303, invoiceHref(profile.slug, source.id));
     }
+    const defaults = await getInvoiceDefaults({ organizationId });
     if (source && mode === "edit") {
       return {
         id: source.id,
@@ -89,12 +95,13 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         paidHalere: saved?.settlement?.paidHalere ?? 0,
         draft: editable(source),
         // A changed profile image is an option, never an automatic edit to the saved document.
-        profileStampId: (await getInvoiceDefaults({ organizationId })).appearance?.stampId,
+        profileStampId: defaults.draft.appearance?.stampId,
+        defaultUnit: defaults.defaultUnit,
         copy: false,
         warning: "",
       };
     }
-    const draft: InvoiceInput = { ...(await getInvoiceDefaults({ organizationId })) };
+    const draft: InvoiceInput = { ...defaults.draft };
     let warning = "";
     if (source) {
       // Copy agreed prices as manual lines. A new customer selection uses current directory data.
@@ -107,6 +114,7 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         vatRate: payer ? item.vatRate : 0,
       }));
       draft.note = source.note;
+      draft.intro = source.intro;
       draft.paymentMethod = source.paymentMethod;
     }
     const customerId =
@@ -130,6 +138,7 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       paidHalere: 0,
       draft,
       profileStampId: draft.appearance?.stampId,
+      defaultUnit: defaults.defaultUnit,
       copy: !!source,
       warning,
     };

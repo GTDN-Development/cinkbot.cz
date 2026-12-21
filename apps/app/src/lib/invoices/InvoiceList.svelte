@@ -200,8 +200,8 @@
           <Empty.Description>
             {#if search}Zkuste jiný výraz nebo vymažte hledání.
             {:else if customer?.archived}Kontakt je v archivu.
-            {:else if !editable}Máte přístup ke čtení. Faktury může vystavovat vlastník nebo
-              fakturant.
+            {:else if !editable}Faktury může vystavovat vlastník nebo fakturant. Vystavené doklady
+              můžete zamknout, odemknout nebo doplnit interní poznámkou.
             {:else if status === "draft"}U nové faktury zvolte Uložit koncept. K rozpracované
               faktuře se pak můžete vrátit tady.
             {:else}Začněte novou fakturou. Pokud ještě nemáte všechny údaje, můžete ji uložit jako

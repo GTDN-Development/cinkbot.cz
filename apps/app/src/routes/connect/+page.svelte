@@ -23,6 +23,9 @@
     "invoice:emails:read": "Číst historii e-mailů s fakturami a upomínkami",
     "invoice:payments:read": "Číst jednotlivé úhrady faktur",
     "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
+    "invoice:locks:write": "Zamykat a odemykat vystavené doklady",
+    "invoice:notes:read": "Číst interní poznámky u dokladů",
+    "invoice:notes:write": "Přidávat a upravovat vlastní interní poznámky",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     "invoice:corrections:write": "Opravovat vystavené faktury",
     "invoice:recurring:write": "Spravovat pravidelné faktury",
@@ -39,6 +42,9 @@
     "invoice:emails:read": false,
     "invoice:payments:read": false,
     "invoice:payments:write": false,
+    "invoice:locks:write": false,
+    "invoice:notes:read": false,
+    "invoice:notes:write": false,
     "invoice:write": false,
     "invoice:corrections:write": false,
     "invoice:credits:write": false,
@@ -59,6 +65,12 @@
       "Aplikace uvidí částky, data a způsoby jednotlivých úhrad včetně poznámek a zrušených záznamů.",
     "invoice:payments:write":
       "Aplikace může bez dalšího potvrzení měnit stav úhrady faktur v Cinkbotu. Peníze se tím nepřevádějí.",
+    "invoice:locks:write":
+      "Aplikace může zamknout doklad proti úpravám i odemknout doklad zamčený jiným členem týmu.",
+    "invoice:notes:read":
+      "Aplikace uvidí texty interních poznámek členů týmu včetně autorů a času zápisu.",
+    "invoice:notes:write":
+      "Aplikace může vaším jménem psát poznámky pro tým a měnit i vaše dřívější poznámky.",
     "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
     "invoice:corrections:write":
       "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
@@ -116,7 +128,9 @@
         <Field.Group class="gap-4">
           {#each data.scopes as scope}
             {@const blocked = blockedForProfile(scope)}
-            {@const description = blocked ? "Vaše role umožňuje jen čtení." : descriptions[scope]}
+            {@const description = blocked
+              ? "Vaše role tuto činnost neumožňuje."
+              : descriptions[scope]}
             {@const describedBy = description ? scope + "-details" : undefined}
             <Field.Field orientation="horizontal" class="justify-between">
               <Field.Content>

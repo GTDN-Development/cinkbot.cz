@@ -201,7 +201,7 @@ function contents(
   buyer: typeof customer.$inferSelect
 ) {
   const { organizationId } = supplier;
-  const { dueDays, previousMonthTax, payer, items, note, ...rest } = terms;
+  const { dueDays, previousMonthTax, payer, items, intro, note, ...rest } = terms;
   const expand = (text: string) => expandRecurring(text, issueDate);
   const { searchText: _, ...contact } = buyer;
   const result = invoiceInput.safeParse({
@@ -217,6 +217,7 @@ function contents(
       description: expand(item.description),
     })),
     note: expand(note),
+    intro: expand(intro ?? ""),
     ...rest,
   });
   if (!result.success || invoiceIssues(result.data).length)
@@ -332,7 +333,13 @@ export const saveRecurringInvoice = defineOperation({
     const { supplier } = await supplierForYear(tx, business, Number(nextDate.slice(0, 4)));
     const payer = supplier.vatStatus === "payer";
     if (!payer && fields.previousMonthTax) throw new OperationError("invalid_input");
-    const terms = { ...fields, payer };
+    const terms = {
+      ...fields,
+      intro:
+        fields.intro ??
+        (saved ? (recurringTerms.parse(saved.terms).intro ?? "") : supplier.defaultIntro),
+      payer,
+    };
     try {
       followingDate(nextDate, interval);
       const values = contents(terms, nextDate, copySupplier(organizationId, supplier), buyer);

@@ -214,7 +214,7 @@ export function invoiceIsdoc(invoice: Invoice): string {
     throw new InvoiceIsdocError("The issued totals do not match the invoice lines.");
   const net = decimal(totals.netHalere);
   const gross = decimal(totals.grossHalere);
-  const note = [invoice.credit?.reason, invoice.note].filter(Boolean).join("\n");
+  const note = [invoice.credit?.reason, invoice.intro, invoice.note].filter(Boolean).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">
   <DocumentType>${invoice.credit ? 2 : 1}</DocumentType>

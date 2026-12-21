@@ -174,6 +174,7 @@
     {/if}
   </div>
 
+  {#if invoice.intro}<p class="intro">{invoice.intro}</p>{/if}
   <table class:vat={payer}>
     <thead>
       <tr>

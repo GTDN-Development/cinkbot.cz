@@ -95,6 +95,9 @@ const fields = {
     .array(invoiceLine)
     .max(100)
     .describe("Lines in display order. Keep each line ID when reordering."),
+  intro: text(1000)
+    .optional()
+    .describe("Text printed above the items. Pass an empty string to remove it."),
   note: text(2000),
   orderNumber: line(100),
 };
@@ -205,6 +208,13 @@ export type Invoice = z.output<typeof invoiceRecord>;
 export const invoiceDetail = z.strictObject({
   invoice: invoiceRecord,
   latestVersion: version.positive(),
+  lockVersion: version.describe(
+    "Current manual lock counter, independent of the invoice revision."
+  ),
+  lockedAt: z.iso
+    .datetime()
+    .nullable()
+    .describe("Time of the current manual lock, otherwise null."),
   recurring: z
     .strictObject({ id: z.uuid(), name: z.string(), date: dated, deleted: z.boolean() })
     .optional(),
@@ -223,7 +233,8 @@ export const invoiceDetail = z.strictObject({
     .optional(),
   events: z.array(
     z.strictObject({
-      type: z.enum(["created", "updated", "issued", "corrected"]),
+      type: z.enum(["created", "updated", "issued", "corrected", "locked", "unlocked"]),
+      lockVersion: version.positive().optional(),
       version: version.positive(),
       changes: z.array(
         z.strictObject({
@@ -254,6 +265,7 @@ export type InvoiceListInput = z.input<typeof invoiceListInput>;
 export const invoiceList = z.strictObject({
   items: z.array(
     invoiceRecord.extend({
+      lockedAt: z.iso.datetime().optional(),
       settlement: invoiceSettlement.nullable(),
       reminderCount: z.int().nonnegative(),
       lastReminderAt: z.iso.datetime().nullable(),

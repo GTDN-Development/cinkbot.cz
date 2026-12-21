@@ -1,0 +1,350 @@
+import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  bankTransaction,
+  invoiceDelivery,
+  member,
+  notificationPreferences,
+  notificationReceipt,
+  recurringInvoice,
+  user,
+} from "@cinkbot/db";
+import {
+  countNotifications,
+  createCustomer,
+  execute,
+  issueInvoice,
+  listNotifications,
+  openNotification,
+  prepareInvoice,
+  recordInvoicePayment,
+  reviewBankTransaction,
+  scheduleNotificationDigests,
+  deliverNotificationDigest,
+  setNotificationDigest,
+  updateSupplierSettings,
+} from "../src/index.ts";
+import { copyCustomer } from "../src/invoice.ts";
+import { defaultSupplierSettings } from "../src/supplier.ts";
+import { db, fixture } from "./profile-fixture.ts";
+
+beforeEach(() => {
+  vi.stubEnv("CINKBOT_TEST_TRANSACTIONS", "1");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+async function pending({ actor, organizationId }: Awaited<ReturnType<typeof fixture>>) {
+  const [row] = await db
+    .insert(bankTransaction)
+    .values({
+      organizationId,
+      userId: actor.userId,
+      externalId: randomUUID(),
+      account: "123456/0100",
+      source: "test",
+      variableSymbol: "4321",
+      reason: "unknown_symbol",
+      paidOn: "2020-04-04",
+      amountHalere: 123000,
+    })
+    .returning();
+  return row;
+}
+
+it("opens only this member's alerts without resolving the payment and rechecks role and test mode", async () => {
+  const profile = await fixture();
+  const { actor, memberId, organizationId, other } = profile;
+  const row = await pending(profile);
+  const scope = { organizationId };
+  const id = "payment:" + row.id;
+  const view = () => execute(db, actor, listNotifications, scope);
+  const count = () => execute(db, actor, countNotifications, scope);
+  const open = () => execute(db, actor, openNotification, { ...scope, id });
+  expect(await count()).toBe(1);
+  expect((await view()).items).toMatchObject([{ id, openedAt: null, target: row.id }]);
+  expect(await execute(db, actor, countNotifications, { organizationId: other })).toBe(0);
+  await expect(
+    execute(db, actor, openNotification, { organizationId: other, id })
+  ).rejects.toMatchObject({ code: "not_found" });
+  await expect(
+    execute(db, { ...actor, surface: "webmcp" }, listNotifications, scope)
+  ).rejects.toMatchObject({ code: "access_denied" });
+  const result = await open();
+  expect(result.payment).toMatchObject({ id: row.id, status: "pending" });
+  const openedAt = (await view()).items[0].openedAt;
+  expect(openedAt).toBeInstanceOf(Date);
+  await open();
+  expect((await view()).items[0].openedAt).toEqual(openedAt);
+  expect(await count()).toBe(0);
+  expect(
+    (await execute(db, actor, listNotifications, { ...scope, filter: "other" })).items
+  ).toEqual([]);
+  vi.stubEnv("CINKBOT_TEST_TRANSACTIONS", "0");
+  expect((await view()).items).toEqual([]);
+  await expect(open()).rejects.toMatchObject({ code: "not_found" });
+  vi.stubEnv("CINKBOT_TEST_TRANSACTIONS", "1");
+  await db.update(member).set({ role: "clerk" }).where(eq(member.id, memberId));
+  expect((await view()).kinds).not.toContain("payment");
+  expect((await view()).items).toEqual([]);
+  await expect(open()).rejects.toMatchObject({ code: "not_found" });
+  await expect(
+    execute(db, actor, setNotificationDigest, { ...scope, kinds: ["payment"] })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+  await db.update(member).set({ role: "owner" }).where(eq(member.id, memberId));
+  await execute(db, actor, reviewBankTransaction, { ...scope, id: row.id, action: "ignore" });
+  expect((await view()).items).toEqual([]);
+});
+
+it("uses the current balance, latest send attempt and blocked schedule for each member independently", async () => {
+  const { actor, organizationId } = await fixture();
+  const colleague = await fixture();
+  await db.insert(member).values({
+    id: randomUUID(),
+    organizationId,
+    userId: colleague.actor.userId,
+    role: "accountant",
+    createdAt: new Date(),
+  });
+  const scope = { organizationId };
+  await execute(db, actor, updateSupplierSettings, {
+    ...defaultSupplierSettings(organizationId, "Test"),
+    street: "U Lesa 8",
+    city: "Písek",
+    postalCode: "397 01",
+    ico: "01234567",
+  });
+  const customer = await execute(db, actor, createCustomer, { ...scope, name: "Dílna" });
+  const invoice = await execute(db, actor, issueInvoice, {
+    ...scope,
+    id: randomUUID(),
+    requestId: randomUUID(),
+    version: 0,
+    invoice: {
+      ...(await execute(db, actor, prepareInvoice, scope)),
+      issueDate: "2020-01-01",
+      dueDate: "2020-01-07",
+      paymentMethod: "cash",
+      customer: copyCustomer(organizationId, customer),
+      items: [
+        {
+          id: randomUUID(),
+          name: "Test",
+          unit: "ks",
+          quantity: "1",
+          description: "",
+          priceHalere: 20000,
+          vatRate: 0,
+          sourceId: null,
+          sourceVersion: null,
+        },
+      ],
+    },
+  });
+  const mail = {
+    ...scope,
+    requestHash: "x",
+    invoiceId: invoice.id,
+    version: 1,
+    recipient: "buyer@example.test",
+    replyTo: "owner@example.test",
+    fromAddress: "team@example.test",
+    subject: "Faktura",
+    message: "Tajný text",
+    userId: actor.userId,
+    surface: "ui",
+  };
+  await db.insert(invoiceDelivery).values([
+    { ...mail, requestId: randomUUID(), status: "failed", createdAt: new Date("2020-01-03") },
+    {
+      ...mail,
+      requestId: randomUUID(),
+      status: "bounced",
+      createdAt: new Date("2020-01-04"),
+      sentAt: new Date("2020-01-04"),
+      bouncedAt: new Date("2020-01-05"),
+    },
+    {
+      ...mail,
+      requestId: randomUUID(),
+      status: "sent",
+      kind: "reminder",
+      paymentVersion: 0,
+      outstandingHalere: 20000,
+      sentAt: new Date("2020-01-11"),
+    },
+  ]);
+  const scheduleId = randomUUID();
+  await db.insert(recurringInvoice).values({
+    ...scope,
+    id: scheduleId,
+    version: 2,
+    userId: actor.userId,
+    customerId: customer.id,
+    name: "Kurz",
+    status: "blocked",
+    problem: "Chybí účet.",
+    startDate: "2020-02-01",
+    nextDate: "2020-02-01",
+    unit: "months",
+    every: 1,
+    monthEnd: false,
+    anchorDay: 1,
+    terms: {},
+    netHalere: 100,
+  });
+  const pay = (paymentVersion: number) =>
+    execute(db, actor, recordInvoicePayment, {
+      ...scope,
+      requestId: randomUUID(),
+      id: invoice.id,
+      version: invoice.version,
+      paymentVersion,
+      amountHalere: 10000,
+      paidOn: "2020-02-10",
+      method: "cash",
+      note: "",
+    });
+  await pay(0);
+  const view = async (filter = "all") =>
+    (await execute(db, actor, listNotifications, { ...scope, filter })).items;
+  const count = () => execute(db, colleague.actor, countNotifications, scope);
+  expect(await count()).toBe(3);
+  const items = await view();
+  expect(items.map((item) => item.kind)).toEqual(["recurring", "reminder", "delivery"]);
+  expect(JSON.stringify(items)).not.toContain("Tajný text");
+  expect(await view("reminder")).toMatchObject([{ amountHalere: 10000 }]);
+  expect(await view("other")).toMatchObject([{ target: scheduleId }, { detail: "bounced" }]);
+  await execute(db, colleague.actor, openNotification, { ...scope, id: items[0].id });
+  expect(await count()).toBe(2);
+  expect((await view())[0].openedAt).toBeNull();
+  await pay(1);
+  await db
+    .insert(invoiceDelivery)
+    .values({ ...mail, requestId: randomUUID(), status: "sent", sentAt: new Date() });
+  await db
+    .update(recurringInvoice)
+    .set({ status: "paused", problem: null })
+    .where(eq(recurringInvoice.id, scheduleId));
+  expect(await view()).toEqual([]);
+});
+
+it("sends a single opted-in, unread morning digest for the verified member and drops receipts on revocation", async () => {
+  const profile = await fixture();
+  const { actor, organizationId, memberId } = profile;
+  const row = await pending(profile);
+  const run = (now = "2026-07-14T05:10:00Z") =>
+    deliverNotificationDigest(db, send, { memberId, day: now.slice(0, 10) }, new Date(now));
+  const send = vi.fn(async (_: { to: string; text: string }) => "sent" as const);
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  await execute(db, actor, setNotificationDigest, { organizationId, kinds: ["payment"] });
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
+  await run("2026-07-14T04:50:00Z");
+  expect(send).not.toHaveBeenCalled();
+  await Promise.all([run(), run()]);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toMatchObject({ to: actor.userId + "@example.test" });
+  expect(send.mock.calls[0][0].text).toContain("/p/" + organizationId + "/upozorneni");
+  expect(send.mock.calls[0][0].text).not.toContain(row.account);
+  expect(await execute(db, actor, countNotifications, { organizationId })).toBe(1);
+  await run("2026-07-15T05:00:00Z");
+  expect(send).toHaveBeenCalledTimes(1);
+  const another = await pending(profile);
+  await execute(db, actor, openNotification, { organizationId, id: "payment:" + another.id });
+  await run("2026-07-16T05:00:00Z");
+  expect(send).toHaveBeenCalledTimes(1);
+  await pending(profile);
+  await db.update(member).set({ role: "clerk" }).where(eq(member.id, memberId));
+  await run("2026-07-17T05:00:00Z");
+  expect(send).toHaveBeenCalledTimes(1);
+  await db.delete(member).where(eq(member.id, memberId));
+  expect(
+    await db.$count(notificationPreferences, eq(notificationPreferences.memberId, memberId))
+  ).toBe(0);
+  expect(await db.$count(notificationReceipt, eq(notificationReceipt.memberId, memberId))).toBe(0);
+  await run("2026-12-19T06:00:00Z");
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("retries only temporary digest failures and never resends an ambiguous handoff", async () => {
+  const profile = await fixture();
+  const { actor, organizationId } = profile;
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
+  await pending(profile);
+  const preference = (kinds: string[]) =>
+    execute(db, actor, setNotificationDigest, { organizationId, kinds });
+  const send = vi
+    .fn<Parameters<typeof deliverNotificationDigest>[1]>()
+    .mockResolvedValueOnce("retry")
+    .mockResolvedValueOnce("unknown")
+    .mockResolvedValue("sent");
+  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const run = (day: number) => {
+    const now = new Date(Date.UTC(2026, 11, day, 6, 0));
+    return deliverNotificationDigest(
+      db,
+      send,
+      { memberId: profile.memberId, day: now.toISOString().slice(0, 10) },
+      now
+    );
+  };
+  try {
+    await preference(["delivery"]);
+    await run(1);
+    expect(send).not.toHaveBeenCalled();
+    await preference(["payment"]);
+    await run(2);
+    await run(2);
+    expect(send).toHaveBeenCalledTimes(1);
+    await run(3);
+    await run(4);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(warnings).toHaveBeenCalledWith("Notification digest delivery", "unknown");
+    await pending(profile);
+    await preference([]);
+    await run(5);
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    warnings.mockRestore();
+    await preference([]);
+  }
+});
+
+it("queues one low-priority job per member in the Prague morning and skips stale or revoked jobs", async () => {
+  const profile = await fixture();
+  const { actor, memberId, organizationId } = profile;
+  const day = "2026-07-14";
+  const now = new Date(day + "T05:10:00Z");
+  const jobs = async () =>
+    (
+      await db.execute(sql`
+      select j.payload, j.priority, meta.task_identifier
+      from graphile_worker._private_jobs j join graphile_worker.jobs meta using (id)
+      where j.payload->>'memberId' = ${memberId}::text
+    `)
+    ).rows;
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
+  await pending(profile);
+  await scheduleNotificationDigests(db, now);
+  expect(await jobs()).toEqual([]);
+  await execute(db, actor, setNotificationDigest, { organizationId, kinds: ["payment"] });
+  await scheduleNotificationDigests(db, new Date(day + "T04:50:00Z"));
+  expect(await jobs()).toEqual([]);
+  await scheduleNotificationDigests(db, now);
+  await scheduleNotificationDigests(db, now);
+  const job = { memberId, day };
+  expect(await jobs()).toEqual([
+    { payload: job, priority: 10, task_identifier: "deliver_notification_digest" },
+  ]);
+  const send = vi.fn(async () => "sent" as const);
+  await deliverNotificationDigest(db, send, job, new Date("2026-07-15T05:10:00Z"));
+  expect(send).not.toHaveBeenCalled();
+  await db.delete(member).where(eq(member.id, memberId));
+  await deliverNotificationDigest(db, send, job, now);
+  expect(send).not.toHaveBeenCalled();
+});

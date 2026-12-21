@@ -44,7 +44,7 @@
   } = $props();
 
   const workspace = getWorkspace();
-  const { id, version, template, copy, today, draft: initial } = untrack(() => editor);
+  const { id, version, template, copy, today, defaultUnit, draft: initial } = untrack(() => editor);
   const editing = copy ? null : template;
   const paused = editing?.status === "paused";
   const title = editing
@@ -56,7 +56,7 @@
   const accounts = $derived(getInvoiceBankAccounts({ organizationId: profile.id }));
   const payer = initial.supplier.fields.vatStatus === "payer";
   const data = structuredClone(initial);
-  if (!data.items.length) data.items.push(emptyLine(payer, id));
+  if (!data.items.length) data.items.push(emptyLine(payer, defaultUnit, id));
   if (!payer) for (const item of data.items) item.vatRate = 0;
   let draft = $state<InvoiceInput>(data);
   let name = $state(
@@ -162,7 +162,8 @@
     customerId: draft.customer?.sourceId ?? "",
     paymentMethod: draft.paymentMethod,
     bankAccountOverride: draft.bankAccountOverride ?? null,
-    items: draft.items.filter((item) => !isBlankLine(item)),
+    items: draft.items.filter((item) => !isBlankLine(item, defaultUnit)),
+    intro: draft.intro,
     note: draft.note,
     orderNumber: draft.orderNumber,
   });
@@ -462,12 +463,12 @@
       class="focus-visible:ring-ring/50 flex min-h-8 w-fit items-center gap-1.5 rounded-sm text-muted-foreground focus-visible:ring-3 focus-visible:outline-none max-md:min-h-11"
     >
       <ChevronDown class="size-4 shrink-0 group-open:rotate-180" />
-      Jak do položek a poznámky doplnit měsíc nebo datum?
+      Jak do textu faktury doplnit měsíc nebo datum?
     </summary>
     <div class="mt-1 grid gap-2 rounded-lg bg-muted/50 p-3">
       <p>
-        Do názvu či popisu položky nebo do poznámky napište značku. Cinkbot ji při vystavení nahradí
-        podle data faktury.
+        Do úvodního textu, názvu či popisu položky nebo do poznámky napište značku. Cinkbot ji při
+        vystavení nahradí podle data faktury.
       </p>
       <dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1">
         {#each ["{mesic}", "{rok}", "{obdobi}", "{minule_obdobi}", "{datum}"] as token}
@@ -541,6 +542,7 @@
       {/if}
     </Field.Field>
     <Fields
+      {defaultUnit}
       {accounts}
       {profile}
       {recurring}

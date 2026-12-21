@@ -53,6 +53,9 @@ export type Permission =
   | "invoice:emails:read"
   | "invoice:payments:read"
   | "invoice:payments:write"
+  | "invoice:locks:write"
+  | "invoice:notes:read"
+  | "invoice:notes:write"
   | "invoice:write"
   | "invoice:corrections:write"
   | "invoice:credits:write"
@@ -70,6 +73,9 @@ export function delegatedPermissions(current: z.output<typeof role>): Permission
     "invoice:read",
     "invoice:emails:read",
     "invoice:payments:read",
+    "invoice:notes:read",
+    "invoice:notes:write",
+    ...(current === "clerk" ? [] : (["invoice:locks:write"] as const)),
     ...(current === "accountant"
       ? []
       : ([

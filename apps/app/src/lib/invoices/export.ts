@@ -1,17 +1,19 @@
-import { z } from "zod";
+import type { ExportFormat } from "@cinkbot/core/accounting";
+export { exportLimits, exportFormat, type ExportFormat } from "@cinkbot/core/accounting";
 
-export const exportFormat = z.enum(["bundle", "pdf", "isdoc", "excel", "csv"]);
-export type ExportFormat = z.infer<typeof exportFormat>;
-
-// Complete each download before sending any bytes. PDF generation is the
-// expensive path, while tabular and XML exports can cover longer periods.
-export const exportLimits = {
-  bundle: 100,
-  pdf: 100,
-  isdoc: 1000,
-  excel: 5000,
-  csv: 5000,
-} satisfies Record<ExportFormat, number>;
+export const formats = {
+  bundle: [
+    "Podklady pro účetní (ZIP)",
+    "Přehled pro Excel a každý doklad ve dvou souborech. PDF ke čtení a ISDOC pro import.",
+  ],
+  pdf: ["Faktury v PDF (ZIP)", "Každý doklad jako samostatné PDF v původním vzhledu."],
+  isdoc: ["ISDOC 6.0.2 (ZIP)", "Každý doklad jako soubor .isdoc pro import do účetního programu."],
+  excel: [
+    "CSV pro Excel",
+    "Středník a desetinná čárka. IČO a variabilní symbol načtěte v Excelu jako text, aby zůstaly úvodní nuly.",
+  ],
+  csv: ["CSV", "UTF-8 s čárkou a desetinnou tečkou. Jeden řádek na doklad."],
+} as const;
 
 export function exportName(format: ExportFormat, from: string, to: string, slug?: string) {
   const csv = format === "csv" || format === "excel";

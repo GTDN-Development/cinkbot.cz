@@ -127,6 +127,13 @@
       "when": 1797840312068,
       "tag": "0017_profile_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797843706436,
+      "tag": "0018_profile_invoicing_and_accounting",
+      "breakpoints": true
     }
   ]
 }

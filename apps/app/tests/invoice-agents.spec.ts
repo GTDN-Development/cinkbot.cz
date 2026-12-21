@@ -43,6 +43,7 @@ async function invoiceConsent(
     history: "invoice:emails:read",
     payments: "invoice:payments:read",
     record: "invoice:payments:write",
+    review: "invoice:locks:write invoice:notes:read invoice:notes:write",
     issue: "invoice:read invoice:write",
     writeOnly: "invoice:write",
     correct: "invoice:read invoice:corrections:write",
@@ -97,6 +98,11 @@ async function invoiceConsent(
     });
     const payments = consent.getByRole("switch", { name: "Číst jednotlivé úhrady faktur" });
     const record = consent.getByRole("switch", { name: "Zapisovat a rušit úhrady faktur" });
+    const lock = consent.getByRole("switch", { name: "Zamykat a odemykat vystavené doklady" });
+    const notes = consent.getByRole("switch", { name: "Číst interní poznámky u dokladů" });
+    const annotate = consent.getByRole("switch", {
+      name: "Přidávat a upravovat vlastní interní poznámky",
+    });
     const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
     const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
     const credit = consent.getByRole("switch", { name: "Vystavovat dobropisy a storno faktury" });
@@ -123,12 +129,21 @@ async function invoiceConsent(
     );
     await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
     if (access === "issue" || access === "correct" || access === "credit") await read.click();
+    if (access === "review") {
+      await expect(lock).not.toBeChecked();
+      await expect(notes).not.toBeChecked();
+      await expect(annotate).not.toBeChecked();
+      await expect(notes).toHaveAccessibleDescription(/včetně autorů a času zápisu/);
+      await lock.click();
+      await notes.click();
+    }
     const choices = {
       dashboard,
       read,
       history,
       payments,
       record,
+      review: annotate,
       issue,
       writeOnly: issue,
       correct,
@@ -1206,5 +1221,88 @@ test.describe("delegated credits", () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+test.describe("invoice review permissions", () => {
+  const reviewClient = { "x-test-client": "127.0.0.85" };
+  test.use({ extraHTTPHeaders: reviewClient });
+
+  test("REST and MCP keep invoice corrections separate from locks and private notes", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000);
+    const { organizationId, path, id, invoice } = await prepareInvoiceProfile(page);
+    const issued = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", { id, version: 0, invoice, requestId: randomUUID() })
+    );
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, reviewClient);
+    const headers = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "review")) };
+    const writer = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "correct")) };
+    const url = "/api/v1/invoices/" + id;
+    const lock = { version: issued.version, lockVersion: 0, requestId: randomUUID(), locked: true };
+    const note = { noteId: randomUUID(), version: 0, text: "Kontrola uzavřena." };
+    expect((await request.get(url, { headers })).status()).toBe(403);
+    expect((await request.put(url + "/lock", { headers: writer, data: lock })).status()).toBe(403);
+    expect((await request.put(url + "/notes", { headers: writer, data: note })).status()).toBe(403);
+    const locked = await request.put(url + "/lock", { headers, data: lock });
+    expect(locked.status()).toBe(200);
+    expect(await locked.json()).toMatchObject({ id, lockVersion: 1, lockedAt: expect.any(String) });
+    const saved = await request.put(url + "/notes", { headers, data: note });
+    expect(await saved.json()).toEqual({ id: note.noteId, version: 1 });
+    expect((await request.get(url + "/notes", { headers: writer })).status()).toBe(403);
+    const detail = await (await request.get(url, { headers: writer })).json();
+    expect(detail).toMatchObject({ invoice: issued, lockVersion: 1 });
+    expect(JSON.stringify(detail)).not.toContain(note.text);
+    const correction = {
+      version: issued.version,
+      requestId: randomUUID(),
+      invoice: { ...invoice, note: "Děkuji." },
+    };
+    const correct = () => request.post(url + "/corrections", { headers: writer, data: correction });
+    expect((await correct()).status()).toBe(409);
+
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "review");
+    const client = new Client({ name: "review", version: "0.1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "list_invoice_notes",
+        "save_invoice_note",
+        "set_invoice_lock",
+      ]);
+      const list = await client.callTool({
+        name: "list_invoice_notes",
+        arguments: { organizationId, id },
+      });
+      expect(list.structuredContent).toMatchObject({
+        items: [{ id: note.noteId, text: note.text, own: true }],
+      });
+      const unlock = await client.callTool({
+        name: "set_invoice_lock",
+        arguments: {
+          organizationId,
+          id,
+          ...lock,
+          lockVersion: 1,
+          locked: false,
+          requestId: randomUUID(),
+        },
+      });
+      expect(unlock.structuredContent).toEqual({ id, lockVersion: 2, lockedAt: null });
+    } finally {
+      await client.close();
+    }
+    expect((await correct()).ok()).toBe(true);
+    await page.goto(path + "/nastaveni/propojene-aplikace");
+    await expect(page.getByText("Zamykání a odemykání dokladů")).toHaveCount(2);
+    await expect(page.getByText("Čtení interních poznámek u dokladů")).toHaveCount(2);
   });
 });

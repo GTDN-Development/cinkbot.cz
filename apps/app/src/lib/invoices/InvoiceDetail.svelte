@@ -28,6 +28,8 @@
   import { date, money } from "./format.ts";
   import CreditDialog from "./CreditDialog.svelte";
   import InvoiceHistory from "./InvoiceHistory.svelte";
+  import InvoiceLock from "./InvoiceLock.svelte";
+  import InvoiceNotes from "./InvoiceNotes.svelte";
   import InvoiceEmailDialog from "./InvoiceEmailDialog.svelte";
   import InvoiceEmails, { emailStatus, isPending } from "./InvoiceEmails.svelte";
   import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
@@ -61,7 +63,7 @@
   const customer = $derived(invoice.customer);
   const editable = $derived(profile.role !== "accountant");
   const editHref = $derived(
-    editable && !credit && !detail.settlement?.creditedHalere
+    editable && !detail.lockedAt && !credit && !detail.settlement?.creditedHalere
       ? invoiceHref(profile.slug, invoice.id, "edit")
       : undefined
   );
@@ -154,6 +156,11 @@
             : (credit ? creditTitle(invoice) : "Faktura") + " " + invoice.number}
         </h1>
         <InvoiceStatus {invoice} settlement={detail.settlement} />
+        {#if !draft}
+          {#key invoice.id}
+            <InvoiceLock {detail} canLock={profile.role !== "clerk"} />
+          {/key}
+        {/if}
         {#if corrected}
           <a
             href="#historie"
@@ -492,6 +499,11 @@
         <Card.Header><Card.Title><h2>Poznámka na faktuře</h2></Card.Title></Card.Header>
         <Card.Content class="wrap-anywhere whitespace-pre-line">{invoice.note}</Card.Content>
       </Card.Root>
+    {/if}
+    {#if !draft}
+      {#key invoice.id}
+        <InvoiceNotes {invoice} />
+      {/key}
     {/if}
     {#if latest}
       {#key invoice.id}

@@ -86,6 +86,9 @@ export const invoice = pgTable(
     recurringId: uuid("recurring_id"),
     recurringDate: date("recurring_date"),
     issuedAt: timestamp("issued_at", { withTimezone: true }),
+    // Independent of the issued revision. Each lock or unlock advances this counter.
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lockVersion: integer("lock_version").default(0).notNull(),
     number: text("number"),
     seriesYear: integer("series_year"),
     sequence: integer("sequence"),
@@ -107,6 +110,7 @@ export const invoice = pgTable(
     // NULL identifies invoices issued before the introduction of versioned templates.
     appearance: jsonb("appearance"),
     items: jsonb("items").notNull(),
+    intro: text("intro").notNull().default(""),
     note: text("note").notNull(),
     orderNumber: text("order_number").notNull(),
     currency: text("currency").default("CZK").notNull(),
@@ -146,6 +150,11 @@ export const invoice = pgTable(
     }),
     check("invoice_version", sql`${table.version} > 0`),
     check(
+      "invoice_lock_state",
+      sql`${table.lockVersion} >= 0 and (${table.lockVersion} = 0 or ${table.number} is not null)
+        and (${table.lockedAt} is not null) = (${table.lockVersion} % 2 = 1)`
+    ),
+    check(
       "invoice_appearance",
       sql`${table.appearance} is not null or ${table.number} is not null`
     ),
@@ -176,6 +185,54 @@ export const invoice = pgTable(
     and ${table.customerId} is not null
   )`
     ),
+  ]
+);
+
+export const invoiceLockEvent = pgTable(
+  "invoice_lock_event",
+  {
+    organizationId: profile(),
+    invoiceId: uuid("invoice_id").notNull(),
+    lockVersion: integer("lock_version").notNull(),
+    version: integer("version").notNull(),
+    locked: boolean("locked").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    userId: text("user_id").notNull(),
+    surface: text("surface").notNull(),
+    requestId: uuid("request_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.invoiceId, table.lockVersion] }),
+    foreignKey({
+      name: "invoice_lock_event_invoice_fk",
+      columns: [table.organizationId, table.invoiceId],
+      foreignColumns: [invoice.organizationId, invoice.id],
+    }).onDelete("cascade"),
+    uniqueIndex("invoice_lock_event_request_uidx").on(table.organizationId, table.requestId),
+  ]
+);
+
+// Internal notes never become part of a printable invoice or its saved revisions.
+export const invoiceInternalNote = pgTable(
+  "invoice_internal_note",
+  {
+    organizationId: profile(),
+    invoiceId: uuid("invoice_id").notNull(),
+    id: uuid("id").notNull(),
+    userId: text("user_id").notNull(),
+    text: text("text").notNull(),
+    version: integer("version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.invoiceId, table.id] }),
+    foreignKey({
+      name: "invoice_internal_note_invoice_fk",
+      columns: [table.organizationId, table.invoiceId],
+      foreignColumns: [invoice.organizationId, invoice.id],
+    }).onDelete("cascade"),
+    check("invoice_internal_note_version", sql`${table.version} > 0`),
   ]
 );
 
@@ -382,4 +439,38 @@ export const bankTransaction = pgTable(
       and (${t.reason} is not null or (${t.paymentId} is not null and ${t.reviewedAt} is null))`
     ),
   ]
+);
+
+// Private tax preferences are independent of the invoice supplier snapshot.
+export const accountingSettings = pgTable(
+  "accounting_settings",
+  {
+    organizationId: profile().primaryKey(),
+    version: integer("version").notNull(),
+    method: text("method", { enum: ["flat-tax", "flat-expenses", "records", "books"] }),
+    band: integer("band"),
+    format: text("format", { enum: ["bundle", "pdf", "isdoc", "excel", "csv"] }).notNull(),
+  },
+  (t) => [
+    check(
+      "accounting_band",
+      sql`${t.band} is null or (${t.method} is not distinct from 'flat-tax' and ${t.band} between 1 and 3)`
+    ),
+  ]
+);
+
+// Keep just the last complete selection per period. No invoices or file contents.
+export const accountingExport = pgTable(
+  "accounting_export",
+  {
+    organizationId: profile(),
+    from: date("from_date").notNull(),
+    to: date("to_date").notNull(),
+    dateBy: text("date_by", { enum: ["issue", "tax"] }).notNull(),
+    exportedAt: timestamp("exported_at", { withTimezone: true }).notNull(),
+    documents: jsonb("documents")
+      .$type<{ id: string; number: string; version: number }[]>()
+      .notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.from, t.to, t.dateBy] })]
 );

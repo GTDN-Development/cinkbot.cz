@@ -150,6 +150,7 @@ services:
     environment:
       <<: [*backend, *mail]
       WORKER_CONCURRENCY: "1"
+      BETTER_AUTH_URL: ${CINKBOT_ORIGIN}
     command: ["node", "apps/worker/dist/index.js"]
     stop_grace_period: 90s
 

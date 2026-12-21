@@ -1,10 +1,10 @@
 import { command, query } from "$app/server";
 import {
-  prepareInvoice,
+  prepareInvoiceEditor,
   readInvoice,
   listInvoices,
   readCustomerBilling,
-  exportInvoices,
+  previewAccountingExport,
   listInvoiceBankAccounts,
   deleteInvoiceDraft,
   correctInvoice,
@@ -14,6 +14,9 @@ import {
   listInvoicePayments,
   recordInvoicePayment,
   reverseInvoicePayment,
+  listInvoiceNotes,
+  saveInvoiceNote,
+  setInvoiceLock,
   listInvoiceEmails,
   prepareInvoiceEmail,
   prepareInvoiceReminder,
@@ -30,17 +33,12 @@ export const getInvoices = query(listInvoices.input, (input) => read(listInvoice
 export const getCustomerBilling = query(readCustomerBilling.input, (input) =>
   read(readCustomerBilling, input)
 );
-export const getExportSummary = query(exportInvoices.input, async (input) => {
-  const { total, grossHalere, snapshot } = await read(exportInvoices, {
-    ...input,
-    offset: 0,
-    limit: 1,
-  });
-  return { total, grossHalere, snapshot };
-});
+export const getExportSummary = query(previewAccountingExport.input, (input) =>
+  read(previewAccountingExport, input)
+);
 export const getInvoice = query(readInvoice.input, (input) => read(readInvoice, input));
-export const getInvoiceDefaults = query(prepareInvoice.input, (input) =>
-  read(prepareInvoice, input)
+export const getInvoiceDefaults = query(prepareInvoiceEditor.input, (input) =>
+  read(prepareInvoiceEditor, input)
 );
 export const saveDraft = command(saveInvoiceDraft.input, (input) => write(saveInvoiceDraft, input));
 export const issue = command(issueInvoice.input, (input) => write(issueInvoice, input));
@@ -74,3 +72,8 @@ export const recordPayment = command(recordInvoicePayment.input, (input) =>
 export const reversePayment = command(reverseInvoicePayment.input, (input) =>
   write(reverseInvoicePayment, input)
 );
+export const getInvoiceNotes = query(listInvoiceNotes.input, (input) =>
+  read(listInvoiceNotes, input)
+);
+export const saveNote = command(saveInvoiceNote.input, (input) => write(saveInvoiceNote, input));
+export const setLock = command(setInvoiceLock.input, (input) => write(setInvoiceLock, input));

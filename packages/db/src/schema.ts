@@ -2,6 +2,8 @@
 import { relations, sql } from "drizzle-orm";
 import {
   pgTable,
+  date,
+  primaryKey,
   customType,
   text,
   timestamp,
@@ -146,13 +148,25 @@ export const supplierSettings = pgTable(
     vatStatus: text("vat_status", { enum: ["nonpayer", "payer", "identified"] }).notNull(),
     numberFormat: text("number_format", { enum: ["year-dash", "year", "custom"] }).notNull(),
     numberPrefix: text("number_prefix").notNull(),
+    numberDigits: integer("number_digits").notNull().default(3),
+    numberSeparator: text("number_separator", { enum: ["-", "", "/", "."] })
+      .notNull()
+      .default("-"),
     nextNumber: integer("next_number").notNull(),
     seriesYear: integer("series_year")
       .notNull()
       .default(sql`extract(year from now() at time zone 'Europe/Prague')::integer`),
     variableSymbol: boolean("variable_symbol").notNull(),
     dueDays: integer("due_days").notNull(),
+    defaultPaymentMethod: text("default_payment_method", { enum: ["bank", "cash"] })
+      .notNull()
+      .default("bank"),
+    defaultUnit: text("default_unit").notNull().default("ks"),
+    defaultIntro: text("default_intro").notNull().default(""),
+    emailSubject: text("email_subject").notNull().default(""),
     emailTemplate: text("email_template").notNull(),
+    reminderSubject: text("reminder_subject").notNull().default(""),
+    reminderTemplate: text("reminder_template").notNull().default(""),
     bankAccount: text("bank_account").notNull(),
     additionalBankAccounts: text("additional_bank_accounts").array().notNull().default([]),
     appearance: jsonb("appearance")
@@ -162,6 +176,12 @@ export const supplierSettings = pgTable(
   (table) => [
     check("supplier_version", sql`${table.version} > 0`),
     check("supplier_next_number", sql`${table.nextNumber} between 1 and 999999`),
+    check("supplier_number_digits", sql`${table.numberDigits} between 1 and 6`),
+    check("supplier_number_separator", sql`${table.numberSeparator} in ('-', '', '/', '.')`),
+    check(
+      "supplier_default_payment_method",
+      sql`${table.defaultPaymentMethod} in ('bank', 'cash')`
+    ),
     check("supplier_due_days", sql`${table.dueDays} between 0 and 365`),
     check("supplier_vat_status", sql`${table.vatStatus} in ('nonpayer', 'payer', 'identified')`),
     check("supplier_number_format", sql`${table.numberFormat} in ('year-dash', 'year', 'custom')`),
@@ -484,4 +504,29 @@ export const operationEvent = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("operation_event_profile_time_idx").on(table.organizationId, table.createdAt)]
+);
+
+// The membership binds personal preferences and receipts to one profile. Removing
+// access drops both, even if the same person is later invited back.
+export const notificationPreferences = pgTable("notification_preferences", {
+  memberId: text("member_id")
+    .primaryKey()
+    .references(() => member.id, { onDelete: "cascade" }),
+  digestKinds: text("digest_kinds").array().notNull().default([]),
+  lastDigestOn: date("last_digest_on"),
+});
+
+// Each live alert derives from an existing transfer, delivery or blocked schedule.
+// Keep only per-member state here, never a second copy of the financial details.
+export const notificationReceipt = pgTable(
+  "notification_receipt",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => member.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    digestOn: date("digest_on"),
+  },
+  (t) => [primaryKey({ columns: [t.memberId, t.eventId] })]
 );

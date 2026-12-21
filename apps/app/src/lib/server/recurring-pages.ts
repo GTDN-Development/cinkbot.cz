@@ -65,12 +65,14 @@ export function recurringEditor(mode: "new" | "edit" | "copy") {
     const template = mode === "new" ? null : await read(profile.id, params.id);
     const saved = mode === "edit" ? template : null;
     if (saved?.status === "ended") redirect(303, back);
-    const draft = { ...(await getInvoiceDefaults({ organizationId: profile.id })) };
+    const defaults = await getInvoiceDefaults({ organizationId: profile.id });
+    const draft = { ...defaults.draft };
     if (template) {
       draft.customer = template.customerArchived ? null : template.customer;
       draft.paymentMethod = template.paymentMethod;
       draft.bankAccountOverride = template.bankAccountOverride;
       draft.note = template.note;
+      draft.intro = template.intro ?? "";
       draft.orderNumber = template.orderNumber;
       draft.items = template.items.map((item) => ({ ...item, id: saved ? item.id : randomUUID() }));
     }
@@ -79,6 +81,7 @@ export function recurringEditor(mode: "new" | "edit" | "copy") {
         id: saved?.id ?? randomUUID(),
         version: saved?.version ?? 0,
         today: draft.issueDate,
+        defaultUnit: defaults.defaultUnit,
         template,
         copy: mode === "copy",
         draft,

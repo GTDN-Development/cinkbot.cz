@@ -133,6 +133,12 @@ small {
   line-height: 1.2;
   text-align: right;
 }
+.intro {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  break-after: avoid;
+  margin: 0 0 4mm;
+}
 .note {
   white-space: pre-wrap;
   margin: 12mm 0 0;

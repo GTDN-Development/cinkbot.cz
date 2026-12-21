@@ -36,7 +36,7 @@
   );
   const trigger = buttonVariants({
     variant: "ghost",
-    class: "max-w-52 gap-1 px-1.5 sm:gap-2 max-lg:h-11",
+    class: "max-w-52 gap-1 px-1.5 sm:gap-2 max-lg:h-11 lg:max-xl:max-w-40",
   });
 </script>
 

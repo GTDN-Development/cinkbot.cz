@@ -78,6 +78,7 @@ async function example() {
     ],
     paymentMethod: "bank",
     bankAccountOverride: null,
+    intro: "Služby za {obdobi}",
     note: "Za {minule_obdobi}",
     orderNumber: "Z01",
   };
@@ -104,6 +105,7 @@ it("issues immediately in Prague, serializes concurrent workers, and keeps the o
     dueDate: "2032-02-07",
     taxDate: "2031-12-31",
     note: "Za prosinec 2031",
+    intro: "Služby za leden 2032",
     items: [{ name: "Servis – leden 2032", description: "Dne 31. 1. 2032" }],
     totals: { netHalere: 80000, vatHalere: 16800, grossHalere: 96800 },
     customer: { fields: { name: "Pekárna" } },

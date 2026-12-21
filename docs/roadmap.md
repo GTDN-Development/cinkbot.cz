@@ -2,6 +2,19 @@
 
 The app supports shared drafts, scheduled and manual issuance, revision history, on-demand PDF generation, linked credit notes and cancellations, invoice email, manual payments and refunds, overdue reminders and a profile dashboard. Build each feature through the [shared operations](architecture.md#one-operation-per-business-action). Use Vitest for business rules and integration tests against PostgreSQL, and Playwright for phone and desktop workflows.
 
+## Settings and accounting
+
+The current release includes the following workflows for each billing profile.
+
+1. **Fakturace a číslování** can continue an existing series. Paste the last number and check the prefix, separator, sequence width, variable symbol and next year's preview. For example, `FB20260042` suggests `FB20260043` and `FB20270001` for the new year.
+2. **Email templates** have separate subjects and bodies for invoices and reminders. The preview shows the sender, reply address and sample values. The amount on a reminder uses the outstanding balance. Template changes leave queued messages alone.
+3. **Tým a přístupy** explains the selected role and access to earlier documents and notes. See [invoice locks and internal notes](#invoice-locks-and-internal-notes) and [bulk corrections](#bulk-corrections-to-supplier-details).
+4. **Invoice defaults** include payment by bank transfer or cash, a unit for new manual lines and optional text above the items. Users can override them on the invoice. Catalog units and saved documents keep their own values.
+5. **Daně a účetnictví** stores an optional accounting method, applicable flat-tax band and preferred export format. VAT details remain in the supplier profile. The [accounting handoff](#accounting-handoff) compares completed periods.
+6. The [notification center](#notification-center) tracks unread alerts and optional morning digests for each team member.
+
+**Later**, consider showing two-factor authentication status and adding a separate read-only role if users need access without accountant permissions. Per-section permissions, monthly tax and insurance advances, personal deductions, tax credits and tax returns remain outside this release.
+
 ## 1. Accounts and businesses
 
 The SvelteKit app includes Better Auth sign-in, organizations, invitation links and roles. The shared core and database packages provide the business profile operation and PostgreSQL migrations. See [local setup](../README.md#run-the-app). Users can edit their own display name and private photo and change their password independently of the selected business. Email verification and password recovery use one-time codes. Invitations go to the requested mailbox and require a verified address. Before public launch, test account emails with the production sender.
@@ -32,11 +45,19 @@ Issuance assigns a number per profile and year. The editor saves corrections as 
 
 **Verify** that concurrent requests cannot issue the same draft twice. An authorized agent can issue and send autonomously. A failed delivery can be retried with the original invoice number and revision even after a later correction. Changing the supplier, logo, stamp or template leaves the issued revision intact. Generated PDFs never enter object storage.
 
-### Planned bulk corrections to supplier details
+### Invoice locks and internal notes
 
-Today, users can correct issued invoices one at a time. Saving supplier settings must continue to leave existing documents untouched. Add a separate action under **Fakturační profil → Fakturační údaje** so the owner can choose the fields to update and the earliest issue date, inclusive, for the current business.
+Owners and accountants can lock and unlock issued documents. The list and detail show the lock, and the history records who acted and when. A lock blocks edits in the web app, API and agent tools. Payments, refunds, exports and internal notes remain available. Unlocking preserves the permanent protection of credit notes and their linked originals.
 
-Show a preview with counts by document type, the changes on each invoice and the reasons for any exclusions. Skip unchanged invoices, credit notes and originals locked by a credit. On explicit confirmation, check for intervening edits and apply only the approved changes to the selected invoices. Use the existing revision history to preserve invoice numbers and access to earlier PDFs. Do not send corrected invoices automatically.
+Owners, clerks and accountants can add **Interní poznámky** to the invoice and edit their own entries. Each entry shows its author and time. These notes stay out of customer emails, PDFs and accounting exports. Neither a note nor a lock changes the invoice number or revision.
+
+**Verify** that an accountant can lock an invoice while a clerk has the editor open. Reject the stale save, allow a payment and a note, then check the PDF, email and export for leaked text. A clerk cannot unlock the invoice. An accountant cannot edit invoice amounts or change the business’s tax settings.
+
+### Bulk corrections to supplier details
+
+After saving the profile, an owner can open **Fakturační profil → Hromadná oprava faktur**, choose supplier fields and an inclusive start date, then review and select invoices in batches of up to 50. The preview counts invoices, credits and cancellations and explains exclusions. It skips unchanged invoices, manually locked documents, credit notes, credited originals and invalid changes.
+
+**Verify** that an intervening edit or lock rejects the entire selected batch. Each correction keeps the invoice number and earlier PDFs. The application sends no automatic email.
 
 ### Recurring invoices
 
@@ -54,16 +75,22 @@ The invoice detail supports manual full and partial payments, refunds and revers
 
 For live matching, consider a setup guide, an independent switch and the date of the last successful match for each bank account. Keep outgoing payments and automatic handling of small rounding differences separate from exact incoming matches. Evaluate who may see a balance on the dashboard before adding it. Cash registers and automatic account selection by invoice currency can wait for cash tracking and foreign currency support.
 
-### Planned notification center
+### Notification center
 
-Add **Upozornění** with a bell, an unread count per user and business, and filters for all alerts, unmatched payments, reminders and other events. Use the announcements in Hodnocení rizik as a reference for recording when each user opens an item and updating the unread count.
+**Upozornění** has an unread count for each user and business. It shows outstanding invoices after a reminder, delivery problems and blocked recurring invoices. When test transactions are enabled, only the owner can see unmatched payments. **Vyřešit** opens the payment review. Opening an alert leaves the underlying payment unresolved.
 
-Start with unmatched test payments. **Vyřešit** should open the existing payment review. Reading an alert must leave the payment unresolved until the owner matches or dismisses it. Other useful events include invoices still unpaid after a reminder, failed email delivery and blocked recurring invoices.
+Each member can opt into a morning email summary by event type for each business. The worker rechecks membership and unread events before delivery. The digest contains counts and a link to the business.
 
-Let each user opt into a morning email summary by event type for each business. Keep these internal alerts separate from payment reminders sent to customers. Avoid duplicates and recheck access before displaying or emailing an alert. Test with local email before enabling production delivery.
+**Verify** duplicate prevention, access after a role change, payment resolution, and delivery to a local test mailbox. Configure the worker's public app URL and test real inbox delivery before production use.
 
 ## 7. Exports and standalone deployment
 
 [Accounting exports](accounting-exports.md) cover issued invoices by period in CSV, PDF and standalone ISDOC 6.0.2. Verify a sample import into the accountant’s issued-invoice register before adding a vendor-specific integration. [Standalone deployment](self-hosting.md) includes Compose, migrations, backup and recovery.
 
 **Verify** a clean installation and restore from backups of PostgreSQL and uploaded assets. Issue, send, reconcile and export an invoice on the restored installation without relying on cinkbot.cz.
+
+### Accounting handoff
+
+**Podklady za minulý měsíc** selects the previous month and all issued documents without changing the invoice list filters. The preview shows the period, date basis, count and total. It compares document IDs and revisions with the last successful full export for the same business, period and date basis. It flags new and revised documents as well as invoices whose dates moved outside the period.
+
+**Verify** that a preview, a filtered download or a failed export leaves the comparison unchanged. Exporting must never lock documents automatically. Test a regular invoice and its credit together in the accountant’s software before adding program-specific options.

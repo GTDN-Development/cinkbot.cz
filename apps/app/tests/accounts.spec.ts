@@ -435,7 +435,13 @@ test("membership is limited to the invited business and ends on the next request
   await secondTab.close();
   await owner.getByText("Pozvat uživatele", { exact: true }).click();
   await owner.getByLabel("E-mail").fill(memberEmail);
-  await owner.getByRole("combobox", { name: "Role v profilu" }).selectOption("accountant");
+  const rolePicker = owner.getByRole("combobox", { name: "Role v profilu" });
+  const hints = owner.locator("#roles-hint");
+  await rolePicker.selectOption("clerk");
+  await expect(hints.getByText(/Fakturant může vystavovat/)).toBeVisible();
+  await rolePicker.selectOption("accountant");
+  await expect(hints.getByText(/Fakturant může vystavovat/)).toBeHidden();
+  await expect(hints.getByText(/Účetní může zamykat/)).toBeVisible();
   const releaseInvite = Promise.withResolvers<void>();
   await owner.route(
     (url) => url.searchParams.has("/inviteMember"),
@@ -504,6 +510,7 @@ test("membership is limited to the invited business and ends on the next request
       expect(await forbidden.text()).not.toContain(privateCustomer);
     }
     await expectTools(member, false);
+    expect(await member.evaluate(() => window.testTools.has("set_invoice_lock"))).toBe(true);
     expect(await invoke(member, "list_customers")).toMatchObject({
       total: 1,
       items: [{ name: sharedCustomer }],
@@ -556,6 +563,7 @@ test("membership is limited to the invited business and ends on the next request
     await member.reload();
     await expect(member.getByText("Fakturant", { exact: true }).first()).toBeVisible();
     await expectTools(member, true);
+    expect(await member.evaluate(() => window.testTools.has("set_invoice_lock"))).toBe(false);
     expect(await invoke(member, "create_customer", { name: "Kontakt fakturanta" })).toMatchObject({
       version: 1,
     });

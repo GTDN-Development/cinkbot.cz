@@ -141,7 +141,8 @@ export function compareSources(
 export function mergeSources(
   draft: InvoiceInput,
   groups: Group[],
-  selected: Record<string, boolean>
+  selected: Record<string, boolean>,
+  defaultUnit: string
 ) {
   const next = { ...draft, items: draft.items.map((item) => ({ ...item })) };
   for (const { key, current, latest, diff, required, locked } of groups) {
@@ -156,7 +157,7 @@ export function mergeSources(
         next.taxDate = payer ? draft.issueDate : "";
         for (const item of next.items) {
           if (!payer) item.vatRate = 0;
-          else if (isBlankLine(item)) item.vatRate = 21;
+          else if (isBlankLine(item, defaultUnit)) item.vatRate = 21;
         }
       }
       next.supplier = applied;

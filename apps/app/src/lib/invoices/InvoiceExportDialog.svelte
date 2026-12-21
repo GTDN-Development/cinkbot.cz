@@ -12,6 +12,7 @@
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import {
+    formats,
     exportLimits,
     exportName,
     periods,
@@ -33,22 +34,6 @@
     disabled: boolean;
   } = $props();
 
-  const formats = {
-    bundle: [
-      "Podklady pro účetní (ZIP)",
-      "Přehled pro Excel a každý doklad ve dvou souborech. PDF ke čtení a ISDOC pro import.",
-    ],
-    pdf: ["Faktury v PDF (ZIP)", "Každý doklad jako samostatné PDF v původním vzhledu."],
-    isdoc: [
-      "ISDOC 6.0.2 (ZIP)",
-      "Každý doklad jako soubor .isdoc pro import do účetního programu.",
-    ],
-    excel: [
-      "CSV pro Excel",
-      "Středník a desetinná čárka. IČO a variabilní symbol načtěte v Excelu jako text, aby zůstaly úvodní nuly.",
-    ],
-    csv: ["CSV", "UTF-8 s čárkou a desetinnou tečkou. Jeden řádek na doklad."],
-  } as const;
   const states = {
     issued: "Všechny vystavené",
     unpaid: "Neuhrazené",
@@ -61,7 +46,7 @@
   let dateBy = $state<"issue" | "tax">("issue");
   let invoiceStatus = $state<keyof typeof states>("issued");
   let term = $state("");
-  let format = $state<ExportFormat>("bundle");
+  let selectedFormat = $state<ExportFormat>();
   let request = $state.raw<AbortController>();
   const pending = $derived(!!request);
   onDestroy(() => request?.abort());
@@ -79,6 +64,12 @@
   const summary = $derived(
     preview && !preview.error && !preview.loading ? preview.current : undefined
   );
+  const format = $derived(selectedFormat ?? summary?.format ?? "bundle");
+  // Keep the chosen format stable while a new period or filter loads.
+  $effect(() => {
+    if (open && summary && !selectedFormat) selectedFormat = summary.format;
+  });
+  const comparison = $derived(summary?.comparison);
   const tooMany = $derived(!!summary && summary.total > exportLimits[format]);
 
   function changePeriod(next: Period) {
@@ -92,6 +83,7 @@
       request = undefined;
     } else {
       problem = "";
+      selectedFormat = undefined;
       invoiceStatus = status === "all" || status === "draft" ? "issued" : status;
       term = search;
       changePeriod(period);
@@ -175,24 +167,48 @@
     <Download /><span class="max-sm:hidden">Exportovat</span>
   </Dialog.Trigger>
   <Dialog.Content
+    showCloseButton={false}
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
   >
     <div
       class="grid min-w-0 content-start gap-5 overflow-y-auto p-4 sm:p-6"
       onchange={() => (problem = "")}
     >
-      <Dialog.Header class="pr-8 text-left">
+      <Dialog.Header class="relative pr-10 text-left">
         <Dialog.Title>Export faktur</Dialog.Title>
         <Dialog.Description class="wrap-anywhere">
           {profile.name} · Poslední verze vystavených faktur včetně dobropisů a storen. Koncepty se neexportují.
         </Dialog.Description>
+        <Dialog.Close
+          aria-label="Zavřít"
+          class={buttonVariants({
+            variant: "ghost",
+            size: "icon-sm",
+            class: "absolute -top-2 -right-2 max-md:size-11",
+          })}
+        >
+          <X />
+        </Dialog.Close>
       </Dialog.Header>
+      <Button
+        variant="outline"
+        class="w-full max-md:h-11"
+        disabled={pending}
+        onclick={() => {
+          invoiceStatus = "issued";
+          term = "";
+          changePeriod("previousMonth");
+          problem = "";
+        }}
+      >
+        Podklady za minulý měsíc
+      </Button>
       <Field.Field class="min-w-0 gap-2">
         <Field.Label for="export-format">Formát</Field.Label>
         <NativeSelect.Root
           id="export-format"
           class="w-full max-md:[&_select]:h-11"
-          bind:value={format}
+          bind:value={() => format, (value) => (selectedFormat = value)}
           disabled={pending}
           aria-describedby="format-help"
         >
@@ -311,6 +327,44 @@
           </Field.Description>
         {/if}
       </Field.Field>
+      {#if comparison}
+        <div class="grid min-w-0 gap-2 rounded-lg bg-muted p-3 text-sm">
+          <div class="font-medium">Změny od posledního úplného exportu</div>
+          <div class="text-xs text-muted-foreground">
+            {new Date(comparison.exportedAt).toLocaleString("cs-CZ", {
+              dateStyle: "medium",
+              timeStyle: "short",
+              timeZone: "Europe/Prague",
+            })} · Stejné období a typ data
+          </div>
+          {#if comparison.changes.length}
+            <details open={comparison.changes.length <= 6}>
+              <summary class="cursor-pointer">
+                Změněné doklady ({comparison.changes.length})
+              </summary>
+              <ul class="mt-2 grid max-h-56 gap-2 overflow-auto">
+                {#each comparison.changes as doc (doc.id)}
+                  <li class="flex flex-wrap justify-between gap-1 border-t pt-2">
+                    <span class="font-medium wrap-anywhere">{doc.number}</span>
+                    <span>
+                      {doc.kind === "moved"
+                        ? "Mimo období"
+                        : doc.kind === "added"
+                          ? "Nově v období"
+                          : "Verze " + doc.previousVersion + " → " + doc.version}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            </details>
+          {:else}
+            <div>Doklady se od exportu nezměnily.</div>
+          {/if}
+          <div class="text-xs text-muted-foreground">
+            Porovnáváme verze dokladů. Změny úhrad se zde nezobrazují.
+          </div>
+        </div>
+      {/if}
     </div>
     <div class="grid min-w-0 gap-3 border-t p-4 sm:px-6">
       <div

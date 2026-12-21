@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { execute, readTeam } from "@cinkbot/core";
+import { execute, invoiceFromAddress, readTeam } from "@cinkbot/core";
 import { getDashboard } from "../dashboard.remote.ts";
 import { getSupplierSettings } from "../supplier.remote.ts";
 import { identity, services } from "./services.ts";
@@ -30,7 +30,12 @@ export async function overview({
 export async function supplierPanel({ parent, url }: ProfilePage & { url: URL }) {
   const { profile } = await parent();
   const settings = await getSupplierSettings({ organizationId: profile.id });
-  return { settings, year: year(), saved: url.searchParams.get("saved") === "1" };
+  return {
+    settings,
+    year: year(),
+    fromAddress: invoiceFromAddress(),
+    saved: url.searchParams.get("saved") === "1",
+  };
 }
 
 export async function team({ parent, request }: ProfilePage & { request: Request }) {

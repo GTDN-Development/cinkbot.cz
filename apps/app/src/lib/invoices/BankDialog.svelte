@@ -9,6 +9,7 @@
   import { Input } from "@cinkbot/ui/input";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import { receiveTransfer, reviewTransfer } from "../bank.remote.ts";
+  import { getUnreadCount } from "../notifications.remote.ts";
   import DatePicker from "../components/DatePicker.svelte";
   import { parsePrice, priceText } from "../directory/price.ts";
   import { discrepancyLabel } from "./bank.ts";
@@ -111,6 +112,9 @@
                 : "Zkontrolujte účet a datum přijetí platby.";
         return;
       }
+      void getUnreadCount({ organizationId })
+        .refresh()
+        .catch(() => {});
       await onresult(result.record);
       open = false;
     } catch {

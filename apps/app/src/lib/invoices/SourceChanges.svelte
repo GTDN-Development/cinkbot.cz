@@ -12,11 +12,13 @@
   import { compareSources, displayValue, fieldLabels, mergeSources } from "./source-changes.ts";
 
   let {
+    defaultUnit,
     slug,
     draft = $bindable(),
     persisted,
     disabled,
   }: {
+    defaultUnit: string;
     slug: string;
     draft: InvoiceInput;
     persisted: InvoiceInput | null;
@@ -117,7 +119,7 @@
         return;
       }
       try {
-        const next = mergeSources(draft, review.groups, selected);
+        const next = mergeSources(draft, review.groups, selected, defaultUnit);
         Object.assign(draft, next);
         dismissed = signature;
         open = false;

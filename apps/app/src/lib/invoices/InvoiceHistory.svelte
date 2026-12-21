@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { ArrowRight, FileCheck, FilePenLine, Pencil, X } from "@lucide/svelte";
+  import {
+    ArrowRight,
+    FileCheck,
+    FilePenLine,
+    LockKeyhole,
+    LockKeyholeOpen,
+    Pencil,
+    X,
+  } from "@lucide/svelte";
   import type { InvoiceDetail } from "@cinkbot/core/invoice";
   import { buttonVariants } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
@@ -14,6 +22,8 @@
     updated: "Koncept upraven",
     issued: "Faktura vystavena",
     corrected: "Faktura upravena",
+    locked: "Doklad zamčen",
+    unlocked: "Doklad odemčen",
   };
   const time = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
@@ -29,7 +39,7 @@
   </Card.Header>
   <Card.Content>
     <ol>
-      {#each detail.events as event (event.version)}
+      {#each detail.events as event (event.lockVersion ? "lock-" + event.lockVersion : event.version)}
         {@const changes = visibleChanges(event.changes)}
         {@const first = changes[0]}
         {@const current = event.version === detail.latestVersion}
@@ -39,10 +49,14 @@
           <span
             class={[
               "ring-card relative flex size-6 shrink-0 items-center justify-center rounded-full ring-4",
-              current && corrected ? "bg-primary text-primary-foreground" : "bg-muted",
+              current && corrected && !event.lockVersion
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted",
             ]}
           >
             {#if event.type === "issued"}<FileCheck class="size-3.5" />
+            {:else if event.type === "locked"}<LockKeyhole class="size-3.5" />
+            {:else if event.type === "unlocked"}<LockKeyholeOpen class="size-3.5" />
             {:else if event.type === "created"}<FilePenLine class="size-3.5" />
             {:else}<Pencil class="size-3.5" />{/if}
           </span>

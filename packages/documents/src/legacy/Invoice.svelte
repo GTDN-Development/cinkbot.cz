@@ -71,6 +71,7 @@
     {#if payer}<div><span>DUZP</span>{date(invoice.taxDate)}</div>{/if}
   </section>
 </div>
+{#if invoice.intro}<p class="intro">{invoice.intro}</p>{/if}
 <table>
   <thead>
     <tr>

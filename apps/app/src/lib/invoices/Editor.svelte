@@ -39,6 +39,7 @@
       issued: Invoice | null;
       paidHalere: number;
       draft: InvoiceInput;
+      defaultUnit: string;
       profileStampId?: string | null;
       updatedAt: string;
       warning: string;
@@ -49,12 +50,12 @@
   const workspace = getWorkspace();
   // This component is keyed by document ID. A remote refresh must not replace ongoing edits.
   const start = untrack(() => initial);
-  const { id, issued } = start;
+  const { id, issued, defaultUnit } = start;
   const organizationId = $derived(profile.id);
   const detail = $derived(invoiceHref(profile.slug, id));
   const copy = structuredClone(start.draft);
   if (!copy.items.length)
-    copy.items.push(emptyLine(copy.supplier.fields.vatStatus === "payer", id));
+    copy.items.push(emptyLine(copy.supplier.fields.vatStatus === "payer", defaultUnit, id));
   let draft = $state<InvoiceInput>(copy);
   let baseline = $state.raw<InvoiceInput | null>(start.version ? start.draft : null);
   let version = $state(start.version);
@@ -70,7 +71,10 @@
       !available.additionalBankAccounts.includes(value)
     );
   });
-  const values = $derived({ ...draft, items: draft.items.filter((item) => !isBlankLine(item)) });
+  const values = $derived({
+    ...draft,
+    items: draft.items.filter((item) => !isBlankLine(item, defaultUnit)),
+  });
   const signature = $derived(JSON.stringify(values));
   let saved = $state(start.copy ? "" : JSON.stringify(start.draft));
   const dirty = $derived(saved !== signature);
@@ -203,7 +207,7 @@
         report(
           {
             conflict: issued
-              ? "Faktura nebo její zdrojové údaje se mezitím změnily. Zkontrolujte uloženou verzi."
+              ? "Faktura nebo její zdrojové údaje se mezitím změnily, případně je doklad zamčený. Zkontrolujte uloženou verzi."
               : "Koncept nebo jeho zdrojové údaje se mezitím změnily. Zkontrolujte změny před dalším uložením.",
             access_denied: "K úpravě tohoto dokladu už nemáte oprávnění.",
             not_found: "Doklad, odběratel nebo položka už nejsou dostupné. Zkontrolujte výběr.",
@@ -367,7 +371,7 @@
   <Summary
     paidHalere={initial.paidHalere}
     {profile}
-    {draft}
+    draft={values}
     {issued}
     {pending}
     unchanged={!!version && !dirty}
@@ -438,6 +442,7 @@
         </Alert.Root>
       {/if}
       <SourceChanges
+        {defaultUnit}
         slug={profile.slug}
         bind:draft
         {disabled}
@@ -446,6 +451,7 @@
       />
     </div>
     <Fields
+      {defaultUnit}
       {accounts}
       {issued}
       bind:draft

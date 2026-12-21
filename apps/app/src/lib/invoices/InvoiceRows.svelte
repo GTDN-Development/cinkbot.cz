@@ -6,6 +6,7 @@
     Ellipsis,
     Eye,
     FileText,
+    LockKeyhole,
     MailWarning,
     Pencil,
     Send,
@@ -85,7 +86,7 @@
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
           {/snippet}
         </DropdownMenu.Item>
-        {#if !invoice.credit && !invoice.settlement?.creditedHalere}
+        {#if !invoice.lockedAt && !invoice.credit && !invoice.settlement?.creditedHalere}
           <DropdownMenu.Item class="max-md:min-h-11">
             {#snippet child({ props })}
               <a {...props} href={invoiceHref(profile.slug, invoice.id, "edit")}>
@@ -158,6 +159,11 @@
   {:else if invoice.items[0]?.name}
     <p class="truncate text-[13px] text-muted-foreground">
       {invoice.items[0].name}
+    </p>
+  {/if}
+  {#if invoice.lockedAt}
+    <p class="flex items-center gap-1 text-[13px] text-muted-foreground">
+      <LockKeyhole class="size-3.5 shrink-0" />Zamčeno
     </p>
   {/if}
   {#if invoice.emailProblem}
