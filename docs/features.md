@@ -7,7 +7,7 @@ The first release focuses on domestic invoices in Czech koruna (CZK) for freelan
 - Create invoices for VAT payers and non-payers with custom numbering, due dates and reusable line items.
 - Schedule recurring invoices, pause or resume them and review planned amounts and issued documents.
 - Issue separate full or partial credit notes and cancellations, track refunds and keep the original document.
-- Preview, download and email PDFs with a payment QR code and the supplier's own branding.
+- Preview, download and email PDFs with a payment QR code and the supplier's logo and an optional stamp and signature image.
 - Match payments, review discrepancies, track outstanding balances and send reminders.
 - Export records for accounting and delegate tasks through the API, MCP or WebMCP.
 

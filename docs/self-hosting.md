@@ -26,7 +26,7 @@ The default project is `cinkbot-standalone`. Its volumes are `cinkbot-standalone
 
 The stack binds only the app and Mailpit web ports to host loopback. PostgreSQL, RustFS and Gotenberg have no published ports. The app and worker have outbound network access. The app can reach ARES for company lookups.
 
-Before exposing the app, restrict access to intended users. Registration is open to anyone who can reach the app. Put an HTTPS reverse proxy on the host in front of `127.0.0.1:5180`. Keep Mailpit private. Forward the original Host and allow requests of at least 3 MiB. Set `CINKBOT_ORIGIN` to the exact external origin including scheme and any non-default port, without a path or trailing slash. This sets both the app and Better Auth origins.
+Before exposing the app, restrict access to intended users. Registration is open to anyone who can reach the app. Put an HTTPS reverse proxy on the host in front of `127.0.0.1:5180`. Keep Mailpit private. Forward the original Host and allow requests of at least 6 MiB. Set `CINKBOT_ORIGIN` to the exact external origin including scheme and any non-default port, without a path or trailing slash. This sets both the app and Better Auth origins.
 
 For example, use the following settings if your proxy **overwrites** the client IP header on every request.
 
@@ -83,11 +83,11 @@ The helper prints the completed directory path. Without a parent directory it us
 | File            | Contents                                                                                                              |
 | --------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `database.dump` | PostgreSQL custom-format dump including accounts, invoices, changes, payments, mail history, jobs and migration state |
-| `logos.ndjson`  | Immutable PNG objects, one encoded object per line, including historical logos                                        |
+| `logos.ndjson`  | Immutable PNG objects, one encoded object per line, including historical logos and stamps                             |
 | `auth.sha256`   | Fingerprint used to check the original authentication secret                                                          |
 | `manifest`      | Backup format version and SHA-256 checksums                                                                           |
 
-The database snapshot comes first. The app stores a logo before saving a reference and never overwrites it. Objects uploaded during the dump can therefore add unused files to a backup. Keep old objects in the bucket. The exporter checks object contents and fails if a referenced logo is missing. Generated PDFs are rendered from invoice revisions on demand. The backup excludes credentials from the environment file, the image and Mailpit messages.
+The database snapshot comes first. The app stores each image before saving a reference and never overwrites it. Objects uploaded during the dump can therefore add unused files to a backup. Keep old objects in the bucket. The exporter checks object contents and fails if a referenced image is missing. Generated PDFs are rendered from invoice revisions on demand. The backup excludes credentials from the environment file, the image and Mailpit messages.
 
 A successful run renames its private staging directory to a timestamped directory. Ignore `.partial.*` directories when copying backups. Inspect failures before removing abandoned staging files. Checksums detect corruption. Only restore trusted backups and regularly test a full recovery.
 
@@ -113,8 +113,8 @@ snapshot=/srv/backups/cinkbot/REPLACE_WITH_SNAPSHOT
 ./deploy/cinkbot ps
 ```
 
-3. Restore checks the secret, starts only the database and storage, imports PostgreSQL in one transaction, restores logo objects and reads back every referenced logo. It marks queued and in-flight deliveries as `unknown` because SMTP may have accepted them after the snapshot. Check with recipients before sending again. It also flags active recurring templates due on or before the restore date as **Ke kontrole**. The original installation may already have issued those invoices since the backup. The app and worker stay stopped until you review the configuration.
-4. Run `./deploy/cinkbot up`. Sign in, open a historical invoice, download its PDF and check its logo. Validate payments, documents and email history before routing traffic. In **Faktury → Pravidelné faktury**, check for invoices issued after the snapshot and reconcile the number series. Edit each flagged template to select its next unissued date before reactivating it. Keep using the recovered project name for subsequent commands and backups.
+3. Restore checks the secret, starts only the database and storage, imports PostgreSQL in one transaction, restores images and reads back every referenced logo and stamp. It marks queued and in-flight deliveries as `unknown` because SMTP may have accepted them after the snapshot. Check with recipients before sending again. It also flags active recurring templates due on or before the restore date as **Ke kontrole**. The original installation may already have issued those invoices since the backup. The app and worker stay stopped until you review the configuration.
+4. Run `./deploy/cinkbot up`. Sign in, open a historical invoice, download its PDF and check its logo and stamp. Validate payments, documents and email history before routing traffic. In **Faktury → Pravidelné faktury**, check for invoices issued after the snapshot and reconcile the number series. Edit each flagged template to select its next unissued date before reactivating it. Keep using the recovered project name for subsequent commands and backups.
 
 The helper serializes changes within one checkout using `.local/PROJECT.lock`. If interrupted, check that no command is still running before clearing a stale lock. A failed import also leaves `.local/PROJECT.restore-pending` to block startup. Inspect the error, stop the failed project and retry with a fresh project name. Preserve the previous installation until recovery is verified.
 
@@ -128,4 +128,4 @@ For a repeatable local recovery drill, install the development dependencies and 
 node apps/app/scripts/test-standalone.mjs
 ```
 
-It creates temporary projects with test credentials and Mailpit, uploads a logo, backs up an invoice with a queued email, checks restore safeguards, restores into fresh volumes and verifies a new invoice, PDF email, full payment and CSV export. It removes its own containers and volumes afterwards.
+It creates temporary projects with test credentials and Mailpit, uploads a logo and stamp, backs up an invoice with a queued email, checks restore safeguards, restores into fresh volumes and verifies a new invoice, PDF email, full payment and CSV export. It removes its own containers and volumes afterwards.

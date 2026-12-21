@@ -53,6 +53,8 @@ async function issueAndSend(page, fixture) {
   await expectTools(page, true);
   const { appearance } = await invoke(page, "prepare_invoice");
   expect(appearance.logoId).toHaveLength(64);
+  expect(appearance.stampId).toHaveLength(64);
+  expect(appearance.stampId).not.toBe(appearance.logoId);
   const id = randomUUID();
   const issued = await invoke(page, "issue_invoice", {
     id,
@@ -100,6 +102,15 @@ try {
       '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="42"/></svg>'
     ),
   });
+  await expect(page.getByAltText("Logo na faktuře")).toBeVisible();
+  await page.locator("input[name=stamp]").setInputFiles({
+    name: "stamp.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="70" height="20"/></svg>'
+    ),
+  });
+  await expect(page.getByAltText("Razítko a podpis na faktuře")).toBeVisible();
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   const first = await issueAndSend(page, fixture);
