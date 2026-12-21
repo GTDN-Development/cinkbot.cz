@@ -103,6 +103,54 @@ try {
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   const first = await issueAndSend(page, fixture);
+  const schedule = {
+    id: randomUUID(),
+    version: 0,
+    customerId: fixture.customer.id,
+    name: "Pravidelný servis",
+    unit: "days",
+    every: 14,
+    monthEnd: false,
+    nextDate: fixture.invoice.dueDate,
+    endDate: null,
+    items: fixture.invoice.items,
+    previousMonthTax: false,
+    paymentMethod: "bank",
+    bankAccountOverride: null,
+    dueDays: 7,
+    orderNumber: "",
+    note: "",
+  };
+  expect(await invoke(page, "save_recurring_invoice", schedule)).toMatchObject({
+    status: "active",
+  });
+  // Model an overdue schedule from the original installation while its worker is stopped.
+  execFileSync(
+    "docker",
+    [
+      "compose",
+      "--env-file",
+      env.CINKBOT_ENV,
+      "-p",
+      original,
+      "-f",
+      "compose.standalone.yaml",
+      "exec",
+      "-T",
+      "db",
+      "psql",
+      "-X",
+      "-U",
+      "cinkbot",
+      "-d",
+      "cinkbot",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      "UPDATE recurring_invoice SET start_date=CURRENT_DATE-1, next_date=CURRENT_DATE-1",
+    ],
+    { cwd, env, stdio: "pipe" }
+  );
   const backup = run("backup", dir);
   run("verify", backup);
   run("stop");
@@ -115,6 +163,13 @@ try {
   run("up");
   const issued = await issueAndSend(page, fixture);
   expect(issued.number).not.toBe(first.number);
+  expect(await invoke(page, "read_recurring_invoice", { id: schedule.id })).toMatchObject({
+    status: "blocked",
+    lastDate: null,
+  });
+  expect(await invoke(page, "list_invoices", { recurringId: schedule.id })).toMatchObject({
+    total: 0,
+  });
   expect(await invoke(page, "list_invoice_emails", { id: first.id })).toMatchObject({
     items: [{ status: "unknown" }],
   });

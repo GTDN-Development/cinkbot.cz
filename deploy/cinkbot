@@ -119,13 +119,23 @@ restore() {
   compose up --wait db storage
   compose exec -T db pg_restore -U cinkbot -d cinkbot --exit-on-error --single-transaction \
     --no-owner --no-acl < "$1/database.dump"
-  # A snapshot cannot tell if an SMTP handoff finished after the backup.
-  compose exec -T db psql -X -U cinkbot -d cinkbot -v ON_ERROR_STOP=1 \
-    -c "UPDATE invoice_delivery SET status = 'unknown' WHERE status IN ('queued', 'sending')"
+  # A snapshot cannot tell if a handoff or a scheduled issue happened after the backup.
+  compose exec -T db psql -X -U cinkbot -d cinkbot -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE invoice_delivery SET status = 'unknown' WHERE status IN ('queued', 'sending');
+DO $$
+BEGIN
+  IF to_regclass('public.recurring_invoice') IS NOT NULL THEN
+    UPDATE recurring_invoice
+       SET status = 'blocked', version = version + 1,
+           problem = 'Po obnově ze zálohy ověřte, zda faktura už nebyla vystavena. Nastavte další termín.'
+     WHERE status = 'active' AND next_date <= (now() AT TIME ZONE 'Europe/Prague')::date;
+  END IF;
+END $$;
+SQL
   compose run --rm --no-deps -T -e S3_AUTO_CREATE_BUCKET=true app \
     node packages/core/scripts/assets.mjs restore < "$1/logos.ndjson"
   rmdir "$pending"
-  echo "Restored $project. App and worker remain stopped. Review mail settings before starting."
+  echo "Restored $project. App and worker remain stopped. Review mail settings before starting and check due recurring templates after sign-in."
 }
 
 case ${1:-} in

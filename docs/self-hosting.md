@@ -113,8 +113,8 @@ snapshot=/srv/backups/cinkbot/REPLACE_WITH_SNAPSHOT
 ./deploy/cinkbot ps
 ```
 
-3. Restore checks the secret, starts only the database and storage, imports PostgreSQL in one transaction, restores logo objects and reads back every referenced logo. It marks queued and in-flight deliveries as `unknown` because SMTP may have accepted them after the snapshot. Check with recipients before sending again. The app and worker stay stopped until you review the configuration.
-4. Run `./deploy/cinkbot up`. Sign in, open a historical invoice, download its PDF and check its logo. Validate payments, documents and email history before routing traffic. Keep using the recovered project name for subsequent commands and backups.
+3. Restore checks the secret, starts only the database and storage, imports PostgreSQL in one transaction, restores logo objects and reads back every referenced logo. It marks queued and in-flight deliveries as `unknown` because SMTP may have accepted them after the snapshot. Check with recipients before sending again. It also flags active recurring templates due on or before the restore date as **Ke kontrole**. The original installation may already have issued those invoices since the backup. The app and worker stay stopped until you review the configuration.
+4. Run `./deploy/cinkbot up`. Sign in, open a historical invoice, download its PDF and check its logo. Validate payments, documents and email history before routing traffic. In **Faktury → Pravidelné faktury**, check for invoices issued after the snapshot and reconcile the number series. Edit each flagged template to select its next unissued date before reactivating it. Keep using the recovered project name for subsequent commands and backups.
 
 The helper serializes changes within one checkout using `.local/PROJECT.lock`. If interrupted, check that no command is still running before clearing a stale lock. A failed import also leaves `.local/PROJECT.restore-pending` to block startup. Inspect the error, stop the failed project and retry with a fresh project name. Preserve the previous installation until recovery is verified.
 
