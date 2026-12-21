@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { DragDropProvider, PointerSensor } from "@dnd-kit-svelte/svelte";
   import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
   import { Accessibility, defaultPreset } from "@dnd-kit/dom";
@@ -39,6 +39,8 @@
     profile,
     accounts,
     savedAccount,
+    recurring,
+    itemHelp,
   }: {
     draft: InvoiceInput;
     issued: Invoice | null;
@@ -46,6 +48,8 @@
     profile: WorkspaceData["profile"];
     accounts: ReturnType<typeof getInvoiceBankAccounts>;
     savedAccount?: string | null;
+    recurring?: Snippet;
+    itemHelp?: Snippet;
   } = $props();
 
   let root: HTMLFieldSetElement;
@@ -201,9 +205,7 @@
     issuing = issue;
     if (
       !customerError &&
-      !issueError &&
-      !taxError &&
-      !dueError &&
+      (recurring || (!issueError && !taxError && !dueError)) &&
       !(issue && noItems) &&
       !checks.some((check) => check.message)
     )
@@ -248,47 +250,52 @@
 
   <div
     class={[
-      "grid min-w-0 gap-4 @min-[21rem]/editor:grid-cols-2",
-      vat ? "@3xl/editor:grid-cols-4" : "@xl/editor:grid-cols-3",
+      "grid min-w-0 gap-4",
+      !recurring && "@min-[21rem]/editor:grid-cols-2",
+      vat && !recurring ? "@3xl/editor:grid-cols-4" : "@xl/editor:grid-cols-3",
     ]}
   >
-    <Field.Field class="min-w-0 gap-2" data-invalid={issueError}>
-      <Field.Label for="invoice-issued">Datum vystavení</Field.Label>
-      <DatePicker
-        id="invoice-issued"
-        label="Datum vystavení"
-        {disabled}
-        bind:value={() => draft.issueDate, setIssueDate}
-        invalid={issueError}
-        describedBy={issueError ? "invoice-issued-error" : undefined}
-      />
-      {#if issueError}<Field.Error id="invoice-issued-error">
-          Zadejte platné datum vystavení.
-        </Field.Error>
-      {:else if issued && validIssueDate && draft.issueDate.slice(0, 4) !== issued.issueDate.slice(0, 4)}
-        <Field.Description class="text-[13px]">
-          Změnou roku se číslo faktury ani číselná řada nezmění.
-        </Field.Description>
-      {/if}
-    </Field.Field>
-    <DueTerm {days} dueDate={draft.dueDate} error={dueError} onchange={updateDueDate} />
-    {#if vat}
-      <Field.Field class="min-w-0 gap-2" data-invalid={taxError}>
-        <Field.Label for="invoice-tax-date">
-          <abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr>
-        </Field.Label>
+    {#if recurring}
+      {@render recurring()}
+    {:else}
+      <Field.Field class="min-w-0 gap-2" data-invalid={issueError}>
+        <Field.Label for="invoice-issued">Datum vystavení</Field.Label>
         <DatePicker
-          id="invoice-tax-date"
-          label="Datum zdanitelného plnění"
+          id="invoice-issued"
+          label="Datum vystavení"
           {disabled}
-          bind:value={draft.taxDate}
-          invalid={taxError}
-          describedBy={taxError ? "invoice-tax-error" : undefined}
+          bind:value={() => draft.issueDate, setIssueDate}
+          invalid={issueError}
+          describedBy={issueError ? "invoice-issued-error" : undefined}
         />
-        {#if taxError}<Field.Error id="invoice-tax-error">
-            Zadejte platné datum zdanitelného plnění.
-          </Field.Error>{/if}
+        {#if issueError}<Field.Error id="invoice-issued-error">
+            Zadejte platné datum vystavení.
+          </Field.Error>
+        {:else if issued && validIssueDate && draft.issueDate.slice(0, 4) !== issued.issueDate.slice(0, 4)}
+          <Field.Description class="text-[13px]">
+            Změnou roku se číslo faktury ani číselná řada nezmění.
+          </Field.Description>
+        {/if}
       </Field.Field>
+      <DueTerm {days} dueDate={draft.dueDate} error={dueError} onchange={updateDueDate} />
+      {#if vat}
+        <Field.Field class="min-w-0 gap-2" data-invalid={taxError}>
+          <Field.Label for="invoice-tax-date">
+            <abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr>
+          </Field.Label>
+          <DatePicker
+            id="invoice-tax-date"
+            label="Datum zdanitelného plnění"
+            {disabled}
+            bind:value={draft.taxDate}
+            invalid={taxError}
+            describedBy={taxError ? "invoice-tax-error" : undefined}
+          />
+          {#if taxError}<Field.Error id="invoice-tax-error">
+              Zadejte platné datum zdanitelného plnění.
+            </Field.Error>{/if}
+        </Field.Field>
+      {/if}
     {/if}
     <Field.Field class="min-w-0 gap-2">
       <Field.Label for="invoice-payment">Způsob úhrady</Field.Label>
@@ -312,7 +319,9 @@
           <Button
             variant="link"
             class="h-auto p-0 text-[13px] underline underline-offset-2"
-            title="Změnit bankovní účet pro tuto fakturu"
+            title={recurring
+              ? "Změnit bankovní účet šablony"
+              : "Změnit bankovní účet pro tuto fakturu"}
             aria-expanded={showOptions}
             aria-controls="invoice-options"
             onclick={editAccount}
@@ -351,45 +360,48 @@
         />
       </Field.Field>
     </div>
-    <div class="mt-4 grid min-w-0 items-start gap-4 @lg/editor:grid-cols-2">
-      {#if issued && !draft.appearance}
-        <Field.Field class="col-span-full items-start gap-2">
-          <Field.Title>Původní vzhled faktury</Field.Title>
-          <Field.Description>
-            Tato faktura vznikla před zavedením šablon. Při úpravě se její vzhled zachová.
-          </Field.Description>
-          <Button
-            variant="outline"
-            class="max-md:h-11"
-            onclick={() => (draft.appearance = { ...defaultAppearance })}
-          >
-            Vybrat novou šablonu
-          </Button>
-        </Field.Field>
-      {:else}
-        <Appearance
-          compact
-          value={draft.appearance ?? defaultAppearance}
-          {account}
-          bankHref={profile.role === "owner" ? viewHref(profile.slug, "bank") : undefined}
-          transfer={draft.paymentMethod === "bank"}
-          onchange={(appearance) => (draft.appearance = appearance)}
-        />
-        {#if issued && !issued.appearance}
-          <Button
-            variant="outline"
-            class="max-md:h-11"
-            onclick={() => (draft.appearance = undefined)}
-          >
-            Vrátit původní vzhled
-          </Button>
+    {#if !recurring}
+      <div class="mt-4 grid min-w-0 items-start gap-4 @lg/editor:grid-cols-2">
+        {#if issued && !draft.appearance}
+          <Field.Field class="col-span-full items-start gap-2">
+            <Field.Title>Původní vzhled faktury</Field.Title>
+            <Field.Description>
+              Tato faktura vznikla před zavedením šablon. Při úpravě se její vzhled zachová.
+            </Field.Description>
+            <Button
+              variant="outline"
+              class="max-md:h-11"
+              onclick={() => (draft.appearance = { ...defaultAppearance })}
+            >
+              Vybrat novou šablonu
+            </Button>
+          </Field.Field>
+        {:else}
+          <Appearance
+            compact
+            value={draft.appearance ?? defaultAppearance}
+            {account}
+            bankHref={profile.role === "owner" ? viewHref(profile.slug, "bank") : undefined}
+            transfer={draft.paymentMethod === "bank"}
+            onchange={(appearance) => (draft.appearance = appearance)}
+          />
+          {#if issued && !issued.appearance}
+            <Button
+              variant="outline"
+              class="max-md:h-11"
+              onclick={() => (draft.appearance = undefined)}
+            >
+              Vrátit původní vzhled
+            </Button>
+          {/if}
         {/if}
-      {/if}
-    </div>
+      </div>
+    {/if}
   </details>
 
   <Field.Set class="@container/lines min-w-0 gap-3">
     <Field.Legend variant="label" class="mb-2">Položky</Field.Legend>
+    {@render itemHelp?.()}
     {#if draft.items.length}
       <div class="min-w-0 divide-y rounded-lg border">
         <div

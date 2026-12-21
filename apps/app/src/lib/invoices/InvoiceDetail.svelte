@@ -23,7 +23,7 @@
   import * as Card from "@cinkbot/ui/card";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import { getInvoiceEmails } from "../invoices.remote.ts";
-  import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
+  import { customerHref, invoiceHref, recurringHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import CreditDialog from "./CreditDialog.svelte";
@@ -176,6 +176,21 @@
           </time>
         {/if}
       </p>
+      {#if detail.recurring}
+        <p class="mt-1 text-sm wrap-anywhere text-muted-foreground">
+          Pravidelná faktura ·
+          {#if detail.recurring.deleted}
+            {detail.recurring.name} (smazaná šablona)
+          {:else}
+            <a
+              class="underline underline-offset-2 hover:text-foreground"
+              href={recurringHref(profile.slug, detail.recurring.id)}
+            >
+              {detail.recurring.name}
+            </a>
+          {/if}
+        </p>
+      {/if}
     </div>
     <div
       class={[

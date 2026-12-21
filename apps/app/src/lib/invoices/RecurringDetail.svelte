@@ -1,0 +1,320 @@
+<script lang="ts">
+  import { goto } from "$app/navigation";
+  import { ArrowLeft, Check, CircleAlert, Copy, Pause, Pencil, Play, Trash2 } from "@lucide/svelte";
+  import type { InvoiceList } from "@cinkbot/core/invoice";
+  import { firstOnOrAfter, periodLabel, type RecurringInvoice } from "@cinkbot/core/recurring";
+  import * as Alert from "@cinkbot/ui/alert";
+  import * as AlertDialog from "@cinkbot/ui/alert-dialog";
+  import { Badge } from "@cinkbot/ui/badge";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
+  import * as Card from "@cinkbot/ui/card";
+  import { count } from "../dashboard/format.ts";
+  import { customerHref, recurringHref, viewHref } from "../navigation.ts";
+  import { changeRecurring } from "../recurring.remote.ts";
+  import type { WorkspaceData } from "../workspace.ts";
+  import { date, today } from "./format.ts";
+  import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
+  import InvoiceQuickActions from "./InvoiceQuickActions.svelte";
+  import InvoiceRows from "./InvoiceRows.svelte";
+  import { watchRecurring } from "./recurring.ts";
+  import RecurringPages from "./RecurringPages.svelte";
+
+  let {
+    profile,
+    template,
+    invoices,
+    offset,
+  }: {
+    profile: WorkspaceData["profile"];
+    template: RecurringInvoice;
+    invoices: InvoiceList;
+    offset: number;
+  } = $props();
+
+  const list = $derived(viewHref(profile.slug, "recurring"));
+  const customer = $derived(template.customer.fields);
+  const editable = $derived(profile.role !== "accountant");
+  const paused = $derived(template.status === "paused");
+  const ended = $derived(template.status === "ended");
+  const address = $derived(
+    [customer.street, [customer.postalCode, customer.city].filter(Boolean).join(" ")]
+      .filter(Boolean)
+      .join(", ")
+  );
+  let quickActions = $state<InvoiceQuickActions>();
+  let historyTitle: HTMLElement;
+  let pending = $state(false);
+  let deleting = $state(false);
+  let problem = $state("");
+  const refresh = watchRecurring(() => pending || deleting);
+
+  async function change(action: "pause" | "resume" | "delete") {
+    if (pending || !editable) return;
+    pending = true;
+    problem = "";
+    try {
+      const { id, version } = template;
+      const result = await changeRecurring({ organizationId: profile.id, id, version, action });
+      if (!result.ok) {
+        problem =
+          result.reason === "access_denied"
+            ? "Nemáte oprávnění měnit pravidelné faktury."
+            : "Šablona se mezitím změnila nebo už není dostupná. Obnovte stránku.";
+      } else if (action === "delete") {
+        deleting = false;
+        await goto(list, { replace: true });
+      } else {
+        await refresh();
+      }
+    } catch {
+      problem = "Změnu se nepodařilo ověřit. Zkontrolujte připojení a obnovte stránku.";
+    } finally {
+      pending = false;
+    }
+  }
+</script>
+
+<svelte:head>
+  <title>{template.name} · Pravidelné faktury · {profile.name} · Cinkbot</title>
+</svelte:head>
+
+<header class="mb-5">
+  <Button
+    href={list}
+    variant="ghost"
+    size="sm"
+    class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
+  >
+    <ArrowLeft />Pravidelné faktury
+  </Button>
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="min-w-0" aria-live="polite">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">{template.name}</h1>
+        {#if template.status === "active"}
+          <Badge variant="secondary" class="bg-lime text-plum">
+            <Check data-icon="inline-start" />Aktivní
+          </Badge>
+        {:else if paused}
+          <Badge variant="secondary"><Pause data-icon="inline-start" />Pozastavená</Badge>
+        {:else if ended}
+          <Badge variant="outline">Ukončená</Badge>
+        {:else}
+          <Badge variant="destructive"><CircleAlert data-icon="inline-start" />Ke kontrole</Badge>
+        {/if}
+      </div>
+      <p class="mt-1 text-muted-foreground">
+        {#if template.status === "active"}
+          Příští vystavení <time class="font-medium text-foreground" datetime={template.nextDate}>
+            {date(template.nextDate)}
+          </time>
+        {:else if paused}
+          {@const next = firstOnOrAfter(template.nextDate, template.interval, today())}
+          {#if template.endDate && next > template.endDate}
+            Po obnovení se šablona ukončí. Do konce období už nezbývá žádný termín.
+          {:else}
+            Po obnovení se další faktura vystaví
+            <time class="font-medium text-foreground" datetime={next}>{date(next)}</time>. Vynechané
+            termíny se přeskočí.
+          {/if}
+        {:else if ended}
+          Další faktury se už nevystaví.
+        {:else}
+          Nevystavená faktura z <time datetime={template.nextDate}>{date(template.nextDate)}</time>
+        {/if}
+      </p>
+    </div>
+    {#if editable}
+      <div
+        class="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2"
+        aria-busy={pending}
+      >
+        {#if !ended}
+          <Button
+            href={recurringHref(profile.slug, template.id, "edit")}
+            disabled={pending}
+            class="max-md:h-11"
+          >
+            <Pencil />Upravit
+          </Button>
+          <Button
+            variant="outline"
+            class="max-md:h-11 noscript:hidden"
+            disabled={pending}
+            onclick={() => change(paused ? "resume" : "pause")}
+          >
+            {#if paused}<Play />Obnovit{:else}<Pause />Pozastavit{/if}
+          </Button>
+        {/if}
+        <Button
+          href={recurringHref(profile.slug, template.id, "copy")}
+          variant={ended ? "default" : "outline"}
+          class="max-md:h-11"
+          disabled={pending}
+        >
+          <Copy />Duplikovat
+        </Button>
+        <AlertDialog.Root
+          open={deleting}
+          onOpenChange={(value) => {
+            if (!pending) {
+              deleting = value;
+              problem = "";
+            }
+          }}
+        >
+          <AlertDialog.Trigger
+            disabled={pending}
+            class={buttonVariants({
+              variant: "ghost",
+              class: "text-destructive max-md:h-11 noscript:hidden",
+            })}
+          >
+            <Trash2 />Smazat
+          </AlertDialog.Trigger>
+          <AlertDialog.Content>
+            <AlertDialog.Header>
+              <AlertDialog.Title>Smazat pravidelnou fakturu?</AlertDialog.Title>
+              <AlertDialog.Description class="wrap-anywhere">
+                Šablonu „{template.name}“ smažete natrvalo. Už vystavené faktury zůstanou v přehledu
+                faktur.
+              </AlertDialog.Description>
+            </AlertDialog.Header>
+            {#if problem}<p role="alert" class="text-destructive text-sm">{problem}</p>{/if}
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel disabled={pending} class="max-md:h-11">Zrušit</AlertDialog.Cancel>
+              <Button
+                variant="destructive"
+                class="max-md:h-11"
+                disabled={pending}
+                onclick={() => change("delete")}
+              >
+                {pending ? "Mažu…" : "Smazat šablonu"}
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Content>
+        </AlertDialog.Root>
+      </div>
+    {/if}
+  </div>
+  {#if problem && !deleting}<p role="alert" class="text-destructive mt-2 text-sm">{problem}</p>{/if}
+</header>
+
+<div class="grid min-w-0 gap-4">
+  {#if template.status === "blocked"}
+    <Alert.Root variant="destructive">
+      <CircleAlert />
+      <Alert.Title>Automatické vystavování se zastavilo</Alert.Title>
+      <Alert.Description>
+        {template.problem}
+        {editable
+          ? "Po opravě šablonu znovu uložte."
+          : "Požádejte o opravu vlastníka nebo fakturanta."}
+      </Alert.Description>
+    </Alert.Root>
+  {/if}
+  <Card.Root size="sm">
+    <Card.Content class="grid gap-5 wrap-anywhere md:grid-cols-3">
+      <section class="space-y-1">
+        <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Odběratel</h2>
+        <a
+          class="font-semibold underline underline-offset-2"
+          href={customerHref(profile.slug, template.customerId)}
+        >
+          {customer.name}
+        </a>
+        {#if address}<p>{address}</p>{/if}
+        {#if customer.ico || customer.dic}
+          <p class="text-[13px] text-muted-foreground">
+            {#if customer.ico}IČO {customer.ico}{/if}
+            {#if customer.ico && customer.dic}
+              ·
+            {/if}
+            {#if customer.dic}DIČ {customer.dic}{/if}
+          </p>
+        {/if}
+      </section>
+      <section>
+        <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Vystavování</h2>
+        <dl
+          class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 tabular-nums [&>dd]:font-medium [&>dd]:max-md:text-right [&>dt]:text-muted-foreground"
+        >
+          <dt>Perioda</dt>
+          <dd>{periodLabel(template.interval)}</dd>
+          {#if template.interval.unit === "months"}
+            <dt>Den v měsíci</dt>
+            <dd>{template.interval.monthEnd ? "Poslední" : template.interval.anchorDay + "."}</dd>
+          {/if}
+          <dt>Začátek</dt>
+          <dd>{date(template.startDate)}</dd>
+          <dt>Konec</dt>
+          <dd>{template.endDate ? date(template.endDate) : "Bez omezení"}</dd>
+          {#if template.lastDate}
+            <dt>Naposledy</dt>
+            <dd>{date(template.lastDate)}</dd>
+          {/if}
+        </dl>
+      </section>
+      <section>
+        <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Platební údaje</h2>
+        <dl
+          class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&>dd]:font-medium [&>dd]:max-md:text-right [&>dt]:text-muted-foreground"
+        >
+          <dt>Splatnost</dt>
+          <dd>
+            {template.dueDays ? count(template.dueDays, "den", "dny", "dní") : "V den vystavení"}
+          </dd>
+          <dt>Způsob</dt>
+          <dd>{template.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
+          {#if template.paymentMethod === "bank"}
+            <dt>Účet</dt>
+            <dd>{template.bankAccountOverride ?? "Výchozí účet profilu"}</dd>
+          {/if}
+          {#if template.payer}
+            <dt><abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr></dt>
+            <dd>
+              {template.previousMonthTax ? "Poslední den předchozího měsíce" : "Den vystavení"}
+            </dd>
+          {/if}
+          {#if template.orderNumber}
+            <dt>Objednávka</dt>
+            <dd>{template.orderNumber}</dd>
+          {/if}
+        </dl>
+      </section>
+    </Card.Content>
+  </Card.Root>
+
+  <InvoiceBreakdown invoice={template} />
+  {#if template.note}
+    <Card.Root size="sm">
+      <Card.Header><Card.Title><h2>Poznámka na faktuře</h2></Card.Title></Card.Header>
+      <Card.Content class="wrap-anywhere whitespace-pre-line">{template.note}</Card.Content>
+    </Card.Root>
+  {/if}
+</div>
+
+<section id="faktury" class="mt-6 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]">
+  <h2 bind:this={historyTitle} tabindex="-1" class="mb-3 text-lg font-semibold tracking-tight">
+    Faktury ze šablony
+  </h2>
+  {#if invoices.items.length}
+    <InvoiceRows
+      {profile}
+      rows={invoices.items}
+      customerName={customer.name}
+      drafts={false}
+      onaction={(action, invoice) => quickActions?.show(action, invoice)}
+    />
+  {:else if !invoices.total}
+    <p class="text-muted-foreground">Z této šablony se zatím nevystavila žádná faktura.</p>
+  {/if}
+  <RecurringPages
+    path={recurringHref(profile.slug, template.id)}
+    {offset}
+    total={invoices.total}
+    anchor="faktury"
+    label="Stránky faktur ze šablony"
+  />
+</section>
+<InvoiceQuickActions bind:this={quickActions} {profile} {refresh} fallback={() => historyTitle} />

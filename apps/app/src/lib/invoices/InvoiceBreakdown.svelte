@@ -13,10 +13,15 @@
   import * as Table from "@cinkbot/ui/table";
   import { money } from "./format.ts";
 
-  let { invoice, editHref }: { invoice: Invoice; editHref?: string } = $props();
+  type Breakdown = Pick<Invoice, "items" | "totals" | "credit"> &
+    (Pick<Invoice, "supplier" | "status"> | { payer: boolean });
+
+  let { invoice, editHref }: { invoice: Breakdown; editHref?: string } = $props();
 
   const compact = new MediaQuery("(width < 48rem)", true);
-  const payer = $derived(invoice.supplier.fields.vatStatus === "payer");
+  const payer = $derived(
+    "payer" in invoice ? invoice.payer : invoice.supplier.fields.vatStatus === "payer"
+  );
   const amountLabel = $derived(payer ? "Bez DPH" : "Celkem");
   const credit = $derived(invoice.credit);
   const vatGroups = $derived(credit ? creditVatTotals(invoice) : totalsByVatRate(invoice.items));
@@ -125,7 +130,7 @@
       <dt>
         {credit
           ? "Celkem na dokladu"
-          : invoice.status === "issued"
+          : "status" in invoice && invoice.status === "issued"
             ? "Celkem na faktuře"
             : "Celkem"}
       </dt>
