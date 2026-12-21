@@ -40,7 +40,7 @@ Owners and clerks can [schedule automatic issuance](architecture.md#recurring-in
 
 ## 6. Payments and receivables
 
-The invoice detail supports manual full and partial payments, refunds and reversals. The list shows outstanding balances and filters paid, unpaid and overdue invoices. The [dashboard](architecture.md#dashboard) shows remaining balances, invoicing and receipts over time, customer rankings and shortcuts for follow-up. Owners and clerks can send a reminder for the outstanding amount of an overdue invoice and review its history. Bank email ingestion, matching, discrepancy review and automatic reminders are deferred.
+The invoice detail supports manual full and partial payments, refunds and reversals. The list shows outstanding balances and filters paid, unpaid and overdue invoices. The [dashboard](architecture.md#dashboard) shows remaining balances, invoicing and receipts over time, customer rankings and shortcuts for follow-up. Owners and clerks can send a reminder for the outstanding amount of an overdue invoice and review its history. [Test transactions](architecture.md#test-transactions) support automatic matching and manual discrepancy review by the profile owner. Live bank email ingestion and automatic reminders are deferred.
 
 **Verify** that an intervening payment cancels a queued reminder and partial payments reduce the requested amount. For bank matching, test exact matches, duplicates, partial payments and overpayments. A mismatch must stay visible for review without marking the invoice paid. Users who can see invoice status but lack bank access must receive no bank transaction details.
 

@@ -36,7 +36,10 @@
   const profileId = $derived(data.profile.id);
   const slug = $derived(data.profile.slug);
   const owner = $derived(data.profile.role === "owner");
-  const invoices = $derived(view === "invoices" || view === "recurring");
+  const invoices = $derived(view === "invoices" || view === "recurring" || view === "matching");
+  const invoicePages = $derived<View[]>(
+    data.testTransactions ? ["invoices", "recurring", "matching"] : ["invoices", "recurring"]
+  );
   const navigation = $derived([
     { target: "overview", label: labels.overview, current: view === "overview" },
     { target: "invoices", label: "Faktury", current: invoices },
@@ -145,7 +148,7 @@
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
-        <QuickSearch {profileId} {slug} {view} {owner} />
+        <QuickSearch {profileId} {slug} {view} {owner} testTransactions={data.testTransactions} />
         <Separator
           orientation="vertical"
           class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
@@ -272,15 +275,24 @@
     </div>
 
     {#if invoices}
-      <nav class={[width, "flex h-12 items-stretch gap-6 overflow-x-auto"]} aria-label="Faktury">
-        {#each ["invoices", "recurring"] as page}
-          {@const link = page as "invoices" | "recurring"}
+      <nav
+        class={[width, "flex h-12 items-stretch gap-4 overflow-x-auto sm:gap-6"]}
+        aria-label="Faktury"
+      >
+        {#each invoicePages as link}
           <a
             href={viewHref(slug, link)}
             aria-current={link === view ? "page" : undefined}
             class="focus-visible:outline-ring flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current aria-[current=page]:text-foreground"
           >
-            {labels[link]}
+            {#if data.testTransactions && link !== "matching"}
+              <span class="max-sm:sr-only">{labels[link]}</span>
+              <span class="sm:hidden" aria-hidden="true">
+                {link === "invoices" ? "Faktury" : "Pravidelné"}
+              </span>
+            {:else}
+              {labels[link]}
+            {/if}
           </a>
         {/each}
       </nav>

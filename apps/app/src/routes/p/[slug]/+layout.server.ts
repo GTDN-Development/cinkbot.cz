@@ -1,5 +1,5 @@
 import { error, redirect } from "@sveltejs/kit";
-import { listBusinesses } from "@cinkbot/core";
+import { listBusinesses, testTransactionsEnabled } from "@cinkbot/core";
 import { getBusinessProfile } from "#lib/business.remote.ts";
 import { resolveView, routeView, viewHref } from "#lib/navigation.ts";
 import { resolveBusiness, requireSignIn } from "#lib/server/profiles.ts";
@@ -22,8 +22,15 @@ export const load = (async ({ request, route, url, params, depends }) => {
     route.id === "/p/[slug]/nastaveni"
       ? resolveView(null, profile.role === "owner")
       : routeView(route.id);
-  if (!view) error(404, "Stránka nebyla nalezena.");
+  const testTransactions = profile.role === "owner" && testTransactionsEnabled();
+  if (!view || (view === "matching" && !testTransactions)) error(404, "Stránka nebyla nalezena.");
   const allowed = resolveView(view, profile.role === "owner");
   if (view !== allowed) redirect(303, viewHref(selected.slug, allowed));
-  return { user: current.user, businesses, profile: { ...profile, slug: selected.slug }, view };
+  return {
+    user: current.user,
+    testTransactions,
+    businesses,
+    profile: { ...profile, slug: selected.slug },
+    view,
+  };
 }) satisfies LayoutServerLoad;

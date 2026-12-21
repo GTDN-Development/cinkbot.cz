@@ -58,6 +58,7 @@ try {
   }
   const browser = process.argv.includes("--browser");
   if (browser) {
+    env.CINKBOT_TEST_TRANSACTIONS = "1";
     mailbox = docker(
       "run",
       "--rm",

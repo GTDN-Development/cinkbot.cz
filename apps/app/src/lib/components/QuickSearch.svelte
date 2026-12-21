@@ -28,8 +28,10 @@
     profileId,
     slug,
     owner,
+    testTransactions,
     view,
-  }: { profileId: string; slug: string; owner: boolean; view: View } = $props();
+  }: { profileId: string; slug: string; owner: boolean; testTransactions: boolean; view: View } =
+    $props();
 
   function recordHref(target: View, id: string) {
     if (target === "customers") return customerHref(slug, id);
@@ -83,6 +85,7 @@
 
   const matches = $derived(
     (Object.keys(labels) as View[]).filter((page) => {
+      if (page === "matching" && !testTransactions) return false;
       if (page === "setup" || resolveView(page, owner) !== page) return false;
       const section = isSettingsView(page) ? "Nastavení" : "";
       return normalize(section + " " + labels[page]).includes(normalize(query));

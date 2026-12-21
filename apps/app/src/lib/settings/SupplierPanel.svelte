@@ -20,7 +20,13 @@
     view,
     addressForm,
   }: {
-    data: { settings: SupplierSettings; year: number; saved: boolean; profile: { slug: string } };
+    data: {
+      testTransactions: boolean;
+      settings: SupplierSettings;
+      year: number;
+      saved: boolean;
+      profile: { slug: string };
+    };
     form: { draft?: SupplierSettings } | null;
     view: SupplierView | "setup";
     addressForm?: ProfileAddress;
@@ -105,7 +111,13 @@
 {#if view === "setup"}
   <ProfileSetup {editor} slug={data.profile.slug} />
 {:else}
-  <SupplierForm {editor} {view} year={data.year} slug={data.profile.slug} />
+  <SupplierForm
+    {editor}
+    {view}
+    year={data.year}
+    slug={data.profile.slug}
+    testTransactions={data.testTransactions}
+  />
 {/if}
 
 <AlertDialog.Root

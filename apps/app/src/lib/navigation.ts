@@ -3,6 +3,7 @@ export const labels = {
   setup: "Nastavení fakturace",
   invoices: "Přehled faktur",
   recurring: "Pravidelné faktury",
+  matching: "Párování plateb",
   customers: "Kontakty",
   catalog: "Ceník",
   supplier: "Fakturační údaje",
@@ -24,6 +25,7 @@ const paths = {
   setup: "/zacit",
   invoices: "/faktury",
   recurring: "/faktury/pravidelne",
+  matching: "/faktury/parovani",
   customers: "/kontakty",
   catalog: "/cenik",
   supplier: "/nastaveni/fakturacni-udaje",
@@ -58,6 +60,7 @@ export function recurringHref(slug: string, id: string, mode?: "edit" | "copy") 
 }
 
 export function routeView(routeId: string | null) {
+  if (routeId === "/p/[slug]/faktury/parovani") return "matching";
   if (routeId?.startsWith("/p/[slug]/faktury/pravidelne/")) return "recurring";
   if (routeId === "/p/[slug]/kontakty/[id]") return "customers";
   if (routeId?.startsWith("/p/[slug]/faktury/") && routeId !== "/p/[slug]/faktury/pravidelne")
@@ -67,6 +70,6 @@ export function routeView(routeId: string | null) {
 
 export function resolveView(value: string | null, owner: boolean): View {
   if (!value || !Object.hasOwn(labels, value)) return owner ? "supplier" : "team";
-  if (!owner && [...supplierViews, "setup"].includes(value)) return "team";
+  if (!owner && [...supplierViews, "matching", "setup"].includes(value)) return "team";
   return value as View;
 }

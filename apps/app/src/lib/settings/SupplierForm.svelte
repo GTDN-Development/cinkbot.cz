@@ -24,9 +24,11 @@
     view,
     year,
     slug,
+    testTransactions,
   }: {
     editor: SupplierEditor;
     view: SupplierView;
+    testTransactions: boolean;
     year: number;
     slug: string;
   } = $props();
@@ -305,6 +307,14 @@
     <div>
       <h2 class="text-lg font-semibold tracking-tight">Banka a platby</h2>
       <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
+      {#if testTransactions}
+        <a
+          class="mt-2 inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4"
+          href={viewHref(slug, "matching")}
+        >
+          Párování testovacích plateb
+        </a>
+      {/if}
     </div>
     <Field.Set class="min-w-0 gap-4">
       <Field.Legend class="sr-only">Bankovní účty v českých korunách</Field.Legend>
