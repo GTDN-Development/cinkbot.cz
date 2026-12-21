@@ -518,6 +518,15 @@ test("preview, replace and remove a private logo and stamp without changing an i
   await stampUpload.setInputFiles(image("#2327ab"));
   await expect(stamp).toHaveAttribute("src", /^data:/);
   await expect(logos).toHaveCount(4);
+  const previewsStacked = async () => {
+    const logoBox = (await thumbnail.boundingBox())!;
+    expect((await stamp.boundingBox())!.y).toBeGreaterThan(logoBox.y + logoBox.height);
+  };
+  await previewsStacked();
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 720 });
+  await previewsStacked();
+  await page.setViewportSize(desktop);
   const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
   const preview = page.waitForEvent("popup");
   await button("Náhled PDF").click();

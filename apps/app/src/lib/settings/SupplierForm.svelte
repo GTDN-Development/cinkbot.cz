@@ -284,7 +284,7 @@
       }}
     />
     {#key draft}
-      <div class="grid min-w-0 items-start gap-6 @2xl/panel:grid-cols-2">
+      <div class="grid min-w-0 grid-cols-1 gap-6">
         <InvoiceImageField
           kind="logo"
           {editor}
