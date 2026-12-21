@@ -13,15 +13,14 @@ COPY packages/documents/package.json packages/documents/
 COPY packages/ui/package.json packages/ui/
 
 FROM manifests AS build
-RUN --mount=type=cache,target=/pnpm,sharing=locked \
-    pnpm --filter @cinkbot/app... --filter @cinkbot/worker... install --frozen-lockfile --store-dir=/pnpm --network-concurrency=4 --child-concurrency=1
+# Cache dependencies as layers so the same Dockerfile works for both Railway services.
+RUN pnpm --filter @cinkbot/app... --filter @cinkbot/worker... install --frozen-lockfile --store-dir=/pnpm --network-concurrency=4 --child-concurrency=1
 COPY apps apps
 COPY packages packages
 RUN pnpm --filter @cinkbot/app build && pnpm --filter @cinkbot/worker build
 
 FROM manifests AS production
-RUN --mount=type=cache,target=/pnpm,sharing=locked \
-    pnpm --filter @cinkbot/app... --filter @cinkbot/worker... install --prod --frozen-lockfile --store-dir=/pnpm --network-concurrency=4 --child-concurrency=1
+RUN pnpm --filter @cinkbot/app... --filter @cinkbot/worker... install --prod --frozen-lockfile --store-dir=/pnpm --network-concurrency=4 --child-concurrency=1
 
 FROM node AS runtime
 ENV NODE_ENV=production NODE_PATH=/srv/node_modules/.pnpm/node_modules

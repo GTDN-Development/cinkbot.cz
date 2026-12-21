@@ -7,7 +7,8 @@ export function smtpSettings(env: NodeJS.ProcessEnv) {
   const user = env.SMTP_USER;
   const pass = env.SMTP_PASSWORD;
   const capture = env.SMTP_LOCAL_CAPTURE === "true";
-  if (capture && (host !== "mailpit" || port !== 1025 || user || pass))
+  const mailpit = host === "mailpit" || host === "mailpit.railway.internal";
+  if (capture && (!mailpit || port !== 1025 || user || pass))
     throw new Error("Local capture requires the private Mailpit service without credentials.");
   const local = capture || host === "127.0.0.1" || host === "::1" || host === "localhost";
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535)

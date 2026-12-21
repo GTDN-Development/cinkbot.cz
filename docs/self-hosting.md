@@ -51,7 +51,7 @@ CINKBOT_SMTP_PASSWORD='replace-with-provider-secret'
 
 The app and worker share the SMTP configuration. Compose passes `CINKBOT_ORIGIN` to both as `BETTER_AUTH_URL`. The worker needs this URL to link to **Upozornění** in opt-in morning summaries. The scheduler checks every ten minutes in the 07:00 hour in Prague. A stopped worker skips that morning and can include still-unread alerts on the next run. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
 
-Both processes use STARTTLS on port 587 and implicit TLS on 465. Local capture accepts only `mailpit:1025` without credentials.
+Both processes use STARTTLS on port 587 and implicit TLS on 465. With `SMTP_LOCAL_CAPTURE=true`, the only allowed targets are `mailpit:1025` on Compose and `mailpit.railway.internal:1025` on Railway, both without SMTP credentials. Keep that port private. Anyone with access to the inbox can read verification codes and password resets for all accounts. Restrict its UI and API to the test team and switch to a real relay before onboarding customers.
 
 After `up`, run `./deploy/cinkbot mail-check`. It checks the sender address format and [verifies SMTP](https://nodemailer.com/smtp#verifying-the-configuration) from each running container, including TLS and login when configured. It reports `Mailpit capture` or `delivery` for each service, sends no mail and exits with an error if either check fails. A successful connection leaves sender authorization and inbox delivery untested.
 

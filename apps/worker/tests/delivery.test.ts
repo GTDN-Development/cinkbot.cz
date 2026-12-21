@@ -333,6 +333,13 @@ it("requires a protected SMTP connection outside the local capture service", () 
   });
   const capture = { SMTP_HOST: "mailpit", SMTP_PORT: "1025", SMTP_LOCAL_CAPTURE: "true" };
   expect(smtpSettings(capture)).toMatchObject({ ignoreTLS: true, requireTLS: false });
+  const railway = { ...capture, SMTP_HOST: "mailpit.railway.internal" };
+  expect(smtpSettings(railway)).toMatchObject({ ignoreTLS: true, requireTLS: false });
+  expect(smtpSettings({ ...railway, SMTP_LOCAL_CAPTURE: "false" }).requireTLS).toBe(true);
+  expect(() => smtpSettings({ ...railway, SMTP_PORT: "587" })).toThrow();
+  expect(() =>
+    smtpSettings({ ...railway, SMTP_HOST: "mailpit.railway.internal.example.test" })
+  ).toThrow();
   expect(() => smtpSettings({ ...capture, SMTP_HOST: "mail.example.test" })).toThrow();
   expect(() => smtpSettings({ ...capture, SMTP_USER: "user", SMTP_PASSWORD: "pass" })).toThrow();
   expect(smtpSettings({ SMTP_HOST: "mailpit", SMTP_PORT: "1025" })).toMatchObject({
