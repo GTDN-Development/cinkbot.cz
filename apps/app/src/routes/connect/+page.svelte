@@ -25,6 +25,7 @@
     "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
     "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
     "invoice:corrections:write": "Opravovat vystavené faktury",
+    "invoice:recurring:write": "Spravovat pravidelné faktury",
     "invoice:credits:write": "Vystavovat dobropisy a storno faktury",
     "invoice:send": "Odesílat faktury e-mailem",
     "invoice:remind": "Odesílat upomínky e-mailem",
@@ -41,6 +42,7 @@
     "invoice:write": false,
     "invoice:corrections:write": false,
     "invoice:credits:write": false,
+    "invoice:recurring:write": false,
     "invoice:send": false,
     "invoice:remind": false,
     offline_access: false,
@@ -50,7 +52,7 @@
     "dashboard:read":
       "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
     "invoice:read":
-      "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Uvidí také součty a průměrný termín úhrady podle kontaktů. Může exportovat vystavené faktury.",
+      "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Uvidí také součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Může exportovat vystavené faktury.",
     "invoice:emails:read":
       "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání včetně dlužných částek v upomínkách.",
     "invoice:payments:read":
@@ -60,6 +62,8 @@
     "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
     "invoice:corrections:write":
       "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
+    "invoice:recurring:write":
+      "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. Naplánované šablony zůstanou v provozu i po odpojení aplikace.",
     "invoice:credits:write":
       "Aplikace může vystavit samostatný doklad na část nebo celou výši faktury. Sníží tím zůstatek faktury. Peníze se tím nepřevádějí.",
     "invoice:send":

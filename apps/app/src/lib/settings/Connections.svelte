@@ -92,6 +92,7 @@
         {@const recordPayments = grant.scopes.includes("invoice:payments:write") && !restricted}
         {@const issue = grant.scopes.includes("invoice:write") && !restricted}
         {@const correct = grant.scopes.includes("invoice:corrections:write") && !restricted}
+        {@const recurring = grant.scopes.includes("invoice:recurring:write") && !restricted}
         {@const credits = grant.scopes.includes("invoice:credits:write") && !restricted}
         {@const send = grant.scopes.includes("invoice:send") && !restricted}
         {@const remind = grant.scopes.includes("invoice:remind") && !restricted}
@@ -103,6 +104,7 @@
           recordPayments && "Zápis a rušení úhrad faktur",
           issue && "Správa konceptů a vystavování faktur",
           correct && "Opravy vystavených faktur",
+          recurring && "Správa pravidelných faktur",
           credits && "Vystavování dobropisů a storno faktur",
           send && "Odesílání faktur e-mailem",
           remind && "Odesílání upomínek e-mailem",

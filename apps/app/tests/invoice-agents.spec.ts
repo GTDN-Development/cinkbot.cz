@@ -415,8 +415,10 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "export_invoices",
       "list_invoices",
+      "list_recurring_invoices",
       "read_customer_billing",
       "read_invoice",
+      "read_recurring_invoice",
     ]);
     const dashboard = await reader.callTool({
       name: "read_dashboard",

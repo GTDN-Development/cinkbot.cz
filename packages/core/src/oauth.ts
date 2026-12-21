@@ -29,6 +29,7 @@ export const oauthScopes = [
   "invoice:write",
   "invoice:corrections:write",
   "invoice:credits:write",
+  "invoice:recurring:write",
   "invoice:send",
   "invoice:remind",
   "offline_access",
