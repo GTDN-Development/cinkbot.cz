@@ -16,6 +16,8 @@
     compact = false,
     ready = true,
     logo = null,
+    stamp = null,
+    stampOptions,
   }: {
     value: InvoiceAppearance;
     onchange: (appearance: InvoiceAppearance) => void;
@@ -25,7 +27,11 @@
     compact?: boolean;
     ready?: boolean;
     logo?: string | null;
+    stamp?: string | null;
+    stampOptions?: { saved?: string | null; profile?: string | null };
   } = $props();
+
+  const availableStampId = $derived(stampOptions?.saved ?? stampOptions?.profile);
 
   const templates = [
     { id: "classic-v1", label: "Klasická", hint: "Částka pod položkami." },
@@ -88,6 +94,7 @@
         <rect x={bold ? 68 : 9} y={bold ? 14 : 90} width="23" height="23" fill="white" />
         <QrCode x={bold ? 70 : 9} y={bold ? 16 : 90} size={19} />
       {/if}
+      {#if stamp}<image href={stamp} x="66" y="113" width="25" height="11" />{/if}
       <path opacity=".2" d="M9 128h34v2H9zm61 0h21v2H70z" />
     </svg>
   </div>
@@ -176,6 +183,37 @@
     </NativeSelect.Root>
   {/if}
 </Field.Field>
+
+{#if stampOptions?.saved && stampOptions.profile && stampOptions.saved !== stampOptions.profile}
+  <Field.Field class="col-span-full min-w-0 gap-2">
+    <Field.Label for="includeStamp">Razítko a podpis</Field.Label>
+    <NativeSelect.Root
+      id="includeStamp"
+      class="w-full max-md:[&_select]:h-11"
+      bind:value={() => value.stampId ?? "", (id) => onchange({ ...value, stampId: id || null })}
+    >
+      <NativeSelect.Option value={stampOptions.saved}>Ponechat původní obrázek</NativeSelect.Option>
+      <NativeSelect.Option value={stampOptions.profile}>Převzít z nastavení</NativeSelect.Option>
+      <NativeSelect.Option value="">Bez razítka a podpisu</NativeSelect.Option>
+    </NativeSelect.Root>
+  </Field.Field>
+{:else if availableStampId}
+  <Field.Field orientation="horizontal" class="col-span-full justify-between">
+    <Field.Content>
+      <Field.Label for="includeStamp">Razítko a podpis</Field.Label>
+      <Field.Description id="stamp-hint" class="text-[13px]">
+        Zobrazit pod celkovou částkou na této faktuře.
+      </Field.Description>
+    </Field.Content>
+    <Switch
+      id="includeStamp"
+      aria-describedby="stamp-hint"
+      checked={!!value.stampId}
+      onCheckedChange={(checked) =>
+        onchange({ ...value, stampId: checked ? availableStampId : null })}
+    />
+  </Field.Field>
+{/if}
 
 {#if transfer}
   <Field.Field orientation="horizontal" class="col-span-full justify-between">

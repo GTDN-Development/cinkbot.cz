@@ -478,7 +478,7 @@ test("preview a template before saving and override it for one invoice on a phon
   });
 });
 
-test("preview, replace and remove a private logo without changing an issued invoice", async ({
+test("preview, replace and remove a private logo and stamp without changing an issued invoice", async ({
   page,
   request,
 }) => {
@@ -490,6 +490,8 @@ test("preview, replace and remove a private logo without changing an issued invo
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const upload = page.locator("input[name=logo]");
   const thumbnail = page.getByAltText("Logo na faktuře");
+  const stampUpload = page.locator("input[name=stamp]");
+  const stamp = page.getByAltText("Razítko a podpis na faktuře");
   const save = button("Uložit změny");
   const image = (color: string) => ({
     name: "studio.svg",
@@ -513,6 +515,9 @@ test("preview, replace and remove a private logo without changing an issued invo
   await expect(logos).toHaveCount(0);
   await upload.setInputFiles(image("#0a9999"));
   await expect(thumbnail).toHaveAttribute("src", /^data:/);
+  await stampUpload.setInputFiles(image("#2327ab"));
+  await expect(stamp).toHaveAttribute("src", /^data:/);
+  await expect(logos).toHaveCount(4);
   const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
   const preview = page.waitForEvent("popup");
   await button("Náhled PDF").click();
@@ -520,7 +525,9 @@ test("preview, replace and remove a private logo without changing an issued invo
   expect(pdf.status()).toBe(200);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   await (await preview).close();
-  expect(await invoke(page, "prepare_invoice")).not.toHaveProperty("appearance.logoId");
+  const before = await invoke(page, "prepare_invoice");
+  expect(before).not.toHaveProperty("appearance.logoId");
+  expect(before).not.toHaveProperty("appearance.stampId");
   await save.click();
   await expect(thumbnail).toHaveAttribute("src", /\/logo\/[a-f0-9]{64}$/);
   const src = (await thumbnail.getAttribute("src"))!;
@@ -530,7 +537,14 @@ test("preview, replace and remove a private logo without changing an issued invo
   expect((await logo.body()).subarray(1, 4).toString()).toBe("PNG");
   expect((await request.get(src)).status()).toBe(401);
   expect((await page.request.get(src.replace(logoId, "f".repeat(64)))).status()).toBe(404);
-  expect(await invoke(page, "prepare_invoice")).toMatchObject({ appearance: { logoId } });
+  await expect(stamp).toHaveAttribute("src", /\/razitko\/[a-f0-9]{64}$/);
+  const stampSrc = (await stamp.getAttribute("src"))!;
+  const stampId = stampSrc.split("/").at(-1)!;
+  expect(stampId).not.toBe(logoId);
+  expect((await request.get(stampSrc)).status()).toBe(401);
+  expect((await page.request.get(stampSrc.replace(stampId, logoId))).status()).toBe(404);
+  expect((await page.request.get(stampSrc)).headers()["cache-control"]).toContain("no-store");
+  expect(await invoke(page, "prepare_invoice")).toMatchObject({ appearance: { logoId, stampId } });
 
   await invoke(page, "create_customer", { name: "Dílna" });
   await page.goto(list + "/nova");
@@ -540,6 +554,31 @@ test("preview, replace and remove a private logo without changing an issued invo
   await page.getByLabel("Způsob úhrady").selectOption("cash");
   await page.getByLabel("Popis položky 1").fill("Návrh plakátu");
   await page.getByLabel("Cena za jednotku 1").fill("950");
+  await page.getByText("Další možnosti", { exact: true }).click();
+  const include = page.getByRole("switch", { name: "Razítko a podpis" });
+  await expect(include).toBeChecked();
+  await include.click();
+  await expect(include).not.toBeChecked();
+  await include.click();
+  await button("Uložit koncept").click();
+  await expect(page).toHaveURL(/\/faktury\/[\da-f-]+\/upravit$/);
+  const draftUrl = page.url();
+  await page.goto(settings);
+  await expectTools(page, true);
+  await stampUpload.setInputFiles(image("#115477"));
+  await expect(stamp).toHaveAttribute("src", /^data:/);
+  await save.click();
+  await expect(stamp).toHaveAttribute("src", /\/razitko\/[a-f0-9]{64}$/);
+  const currentStamp = (await stamp.getAttribute("src"))!;
+  const currentId = currentStamp.split("/").at(-1)!;
+  await page.goto(draftUrl);
+  await expectTools(page, true);
+  await page.getByText("Další možnosti", { exact: true }).click();
+  const choice = page.getByLabel("Razítko a podpis", { exact: true });
+  await expect(choice).toHaveValue(stampId);
+  await choice.selectOption({ label: "Převzít z nastavení" });
+  await expect(choice).toHaveValue(currentId);
+  await choice.selectOption(stampId);
   await button("Vystavit fakturu").click();
   await expect(page).toHaveURL(/\/faktury\/[\da-f-]+$/);
   const url = page.url();
@@ -548,26 +587,44 @@ test("preview, replace and remove a private logo without changing an issued invo
   await expectTools(page, true);
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(thumbnail).toHaveAttribute("src", src);
-  // The decoded image is small but the upload exceeds the adapter's default body limit.
+  await expect(stamp).toHaveAttribute("src", currentStamp);
+  // Two valid uploads can exceed the old 3 MiB limit after base64 encoding.
   const large = image("#ed6025");
-  large.buffer = Buffer.concat([large.buffer, Buffer.alloc(600_000, " ")]);
+  large.buffer = Buffer.concat([large.buffer, Buffer.alloc(1_250_000, " ")]);
   await upload.setInputFiles(large);
   await expect(thumbnail).toHaveAttribute("src", /^data:/);
+  const replacement = image("#4555c1");
+  replacement.buffer = Buffer.concat([replacement.buffer, Buffer.alloc(1_250_000, " ")]);
+  await stampUpload.setInputFiles(replacement);
+  await expect(stamp).toHaveAttribute("src", /^data:/);
   await save.click();
   await expect(thumbnail).toHaveAttribute("src", /\/logo\/[a-f0-9]{64}$/);
   await expect(thumbnail).not.toHaveAttribute("src", src);
+  await expect(stamp).toHaveAttribute("src", /\/razitko\/[a-f0-9]{64}$/);
+  await expect(stamp).not.toHaveAttribute("src", currentStamp);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await button("Odebrat logo").click();
   await button("Vrátit logo").click();
+  await expect(save).toBeDisabled();
+  await button("Odebrat razítko a podpis").click();
+  await button("Vrátit razítko a podpis").click();
   await expect(save).toBeDisabled();
   await button("Odebrat logo").click();
   await save.click();
   await expect(button("Nahrát logo")).toBeVisible();
   await expect(save).toBeDisabled();
   expect((await page.request.get(src)).status()).toBe(404);
-  expect(await invoke(page, "prepare_invoice")).not.toHaveProperty("appearance.logoId");
+  const withoutLogo = await invoke(page, "prepare_invoice");
+  expect(withoutLogo).not.toHaveProperty("appearance.logoId");
+  expect(withoutLogo).toHaveProperty("appearance.stampId");
+  await button("Odebrat razítko a podpis").click();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(stamp).toHaveCount(0);
+  expect((await page.request.get(stampSrc)).status()).toBe(404);
+  expect(await invoke(page, "prepare_invoice")).not.toHaveProperty("appearance.stampId");
   expect(await invoke(page, "read_invoice", { id })).toMatchObject({
-    invoice: { appearance: { logoId } },
+    invoice: { appearance: { logoId, stampId } },
   });
   const original = await page.request.get(url + "/pdf");
   expect(original.status()).toBe(200);

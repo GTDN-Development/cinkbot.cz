@@ -12,8 +12,14 @@ export const GET: RequestHandler = async ({ request, params }) => {
   const profiles = await listBusinesses(services().db, current.user.id);
   const { id } = await resolveBusiness(profiles, params.slug);
   const { appearance } = await getSupplierSettings({ organizationId: id });
-  if (!appearance.logoId || params.logoId !== appearance.logoId) error(404, "Logo není dostupné.");
-  const png = await loadLogo(id, appearance.logoId).catch(() => error(503, "Logo nelze načíst."));
+  const imageId =
+    params.image === "logo"
+      ? appearance.logoId
+      : params.image === "razitko"
+        ? appearance.stampId
+        : null;
+  if (!imageId || params.id !== imageId) error(404, "Obrázek není dostupný.");
+  const png = await loadLogo(id, imageId).catch(() => error(503, "Obrázek nelze načíst."));
   return new Response(new Uint8Array(png), {
     headers: { "content-type": "image/png", "cache-control": "private, no-store" },
   });

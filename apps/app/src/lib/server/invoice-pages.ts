@@ -88,6 +88,8 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         issued: source.status === "issued" ? source : null,
         paidHalere: saved?.settlement?.paidHalere ?? 0,
         draft: editable(source),
+        // A changed profile image is an option, never an automatic edit to the saved document.
+        profileStampId: (await getInvoiceDefaults({ organizationId })).appearance?.stampId,
         copy: false,
         warning: "",
       };
@@ -127,6 +129,7 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       issued: null,
       paidHalere: 0,
       draft,
+      profileStampId: draft.appearance?.stampId,
       copy: !!source,
       warning,
     };

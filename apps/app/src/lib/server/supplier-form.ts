@@ -21,14 +21,18 @@ export async function saveSettings(event: RequestEvent) {
   const value = (key: string) => String(form.get(key) ?? "");
   const number = (key: string) => (value(key).trim() ? Number(value(key)) : NaN);
   const draft = { ...settings, version: number("version") };
-  let logoChange: string | null | undefined;
+  const images: { logoChange?: string | null; stampChange?: string | null } = {};
   if (view === "appearance") {
-    const logo = form.get("logo");
-    if (logo instanceof File && logo.size) {
-      if (logo.size > logoMaxBytes || form.has("removeLogo"))
-        return failure(422, saveErrors.invalid_logo);
-      logoChange = Buffer.from(await logo.arrayBuffer()).toString("base64");
-    } else if (form.get("removeLogo") === "yes") logoChange = null;
+    for (const kind of ["logo", "stamp"] as const) {
+      const file = form.get(kind);
+      const remove = kind === "logo" ? "removeLogo" : "removeStamp";
+      const field = `${kind}Change` as const;
+      if (file instanceof File && file.size) {
+        if (file.size > logoMaxBytes || form.has(remove))
+          return failure(422, saveErrors.invalid_logo);
+        images[field] = Buffer.from(await file.arrayBuffer()).toString("base64");
+      } else if (form.get(remove) === "yes") images[field] = null;
+    }
     if (!["yes", "no"].includes(value("qrPayment"))) return failure(400, saveErrors.invalid_input);
     const appearance = invoiceAppearance.safeParse({
       template: value("template"),
@@ -76,7 +80,7 @@ export async function saveSettings(event: RequestEvent) {
   if (!parsed.value) {
     return failure(400, saveErrors.invalid_input, draft);
   }
-  const result = await saveSupplierSettings({ ...parsed.value, logoChange });
+  const result = await saveSupplierSettings({ ...parsed.value, ...images });
   if (!result.ok) {
     const status = {
       conflict: 409,

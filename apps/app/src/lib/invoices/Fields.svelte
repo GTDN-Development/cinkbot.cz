@@ -39,6 +39,7 @@
     profile,
     accounts,
     savedAccount,
+    stampOptions,
     recurring,
     itemHelp,
   }: {
@@ -48,6 +49,7 @@
     profile: WorkspaceData["profile"];
     accounts: ReturnType<typeof getInvoiceBankAccounts>;
     savedAccount?: string | null;
+    stampOptions?: { saved?: string | null; profile?: string | null };
     recurring?: Snippet;
     itemHelp?: Snippet;
   } = $props();
@@ -379,6 +381,7 @@
         {:else}
           <Appearance
             compact
+            {stampOptions}
             value={draft.appearance ?? defaultAppearance}
             {account}
             bankHref={profile.role === "owner" ? viewHref(profile.slug, "bank") : undefined}

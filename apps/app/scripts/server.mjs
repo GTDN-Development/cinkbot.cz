@@ -3,8 +3,8 @@ import { isIP } from "node:net";
 import { getRequest, setResponse } from "@sveltejs/kit/node";
 import { services } from "../src/lib/server/services.ts";
 
-// Allow a 2 MiB logo with base64 and remote function framing.
-process.env.BODY_SIZE_LIMIT ??= "3M";
+// Allow a 2 MiB logo and a 2 MiB stamp with base64 and remote function framing.
+process.env.BODY_SIZE_LIMIT ??= "6M";
 const { handler } = await import("../build/handler.js");
 
 const origin = new URL(process.env.BETTER_AUTH_URL).origin;

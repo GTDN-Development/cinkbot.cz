@@ -3,7 +3,11 @@ import type { Invoice, InvoicePreviewInput } from "@cinkbot/core/invoice";
 import { invoiceHref, viewHref } from "../navigation.ts";
 
 type DraftPreview = InvoicePreviewInput & { correction: boolean };
-type AppearancePreview = { appearance: InvoiceAppearance; logoChange?: string | null };
+type AppearancePreview = {
+  appearance: InvoiceAppearance;
+  logoChange?: string | null;
+  stampChange?: string | null;
+};
 type Document = { draft: DraftPreview } | AppearancePreview | { invoice: Invoice };
 
 export function invoiceDownloadHref(path: string, version: number) {
@@ -59,7 +63,7 @@ export async function openPdf(
     if (response.status === 409)
       throw new Error("Údaje se změnily. Zkontrolujte je před dalším náhledem.");
     if (response.status === 422 && payload && "appearance" in payload)
-      throw new Error("Logo se nepodařilo zpracovat. Vyberte jiný obrázek.");
+      throw new Error("Obrázek se nepodařilo zpracovat. Vyberte jiný obrázek.");
     if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "application/pdf") {
       throw new Error("PDF se nepodařilo vytvořit. Zkuste to znovu.");
     }

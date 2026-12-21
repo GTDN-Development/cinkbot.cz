@@ -10,7 +10,7 @@ import {
   previewInvoice,
   previewInvoiceCorrection,
 } from "@cinkbot/core";
-import { invoiceAppearance, logoChange } from "@cinkbot/core/supplier";
+import { invoiceAppearance, invoiceImageChanges } from "@cinkbot/core/supplier";
 import { invoiceFilePrefix } from "@cinkbot/core/invoice";
 import { LogoError, normalizeLogo } from "@cinkbot/core/logos";
 import { exampleDocument } from "./invoice-example.ts";
@@ -22,7 +22,8 @@ export async function renderInvoicePdf(
   download = false
 ) {
   const body = await convertInvoice(doc).catch((cause) => {
-    if (cause instanceof LogoError) error(503, "Logo není dostupné. Zkuste to znovu za chvíli.");
+    if (cause instanceof LogoError)
+      error(503, "Obrázek na faktuře není dostupný. Zkuste to znovu za chvíli.");
     throw cause;
   });
   if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
@@ -46,6 +47,11 @@ export async function renderInvoicePdf(
 export const invoicePdf = (event: RequestEvent) => pdf(event, false);
 export const appearancePreview = (event: RequestEvent) => pdf(event, true);
 
+async function previewImage(change: string) {
+  const png = await normalizeLogo(change).catch(() => error(422, "Neplatný obrázek."));
+  return png.toString("base64");
+}
+
 async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
   const current = await identity(request.headers);
   if (!current) error(401, "Přihlaste se prosím znovu.");
@@ -63,20 +69,19 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
       if (sample) {
         if (role !== "owner") error(403, "Nastavení je dostupné pouze vlastníkovi.");
         const input = z
-          .strictObject({ appearance: invoiceAppearance, logoChange })
+          .strictObject({ appearance: invoiceAppearance, ...invoiceImageChanges })
           .safeParse(payload);
         if (!input.success) error(400, "Zkontrolujte nastavení vzhledu.");
         const prepared = await execute(db, current.actor, prepareInvoice, { organizationId });
-        const { appearance, logoChange: change } = input.data;
+        const { appearance, logoChange, stampChange } = input.data;
         // A preview can use the current profile image or a temporary upload, never a caller's key.
         const doc = exampleDocument(prepared, {
           ...appearance,
-          logoId: change === undefined ? prepared.appearance?.logoId : null,
+          logoId: logoChange === undefined ? prepared.appearance?.logoId : null,
+          stampId: stampChange === undefined ? prepared.appearance?.stampId : null,
         });
-        if (change) {
-          const png = await normalizeLogo(change).catch(() => error(422, "Neplatné logo."));
-          doc.logoPng = png.toString("base64");
-        }
+        if (logoChange) doc.logoPng = await previewImage(logoChange);
+        if (stampChange) doc.stampPng = await previewImage(stampChange);
         return renderInvoicePdf(doc);
       }
       // Route first so draft defaults cannot fill in omitted correction fields.

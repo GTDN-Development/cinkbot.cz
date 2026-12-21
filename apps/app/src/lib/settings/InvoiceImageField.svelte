@@ -6,14 +6,16 @@
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import { saveErrors } from "../supplier-form.ts";
-  import type { SupplierEditor } from "./editor.svelte.ts";
+  import type { ImageKind, SupplierEditor } from "./editor.svelte.ts";
 
   let {
+    kind,
     editor,
     preview,
     ready,
     onchange,
   }: {
+    kind: ImageKind;
     editor: SupplierEditor;
     preview: string | null;
     ready: boolean;
@@ -21,8 +23,13 @@
   } = $props();
 
   const accept = "image/png,image/jpeg,image/webp,image/svg+xml";
-  const logoId = $derived(editor.draft.appearance.logoId);
-  const disabled = $derived(editor.readingLogo || !!editor.pending);
+  const title = $derived(kind === "logo" ? "Logo" : "Razítko a podpis");
+  const name = $derived(kind === "logo" ? "logo" : "razítko a podpis");
+  const remove = $derived(kind === "logo" ? "removeLogo" : "removeStamp");
+  const saved = $derived(editor.draft.appearance[`${kind}Id`]);
+  const reading = $derived(editor.readingImage === kind);
+  const disabled = $derived(!!editor.readingImage || !!editor.pending);
+  const action = $derived((preview ? "Změnit " : "Nahrát ") + name);
   let picker = $state<HTMLInputElement | null>(null);
   let pickerKey = $state(0);
   let dragging = $state(false);
@@ -34,7 +41,7 @@
   });
 
   function change(payload: string | null | undefined) {
-    editor.logoDataUrl = payload;
+    editor.images[kind] = payload;
     if (editor.problem === "invalid_logo" || editor.problem === "storage") editor.problem = null;
     error = "";
     unavailable = false;
@@ -49,7 +56,7 @@
     }
     const file = files[0];
     if (file.size > logoMaxBytes) {
-      error = "Logo je příliš velké. Vyberte soubor do 2 MB.";
+      error = "Obrázek je příliš velký. Vyberte soubor do 2 MB.";
       return;
     }
     if (!file.size || !accept.split(",").includes(file.type)) {
@@ -57,7 +64,7 @@
       return;
     }
 
-    editor.readingLogo = true;
+    editor.readingImage = kind;
     error = "";
     try {
       const url = await new Promise<string>((resolve, reject) => {
@@ -70,7 +77,7 @@
       const image = new Image();
       image.src = url;
       await image.decode();
-      if (destroyed || !editor.readingLogo) return;
+      if (destroyed || !reading) return;
       if (image.naturalWidth * image.naturalHeight > logoMaxPixels) {
         error = "Obrázek má příliš velké rozměry. Zmenšete ho prosím.";
         return;
@@ -79,14 +86,14 @@
     } catch {
       if (!destroyed) error = saveErrors.invalid_logo;
     } finally {
-      if (!destroyed) editor.readingLogo = false;
+      if (!destroyed) editor.readingImage = null;
     }
   }
 </script>
 
 <Field.Field class="min-w-0 gap-2" data-invalid={!!error}>
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <Field.Label for="logo">Logo</Field.Label>
+  <div class="flex min-h-8 flex-wrap items-center justify-between gap-2 max-md:min-h-11">
+    <Field.Label for={kind}>{title}</Field.Label>
     {#if ready && preview}
       <Button
         type="button"
@@ -94,11 +101,11 @@
         size="sm"
         class="max-md:h-11"
         {disabled}
-        onclick={() => change(logoId ? null : undefined)}
+        onclick={() => change(saved ? null : undefined)}
       >
-        <Trash2 />Odebrat logo
+        <Trash2 />Odebrat <span class="sr-only">{name}</span>
       </Button>
-    {:else if ready && editor.logoDataUrl === null}
+    {:else if ready && editor.images[kind] === null}
       <Button
         type="button"
         variant="ghost"
@@ -107,7 +114,7 @@
         {disabled}
         onclick={() => change(undefined)}
       >
-        <Undo2 />Vrátit logo
+        <Undo2 />Vrátit <span class="sr-only">{name}</span>
       </Button>
     {/if}
   </div>
@@ -116,12 +123,12 @@
     <Input
       bind:ref={picker}
       type="file"
-      name="logo"
-      id="logo"
+      name={kind}
+      id={kind}
       class={ready ? "hidden" : "max-md:h-11"}
       {accept}
       {disabled}
-      aria-describedby="logo-hint"
+      aria-describedby="{kind}-hint"
       onchange={(event) => {
         void select(event.currentTarget.files);
         pickerKey++;
@@ -133,14 +140,14 @@
       type="button"
       variant="outline"
       class={[
-        "h-auto min-h-24 flex-wrap gap-3 border-dashed py-4",
+        "h-auto min-h-28 flex-col gap-2 border-dashed py-3",
         dragging && "border-primary bg-muted",
       ]}
       {disabled}
-      aria-busy={editor.readingLogo}
-      aria-label={preview ? "Změnit logo" : "Nahrát logo"}
+      aria-busy={reading}
+      aria-label={action}
       aria-invalid={!!error}
-      aria-describedby={error ? "logo-error" : "logo-hint"}
+      aria-describedby={error ? `${kind}-error` : `${kind}-hint`}
       onclick={() => picker?.click()}
       ondragover={(event) => {
         event.preventDefault();
@@ -156,23 +163,23 @@
       {#if preview && !unavailable}
         <img
           src={preview}
-          alt="Logo na faktuře"
+          alt="{title} na faktuře"
           class="pointer-events-none h-14 w-42 rounded bg-white object-contain p-1"
           onerror={() => (unavailable = true)}
         />
       {/if}
       <span class="pointer-events-none inline-flex items-center gap-2" aria-live="polite">
-        {#if editor.readingLogo}
+        {#if reading}
           <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Načítám
-          logo…
+          {name}…
         {:else}
-          <ImageUp />{preview ? "Změnit logo" : "Nahrát logo"}
+          <ImageUp />{action}
         {/if}
       </span>
     </Button>
     {#if preview && unavailable}
       <Field.Error class="flex flex-wrap items-center gap-2">
-        Logo se nepodařilo načíst.
+        Obrázek se nepodařilo načíst.
         <Button
           type="button"
           variant="outline"
@@ -181,23 +188,28 @@
           {disabled}
           onclick={() => (unavailable = false)}
         >
-          Načíst logo znovu
+          Načíst znovu
         </Button>
       </Field.Error>
     {/if}
   {:else if preview}
     <img
       src={preview}
-      alt="Logo na faktuře"
+      alt="{title} na faktuře"
       class="h-14 w-42 rounded bg-white object-contain p-1"
     />
-    <Field.Label for="removeLogo">
-      <input type="checkbox" id="removeLogo" name="removeLogo" value="yes" />
-      Odebrat logo
+    <Field.Label for={remove}>
+      <input type="checkbox" id={remove} name={remove} value="yes" />
+      Odebrat {name}
     </Field.Label>
   {/if}
-  <Field.Description id="logo-hint" class="text-[13px]">
-    PNG, JPG, WebP nebo SVG do 2 MB. Doporučený rozměr je 840 × 280 px.
+  <Field.Description id="{kind}-hint" class="text-[13px]">
+    {#if kind === "stamp"}
+      Jeden obrázek podpisu, razítka nebo obojího. Ořízněte prázdné okraje.
+    {:else}
+      Logo se zobrazí v záhlaví faktury.
+    {/if}
+    Doporučený rozměr je 840 × 280 px. PNG, JPG, WebP nebo SVG do 2 MB.
   </Field.Description>
-  {#if error}<Field.Error id="logo-error">{error}</Field.Error>{/if}
+  {#if error}<Field.Error id="{kind}-error">{error}</Field.Error>{/if}
 </Field.Field>

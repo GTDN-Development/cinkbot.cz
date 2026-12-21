@@ -12,6 +12,12 @@ function copyDraft(settings: SupplierSettings) {
   };
 }
 
+export type ImageKind = "logo" | "stamp";
+
+function imageData(url: string | null | undefined) {
+  return url ? url.slice(url.indexOf(",") + 1) : url;
+}
+
 // One editor per profile and panel. Never retarget an outstanding save when a tab switches profile.
 export class SupplierEditor {
   draft = $state<SupplierSettings>()!;
@@ -20,21 +26,23 @@ export class SupplierEditor {
   savedAt = $state("");
   problem = $state<keyof typeof saveErrors | null>(null);
   // Keep the file out of supplier settings. Only an explicit save or preview sends it.
-  // Undefined keeps the saved logo, null removes it, a string replaces it.
-  logoDataUrl = $state<string | null>();
-  logoChange = $derived(
-    this.logoDataUrl ? this.logoDataUrl.slice(this.logoDataUrl.indexOf(",") + 1) : this.logoDataUrl
-  );
-  readingLogo = $state(false);
+  // Undefined keeps the saved image, null removes it, a string replaces it.
+  images = $state<Partial<Record<ImageKind, string | null>>>({});
+  imageChanges = $derived({
+    logoChange: imageData(this.images.logo),
+    stampChange: imageData(this.images.stamp),
+  });
+  readingImage = $state<ImageKind | null>(null);
   validation = $derived(validateSupplier(this.draft));
   dirty = $derived(
-    this.readingLogo ||
-      this.logoDataUrl !== undefined ||
+    this.readingImage !== null ||
+      this.images.logo !== undefined ||
+      this.images.stamp !== undefined ||
       JSON.stringify(this.draft) !== JSON.stringify(this.saved)
   );
   retryable = $derived(this.problem === "network" || this.problem === "storage");
   canSave = $derived(
-    this.dirty && !this.pending && !this.readingLogo && (!this.problem || this.retryable)
+    this.dirty && !this.pending && !this.readingImage && (!this.problem || this.retryable)
   );
 
   constructor(initial: SupplierSettings, submitted?: SupplierSettings) {
@@ -56,7 +64,7 @@ export class SupplierEditor {
   private async persist(input: SupplierSettings) {
     const submitted = JSON.stringify(this.draft);
     try {
-      const result = await saveSupplierSettings({ ...input, logoChange: this.logoChange });
+      const result = await saveSupplierSettings({ ...input, ...this.imageChanges });
       if (!result.ok) {
         this.problem = result.reason;
         return;
@@ -64,7 +72,7 @@ export class SupplierEditor {
       const { settings } = result;
       const renamed = this.saved.name !== settings.name || this.saved.ico !== settings.ico;
       this.saved = settings;
-      this.logoDataUrl = undefined;
+      this.images = {};
       // Edits made after submission belong to the next explicit save.
       if (JSON.stringify(this.draft) === submitted) this.draft = copyDraft(settings);
       else {
@@ -85,8 +93,8 @@ export class SupplierEditor {
 
   discard() {
     this.draft = copyDraft(this.saved);
-    this.readingLogo = false;
-    this.logoDataUrl = undefined;
+    this.readingImage = null;
+    this.images = {};
     this.problem = null;
   }
 }

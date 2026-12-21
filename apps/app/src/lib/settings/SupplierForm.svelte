@@ -16,7 +16,7 @@
   import { setDefaultBankAccount } from "../supplier-form.ts";
   import type { SupplierEditor } from "./editor.svelte.ts";
   import { viewHref } from "../navigation.ts";
-  import LogoField from "./LogoField.svelte";
+  import InvoiceImageField from "./InvoiceImageField.svelte";
   import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
   let {
@@ -31,13 +31,12 @@
     slug: string;
   } = $props();
   const draft = $derived(editor.draft);
-  const logo = $derived(
-    editor.logoDataUrl !== undefined
-      ? editor.logoDataUrl
-      : draft.appearance.logoId
-        ? viewHref(slug, "appearance") + "/logo/" + draft.appearance.logoId
-        : null
-  );
+  function imagePreview(change: string | null | undefined, path: string, id?: string | null) {
+    if (change !== undefined) return change;
+    return id ? viewHref(slug, "appearance") + "/" + path + "/" + id : null;
+  }
+  const logo = $derived(imagePreview(editor.images.logo, "logo", draft.appearance.logoId));
+  const stamp = $derived(imagePreview(editor.images.stamp, "razitko", draft.appearance.stampId));
   const errors = $derived(editor.validation.errors);
   const next = $derived(formatInvoiceNumber(draft, year));
   const vatChoices = [
@@ -76,13 +75,13 @@
   let aresPending = $state(false);
   let previewing = $state(false);
   let previewError = $state("");
-  const previewInput = $derived({ appearance: draft.appearance, logoChange: editor.logoChange });
+  const previewInput = $derived({ appearance: draft.appearance, ...editor.imageChanges });
   onMount(() => {
     ready = true;
   });
 
   async function preview() {
-    if (previewing || editor.readingLogo || editor.pending) return;
+    if (previewing || !!editor.readingImage || editor.pending) return;
     const input = previewInput;
     previewing = true;
     previewError = "";
@@ -257,7 +256,7 @@
           variant="outline"
           class="max-md:h-11"
           aria-busy={previewing}
-          disabled={previewing || editor.readingLogo || !!editor.pending}
+          disabled={previewing || !!editor.readingImage || !!editor.pending}
           onclick={preview}
         >
           {#if previewing}
@@ -274,6 +273,7 @@
     </div>
     <Appearance
       {logo}
+      {stamp}
       {ready}
       value={draft.appearance}
       account={draft.bankAccount}
@@ -284,7 +284,22 @@
       }}
     />
     {#key draft}
-      <LogoField {editor} preview={logo} {ready} onchange={() => (previewError = "")} />
+      <div class="grid min-w-0 items-start gap-6 @2xl/panel:grid-cols-2">
+        <InvoiceImageField
+          kind="logo"
+          {editor}
+          preview={logo}
+          {ready}
+          onchange={() => (previewError = "")}
+        />
+        <InvoiceImageField
+          kind="stamp"
+          {editor}
+          preview={stamp}
+          {ready}
+          onchange={() => (previewError = "")}
+        />
+      </div>
     {/key}
   {:else if view === "bank"}
     <div>
@@ -606,7 +621,7 @@
             type="button"
             class="max-md:h-11"
             variant="ghost"
-            disabled={!!editor.pending || editor.readingLogo}
+            disabled={!!editor.pending || !!editor.readingImage}
             onclick={discard}
           >
             Zrušit změny

@@ -39,6 +39,7 @@
       issued: Invoice | null;
       paidHalere: number;
       draft: InvoiceInput;
+      profileStampId?: string | null;
       updatedAt: string;
       warning: string;
       copy: boolean;
@@ -450,6 +451,7 @@
       bind:draft
       {profile}
       savedAccount={baseline?.bankAccountOverride}
+      stampOptions={{ saved: baseline?.appearance?.stampId, profile: start.profileStampId }}
       {disabled}
       bind:this={fields}
     />

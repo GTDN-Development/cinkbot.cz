@@ -54,7 +54,7 @@ export const saveErrors = {
   access_denied: "Nemáte oprávnění k úpravě tohoto profilu.",
   rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
   invalid_input: "Zkontrolujte zadané údaje.",
-  invalid_logo: "Logo se nepodařilo zpracovat. Vyberte jiný obrázek.",
-  storage: "Logo se nepodařilo uložit. Zkuste to znovu za chvíli.",
+  invalid_logo: "Obrázek se nepodařilo zpracovat. Vyberte jiný obrázek.",
+  storage: "Obrázek se nepodařilo uložit. Zkuste to znovu za chvíli.",
   network: "Uložení se nezdařilo. Zkontrolujte připojení a zkuste to znovu.",
 };

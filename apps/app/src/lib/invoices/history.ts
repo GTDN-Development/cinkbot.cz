@@ -19,6 +19,7 @@ const fields: Record<string, string> = {
   "appearance.template": "Šablona",
   "appearance.qrPayment": "QR platba",
   "appearance.logoId": "Logo",
+  "appearance.stampId": "Razítko a podpis",
 };
 const contacts: Record<string, string> = {
   name: "Název",
@@ -80,6 +81,8 @@ function label({ field, before, after }: Change) {
 function display(field: string, value: string, previous: boolean) {
   if (field === "appearance.logoId")
     return value ? (previous ? "Původní logo" : "Nové logo") : "Bez loga";
+  if (field === "appearance.stampId")
+    return value ? (previous ? "Původní obrázek" : "Nový obrázek") : "Bez razítka a podpisu";
   if (field.endsWith(".sourceId"))
     return value ? (previous ? "Původní záznam" : "Nový záznam") : "Bez vazby";
   if (field === "bankAccountOverride" && !value) return "Podle dodavatele";
