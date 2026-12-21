@@ -9,6 +9,7 @@
     "./recurring": "./src/recurring.ts",
     "./bank": "./src/bank.ts",
     "./invoice": "./src/invoice.ts",
+    "./personal-profile": "./src/personal-profile.ts",
     "./logos": "./src/logos.ts",
     "./smtp": "./src/smtp.ts",
     "./supplier": "./src/supplier.ts",

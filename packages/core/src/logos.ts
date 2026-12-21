@@ -1,3 +1,4 @@
+import { isRasterImage } from "./raster.ts";
 import sharp from "sharp";
 import { getLogo, putLogo } from "./logo-storage.ts";
 import { logoMaxBytes, logoMaxPixels } from "./supplier.ts";
@@ -18,10 +19,7 @@ export async function normalizeLogo(base64: string) {
     if (!bytes.length || bytes.length > logoMaxBytes || bytes.toString("base64") !== base64) {
       throw new LogoError("invalid_logo");
     }
-    const raster =
-      bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" ||
-      bytes.subarray(0, 3).toString("hex") === "ffd8ff" ||
-      (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP");
+    const raster = isRasterImage(bytes);
     if (!raster) {
       const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       if (

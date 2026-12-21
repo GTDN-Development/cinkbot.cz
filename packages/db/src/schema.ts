@@ -2,6 +2,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   pgTable,
+  customType,
   text,
   timestamp,
   boolean,
@@ -23,6 +24,15 @@ export const user = pgTable("user", {
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
+});
+
+// Keep the binary out of Better Auth's session and user payloads.
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+export const userAvatar = pgTable("user_avatar", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  webp: bytea("webp").notNull(),
 });
 
 export const session = pgTable(
