@@ -34,7 +34,7 @@ Issuance assigns a number per profile and year. The editor saves corrections as 
 
 ### Planned bulk corrections to supplier details
 
-Today, users can correct issued invoices one at a time. Saving supplier settings must continue to leave existing documents untouched. Add a separate action under **Fakturační údaje** so the owner can choose the fields to update and the earliest issue date, inclusive, for the current business.
+Today, users can correct issued invoices one at a time. Saving supplier settings must continue to leave existing documents untouched. Add a separate action under **Fakturační profil → Fakturační údaje** so the owner can choose the fields to update and the earliest issue date, inclusive, for the current business.
 
 Show a preview with counts by document type, the changes on each invoice and the reasons for any exclusions. Skip unchanged invoices, credit notes and originals locked by a credit. On explicit confirmation, check for intervening edits and apply only the approved changes to the selected invoices. Use the existing revision history to preserve invoice numbers and access to earlier PDFs. Do not send corrected invoices automatically.
 
@@ -49,6 +49,10 @@ Owners and clerks can [schedule automatic issuance](architecture.md#recurring-in
 The invoice detail supports manual full and partial payments, refunds and reversals. The list shows outstanding balances and filters paid, unpaid and overdue invoices. The [dashboard](architecture.md#dashboard) shows remaining balances, invoicing and receipts over time, customer rankings and shortcuts for follow-up. Owners and clerks can send a reminder for the outstanding amount of an overdue invoice and review its history. [Test transactions](architecture.md#test-transactions) support automatic matching and manual discrepancy review by the profile owner. Live bank email ingestion and automatic reminders are deferred.
 
 **Verify** that an intervening payment cancels a queued reminder and partial payments reduce the requested amount. For bank matching, test exact matches, duplicates, partial payments and overpayments. A mismatch must stay visible for review without marking the invoice paid. Users who can see invoice status but lack bank access must receive no bank transaction details.
+
+### Bank settings to evaluate
+
+For live matching, consider a setup guide, an independent switch and the date of the last successful match for each bank account. Keep outgoing payments and automatic handling of small rounding differences separate from exact incoming matches. Evaluate who may see a balance on the dashboard before adding it. Cash registers and automatic account selection by invoice currency can wait for cash tracking and foreign currency support.
 
 ### Planned notification center
 

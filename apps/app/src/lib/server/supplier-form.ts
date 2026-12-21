@@ -1,12 +1,17 @@
 import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
 import { invoiceAppearance, logoMaxBytes, type SupplierSettings } from "@cinkbot/core/supplier";
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
-import { saveErrors, setDefaultBankAccount, validateSupplier } from "../supplier-form.ts";
+import {
+  addressError,
+  saveErrors,
+  setDefaultBankAccount,
+  validateSupplier,
+} from "../supplier-form.ts";
 import { routeView, supplierViews, viewHref } from "../navigation.ts";
 import { profileForAction } from "./profiles.ts";
 
-function failure(status: number, error: string, draft?: SupplierSettings) {
-  return fail(status, { action: "saveSettings", error, draft });
+function failure(status: number, error: string, draft?: SupplierSettings, address?: string) {
+  return fail(status, { action: "saveSettings", error, draft, address });
 }
 
 // Non-scripted browsers submit just one settings panel. Merge it with the stored record,
@@ -75,15 +80,38 @@ export async function saveSettings(event: RequestEvent) {
     }
     draft.vatStatus = value("vatStatus") as SupplierSettings["vatStatus"];
   }
+  const address = view === "supplier" && form.has("slug") ? value("slug").trim() : undefined;
   const parsed = validateSupplier(draft);
   if (!parsed.value) {
-    return failure(400, saveErrors.invalid_input, draft);
+    return failure(400, saveErrors.invalid_input, draft, address);
   }
-  const result = await saveSupplierSettings({ ...parsed.value, ...images });
+  let avatar: Uint8Array<ArrayBuffer> | null | undefined;
+  if (address !== undefined) {
+    if (addressError(address)) return failure(400, addressError(address), draft, address);
+    const file = form.get("avatar");
+    if (file instanceof File && (file.name || file.size)) {
+      if (form.has("removeAvatar") || file.size > logoMaxBytes)
+        return failure(422, saveErrors.invalid_avatar, draft, address);
+      avatar = new Uint8Array(await file.arrayBuffer());
+    } else if (form.has("removeAvatar")) avatar = null;
+  }
+  const result = await saveSupplierSettings(
+    address === undefined
+      ? { ...parsed.value, ...images }
+      : {
+          settings: parsed.value,
+          userId: value("userId"),
+          expectedSlug: event.params.slug!,
+          slug: address,
+          originalAvatar: value("originalAvatar") || null,
+          avatar,
+        }
+  );
   if (!result.ok) {
     const status = {
       conflict: 409,
       invalid_logo: 422,
+      invalid_avatar: 422,
       storage: 503,
       invalid_input: 400,
       access_denied: 403,
@@ -91,7 +119,7 @@ export async function saveSettings(event: RequestEvent) {
       duplicate: 409,
       not_found: 404,
     };
-    return failure(status[result.reason], saveErrors[result.reason]);
+    return failure(status[result.reason], saveErrors[result.reason], draft, address);
   }
-  redirect(303, viewHref(slug, view) + "?saved=1");
+  redirect(303, viewHref(address ?? slug, view) + "?saved=1");
 }

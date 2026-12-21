@@ -3,6 +3,7 @@ import {
   invitation,
   member,
   organization,
+  profileAvatar,
   supplierSettings,
   user,
   type Database,
@@ -82,19 +83,33 @@ export const cancelInvitation = defineOperation({
   },
 });
 
+export async function readBusinessAvatar(db: Database, userId: string, avatarId: string) {
+  const [row] = await db
+    .select({ webp: profileAvatar.webp })
+    .from(profileAvatar)
+    .innerJoin(member, eq(member.organizationId, profileAvatar.organizationId))
+    .where(and(eq(profileAvatar.id, avatarId), eq(member.userId, userId)));
+  return row?.webp;
+}
+
 export async function listBusinesses(db: Database, userId: string) {
   const businesses = await db
     .select({
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
+      avatarId: profileAvatar.id,
       role: member.role,
       ico: sql<string>`coalesce(${supplierSettings.ico}, '')`,
     })
     .from(member)
     .innerJoin(organization, eq(member.organizationId, organization.id))
+    .leftJoin(profileAvatar, eq(profileAvatar.organizationId, organization.id))
     .leftJoin(supplierSettings, eq(supplierSettings.organizationId, organization.id))
     .where(eq(member.userId, userId))
     .orderBy(asc(organization.name), asc(organization.id));
-  return profile.extend({ slug: z.string(), ico: z.string() }).array().parse(businesses);
+  return profile
+    .extend({ slug: z.string(), ico: z.string(), avatarId: z.uuid().nullable() })
+    .array()
+    .parse(businesses);
 }

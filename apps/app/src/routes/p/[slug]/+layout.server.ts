@@ -30,7 +30,7 @@ export const load = (async ({ request, route, url, params, depends }) => {
     user: current.user,
     testTransactions,
     businesses,
-    profile: { ...profile, slug: selected.slug },
+    profile: { ...profile, slug: selected.slug, avatarId: selected.avatarId },
     view,
   };
 }) satisfies LayoutServerLoad;

@@ -612,23 +612,27 @@ test("preview, replace and remove a private logo and stamp without changing an i
   await expect(stamp).toHaveAttribute("src", /\/razitko\/[a-f0-9]{64}$/);
   await expect(stamp).not.toHaveAttribute("src", currentStamp);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // On narrow screens the saved status replaces the inactive save button.
+  const saved = page.getByRole("status").filter({ hasText: "Uloženo v" });
   await button("Odebrat logo").click();
   await button("Vrátit logo").click();
-  await expect(save).toBeDisabled();
+  await expect(saved).toBeVisible();
+  await expect(save).toBeHidden();
   await button("Odebrat razítko a podpis").click();
   await button("Vrátit razítko a podpis").click();
-  await expect(save).toBeDisabled();
+  await expect(saved).toBeVisible();
+  await expect(save).toBeHidden();
   await button("Odebrat logo").click();
   await save.click();
   await expect(button("Nahrát logo")).toBeVisible();
-  await expect(save).toBeDisabled();
+  await expect(saved).toBeVisible();
   expect((await page.request.get(src)).status()).toBe(404);
   const withoutLogo = await invoke(page, "prepare_invoice");
   expect(withoutLogo).not.toHaveProperty("appearance.logoId");
   expect(withoutLogo).toHaveProperty("appearance.stampId");
   await button("Odebrat razítko a podpis").click();
   await save.click();
-  await expect(save).toBeDisabled();
+  await expect(saved).toBeVisible();
   await expect(stamp).toHaveCount(0);
   expect((await page.request.get(stampSrc)).status()).toBe(404);
   expect(await invoke(page, "prepare_invoice")).not.toHaveProperty("appearance.stampId");
@@ -827,9 +831,9 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   const settings = await page.context().newPage();
   await settings.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
   await settings.getByLabel("E-mail na faktuře").fill(billing);
-  await settings.getByRole("button", { name: "Uložit změny" }).click();
+  await settings.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(settings.getByRole("status")).toContainText("Uloženo v");
-  await settings.getByRole("link", { name: "Nastavení faktur" }).click();
+  await settings.getByRole("link", { name: "Fakturace a číslování" }).click();
   await settings
     .getByLabel("Text e-mailu s fakturou")
     .fill("Doklad {číslo} na {částka}, splatnost {splatnost}.");
@@ -1085,7 +1089,7 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   await installToolManager(other);
   await other.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
   await other.getByLabel("E-mail na faktuře").fill("billing@example.test");
-  await other.getByRole("button", { name: "Uložit změny" }).click();
+  await other.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(other.getByRole("status")).toContainText("Uloženo v");
   await expectTools(other, true);
   const pay = (paymentVersion: number, amountHalere: number) =>

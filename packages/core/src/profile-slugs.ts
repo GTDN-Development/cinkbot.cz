@@ -1,4 +1,5 @@
-import { organization, profileSlug, type Database } from "@cinkbot/db";
+import { randomUUID } from "node:crypto";
+import { organization, profileAvatar, profileSlug, type Database } from "@cinkbot/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { listBusinesses } from "./business.ts";
@@ -45,13 +46,19 @@ export async function businessBySlug(
   return businesses.find((business) => business.id === alias?.id);
 }
 
-export const updateProfileSlug = defineOperation({
-  name: "update_profile_slug",
-  description: "Change the profile URL and keep previous URLs as aliases.",
+export const updateBusinessProfile = defineOperation({
+  name: "update_business_profile",
+  description: "Update the business avatar and URL, keeping previous URLs as aliases.",
   permission: "supplier:manage",
   kind: "write",
   input: businessInput.extend({
     expectedSlug: z.string().min(1).max(128),
+    avatar: z
+      .strictObject({
+        expectedId: z.uuid().nullable(),
+        webp: z.instanceof(Buffer).nullable(),
+      })
+      .optional(),
     slug: z
       .string()
       .trim()
@@ -59,7 +66,16 @@ export const updateProfileSlug = defineOperation({
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   }),
   output: z.object({ id, slug: z.string() }),
-  async run({ tx, business }, { expectedSlug, slug }) {
+  async run({ tx, business }, { expectedSlug, slug, avatar }) {
+    // Authorization already locked the organization. Check the original icon before
+    // changing either field so a stale tab cannot overwrite a newer upload.
+    if (avatar) {
+      const [current] = await tx
+        .select({ id: profileAvatar.id })
+        .from(profileAvatar)
+        .where(eq(profileAvatar.organizationId, business.id));
+      if ((current?.id ?? null) !== avatar.expectedId) throw new OperationError("conflict");
+    }
     try {
       const [updated] = await tx
         .update(organization)
@@ -67,6 +83,17 @@ export const updateProfileSlug = defineOperation({
         .where(and(eq(organization.id, business.id), eq(organization.slug, expectedSlug)))
         .returning({ id: organization.id, slug: organization.slug });
       if (!updated) throw new OperationError("conflict");
+      if (avatar) {
+        if (avatar.webp) {
+          const image = { id: randomUUID(), webp: avatar.webp };
+          await tx
+            .insert(profileAvatar)
+            .values({ organizationId: business.id, ...image })
+            .onConflictDoUpdate({ target: profileAvatar.organizationId, set: image });
+        } else {
+          await tx.delete(profileAvatar).where(eq(profileAvatar.organizationId, business.id));
+        }
+      }
       return updated;
     } catch (cause) {
       if (slugTaken(cause)) throw new OperationError("duplicate");

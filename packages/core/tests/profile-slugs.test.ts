@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
-import { businessBySlug, execute, listBusinesses, updateProfileSlug } from "../src/index.ts";
+import { businessBySlug, execute, listBusinesses, updateBusinessProfile } from "../src/index.ts";
 import { suggestProfileSlug } from "../src/profile-slugs.ts";
 import { db, fixture } from "./profile-fixture.ts";
 
 it("keeps UUID bookmarks and aliases scoped to the original profile", async () => {
   const { actor, organizationId, other } = await fixture();
   const rename = (expectedSlug: string, slug: string, id = organizationId) =>
-    execute(db, actor, updateProfileSlug, { organizationId: id, expectedSlug, slug });
+    execute(db, actor, updateBusinessProfile, { organizationId: id, expectedSlug, slug });
   await rename(organizationId, "prvni-adresa");
   await rename("prvni-adresa", "druha-adresa");
   const profiles = await listBusinesses(db, actor.userId);
@@ -32,7 +32,7 @@ it("allows only one simultaneous claim to a new address", async () => {
   const { actor, organizationId, other } = await fixture();
   const results = await Promise.allSettled(
     [organizationId, other].map((id) =>
-      execute(db, actor, updateProfileSlug, {
+      execute(db, actor, updateBusinessProfile, {
         organizationId: id,
         expectedSlug: id,
         slug: "stejna-adresa",
@@ -49,7 +49,7 @@ it("allows only one simultaneous claim to a new address", async () => {
 it.each(["clerk", "accountant"])("prevents a %s from changing a profile address", async (role) => {
   const { actor, organizationId } = await fixture(role);
   await expect(
-    execute(db, actor, updateProfileSlug, {
+    execute(db, actor, updateBusinessProfile, {
       organizationId,
       expectedSlug: organizationId,
       slug: "nova-adresa",
@@ -60,7 +60,7 @@ it.each(["clerk", "accountant"])("prevents a %s from changing a profile address"
 it("only accepts a short, lowercase URL segment", () => {
   for (const slug of ["", "Žluťoučký", "../a", "a/b", "-a", "a-", "a--b", "a b", "a".repeat(65)]) {
     expect(
-      updateProfileSlug.input.safeParse({ organizationId: "id", expectedSlug: "stara", slug })
+      updateBusinessProfile.input.safeParse({ organizationId: "id", expectedSlug: "stara", slug })
         .success
     ).toBe(false);
   }

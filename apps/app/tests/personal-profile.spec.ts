@@ -20,8 +20,8 @@ test("personal details and password belong to the signed-in user across business
   const { path, slug } = await currentProfile(page);
   const menu = page.getByRole("button", { name: "Účet a odhlášení" });
   await menu.click();
-  await page.getByRole("menuitem", { name: "Můj profil" }).click();
-  await expect(page).toHaveURL(path + "/profil");
+  await page.getByRole("menuitem", { name: "Osobní účet" }).click();
+  await expect(page).toHaveURL(path + "/nastaveni/ucet");
   const name = page.getByLabel("Jméno a příjmení");
   await expect(name).toHaveValue("Eva Testová");
   const save = page.getByRole("button", { name: "Uložit profil" });
@@ -32,11 +32,18 @@ test("personal details and password belong to the signed-in user across business
     mimeType: "image/png",
     buffer: Buffer.from("invalid"),
   });
-  await save.click();
   await expect(page.getByRole("alert")).toContainText("Fotku se nepodařilo načíst");
   await name.fill("  Eva Nová  ");
-  await file.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
+  // A file larger than the server's 2 MB limit must be resized before the POST.
+  const large = Buffer.concat([png, Buffer.alloc(3 * 1024 * 1024)]);
+  await file.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: large });
+  const upload = page.waitForRequest(
+    (req) => req.method() === "POST" && req.url().includes("?/saveProfile")
+  );
   await save.click();
+  const size = Number(await (await upload).headerValue("content-length"));
+  expect(size).toBeGreaterThan(0);
+  expect(size).toBeLessThan(200_000);
   await expect(menu).toHaveAttribute("title", "Eva Nová");
   const photo = menu.locator("img");
   await expect(photo).toBeVisible();
@@ -50,8 +57,8 @@ test("personal details and password belong to the signed-in user across business
   await page.getByRole("button", { name: /^(Pokračovat|Vytvořit profil)$/ }).click();
   await expect(page).toHaveURL(/\/zacit$/);
   await expect(photo).toHaveAttribute("src", src!);
-  await page.goto(path + "/nastaveni/ucet");
-  await expect(page).toHaveURL(path + "/profil");
+  await page.goto(path + "/profil");
+  await expect(page).toHaveURL(path + "/nastaveni/ucet");
   await expect(name).toHaveValue("Eva Nová");
   await expect(
     page.getByRole("button", { name: "Dílna · Přepnout fakturační profil" })
@@ -94,4 +101,110 @@ test("personal details and password belong to the signed-in user across business
   await login(other, newPassword);
   await expect(other).toHaveURL(profileURL);
   await other.close();
+});
+
+test("each billing profile has its own optimized switcher icon and address", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/registrace");
+  await register(page, "Iva Nová", "business-" + randomUUID() + "@example.test");
+  await page.getByLabel("Jméno nebo název firmy").fill("První firma");
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(page).toHaveURL(/\/zacit$/);
+  const first = await currentProfile(page);
+  const toggle = page.getByRole("button", { name: /Přepnout fakturační profil/ });
+  await toggle.click();
+  await page.getByRole("link", { name: "Upravit fakturační profil" }).click();
+  await expect(page).toHaveURL(first.path + "/nastaveni/fakturacni-udaje");
+  const section = page.getByRole("main");
+  const save = section.getByRole("button", { name: "Uložit fakturační profil" });
+  await expect(section.getByLabel("Jméno a příjmení nebo název firmy")).toHaveValue("První firma");
+  const input = section.locator('input[type="file"]');
+  const png = await page.screenshot({ clip: { x: 0, y: 0, width: 400, height: 280 } });
+  await input.setInputFiles({
+    name: "company.png",
+    mimeType: "image/png",
+    buffer: Buffer.concat([png, Buffer.alloc(3 * 1024 * 1024)]),
+  });
+  const image = section.locator('img[src^="blob:"]');
+  await expect(image).toBeVisible();
+  expect(
+    await image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
+  ).toEqual([192, 192]);
+  const city = section.getByLabel("Obec");
+  await city.fill("Praha");
+  await section.getByLabel("Adresa profilu").fill("prvni-" + first.slug);
+  await save.click();
+  const renamed = "/p/prvni-" + first.slug + "/nastaveni/fakturacni-udaje";
+  await expect(page).toHaveURL(renamed);
+  const icon = toggle.locator("img");
+  await expect(icon).toBeVisible();
+  const src = (await icon.getAttribute("src"))!;
+  expect(src).toMatch(/^\/profil\/firma\//);
+  expect((await request.get(src)).status()).toBe(404);
+  const own = await page.request.get(src);
+  expect(own.headers()["content-type"]).toBe("image/webp");
+  expect(own.headers()["cache-control"]).toContain("no-store");
+  await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toContainText("IN");
+  await page.goto("/novy-profil/prvni-" + first.slug);
+  await page.getByLabel("Jméno nebo název firmy").fill("Druhá firma");
+  await page.getByRole("button", { name: /^(Pokračovat|Vytvořit profil)$/ }).click();
+  await expect(page).toHaveURL(/\/zacit$/);
+  const other = await currentProfile(page);
+  await page.goto(other.path + "/nastaveni/fakturacni-udaje");
+  await expect(toggle).toContainText("DF");
+  await expect(city).toHaveValue("");
+  await expect(section.getByLabel("Adresa profilu")).toHaveValue(other.slug);
+  await expect(section.getByRole("button", { name: "Odebrat obrázek" })).toHaveCount(0);
+  await toggle.click();
+  const select = page.getByRole("button", { name: /První firma.*Vlastník/ });
+  await expect(select.locator("img")).toHaveAttribute("src", src);
+  await select.click();
+  await expect(page).toHaveURL(renamed);
+  await expect(city).toHaveValue("Praha");
+  await expect(icon).toHaveAttribute("src", src);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await section.getByRole("button", { name: "Odebrat obrázek" }).click();
+  await section.getByRole("button", { name: "Vrátit změnu" }).click();
+  await expect(
+    section.getByRole("button", { name: "Uložit fakturační profil", disabled: false })
+  ).toBeHidden();
+  await section.getByRole("button", { name: "Odebrat obrázek" }).click();
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await expect(icon).toHaveCount(0);
+  await expect(toggle).toContainText("PF");
+  expect((await page.request.get(src)).status()).toBe(404);
+});
+
+test.describe("native profile forms", () => {
+  test.use({ javaScriptEnabled: false });
+  test("checks and stores business images without the browser optimizer", async ({ page }) => {
+    await page.goto("/registrace");
+    await register(page, "Jana Procházková", "native-" + randomUUID() + "@example.test");
+    await page.getByLabel("Jméno nebo název firmy").fill("Květinářství");
+    await page.getByRole("button", { name: "Pokračovat" }).click();
+    await expect(page).toHaveURL(/\/zacit$/);
+    const { path } = await currentProfile(page);
+    await page.goto(path + "/nastaveni/fakturacni-udaje");
+    const business = page.getByRole("main");
+    const file = business.locator('input[type="file"]');
+    const save = business.getByRole("button", { name: "Uložit fakturační profil" });
+    await file.setInputFiles({
+      name: "fake.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("invalid"),
+    });
+    await save.click();
+    await expect(page.getByRole("alert")).toContainText("Fotku se nepodařilo načíst");
+    const png = await page.screenshot({ clip: { x: 0, y: 0, width: 100, height: 100 } });
+    await file.setInputFiles({ name: "valid.png", mimeType: "image/png", buffer: png });
+    await save.click();
+    await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+    await business.getByLabel("Odebrat obrázek").check();
+    await save.click();
+    await expect(business.getByLabel("Odebrat obrázek")).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+  });
 });

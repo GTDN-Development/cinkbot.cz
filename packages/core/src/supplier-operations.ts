@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { storeLogo } from "./logos.ts";
+import { updateBusinessProfile } from "./profile-slugs.ts";
 import {
   defaultSupplierSettings,
   supplierSettings,
@@ -114,5 +115,24 @@ export const updateSupplierSettings = defineOperation({
     }
     const { seriesYear: _, ...record } = saved;
     return supplierSettings.parse({ ...record, name });
+  },
+});
+
+export const updateBillingProfile = defineOperation({
+  name: "update_billing_profile",
+  description: "Save the profile address, avatar and supplier details together.",
+  permission: "supplier:manage",
+  kind: "write",
+  input: businessInput
+    .extend({
+      settings: supplierSettings,
+      profile: updateBusinessProfile.input.omit({ organizationId: true }),
+    })
+    .refine(({ organizationId, settings }) => settings.organizationId === organizationId),
+  output: supplierSettings,
+  async run(context, { organizationId, settings, profile }) {
+    // Both writes share the authorized organization lock and roll back on either conflict.
+    await updateBusinessProfile.run(context, { organizationId, ...profile });
+    return updateSupplierSettings.run(context, settings);
   },
 });

@@ -26,7 +26,7 @@ export async function prepareInvoiceProfile(page: Page, mailbox?: string) {
   await page.goto(path + "/nastaveni/fakturacni-udaje");
   await expectTools(page, true);
   await page.getByLabel("E-mail na faktuře").fill(replyTo);
-  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await page.goto(path + "/faktury");
   await expectTools(page, true);

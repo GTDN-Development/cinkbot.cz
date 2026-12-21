@@ -31,7 +31,7 @@ pnpm setup:app
 pnpm dev:app
 ```
 
-Open [127.0.0.1:5174](http://127.0.0.1:5174), register and enter the six-digit verification code from [Mailpit](http://127.0.0.1:58025). Confirm your name to invoice as a sole trader, or enter your company name. Complete the billing details and optionally add a bank account for transfers. You can defer setup and resume from **Přehled**. Use the profile switcher to add another supplier. Owners can edit each profile independently in Settings. Only an explicit lookup sends the business registration number to ARES. Each profile gets a URL based on its name. Owners can change it under **Nastavení → Fakturační údaje → Adresa profilu**. Previous links still work for members.
+Open [127.0.0.1:5174](http://127.0.0.1:5174), register and enter the six-digit verification code from [Mailpit](http://127.0.0.1:58025). Confirm your name to invoice as a sole trader, or enter your company name. Complete the billing details and optionally add a bank account for transfers. You can defer setup and resume from **Přehled**. Use the profile switcher to add another supplier. Owners can edit each profile independently in Settings. Only an explicit lookup sends the business registration number to ARES. Each profile gets a URL based on its name. Open **Upravit fakturační profil** in the profile switcher or choose **Nastavení → Fakturační profil**. Owners can change the address and upload an icon for each business. Members see that icon in the switcher. Previous links still work and the invoice logo stays unchanged.
 
 Run `pnpm setup:app` again when upgrading an existing checkout. It creates a local `.env` if missing, adds missing local storage and mail configuration and applies the app and Graphile Worker migrations. Existing SMTP settings are preserved. PostgreSQL, Gotenberg and RustFS listen on loopback ports 54329, 3017 and 59001 respectively. Keep the generated credentials with the local database and asset volume. Use `docker compose stop` to stop the services without deleting data.
 
@@ -59,9 +59,11 @@ Open **Faktury → Exportovat** and choose a period by issue date or tax date (D
 
 Open **Faktury → Pravidelné faktury** to create a recurring invoice. Check the first dates and the amount before saving. A start date of today issues a numbered invoice immediately. Later dates run in the background without opening the app. A paused schedule skips missed dates when resumed. Deleting the template keeps issued invoices. No recurring invoice is emailed automatically.
 
-Open **Můj profil** from the avatar menu to edit your name, upload or remove a personal photo and change your password across all businesses. The app stores only the latest 192 × 192 WebP thumbnail in PostgreSQL. Only the signed-in account holder can fetch it. Changing the password signs out other sessions.
+Open **Osobní účet** from the avatar menu or **Nastavení** to edit your name, upload or remove a personal photo and change your password across all businesses. Only the signed-in account holder can fetch their personal photo. Changing the password signs out other sessions.
 
-Under **Nastavení**, use **Fakturační údaje** for the supplier, address, VAT and contact details, including **E-mail na faktuře** for replies. **Nastavení faktur** groups the due period and email template with the numbering format, next sequence number and variable symbol.
+For both personal and business avatars, the browser crops and resizes JPG, PNG and WebP files up to 20 MB and 50 megapixels before upload. Without JavaScript, choose a file up to 2 MB and 16 megapixels. The server validates the upload and keeps only the latest 192 × 192 WebP thumbnail in PostgreSQL.
+
+Under **Nastavení**, use **Fakturační profil** for the supplier, address, VAT and contact details, including **E-mail na faktuře** for replies. **Fakturace a číslování** groups the due period and email template with the numbering format, next sequence number and variable symbol.
 
 Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Choose **Použít adresu z kontaktu** when the saved contact has a newer email address. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.
 

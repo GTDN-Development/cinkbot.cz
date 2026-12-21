@@ -7,6 +7,7 @@
   import * as Item from "@cinkbot/ui/item";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import { getConnections, revokeConnection } from "../integrations.remote.ts";
+  import { labels } from "../navigation.ts";
   import CopyLink from "../components/CopyLink.svelte";
 
   let { profile }: { profile: { id: string; name: string } } = $props();
@@ -54,7 +55,9 @@
 
 <section class="grid min-w-0 gap-5 wrap-anywhere">
   <div>
-    <h2 class="text-lg font-semibold tracking-tight">Propojené aplikace</h2>
+    <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
+      {labels.integrations}
+    </h2>
     <p class="text-sm text-muted-foreground">
       Aplikace, kterým jste povolili přístup k profilu {profile.name}.
     </p>

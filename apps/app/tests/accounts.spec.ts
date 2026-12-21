@@ -90,7 +90,7 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await page.goto(first.path + "/nastaveni");
   await expect(page).toHaveURL(bookmark);
   await page.getByLabel("Jméno a příjmení nebo název firmy").fill("Nový název");
-  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(profileButton(page, "Nový název")).toBeVisible();
   await expect(page).toHaveURL(bookmark);
 
@@ -150,14 +150,14 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
     await page.goto(bookmark, { waitUntil: "commit" });
     await expect(page.getByRole("radiogroup", { name: "Režim DPH" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Načíst z ARESu" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Uložit změny" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Uložit fakturační profil" })).toBeHidden();
   } finally {
     hydrate.resolve();
     await page.unrouteAll({ behavior: "wait" });
   }
   await expect(profileButton(page, "Nový název")).toBeVisible();
   const address = page.getByLabel("Adresa profilu", { exact: true });
-  const changeAddress = page.getByRole("button", { name: "Změnit adresu" });
+  const changeAddress = page.getByRole("button", { name: "Uložit fakturační profil" });
   await expect(address).toHaveValue(first.slug);
   await address.fill("nedokoncena-zmena");
   await page.getByRole("link", { name: "Kontakty", exact: true }).click();
@@ -166,22 +166,162 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(address).toHaveValue("nedokoncena-zmena");
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const city = page.getByLabel("Obec");
+  await city.fill("Plzeň");
   await address.fill(second.slug);
   await changeAddress.click();
   await expect(page.getByText("Tato adresa je už obsazená. Zvolte jinou.")).toBeVisible();
   await expect(address).toBeFocused();
   await expect(page).toHaveURL(bookmark);
+  await expect(city).toHaveValue("Plzeň");
+  // An unavailable slug must not partially commit other changes in the same form.
+  const check = await page.context().newPage();
+  await check.goto(bookmark);
+  await expect(check.getByLabel("Obec")).toHaveValue("");
+  await check.close();
   const slug = "nova-ucetni-dilna";
   await address.fill(slug);
   await changeAddress.click();
   const path = "/p/" + slug;
   await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
+  await page.reload();
   await expect(address).toHaveValue(slug);
+  await expect(city).toHaveValue("Plzeň");
   await page.goto(first.path + "/klienti?search=zkouska&archived=true");
   await expect(page).toHaveURL(path + "/kontakty?search=zkouska&archived=true");
   expect(await currentProfile(page)).toEqual({ id: first.id, path, slug });
   await page.goto("/novy-profil/" + first.slug);
   await expect(page).toHaveURL("/novy-profil/" + slug);
+});
+
+test("settings keep the active section across profile switches on desktop and mobile", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.93" });
+  await page.goto("/registrace");
+  await register(page, "Eva Nová", `navigation-${randomUUID()}@example.test`);
+  await createBusiness(page, "Dílna");
+  const first = await currentProfile(page);
+  await page.goto("/novy-profil/" + first.slug);
+  await createBusiness(page, "Ateliér");
+  const second = await currentProfile(page);
+  const settings = page.getByRole("navigation", { name: "Nastavení" });
+  const mainSettings = page
+    .getByRole("navigation", { name: "Hlavní navigace" })
+    .getByRole("link", { name: "Nastavení" });
+  const section = (name: string) => settings.getByRole("link", { name, exact: true });
+  const bank = page.getByLabel("Číslo účtu a kód banky");
+  await section("Banka a platby").click();
+  await bank.fill("123456789/0100");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await profileButton(page, "Ateliér").click();
+  await page.getByRole("button", { name: /Dílna.*Vlastník/ }).click();
+  await expect(page).toHaveURL(first.path + "/nastaveni/banka");
+  await expect(section("Banka a platby")).toHaveAttribute("aria-current", "page");
+  await expect(bank).toHaveValue("");
+  await profileButton(page, "Dílna").click();
+  await page.getByRole("link", { name: "Upravit fakturační profil" }).click();
+  await expect(page).toHaveURL(first.path + "/nastaveni/fakturacni-udaje");
+  await expect(mainSettings).toHaveAttribute("aria-current", "page");
+  await expect(section("Fakturační profil")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Adresa profilu")).toHaveValue(first.slug);
+  await expect(page.getByLabel("Současné heslo")).toHaveCount(0);
+  await section("Osobní účet").click();
+  await expect(mainSettings).toHaveAttribute("aria-current", "page");
+  await expect(section("Osobní účet")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Současné heslo")).toBeVisible();
+  await expect(page.getByLabel("Adresa profilu")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  const picker = settings.locator("summary");
+  await expect(picker).toContainText("Osobní účet");
+  await profileButton(page, "Dílna").click();
+  await page.getByRole("button", { name: /Ateliér.*Vlastník/ }).click();
+  await expect(page).toHaveURL(second.path + "/nastaveni/ucet");
+  await expect(picker).toContainText("Osobní účet");
+  await expect(page.getByLabel("Jméno a příjmení")).toHaveValue("Eva Nová");
+  await picker.click();
+  await section("Banka a platby").click();
+  await expect(picker).toContainText("Banka a platby");
+  await expect(bank).toHaveValue("123456789/0100");
+  await profileButton(page, "Ateliér").click();
+  await page.getByRole("link", { name: "Upravit fakturační profil" }).click();
+  await expect(page).toHaveURL(second.path + "/nastaveni/fakturacni-udaje");
+  await expect(picker).toContainText("Fakturační profil");
+  const address = page.getByLabel("Adresa profilu");
+  await expect(address).toHaveValue(second.slug);
+  await address.fill("rozpracovano");
+  await profileButton(page, "Ateliér").click();
+  await page.getByRole("button", { name: /Dílna.*Vlastník/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Zůstat" }).click();
+  await expect(address).toHaveValue("rozpracovano");
+  await page.getByRole("button", { name: "Zrušit změny" }).click();
+  await page.getByLabel("DIČ (nepovinné)").scrollIntoViewIfNeeded();
+  await expect(picker).toBeInViewport();
+  await picker.click();
+  await section("Osobní účet").click();
+  await expect(picker).toContainText("Osobní účet");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("settings finish an in-flight save before switching profiles or sections", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.94" });
+  await page.goto("/registrace");
+  await register(page, "Eva Nová", `save-switch-${randomUUID()}@example.test`);
+  await createBusiness(page, "Dílna");
+  const first = await currentProfile(page);
+  await page.goto("/novy-profil/" + first.slug);
+  await createBusiness(page, "Ateliér");
+
+  async function hold(pattern: RegExp) {
+    const release = Promise.withResolvers<void>();
+    await page.route(
+      pattern,
+      async (route) => {
+        await release.promise;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    return release.resolve;
+  }
+  const save = await hold(/saveSupplierSettings/);
+  const switchProfile = await hold(/switchBusiness/);
+  const address = page.getByLabel("Adresa profilu");
+  try {
+    await address.fill("novy-atelier");
+    await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
+    await profileButton(page, "Ateliér").click();
+    await page.getByRole("button", { name: /Dílna.*Vlastník/ }).click();
+    await expect(page.getByRole("button", { name: /Přepínám profil/ })).toBeVisible();
+    save();
+    await expect(page).toHaveURL("/p/novy-atelier/nastaveni/fakturacni-udaje");
+  } finally {
+    save();
+    switchProfile();
+  }
+  await expect(page).toHaveURL(first.path + "/nastaveni/fakturacni-udaje");
+  await expect(address).toHaveValue(first.slug);
+
+  const settings = page.getByRole("navigation", { name: "Nastavení" });
+  await settings.getByRole("link", { name: "Osobní účet" }).click();
+  await expect(page).toHaveURL(first.path + "/nastaveni/ucet");
+  const savePersonal = await hold(/saveProfile/);
+  try {
+    await page.getByLabel("Jméno a příjmení", { exact: true }).fill("Eva Zelená");
+    await page.getByRole("button", { name: "Uložit profil" }).click();
+    await settings.getByRole("link", { name: "Banka a platby" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  } finally {
+    savePersonal();
+  }
+  await expect(page).toHaveURL(first.path + "/nastaveni/banka");
+  await expect(
+    settings.getByText("Eva Zelená", { exact: true }).filter({ visible: true })
+  ).toHaveCount(1);
 });
 
 test("manual edits and ARES imports stay local until the user saves", async ({ page }) => {
@@ -219,7 +359,7 @@ test("manual edits and ARES imports stay local until the user saves", async ({ p
     },
     { times: 1 }
   );
-  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(status).toContainText("Ukládám");
   await city.fill("Praha");
   release.resolve();
@@ -461,11 +601,13 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
     await expect(page.getByLabel("E-mail")).toHaveValue(email);
     await page.getByLabel("Heslo").fill(password);
     await page.getByRole("button", { name: "Přihlásit se" }).click();
-    const firstProfile = page.locator("summary").filter({ hasText: "Zahradnictví Test" });
+    const switcher = (tab: Page) =>
+      tab.getByRole("banner").locator("summary").filter({ hasText: "Zahradnictví Test" });
+    const firstProfile = switcher(page);
     await expect(firstProfile).toBeVisible();
     const anotherTab = await page.context().newPage();
     await anotherTab.goto(page.url());
-    await anotherTab.locator("summary").filter({ hasText: "Zahradnictví Test" }).click();
+    await switcher(anotherTab).click();
     await anotherTab.getByRole("link", { name: "Přidat profil" }).click();
     await createBusiness(anotherTab, "Druhá firma");
     await anotherTab.close();
@@ -573,7 +715,7 @@ async function checkMobileSharing(page: Page) {
   const menu = page.getByRole("dialog", { name: "Nabídka" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.getByLabel("Obec").fill("Olomouc");
-  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await trigger.click();
   await menu.getByRole("link", { name: "Kontakty" }).click();
@@ -584,7 +726,7 @@ async function checkMobileSharing(page: Page) {
   await expect(menu).toBeHidden();
   await expect(page.getByLabel("Obec")).toHaveValue("Olomouc");
   const settings = page.getByRole("navigation", { name: "Nastavení" });
-  await settings.locator("summary").filter({ hasText: "Fakturační údaje" }).click();
+  await settings.locator("summary").filter({ hasText: "Fakturační profil" }).click();
   await openTeam(page);
   await expect(page.getByRole("term").filter({ hasText: "Účetní" })).toBeVisible();
   await page.getByText("Pozvat uživatele").click();

@@ -5,7 +5,7 @@
   import AppShell from "#lib/components/AppShell.svelte";
   import { connectWebMcp } from "#lib/webmcp.ts";
   import { setWorkspace } from "#lib/workspace.ts";
-  import { labels } from "#lib/navigation.ts";
+  import { viewLabel } from "#lib/navigation.ts";
   import type { Feedback } from "#lib/feedback.ts";
   import { applyAction, type SubmitFunction } from "$app/forms";
   import type { LayoutProps } from "./$types";
@@ -58,7 +58,9 @@
 </script>
 
 <svelte:head>
-  <title>{labels[data.view]} · {data.profile.name} · Cinkbot</title>
+  <title
+    >{viewLabel(data.view, data.profile.role === "owner")} · {data.profile.name} · Cinkbot</title
+  >
 </svelte:head>
 
 <div aria-busy={!!pending}>

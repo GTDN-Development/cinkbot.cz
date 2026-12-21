@@ -18,12 +18,12 @@ export async function checkSupplier(page: Page, personal: Page) {
     await page.locator("#dic").fill("CZ12345678");
     await expect(page.getByLabel("Formát čísla faktury")).toHaveCount(0);
     await expect(page.getByLabel("Text e-mailu s fakturou")).toHaveCount(0);
-    const save = async () => {
-      await page.getByRole("button", { name: "Uložit změny" }).click();
+    const save = async (name: string) => {
+      await page.getByRole("button", { name }).click();
       await expect(page.getByRole("status")).toContainText("Uloženo v");
     };
-    await save();
-    await settingsLink(page, "Nastavení faktur").click();
+    await save("Uložit fakturační profil");
+    await settingsLink(page, "Fakturace a číslování").click();
     await page.getByRole("radio", { name: "30 dní" }).click();
     await page.locator("#custom").click();
     await page.getByLabel("Předpona vlastní řady").fill("FA-");
@@ -31,9 +31,9 @@ export async function checkSupplier(page: Page, personal: Page) {
     await page.getByLabel("Další pořadové číslo").fill("24");
     await page.getByRole("switch").click();
     await expect(page.locator("#numbering")).toContainText(/FA-\d{4}-024/);
-    await save();
+    await save("Uložit změny");
     await stale.getByLabel("Obec").fill("Praha");
-    await stale.getByRole("button", { name: "Uložit změny" }).click();
+    await stale.getByRole("button", { name: "Uložit fakturační profil" }).click();
     await expect(stale.getByRole("alert")).toContainText("Údaje mezitím někdo změnil");
     await stale.getByRole("button", { name: "Načíst znovu" }).click();
     await expect(stale.getByLabel("Obec")).toHaveValue("Plzeň");
@@ -42,12 +42,12 @@ export async function checkSupplier(page: Page, personal: Page) {
     await expect(page.getByLabel("Předpona vlastní řady")).toHaveValue("FA-");
     await expect(page.getByRole("switch")).not.toBeChecked();
     await expect(page.getByRole("radio", { name: "30 dní" })).toBeChecked();
-    await settingsLink(page, "Fakturační údaje").click();
+    await settingsLink(page, "Fakturační profil").click();
     await personal.reload();
     await expect(personal.getByLabel("Obec")).toHaveValue("");
-    await settingsLink(personal, "Nastavení faktur").click();
+    await settingsLink(personal, "Fakturace a číslování").click();
     await expect(personal.getByRole("radio", { name: "14 dní" })).toBeChecked();
-    await settingsLink(personal, "Fakturační údaje").click();
+    await settingsLink(personal, "Fakturační profil").click();
   });
   await test.step("discard valid edits on request and protect invalid drafts on navigation", async () => {
     const email = page.getByLabel("E-mail na faktuře");
@@ -57,7 +57,7 @@ export async function checkSupplier(page: Page, personal: Page) {
     await confirm.getByRole("button", { name: "Zahodit změny" }).click();
     const account = page.getByLabel("Číslo účtu a kód banky");
     await account.fill("bad");
-    await settingsLink(page, "Fakturační údaje").click();
+    await settingsLink(page, "Fakturační profil").click();
     await confirm.getByRole("button", { name: "Zůstat" }).click();
     await expect(confirm).toBeHidden();
     await expect(account).toHaveValue("bad");
@@ -66,7 +66,7 @@ export async function checkSupplier(page: Page, personal: Page) {
     await expect(page.getByRole("status")).toContainText("Uloženo v");
     await page.reload();
     await expect(account).toHaveValue("123456789/0100");
-    await settingsLink(page, "Fakturační údaje").click();
+    await settingsLink(page, "Fakturační profil").click();
     await expect(email).toHaveValue("");
   });
   await test.step("swap the default account and explicitly save or discard removals", async () => {
@@ -98,15 +98,15 @@ export async function checkSupplier(page: Page, personal: Page) {
     await page.reload();
     await expect(primary).toHaveValue("19-1234567/0800");
     await expect(secondary).toHaveCount(0);
-    await settingsLink(page, "Fakturační údaje").click();
+    await settingsLink(page, "Fakturační profil").click();
   });
 }
 
 export async function checkNativeSettings(page: Page) {
   await page.getByLabel("Obec").fill("Brno");
-  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
-  await settingsLink(page, "Nastavení faktur").click();
+  await settingsLink(page, "Fakturace a číslování").click();
   await page.getByLabel("Další pořadové číslo").fill("35");
   await page.getByLabel("Splatnost ve dnech").fill("21");
   await page.getByRole("button", { name: "Uložit změny" }).click();
@@ -117,9 +117,9 @@ export async function checkNativeSettings(page: Page) {
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
   await expect(page.getByLabel("Další účet 1")).toHaveValue("7654321/0800");
-  await settingsLink(page, "Fakturační údaje").click();
+  await settingsLink(page, "Fakturační profil").click();
   await expect(page.getByLabel("Obec")).toHaveValue("Brno");
-  await settingsLink(page, "Nastavení faktur").click();
+  await settingsLink(page, "Fakturace a číslování").click();
   await expect(page.getByLabel("Další pořadové číslo")).toHaveValue("35");
   await expect(page.getByLabel("Splatnost ve dnech")).toHaveValue("21");
   await page.getByLabel("Splatnost ve dnech").fill("14");

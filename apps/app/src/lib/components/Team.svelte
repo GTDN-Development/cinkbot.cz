@@ -110,7 +110,9 @@
       </div>
     {/if}
     <div class="relative">
-      <h2 class="text-lg font-semibold tracking-tight @xl/team:pr-44">Tým a přístupy</h2>
+      <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only @xl/team:pr-44">
+        Tým a přístupy
+      </h2>
       <p class="text-muted-foreground @xl/team:pr-44">
         {#if data.members.length === 1 && data.invitations.length === 0}
           K tomuto profilu máte přístup jen vy. Můžete pozvat kolegu nebo účetní.

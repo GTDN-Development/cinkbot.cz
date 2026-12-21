@@ -2,10 +2,12 @@
   import { enhance, type SubmitFunction } from "$app/forms";
   import { page } from "$app/state";
   import { onMount } from "svelte";
-  import { Check, ChevronsUpDown, LoaderCircle, Plus } from "@lucide/svelte";
+  import { Check, ChevronsUpDown, LoaderCircle, Plus, Settings2 } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Popover from "@cinkbot/ui/popover";
   import { Separator } from "@cinkbot/ui/separator";
+  import ProfileAvatar from "./ProfileAvatar.svelte";
+  import { businessAvatarUrl, viewHref } from "../navigation.ts";
   import { roles } from "../roles.ts";
   import type { WorkspaceData } from "../workspace.ts";
 
@@ -39,18 +41,7 @@
 </script>
 
 {#snippet currentProfile()}
-  <span
-    aria-hidden="true"
-    class="bg-primary text-primary-foreground grid size-6 shrink-0 place-items-center rounded-sm text-[11px] font-semibold"
-  >
-    {data.profile.name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0])
-      .join("")
-      .toUpperCase()}
-  </span>
+  <ProfileAvatar business name={data.profile.name} src={businessAvatarUrl(data.profile.avatarId)} />
   <span class="max-w-36 truncate font-semibold max-sm:sr-only">{data.profile.name}</span>
   {#if switchingTo}
     <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -76,7 +67,8 @@
           aria-busy={switchingTo === profile.id}
           class="h-auto min-w-0 justify-start gap-2 px-2 py-1.5 text-left whitespace-normal aria-busy:opacity-100 aria-current:bg-muted aria-current:opacity-100"
         >
-          <span class="grid min-w-0">
+          <ProfileAvatar business name={profile.name} src={businessAvatarUrl(profile.avatarId)} />
+          <span class="grid min-w-0 wrap-anywhere">
             {profile.name}
             <span class="text-xs font-normal text-muted-foreground">
               {roles[profile.role]}{profile.ico ? " · IČO " + profile.ico : ""}
@@ -91,6 +83,16 @@
       {/each}
     </div>
     <Separator />
+    {#if data.profile.role === "owner"}
+      <Button
+        variant="ghost"
+        href={viewHref(data.profile.slug, "supplier")}
+        class="justify-start max-lg:h-11"
+        onclick={() => (open = false)}
+      >
+        <Settings2 /> Upravit fakturační profil
+      </Button>
+    {/if}
     <Button
       variant="ghost"
       href={"/novy-profil/" + encodeURIComponent(data.profile.slug)}
@@ -101,8 +103,9 @@
   </div>
 {/snippet}
 
-<!-- Closing the popover keeps a pending switch alive. Navigating away detaches the form. -->
-{#key page.url.href}
+<!-- Keep a queued switch alive when saving a new slug for this same profile.
+     The shell itself is keyed by user and profile ID. -->
+{#key data.view === "supplier" ? data.view : page.url.href}
   <form hidden id={formId} method="POST" action="?/switchBusiness" use:enhance={submit}></form>
 {/key}
 

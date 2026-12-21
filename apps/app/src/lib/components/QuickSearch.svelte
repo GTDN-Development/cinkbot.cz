@@ -20,6 +20,7 @@
     isSettingsView,
     labels,
     resolveView,
+    viewLabel,
     viewHref,
     type View,
   } from "../navigation.ts";
@@ -83,12 +84,20 @@
     return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
   }
 
+  const keywords: Partial<Record<View, string>> = {
+    supplier: "fakturační údaje adresa profilu obrázek IČO DPH",
+    defaults: "nastavení faktur splatnost číselné řady",
+    integrations: "propojené aplikace",
+    account: "můj profil heslo fotka",
+  };
   const matches = $derived(
     (Object.keys(labels) as View[]).filter((page) => {
       if (page === "matching" && !testTransactions) return false;
       if (page === "setup" || resolveView(page, owner) !== page) return false;
       const section = isSettingsView(page) ? "Nastavení" : "";
-      return normalize(section + " " + labels[page]).includes(normalize(query));
+      return normalize([section, viewLabel(page, owner), keywords[page]].join(" ")).includes(
+        normalize(query)
+      );
     })
   );
 
@@ -188,7 +197,7 @@
           onkeydown={move}
           onclick={() => (open = false)}
         >
-          {labels[page]}
+          {viewLabel(page, owner)}
           {#if page === matches[0]}<ArrowRight class="ml-auto size-4 text-muted-foreground" />{/if}
         </a>
       {/each}

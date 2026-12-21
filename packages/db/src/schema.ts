@@ -104,6 +104,15 @@ export const organization = pgTable("organization", {
   metadata: text("metadata"),
 });
 
+// A switcher icon is shared by members and independent of the logo on issued invoices.
+export const profileAvatar = pgTable("profile_avatar", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  id: text("id").notNull().unique(),
+  webp: bytea("webp").notNull(),
+});
+
 // Current and historical routes share one namespace. Migration 0007 reserves
 // them in the transaction that creates or updates the Better Auth organization.
 export const profileSlug = pgTable(

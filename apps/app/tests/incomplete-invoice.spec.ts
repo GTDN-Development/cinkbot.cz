@@ -49,7 +49,7 @@ test("a new owner can save a draft before completing supplier details and open s
   await ico.fill("00123456");
   await settings.getByRole("button", { name: "Načíst z ARESu" }).click();
   await expect(settings.getByLabel("Obec")).toHaveValue("Brno");
-  await settings.getByRole("button", { name: "Uložit změny" }).click();
+  await settings.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(settings.getByRole("status")).toContainText("Uloženo v");
   await settings.close();
   await page.bringToFront();

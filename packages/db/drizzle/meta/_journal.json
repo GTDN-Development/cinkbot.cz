@@ -120,6 +120,13 @@
       "when": 1797839207870,
       "tag": "0016_user_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797840312068,
+      "tag": "0017_profile_avatars",
+      "breakpoints": true
     }
   ]
 }

@@ -118,7 +118,7 @@ test("the VAT credit agrees with the exported invoice, CSV, ISDOC and mailed PDF
   await expectTools(page, true);
   await page.getByRole("radio", { name: /^Plátce DPH/ }).click();
   await page.getByLabel("DIČ", { exact: true }).fill("CZ12345678");
-  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   const supplier = invoiceInput.parse(await invoke(page, "prepare_invoice"));
   const line = { ...invoice.items[0], quantity: "1", priceHalere: 10000, vatRate: 21 };

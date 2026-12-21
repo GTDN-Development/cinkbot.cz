@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { Check, ExternalLink, Landmark, LoaderCircle, Plus, Star, Trash2 } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
@@ -17,6 +18,7 @@
   import type { SupplierEditor } from "./editor.svelte.ts";
   import { viewHref, type SupplierView } from "../navigation.ts";
   import InvoiceImageField from "./InvoiceImageField.svelte";
+  import BusinessProfile from "./BusinessProfile.svelte";
   import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
   let {
@@ -82,6 +84,15 @@
     ready = true;
   });
 
+  // The save bar appears on the first edit and can cover a field near the bottom edge.
+  $effect(() => {
+    if (!editor.dirty) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  });
+
   async function preview() {
     if (previewing || !!editor.readingImage || editor.pending) return;
     const input = previewInput;
@@ -101,8 +112,8 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (aresPending) return;
-    if (!editor.validation.value) {
-      const form = event.currentTarget as HTMLFormElement;
+    const form = event.currentTarget as HTMLFormElement;
+    if (!editor.validation.value || editor.addressProblem) {
       submitted = true;
       await tick();
       form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -110,6 +121,14 @@
     }
     submitted = false;
     editor.save();
+    if (view !== "supplier" || !editor.pending) return;
+    await editor.pending;
+    await tick();
+    if (!form.isConnected) return;
+    if (editor.addressProblem) form.querySelector<HTMLInputElement>("#profile-address")?.focus();
+    else if (editor.savedAddress !== slug && !editor.problem) {
+      await goto(viewHref(editor.savedAddress, "supplier"), { replace: true, refreshAll: true });
+    }
   }
 
   async function addAccount() {
@@ -235,10 +254,11 @@
 <form
   method="POST"
   action="?/saveSettings"
-  enctype={view === "appearance" ? "multipart/form-data" : undefined}
+  enctype={view === "appearance" || view === "supplier" ? "multipart/form-data" : undefined}
   onsubmit={submit}
+  inert={!!editor.pending && editor.addressChanged}
   aria-busy={!!editor.pending}
-  class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-my-24"
+  class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-mt-[var(--settings-offset,6rem)] [&_:is(input,textarea,button)]:scroll-mb-24"
   novalidate
 >
   <input type="hidden" name="organizationId" value={draft.organizationId} />
@@ -246,7 +266,9 @@
   {#if view === "appearance"}
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-52 flex-1">
-        <h2 class="text-lg font-semibold tracking-tight">Vzhled faktur</h2>
+        <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
+          Vzhled faktur
+        </h2>
         <p class="text-sm text-muted-foreground">
           Změny platí pro nové faktury. Uložené koncepty a vystavené faktury si ponechají svůj
           vzhled.
@@ -305,7 +327,9 @@
     {/key}
   {:else if view === "bank"}
     <div>
-      <h2 class="text-lg font-semibold tracking-tight">Banka a platby</h2>
+      <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
+        Banka a platby
+      </h2>
       <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
       {#if testTransactions}
         <a
@@ -424,6 +448,8 @@
       {/if}
     </Field.Set>
   {:else if view === "supplier"}
+    {#if editor.profile}<BusinessProfile {editor} profile={editor.profile()} />{/if}
+    <Separator />
     <div>
       <h2 class="text-lg font-semibold tracking-tight">Fakturační údaje</h2>
       <p class="text-sm text-muted-foreground">Tyto údaje se na fakturách zobrazí u dodavatele.</p>
@@ -539,7 +565,7 @@
       </Field.Group>
     </Field.Set>
     <Separator />
-    <div id="cislovani" class="scroll-mt-24">
+    <div id="cislovani" class="scroll-mt-[var(--settings-offset,6rem)]">
       <h2 class="text-lg font-semibold tracking-tight">Číslování faktur</h2>
       <p class="text-sm text-muted-foreground">
         Číslo dostane faktura až při vystavení. Koncepty číslo nemají.
@@ -649,7 +675,10 @@
       {/if}
       <Button
         type="submit"
-        class="max-md:h-11"
+        class={[
+          "max-md:h-11",
+          ready && !editor.dirty && !editor.pending && "@max-[28rem]/panel:hidden",
+        ]}
         disabled={ready && (!editor.canSave || aresPending)}
       >
         {#if editor.pending}
@@ -658,7 +687,11 @@
             class="animate-spin motion-reduce:animate-none"
           />Ukládám…
         {:else}
-          {editor.retryable ? "Zkusit znovu" : "Uložit změny"}
+          {editor.retryable
+            ? "Zkusit znovu"
+            : view === "supplier"
+              ? "Uložit fakturační profil"
+              : "Uložit změny"}
         {/if}
       </Button>
     </div>

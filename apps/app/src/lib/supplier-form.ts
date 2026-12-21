@@ -47,8 +47,16 @@ export function setDefaultBankAccount(draft: SupplierSettings, index: number) {
   draft.bankAccount = account;
 }
 
+export function addressError(slug: string) {
+  const address = slug.trim();
+  return address.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(address)
+    ? ""
+    : "Zadejte nejvýše 64 znaků. Pomlčky mohou být jen mezi slovy.";
+}
+
 export const saveErrors = {
-  duplicate: "Tento záznam už existuje.",
+  duplicate: "Tato adresa je už obsazená. Zvolte jinou.",
+  invalid_avatar: "Fotku se nepodařilo načíst. Vyberte obrázek JPG, PNG nebo WebP do 16 Mpx.",
   not_found: "Záznam už není dostupný.",
   conflict: "Údaje mezitím někdo změnil. Před další úpravou načtěte aktuální verzi.",
   access_denied: "Nemáte oprávnění k úpravě tohoto profilu.",

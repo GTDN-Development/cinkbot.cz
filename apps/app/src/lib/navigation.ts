@@ -6,16 +6,20 @@ export const labels = {
   matching: "Párování plateb",
   customers: "Kontakty",
   catalog: "Ceník",
-  supplier: "Fakturační údaje",
-  defaults: "Nastavení faktur",
+  supplier: "Fakturační profil",
+  defaults: "Fakturace a číslování",
   appearance: "Vzhled faktur",
   bank: "Banka a platby",
   team: "Tým a přístupy",
-  account: "Můj profil",
-  integrations: "Propojené aplikace",
+  account: "Osobní účet",
+  integrations: "Moje propojení",
 } as const;
 
 export type View = keyof typeof labels;
+
+export function viewLabel(view: View, owner: boolean) {
+  return view === "team" && !owner ? "Váš přístup" : labels[view];
+}
 
 export const supplierViews = ["supplier", "defaults", "appearance", "bank"] as const;
 export type SupplierView = (typeof supplierViews)[number];
@@ -33,12 +37,16 @@ const paths = {
   appearance: "/nastaveni/vzhled-faktur",
   bank: "/nastaveni/banka",
   team: "/nastaveni/tym",
-  account: "/profil",
+  account: "/nastaveni/ucet",
   integrations: "/nastaveni/propojene-aplikace",
 } satisfies Record<View, string>;
 
 export function viewHref(slug: string, view: View) {
   return "/p/" + encodeURIComponent(slug) + paths[view];
+}
+
+export function businessAvatarUrl(avatarId: string | null) {
+  return avatarId ? "/profil/firma/" + avatarId : null;
 }
 
 export function isSettingsView(view: View) {
@@ -60,7 +68,7 @@ export function recurringHref(slug: string, id: string, mode?: "edit" | "copy") 
 }
 
 export function routeView(routeId: string | null) {
-  if (routeId === "/p/[slug]/nastaveni/ucet") return "account";
+  if (routeId === "/p/[slug]/profil") return "account";
   if (routeId === "/p/[slug]/faktury/parovani") return "matching";
   if (routeId?.startsWith("/p/[slug]/faktury/pravidelne/")) return "recurring";
   if (routeId === "/p/[slug]/kontakty/[id]") return "customers";

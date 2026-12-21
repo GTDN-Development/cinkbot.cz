@@ -12,7 +12,7 @@
 
 <section class="grid gap-5">
   <div>
-    <h2 class="text-lg font-semibold tracking-tight">Váš přístup</h2>
+    <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">Váš přístup</h2>
     <p class="text-sm text-muted-foreground">
       O změnu role požádejte vlastníka profilu {profile.name}.
     </p>
