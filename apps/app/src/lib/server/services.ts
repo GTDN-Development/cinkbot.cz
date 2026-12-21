@@ -25,9 +25,10 @@ export async function identity(headers: Headers) {
     query: { disableCookieCache: true },
   });
   if (!result) return null;
-  const { id, email, name } = result.user;
+  const { id, email, name, image } = result.user;
+  const avatar = image && /^\/profil\/avatar\/[0-9a-f-]{36}$/.test(image) ? image : null;
   return {
-    user: { id, email, name },
+    user: { id, email, name, avatar },
     emailVerified: result.user.emailVerified,
     actor: { userId: id, sessionId: result.session.id },
     active: result.session.activeOrganizationId,

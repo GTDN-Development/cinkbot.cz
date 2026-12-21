@@ -2,7 +2,7 @@
   import { enhance, type SubmitFunction } from "$app/forms";
   import { onMount, type Snippet } from "svelte";
   import { CircleHelp, LoaderCircle, LogOut, Menu, UserRound, X } from "@lucide/svelte";
-  import * as Avatar from "@cinkbot/ui/avatar";
+  import PersonalAvatar from "./PersonalAvatar.svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
@@ -185,18 +185,7 @@
                     {#if signingOut}
                       <LoaderCircle class="size-5 animate-spin motion-reduce:animate-none" />
                     {:else}
-                      <UserRound class="size-5 text-muted-foreground sm:hidden" />
-                      <Avatar.Root class="max-sm:hidden">
-                        <Avatar.Fallback class="bg-border text-xs font-semibold text-foreground">
-                          {data.user?.name
-                            .trim()
-                            .split(/\s+/)
-                            .slice(0, 2)
-                            .map((part) => part[0])
-                            .join("")
-                            .toUpperCase()}
-                        </Avatar.Fallback>
-                      </Avatar.Root>
+                      <PersonalAvatar name={data.user.name} src={data.user.avatar} />
                     {/if}
                   </Button>
                 {/snippet}

@@ -4,7 +4,7 @@ The app supports shared drafts, scheduled and manual issuance, revision history,
 
 ## 1. Accounts and businesses
 
-The SvelteKit app includes Better Auth sign-in, organizations, invitation links and roles. The shared core and database packages provide the business profile operation and PostgreSQL migrations. See [local setup](../README.md#run-the-app). Email verification and password recovery use one-time codes. Invitations go to the requested mailbox and require a verified address. Before public launch, test account emails with the production sender.
+The SvelteKit app includes Better Auth sign-in, organizations, invitation links and roles. The shared core and database packages provide the business profile operation and PostgreSQL migrations. See [local setup](../README.md#run-the-app). Users can edit their own display name and private photo and change their password independently of the selected business. Email verification and password recovery use one-time codes. Invitations go to the requested mailbox and require a verified address. Before public launch, test account emails with the production sender.
 
 **Verify** that one person can switch between two businesses and that another member cannot access a business by guessing its ID. Revoking membership must take effect on the next request.
 

@@ -5,6 +5,7 @@
   import * as InputGroup from "@cinkbot/ui/input-group";
   let {
     label = "Heslo",
+    name = "password",
     newPassword = false,
     pending,
     error,
@@ -12,6 +13,7 @@
     newTab = false,
   }: {
     label?: string;
+    name?: string;
     newPassword?: boolean;
     pending: boolean;
     error?: string;
@@ -35,7 +37,7 @@
     <InputGroup.Input
       class="max-md:h-full"
       id="password-{id}"
-      name="password"
+      {name}
       aria-invalid={!!error}
       aria-describedby={!!error ? `error-${id}` : newPassword ? `password-hint-${id}` : undefined}
       type={reveal ? "text" : "password"}

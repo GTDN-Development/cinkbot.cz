@@ -59,6 +59,8 @@ Open **Faktury → Exportovat** and choose a period by issue date or tax date (D
 
 Open **Faktury → Pravidelné faktury** to create a recurring invoice. Check the first dates and the amount before saving. A start date of today issues a numbered invoice immediately. Later dates run in the background without opening the app. A paused schedule skips missed dates when resumed. Deleting the template keeps issued invoices. No recurring invoice is emailed automatically.
 
+Open **Můj profil** from the avatar menu to edit your name, upload or remove a personal photo and change your password across all businesses. The app stores only the latest 192 × 192 WebP thumbnail in PostgreSQL. Only the signed-in account holder can fetch it. Changing the password signs out other sessions.
+
 Under **Nastavení**, use **Fakturační údaje** for the supplier, address, VAT and contact details, including **E-mail na faktuře** for replies. **Nastavení faktur** groups the due period and email template with the numbering format, next sequence number and variable symbol.
 
 Choose **Odeslat e-mailem** on an issued invoice or in its list menu. Review the recipient, subject, message and PDF, then select **Odeslat e-mail**. Choose **Použít adresu z kontaktu** when the saved contact has a newer email address. Changing the recipient here leaves the directory untouched. The invoice detail shows the email history and flags edits made after sending.

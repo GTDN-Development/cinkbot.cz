@@ -10,6 +10,7 @@ export async function authRequest(
     | "sign-in/email"
     | "sign-up/email"
     | "sign-out"
+    | "change-password"
     | "send-verification-email"
     | "email-otp/verify-email"
     | "email-otp/request-password-reset"

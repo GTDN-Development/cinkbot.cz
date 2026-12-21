@@ -12,13 +12,9 @@
 
 <section class="grid gap-5">
   <div>
-    <h2 class="text-lg font-semibold tracking-tight">
-      {data.view === "account" ? "Osobní účet" : "Váš přístup"}
-    </h2>
+    <h2 class="text-lg font-semibold tracking-tight">Váš přístup</h2>
     <p class="text-sm text-muted-foreground">
-      {data.view === "account"
-        ? "Jedno přihlášení pro všechny vaše fakturační profily."
-        : "O změnu role požádejte vlastníka profilu " + profile.name + "."}
+      O změnu role požádejte vlastníka profilu {profile.name}.
     </p>
   </div>
   <Item.Root variant="outline">
@@ -29,15 +25,13 @@
     </Item.Content>
     <Badge variant="secondary">{roles[profile.role]}</Badge>
   </Item.Root>
-  {#if data.view === "team"}
-    <p>{directoryAccess[profile.role]}</p>
-    <div class="flex flex-wrap gap-2">
-      <Button href={viewHref(profile.slug, "customers")} class="max-md:h-11">
-        {labels.customers}
-      </Button>
-      <Button href={viewHref(profile.slug, "catalog")} variant="outline" class="max-md:h-11">
-        {labels.catalog}
-      </Button>
-    </div>
-  {/if}
+  <p>{directoryAccess[profile.role]}</p>
+  <div class="flex flex-wrap gap-2">
+    <Button href={viewHref(profile.slug, "customers")} class="max-md:h-11">
+      {labels.customers}
+    </Button>
+    <Button href={viewHref(profile.slug, "catalog")} variant="outline" class="max-md:h-11">
+      {labels.catalog}
+    </Button>
+  </div>
 </section>

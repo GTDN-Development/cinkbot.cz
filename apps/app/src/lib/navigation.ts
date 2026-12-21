@@ -11,7 +11,7 @@ export const labels = {
   appearance: "Vzhled faktur",
   bank: "Banka a platby",
   team: "Tým a přístupy",
-  account: "Osobní účet",
+  account: "Můj profil",
   integrations: "Propojené aplikace",
 } as const;
 
@@ -33,7 +33,7 @@ const paths = {
   appearance: "/nastaveni/vzhled-faktur",
   bank: "/nastaveni/banka",
   team: "/nastaveni/tym",
-  account: "/nastaveni/ucet",
+  account: "/profil",
   integrations: "/nastaveni/propojene-aplikace",
 } satisfies Record<View, string>;
 
@@ -60,6 +60,7 @@ export function recurringHref(slug: string, id: string, mode?: "edit" | "copy") 
 }
 
 export function routeView(routeId: string | null) {
+  if (routeId === "/p/[slug]/nastaveni/ucet") return "account";
   if (routeId === "/p/[slug]/faktury/parovani") return "matching";
   if (routeId?.startsWith("/p/[slug]/faktury/pravidelne/")) return "recurring";
   if (routeId === "/p/[slug]/kontakty/[id]") return "customers";
