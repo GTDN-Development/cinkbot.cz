@@ -6,6 +6,7 @@ export const labels = {
   customers: "Kontakty",
   catalog: "Ceník",
   supplier: "Fakturační údaje",
+  defaults: "Nastavení faktur",
   appearance: "Vzhled faktur",
   bank: "Banka a platby",
   team: "Tým a přístupy",
@@ -15,6 +16,9 @@ export const labels = {
 
 export type View = keyof typeof labels;
 
+export const supplierViews = ["supplier", "defaults", "appearance", "bank"] as const;
+export type SupplierView = (typeof supplierViews)[number];
+
 const paths = {
   overview: "",
   setup: "/zacit",
@@ -23,6 +27,7 @@ const paths = {
   customers: "/kontakty",
   catalog: "/cenik",
   supplier: "/nastaveni/fakturacni-udaje",
+  defaults: "/nastaveni/faktury",
   appearance: "/nastaveni/vzhled-faktur",
   bank: "/nastaveni/banka",
   team: "/nastaveni/tym",
@@ -62,6 +67,6 @@ export function routeView(routeId: string | null) {
 
 export function resolveView(value: string | null, owner: boolean): View {
   if (!value || !Object.hasOwn(labels, value)) return owner ? "supplier" : "team";
-  if (!owner && ["supplier", "appearance", "bank", "setup"].includes(value)) return "team";
+  if (!owner && [...supplierViews, "setup"].includes(value)) return "team";
   return value as View;
 }

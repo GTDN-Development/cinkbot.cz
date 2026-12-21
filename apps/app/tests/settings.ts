@@ -16,15 +16,22 @@ export async function checkSupplier(page: Page, personal: Page) {
     await page.locator("#payer").click();
     await expect(page.locator("#dic")).toHaveAttribute("aria-invalid", "true");
     await page.locator("#dic").fill("CZ12345678");
+    await expect(page.getByLabel("Formát čísla faktury")).toHaveCount(0);
+    await expect(page.getByLabel("Text e-mailu s fakturou")).toHaveCount(0);
+    const save = async () => {
+      await page.getByRole("button", { name: "Uložit změny" }).click();
+      await expect(page.getByRole("status")).toContainText("Uloženo v");
+    };
+    await save();
+    await settingsLink(page, "Nastavení faktur").click();
+    await page.getByRole("radio", { name: "30 dní" }).click();
     await page.locator("#custom").click();
     await page.getByLabel("Předpona vlastní řady").fill("FA-");
     await page.getByRole("button", { name: "Pokračovat od jiného čísla" }).click();
     await page.getByLabel("Další pořadové číslo").fill("24");
-    await page.getByRole("radio", { name: "30 dní" }).click();
     await page.getByRole("switch").click();
     await expect(page.locator("#numbering")).toContainText(/FA-\d{4}-024/);
-    await page.getByRole("button", { name: "Uložit změny" }).click();
-    await expect(page.getByRole("status")).toContainText("Uloženo v");
+    await save();
     await stale.getByLabel("Obec").fill("Praha");
     await stale.getByRole("button", { name: "Uložit změny" }).click();
     await expect(stale.getByRole("alert")).toContainText("Údaje mezitím někdo změnil");
@@ -35,9 +42,12 @@ export async function checkSupplier(page: Page, personal: Page) {
     await expect(page.getByLabel("Předpona vlastní řady")).toHaveValue("FA-");
     await expect(page.getByRole("switch")).not.toBeChecked();
     await expect(page.getByRole("radio", { name: "30 dní" })).toBeChecked();
+    await settingsLink(page, "Fakturační údaje").click();
     await personal.reload();
     await expect(personal.getByLabel("Obec")).toHaveValue("");
+    await settingsLink(personal, "Nastavení faktur").click();
     await expect(personal.getByRole("radio", { name: "14 dní" })).toBeChecked();
+    await settingsLink(personal, "Fakturační údaje").click();
   });
   await test.step("discard valid edits on request and protect invalid drafts on navigation", async () => {
     const email = page.getByLabel("E-mail na faktuře");
@@ -94,6 +104,10 @@ export async function checkSupplier(page: Page, personal: Page) {
 
 export async function checkNativeSettings(page: Page) {
   await page.getByLabel("Obec").fill("Brno");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+  await settingsLink(page, "Nastavení faktur").click();
+  await page.getByLabel("Další pořadové číslo").fill("35");
   await page.getByLabel("Splatnost ve dnech").fill("21");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
@@ -105,6 +119,8 @@ export async function checkNativeSettings(page: Page) {
   await expect(page.getByLabel("Další účet 1")).toHaveValue("7654321/0800");
   await settingsLink(page, "Fakturační údaje").click();
   await expect(page.getByLabel("Obec")).toHaveValue("Brno");
+  await settingsLink(page, "Nastavení faktur").click();
+  await expect(page.getByLabel("Další pořadové číslo")).toHaveValue("35");
   await expect(page.getByLabel("Splatnost ve dnech")).toHaveValue("21");
   await page.getByLabel("Splatnost ve dnech").fill("14");
   await page.getByRole("button", { name: "Uložit změny" }).click();

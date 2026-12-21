@@ -19,7 +19,6 @@
   }: { settings: SupplierSettings | null; profile: WorkspaceData["profile"]; year: number } =
     $props();
   const needsSetup = $derived(settings && missingSupplierFields(settings).length > 0);
-  const numbering = $derived(viewHref(profile.slug, "supplier") + "#numbering");
 
   function setupSteps(settings: SupplierSettings) {
     const { ico, street, postalCode, city, bankAccount } = settings;
@@ -110,8 +109,10 @@
           </div>
         </dl>
       </Card.Content>
-      <Card.Footer>
-        <Button href={numbering} variant="outline" class="max-md:h-11">Upravit číslování</Button>
+      <Card.Footer class="flex flex-wrap gap-2">
+        <Button href={viewHref(profile.slug, "defaults")} variant="outline" class="max-md:h-11">
+          Upravit splatnost a číslování
+        </Button>
       </Card.Footer>
     </Card.Root>
   </div>

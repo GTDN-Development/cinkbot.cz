@@ -401,7 +401,7 @@
                 <a
                   target="_blank"
                   rel="noopener"
-                  href={viewHref(profile.slug, "supplier") + "#numbering"}
+                  href={viewHref(profile.slug, "defaults") + "#cislovani"}
                 >
                   Upravit číslování v nové kartě
                 </a>

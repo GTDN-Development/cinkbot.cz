@@ -15,7 +15,7 @@
   import { showPdf } from "../invoices/print.ts";
   import { setDefaultBankAccount } from "../supplier-form.ts";
   import type { SupplierEditor } from "./editor.svelte.ts";
-  import { viewHref } from "../navigation.ts";
+  import { viewHref, type SupplierView } from "../navigation.ts";
   import InvoiceImageField from "./InvoiceImageField.svelte";
   import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
@@ -26,7 +26,7 @@
     slug,
   }: {
     editor: SupplierEditor;
-    view: "supplier" | "appearance" | "bank";
+    view: SupplierView;
     year: number;
     slug: string;
   } = $props();
@@ -413,13 +413,13 @@
         </Field.Field>
       {/if}
     </Field.Set>
-  {:else}
+  {:else if view === "supplier"}
     <div>
-      <h2 class="text-lg font-semibold tracking-tight">Fakturační profil</h2>
-      <p class="text-sm text-muted-foreground">Údaje dodavatele, DPH a číslování faktur.</p>
+      <h2 class="text-lg font-semibold tracking-tight">Fakturační údaje</h2>
+      <p class="text-sm text-muted-foreground">Tyto údaje se na fakturách zobrazí u dodavatele.</p>
     </div>
     <Field.Set class="gap-0">
-      {@render legend("Fakturační údaje", "Na faktuře se zobrazí jako údaje dodavatele.")}
+      <Field.Legend class="sr-only">Údaje dodavatele</Field.Legend>
       <Field.Group class="gap-4">
         {@render textField("ico", "IČO", "8 číslic")}
         {@render textField("name", "Jméno a příjmení nebo název firmy")}
@@ -462,12 +462,81 @@
         </Field.Description>
       </Field.Group>
     </Field.Set>
+  {:else if view === "defaults"}
+    <div>
+      <h2 class="text-lg font-semibold tracking-tight">Výchozí hodnoty</h2>
+      <p class="text-sm text-muted-foreground">
+        Splatnost nové faktury i předvyplněný text e-mailu můžete pokaždé upravit.
+      </p>
+    </div>
+    <Field.Set class="gap-0">
+      <Field.Legend class="sr-only">Výchozí splatnost a text e-mailu</Field.Legend>
+      <Field.Group class="gap-4">
+        <Field.Field class="gap-1.5 noscript:hidden">
+          <Field.Title id="due-label">Splatnost</Field.Title>
+          <ToggleGroup.Root
+            type="single"
+            disabled={!ready}
+            aria-labelledby="due-label"
+            class="bg-secondary w-full max-w-sm rounded-lg p-1"
+            spacing={1}
+            value={customDays ? "custom" : String(draft.dueDays)}
+            onValueChange={(value) => {
+              if (!value) return;
+              customDays = value === "custom";
+              if (!customDays) draft.dueDays = Number(value);
+            }}
+          >
+            {#each duePresets as days}
+              <ToggleGroup.Item
+                class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
+                value={String(days)}
+              >
+                {days} dní
+              </ToggleGroup.Item>
+            {/each}
+            <ToggleGroup.Item
+              class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
+              value="custom"
+            >
+              Vlastní
+            </ToggleGroup.Item>
+          </ToggleGroup.Root>
+        </Field.Field>
+        {#if customDays}
+          {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
+        {:else if !ready}
+          <div class="hidden noscript:block">
+            {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
+          </div>
+        {/if}
+        <Field.Field class="gap-1.5" data-invalid={!!errors.emailTemplate}>
+          <Field.Label for="emailTemplate">Text e-mailu s fakturou</Field.Label>
+          <Textarea
+            id="emailTemplate"
+            name="emailTemplate"
+            bind:value={draft.emailTemplate}
+            maxlength={5000}
+            class="min-h-28"
+            aria-describedby="email-hint"
+            placeholder={"Dobrý den, v příloze posílám fakturu {číslo} na {částka} se splatností {splatnost}."}
+          />
+          <Field.Description class="text-[13px]" id="email-hint">
+            Do textu můžete vložit proměnné {"{číslo}"}, {"{částka}"} a {"{splatnost}"}.
+          </Field.Description>
+          {@render issue("emailTemplate")}
+        </Field.Field>
+      </Field.Group>
+    </Field.Set>
     <Separator />
-    <Field.Set id="numbering" class="scroll-mt-36 gap-0">
-      {@render legend(
-        "Číslování faktur",
-        "Číslo dostane faktura až při vystavení. Koncepty číslo nemají."
-      )}
+    <div id="cislovani" class="scroll-mt-24">
+      <h2 class="text-lg font-semibold tracking-tight">Číslování faktur</h2>
+      <p class="text-sm text-muted-foreground">
+        Číslo dostane faktura až při vystavení. Koncepty číslo nemají.
+      </p>
+    </div>
+    <Field.Set id="numbering" class="gap-0">
+      <Field.Legend class="sr-only">Číselná řada a variabilní symbol</Field.Legend>
       <Field.Group class="gap-4">
         {@render choices("numberFormat", "Formát čísla faktury", numberChoices)}
         {#if draft.numberFormat === "custom"}
@@ -529,66 +598,6 @@
               </NativeSelect.Option>
             </NativeSelect.Root>
           {/if}
-        </Field.Field>
-      </Field.Group>
-    </Field.Set>
-    <Separator />
-    <Field.Set class="gap-0">
-      <Field.Legend class="mb-4 font-semibold">Výchozí hodnoty</Field.Legend>
-      <Field.Group class="gap-4">
-        <Field.Field class="gap-1.5 noscript:hidden">
-          <Field.Title id="due-label">Splatnost</Field.Title>
-          <ToggleGroup.Root
-            type="single"
-            disabled={!ready}
-            aria-labelledby="due-label"
-            class="bg-secondary w-full max-w-sm rounded-lg p-1"
-            spacing={1}
-            value={customDays ? "custom" : String(draft.dueDays)}
-            onValueChange={(value) => {
-              if (!value) return;
-              customDays = value === "custom";
-              if (!customDays) draft.dueDays = Number(value);
-            }}
-          >
-            {#each duePresets as days}
-              <ToggleGroup.Item
-                class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
-                value={String(days)}
-              >
-                {days} dní
-              </ToggleGroup.Item>
-            {/each}
-            <ToggleGroup.Item
-              class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
-              value="custom"
-            >
-              Vlastní
-            </ToggleGroup.Item>
-          </ToggleGroup.Root>
-        </Field.Field>
-        {#if customDays}
-          {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
-        {:else if !ready}
-          <div class="hidden noscript:block">
-            {@render integer("dueDays", "Splatnost ve dnech", 0, 365)}
-          </div>
-        {/if}
-        <Field.Field class="gap-1.5" data-invalid={!!errors.emailTemplate}>
-          <Field.Label for="emailTemplate">Text e-mailu s fakturou</Field.Label>
-          <Textarea
-            id="emailTemplate"
-            name="emailTemplate"
-            bind:value={draft.emailTemplate}
-            maxlength={5000}
-            class="min-h-28"
-            aria-describedby="email-hint"
-            placeholder={"Dobrý den, v příloze posílám fakturu {číslo} na {částka} se splatností {splatnost}."}
-          />
-          <Field.Description class="text-[13px]" id="email-hint">
-            Do textu můžete vložit proměnné {"{číslo}"}, {"{částka}"} a {"{splatnost}"}.
-          </Field.Description>
-          {@render issue("emailTemplate")}
         </Field.Field>
       </Field.Group>
     </Field.Set>

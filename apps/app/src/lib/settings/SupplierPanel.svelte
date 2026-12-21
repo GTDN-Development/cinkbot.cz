@@ -6,6 +6,7 @@
   import * as Alert from "@cinkbot/ui/alert";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
+  import type { SupplierView } from "../navigation.ts";
   import { saveErrors } from "../supplier-form.ts";
   import { getWorkspace } from "../workspace.ts";
   import { SupplierEditor } from "./editor.svelte.ts";
@@ -21,7 +22,7 @@
   }: {
     data: { settings: SupplierSettings; year: number; saved: boolean; profile: { slug: string } };
     form: { draft?: SupplierSettings } | null;
-    view: "supplier" | "appearance" | "bank" | "setup";
+    view: SupplierView | "setup";
     addressForm?: ProfileAddress;
   } = $props();
   const workspace = getWorkspace();

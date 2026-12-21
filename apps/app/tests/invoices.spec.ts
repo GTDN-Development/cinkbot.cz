@@ -827,6 +827,9 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   const settings = await page.context().newPage();
   await settings.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
   await settings.getByLabel("E-mail na faktuře").fill(billing);
+  await settings.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(settings.getByRole("status")).toContainText("Uloženo v");
+  await settings.getByRole("link", { name: "Nastavení faktur" }).click();
   await settings
     .getByLabel("Text e-mailu s fakturou")
     .fill("Doklad {číslo} na {částka}, splatnost {splatnost}.");

@@ -2,7 +2,7 @@ import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
 import { invoiceAppearance, logoMaxBytes, type SupplierSettings } from "@cinkbot/core/supplier";
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
 import { saveErrors, setDefaultBankAccount, validateSupplier } from "../supplier-form.ts";
-import { routeView, viewHref } from "../navigation.ts";
+import { routeView, supplierViews, viewHref } from "../navigation.ts";
 import { profileForAction } from "./profiles.ts";
 
 function failure(status: number, error: string, draft?: SupplierSettings) {
@@ -14,7 +14,7 @@ function failure(status: number, error: string, draft?: SupplierSettings) {
 export async function saveSettings(event: RequestEvent) {
   const form = await event.request.formData();
   const view = routeView(event.route.id);
-  if (view !== "supplier" && view !== "bank" && view !== "appearance")
+  if (!view || !supplierViews.some((panel) => panel === view))
     return failure(400, saveErrors.invalid_input);
   const { id: organizationId, slug } = await profileForAction(event, form.get("organizationId"));
   const settings = await getSupplierSettings({ organizationId });
@@ -51,6 +51,13 @@ export async function saveSettings(event: RequestEvent) {
     const selected = value("defaultBankAccount");
     if (/^\d+$/.test(selected)) setDefaultBankAccount(draft, Number(selected));
     draft.additionalBankAccounts = draft.additionalBankAccounts.filter((account) => account.trim());
+  } else if (view === "defaults") {
+    draft.numberFormat = value("numberFormat") as SupplierSettings["numberFormat"];
+    if (form.has("numberPrefix")) draft.numberPrefix = value("numberPrefix");
+    draft.nextNumber = number("nextNumber");
+    draft.variableSymbol = value("variableSymbol") === "yes";
+    draft.dueDays = number("dueDays");
+    draft.emailTemplate = value("emailTemplate");
   } else {
     for (const key of [
       "name",
@@ -63,18 +70,10 @@ export async function saveSettings(event: RequestEvent) {
       "registry",
       "email",
       "phone",
-      "numberPrefix",
-      "emailTemplate",
     ] as const) {
       if (form.has(key)) draft[key] = value(key);
     }
-    Object.assign(draft, {
-      vatStatus: value("vatStatus"),
-      numberFormat: value("numberFormat"),
-      nextNumber: number("nextNumber"),
-      dueDays: number("dueDays"),
-      variableSymbol: value("variableSymbol") === "yes",
-    });
+    draft.vatStatus = value("vatStatus") as SupplierSettings["vatStatus"];
   }
   const parsed = validateSupplier(draft);
   if (!parsed.value) {

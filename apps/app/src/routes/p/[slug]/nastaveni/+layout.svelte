@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Building2,
+    SlidersHorizontal,
     Landmark,
     Palette,
     Users,
@@ -17,6 +18,7 @@
   const owner = $derived(profile.role === "owner");
   const links = [
     { view: "supplier", icon: Building2 },
+    { view: "defaults", icon: SlidersHorizontal },
     { view: "appearance", icon: Palette },
     { view: "bank", icon: Landmark },
     { view: "team", icon: Users },
