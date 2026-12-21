@@ -517,6 +517,24 @@ test("a delayed failed sign-in keeps the form and allows a retry", async ({ page
   await expect(password).toHaveAccessibleDescription("Heslo musí mít 10 až 128 znaků.");
 });
 
+test("the password label and recovery link have separate click targets", async ({ page }) => {
+  await page.goto("/");
+  const label = page.getByText("Heslo", { exact: true });
+  const recovery = page.getByRole("link", { name: "Zapomněli jste heslo?" });
+  await expect(recovery).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 427, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const left = await label.boundingBox();
+    const right = await recovery.boundingBox();
+    expect(left!.x + left!.width).toBeLessThan(right!.x);
+    await label.click();
+    await expect(page.getByLabel("Heslo", { exact: true })).toBeFocused();
+  }
+  await recovery.click();
+  await expect(page).toHaveURL("/zapomenute-heslo");
+});
+
 test("keyboard focus follows the input and password group, errors describe the right field", async ({
   page,
   browserName,

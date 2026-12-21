@@ -26,9 +26,12 @@
   let reveal = $state(false);
 </script>
 
-<Field.Field data-invalid={!!error} class="relative">
+<Field.Field
+  data-invalid={!!error}
+  class={forgot ? "grid grid-cols-[auto_minmax(0,1fr)] items-baseline" : undefined}
+>
   <Field.Label for="password-{id}">{label}</Field.Label>
-  <InputGroup.Root class="max-md:h-11">
+  <InputGroup.Root class="col-span-full max-md:h-11">
     <InputGroup.Input
       class="max-md:h-full"
       id="password-{id}"
@@ -57,14 +60,17 @@
     </InputGroup.Addon>
   </InputGroup.Root>
   {#if newPassword}
-    <Field.Description id="password-hint-{id}">10 až 128 znaků</Field.Description>
+    <Field.Description class="col-span-full" id="password-hint-{id}">
+      10 až 128 znaků
+    </Field.Description>
   {/if}
-  {#if !!error}<Field.Error id="error-{id}">
+  {#if !!error}<Field.Error class="col-span-full" id="error-{id}">
       {error}
     </Field.Error>{/if}
   {#if forgot}
+    <!-- Keep the password next in the tab order after the email field. -->
     <a
-      class="absolute top-0 right-0 text-sm underline-offset-4 hover:underline"
+      class="col-start-2 row-start-1 w-fit! justify-self-end text-right text-sm underline-offset-4 hover:underline"
       href={forgot}
       target={newTab ? "_blank" : undefined}
       rel={newTab ? "noopener" : undefined}
