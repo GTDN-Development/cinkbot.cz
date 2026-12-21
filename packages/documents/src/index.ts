@@ -29,6 +29,7 @@ export type InvoiceDocument = {
   preview?: boolean;
   // Only the trusted renderer can attach a normalized image. URLs never come from the draft.
   logoPng?: string;
+  stampPng?: string;
 };
 
 async function template(doc: InvoiceDocument) {
@@ -74,11 +75,15 @@ export async function convertInvoice(
   gotenbergUrl = process.env.GOTENBERG_URL || "http://127.0.0.1:3017",
   signal?: AbortSignal
 ) {
-  // Both downloads and attachments must use the logo of the selected revision.
-  const logoId = doc.invoice.appearance?.logoId;
-  if (logoId) {
-    const logo = await loadLogo(doc.invoice.organizationId, logoId);
+  // Both downloads and attachments must use the images of the selected revision.
+  const { organizationId, appearance } = doc.invoice;
+  if (appearance?.logoId) {
+    const logo = await loadLogo(organizationId, appearance.logoId);
     doc = { ...doc, logoPng: logo.toString("base64") };
+  }
+  if (appearance?.stampId) {
+    const stamp = await loadLogo(organizationId, appearance.stampId);
+    doc = { ...doc, stampPng: stamp.toString("base64") };
   }
   const html = await renderInvoiceHtml(doc);
   const form = new FormData();

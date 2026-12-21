@@ -6,7 +6,7 @@ import {
   defaultSupplierSettings,
   supplierSettings,
   supplierWrite,
-  logoChange,
+  invoiceImageChanges,
 } from "./supplier.ts";
 
 export function pragueToday() {
@@ -69,9 +69,12 @@ export const updateSupplierSettings = defineOperation({
   description: "Save a supplier's billing details and invoice defaults at the expected version.",
   permission: "supplier:manage",
   kind: "write",
-  input: supplierWrite.safeExtend({ logoChange }),
+  input: supplierWrite.safeExtend(invoiceImageChanges),
   output: supplierSettings,
-  async run({ tx, business }, { version, name, organizationId, logoChange, ...fields }) {
+  async run(
+    { tx, business },
+    { version, name, organizationId, logoChange, stampChange, ...fields }
+  ) {
     const year = currentYear();
     const { supplier } = await supplierForYear(tx, business, year);
     if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
@@ -80,12 +83,18 @@ export const updateSupplierSettings = defineOperation({
     // A settings form may echo the current reference, never attach a guessed key.
     // Check both membership and version before decoding an image or writing to S3.
     const appearance = { ...(fields.appearance ?? supplier.appearance) };
-    const previous = supplier.appearance.logoId;
-    if (appearance.logoId != null && appearance.logoId !== previous)
-      throw new OperationError("invalid_input");
-    delete appearance.logoId;
-    if (logoChange) appearance.logoId = await storeLogo(organizationId, logoChange);
-    else if (logoChange === undefined && previous) appearance.logoId = previous;
+    const changes = { logoId: logoChange, stampId: stampChange };
+    for (const key of ["logoId", "stampId"] as const) {
+      if (appearance[key] != null && appearance[key] !== supplier.appearance[key])
+        throw new OperationError("invalid_input");
+    }
+    for (const key of ["logoId", "stampId"] as const) {
+      const change = changes[key];
+      const previous = supplier.appearance[key];
+      if (change) appearance[key] = await storeLogo(organizationId, change);
+      else if (change === undefined && previous) appearance[key] = previous;
+      else delete appearance[key];
+    }
     const values = { ...fields, appearance, version: version + 1, seriesYear: year };
     const [saved] =
       version === 0

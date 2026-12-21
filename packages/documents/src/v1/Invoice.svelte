@@ -13,6 +13,7 @@
     sample,
     preview,
     logoPng,
+    stampPng,
     qr,
     placeholder,
     appearance,
@@ -229,7 +230,14 @@
     <div>
       {#if !bold}{@render paymentCode()}{/if}
     </div>
-    {@render total()}
+    {#if stampPng}
+      <div>
+        {@render total()}
+        <img class="stamp" src={"data:image/png;base64," + stampPng} alt="Razítko a podpis" />
+      </div>
+    {:else}
+      {@render total()}
+    {/if}
   </div>
   {#if invoice.note}<p class="note">{invoice.note}</p>{/if}
   {#if supplier.registry || supplier.email || supplier.phone}

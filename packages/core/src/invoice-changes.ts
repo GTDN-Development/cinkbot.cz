@@ -49,7 +49,7 @@ export function invoiceChanges(before: Invoice, after: Invoice): Change[] {
       continue;
     compare("supplier." + field, before.supplier.fields[field], after.supplier.fields[field]);
   }
-  for (const field of ["template", "color", "qrPayment", "logoId"] as const) {
+  for (const field of ["template", "color", "qrPayment", "logoId", "stampId"] as const) {
     compare("appearance." + field, before.appearance?.[field], after.appearance?.[field]);
   }
 

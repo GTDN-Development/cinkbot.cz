@@ -22,12 +22,13 @@ async function backup() {
     for (const { Key } of page.Contents ?? []) {
       const png = await getLogo(...reference(Key));
       missing.delete(Key);
-      // One object at a time, including logos used only by superseded invoice revisions.
+      // One object at a time, including images used only by superseded invoice revisions.
       const line = JSON.stringify([Key, png.toString("base64")]) + "\n";
       if (!process.stdout.write(line)) await once(process.stdout, "drain");
     }
   }
-  if (missing.size) throw new Error(`Missing ${missing.size} referenced logos in storage.`);
+  if (missing.size)
+    throw new Error(`Missing ${missing.size} referenced invoice images in storage.`);
 }
 
 async function restore() {
@@ -42,20 +43,24 @@ async function restore() {
   }
   const keys = await referencedKeys();
   for (const key of keys) await getLogo(...reference(key));
-  console.error(`Verified ${keys.size} referenced logos.`);
+  console.error(`Verified ${keys.size} referenced invoice images.`);
 }
 
 async function referencedKeys() {
   const db = createDatabase(process.env.DATABASE_URL);
   try {
     const { rows } = await db.$client.query(`
-      select distinct organization_id, logo from (
-        select organization_id, appearance->>'logoId' as logo from supplier_settings
-        union all select organization_id, appearance->>'logoId' from invoice
-        union all select organization_id, previous_invoice#>>'{appearance,logoId}' from invoice_change
-      ) refs where logo is not null
+      select distinct organization_id, image_id from (
+        select organization_id, appearance from supplier_settings
+        union all select organization_id, appearance from invoice
+        union all select organization_id, previous_invoice->'appearance' from invoice_change
+      ) refs
+      cross join lateral (values (appearance->>'logoId'), (appearance->>'stampId')) images(image_id)
+      where image_id is not null
     `);
-    return new Set(rows.map(({ organization_id, logo }) => logoObjectKey(organization_id, logo)));
+    return new Set(
+      rows.map(({ organization_id, image_id }) => logoObjectKey(organization_id, image_id))
+    );
   } finally {
     await db.$client.end();
   }

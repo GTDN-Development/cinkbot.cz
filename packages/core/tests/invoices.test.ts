@@ -247,59 +247,108 @@ it("keeps the selected appearance on the invoice across edits, profile changes a
   expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
 });
 
-it("keeps draft and issued logos when the profile logo changes or is removed", async () => {
+it.each([
+  ["logoId", "logoChange"],
+  ["stampId", "stampChange"],
+] as const)(
+  "keeps %s on drafts and issued invoices when the profile image changes or is removed",
+  async (field, change) => {
+    const { actor, organizationId, invoice } = await example();
+    // Simulate a completed upload without needing an object store.
+    const setProfileImage = (digest: string) =>
+      db
+        .update(supplierSettings)
+        .set({
+          appearance: { ...defaultAppearance, [field]: digest },
+          version: sql`${supplierSettings.version} + 1`,
+        })
+        .where(eq(supplierSettings.organizationId, organizationId));
+    const first = "a".repeat(64);
+    const second = "b".repeat(64);
+    await setProfileImage(first);
+    const prepared = await execute(db, actor, prepareInvoice, { organizationId });
+    expect(prepared.appearance?.[field]).toBe(first);
+    const create = write({ ...invoice, appearance: prepared.appearance });
+    const key = { organizationId, id: create.id };
+    const draft = await execute(db, actor, saveInvoiceDraft, create);
+    expect(draft.appearance?.[field]).toBe(first);
+
+    await setProfileImage(second);
+    const latest = await execute(db, actor, prepareInvoice, { organizationId });
+    expect(latest.appearance?.[field]).toBe(second);
+    const preview = await execute(db, actor, previewInvoice, { ...key, version: 1, invoice });
+    expect(preview.invoice.appearance?.[field]).toBe(first);
+    const issued = await execute(db, actor, issueInvoice, write(create.invoice, key.id, 1));
+    expect(issued.appearance?.[field]).toBe(first);
+    const newer = await execute(db, actor, saveInvoiceDraft, write(invoice));
+    expect(newer.appearance?.[field]).toBe(second);
+
+    const settings = await execute(db, actor, readSupplierSettings, { organizationId });
+    await execute(db, actor, updateSupplierSettings, { ...settings, [change]: null });
+    const blank = await execute(db, actor, prepareInvoice, { organizationId });
+    expect(blank.appearance).toEqual(defaultAppearance);
+    expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
+    const saved = await execute(db, actor, readInvoice, { organizationId, id: newer.id });
+    expect(saved.invoice).toEqual(newer);
+    const final = await execute(db, actor, issueInvoice, write(invoice, newer.id, 1));
+    expect(final.appearance?.[field]).toBe(second);
+  }
+);
+
+it.each(["logoId", "stampId"] as const)(
+  "rejects forged %s references in settings, previews, drafts and issued invoices",
+  async (key) => {
+    const { actor, settings, invoice } = await example();
+    const appearance = { ...defaultAppearance, [key]: "c".repeat(64) };
+    await expect(
+      execute(db, actor, updateSupplierSettings, { ...settings, appearance })
+    ).rejects.toMatchObject(invalid);
+    const request = write({ ...invoice, appearance });
+    const { requestId: _requestId, ...preview } = request;
+    await expect(execute(db, actor, previewInvoice, preview)).rejects.toMatchObject(conflict);
+    await expect(execute(db, actor, saveInvoiceDraft, request)).rejects.toMatchObject(conflict);
+    await expect(execute(db, actor, issueInvoice, request)).rejects.toMatchObject(conflict);
+  }
+);
+
+it("can hide the stamp alone and keeps the original signature on the previous revision", async () => {
   const { actor, organizationId, invoice } = await example();
-  // Simulate a completed upload without needing an object store.
-  const setProfileLogo = (logoId: string) =>
-    db
-      .update(supplierSettings)
-      .set({
-        appearance: { ...defaultAppearance, logoId },
-        version: sql`${supplierSettings.version} + 1`,
-      })
-      .where(eq(supplierSettings.organizationId, organizationId));
-  const first = "a".repeat(64);
-  const second = "b".repeat(64);
-  await setProfileLogo(first);
-  const prepared = await execute(db, actor, prepareInvoice, { organizationId });
-  expect(prepared.appearance?.logoId).toBe(first);
-  const create = write({ ...invoice, appearance: prepared.appearance });
-  const key = { organizationId, id: create.id };
-  const draft = await execute(db, actor, saveInvoiceDraft, create);
-  expect(draft.appearance?.logoId).toBe(first);
-
-  await setProfileLogo(second);
-  const latest = await execute(db, actor, prepareInvoice, { organizationId });
-  expect(latest.appearance?.logoId).toBe(second);
-  const preview = await execute(db, actor, previewInvoice, { ...key, version: 1, invoice });
-  expect(preview.invoice.appearance?.logoId).toBe(first);
-  const issued = await execute(db, actor, issueInvoice, write(create.invoice, key.id, 1));
-  expect(issued.appearance?.logoId).toBe(first);
-  const newer = await execute(db, actor, saveInvoiceDraft, write(invoice));
-  expect(newer.appearance?.logoId).toBe(second);
-
-  const settings = await execute(db, actor, readSupplierSettings, { organizationId });
-  await execute(db, actor, updateSupplierSettings, { ...settings, logoChange: null });
-  const blank = await execute(db, actor, prepareInvoice, { organizationId });
-  expect(blank.appearance).toEqual(defaultAppearance);
-  expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(issued);
-  const saved = await execute(db, actor, readInvoice, { organizationId, id: newer.id });
-  expect(saved.invoice).toEqual(newer);
-  const final = await execute(db, actor, issueInvoice, write(invoice, newer.id, 1));
-  expect(final.appearance?.logoId).toBe(second);
-});
-
-it("rejects forged logo references in settings, previews, drafts and issued invoices", async () => {
-  const { actor, settings, invoice } = await example();
-  const appearance = { ...defaultAppearance, logoId: "c".repeat(64) };
+  const logoId = "a".repeat(64);
+  const stampId = "b".repeat(64);
+  const appearance = { ...defaultAppearance, logoId, stampId };
+  await db
+    .update(supplierSettings)
+    .set({ appearance })
+    .where(eq(supplierSettings.organizationId, organizationId));
   await expect(
-    execute(db, actor, updateSupplierSettings, { ...settings, appearance })
-  ).rejects.toMatchObject(invalid);
-  const request = write({ ...invoice, appearance });
-  const { requestId: _requestId, ...preview } = request;
-  await expect(execute(db, actor, previewInvoice, preview)).rejects.toMatchObject(conflict);
-  await expect(execute(db, actor, saveInvoiceDraft, request)).rejects.toMatchObject(conflict);
-  await expect(execute(db, actor, issueInvoice, request)).rejects.toMatchObject(conflict);
+    execute(
+      db,
+      actor,
+      issueInvoice,
+      write({
+        ...invoice,
+        appearance: { ...appearance, stampId: logoId },
+      })
+    )
+  ).rejects.toMatchObject(conflict);
+  const issued = await execute(db, actor, issueInvoice, write(invoice));
+  const key = { organizationId, id: issued.id };
+  const withoutStamp = { ...invoice, appearance: { ...appearance, stampId: null } };
+  const corrected = await execute(
+    db,
+    actor,
+    correctInvoice,
+    write(withoutStamp, issued.id, issued.version)
+  );
+  expect(corrected.appearance).toEqual({ ...appearance, stampId: null });
+  const original = await execute(db, actor, readInvoice, { ...key, version: 1 });
+  expect(original.invoice.appearance).toEqual(appearance);
+  expect(original.events.flatMap((event) => event.changes)).toEqual([
+    { field: "appearance.stampId", before: stampId, after: "" },
+  ]);
+  expect((await execute(db, actor, prepareInvoice, { organizationId })).appearance).toEqual(
+    appearance
+  );
 });
 
 it("keeps invoices issued before versioned templates on the original renderer", async () => {

@@ -4,6 +4,9 @@ import { copySupplier, calculateDraftTotals } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings, defaultAppearance } from "@cinkbot/core/supplier";
 import { renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
 
+const stampPng =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
 function issued(): InvoiceDocument {
   const organizationId = "test";
   const supplier = copySupplier(organizationId, {
@@ -97,19 +100,28 @@ it("never includes a payment QR for previews, legacy invoices or ineligible tran
   expect(legacy).not.toContain("121,00\u00a0Kč");
 });
 
-it("embeds the normalized logo in both templates and keeps legacy invoices unchanged", async () => {
+it("keeps the logo in the header and the stamp with the final total in both templates", async () => {
   const doc = issued();
   doc.logoPng =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X2NDWQAAAABJRU5ErkJggg==";
-  const src = "data:image/png;base64," + doc.logoPng;
+  const logo = "data:image/png;base64," + doc.logoPng;
+  const stamp = "data:image/png;base64," + stampPng;
   for (const template of ["classic-v1", "bold-v1"] as const) {
     doc.invoice.appearance = { ...defaultAppearance, template };
-    const html = await renderInvoiceHtml(doc);
-    expect(html.slice(html.indexOf("<header"), html.indexOf("</header>"))).toContain(src);
+    expect(await renderInvoiceHtml(doc)).not.toContain('alt="Razítko a podpis"');
+    const html = await renderInvoiceHtml({ ...doc, stampPng });
+    expect(html.slice(html.indexOf("<header"), html.indexOf("</header>"))).toContain(logo);
     expect(html).toContain('alt="QR platba"');
+    expect(html.indexOf(stamp)).toBeGreaterThan(html.lastIndexOf("Celkem k úhradě"));
+    expect(html.indexOf(stamp)).toBe(html.lastIndexOf(stamp));
+    const draft = await renderInvoiceHtml({ ...doc, stampPng, logoPng: undefined, number: null });
+    expect(draft).toContain(stamp);
+    expect(draft).not.toContain(logo);
   }
   doc.invoice.appearance = undefined;
-  expect(await renderInvoiceHtml(doc)).not.toContain(src);
+  const legacy = await renderInvoiceHtml({ ...doc, stampPng });
+  expect(legacy).not.toContain(logo);
+  expect(legacy).not.toContain(stamp);
 });
 
 it("previews edits under the issued number without enabling a payment", async () => {
@@ -147,7 +159,8 @@ it.each(["classic-v1", "bold-v1"] as const)(
       lines: [{ id: item.id, netHalere: 2, vatHalere: 1, grossHalere: 3 }],
     };
     doc.totals = { netHalere: -2, vatHalere: -1, grossHalere: -3 };
-    const html = await renderInvoiceHtml(doc);
+    const html = await renderInvoiceHtml({ ...doc, stampPng });
+    expect(html).toContain('alt="Razítko a podpis"');
     expect(html).toContain("Opravný daňový doklad");
     expect(html).toContain("Dobropis");
     expect(html).toContain("2026-001");

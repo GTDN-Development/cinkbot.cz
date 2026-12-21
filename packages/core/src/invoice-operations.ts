@@ -657,14 +657,12 @@ async function checkForm(
   const appearance = values.appearance
     ? { ...savedAppearance, ...values.appearance }
     : savedAppearance;
-  // Only an already attached image or the current profile logo is selectable.
-  // Never look up an arbitrary key supplied by a browser or integration.
-  if (
-    appearance?.logoId &&
-    appearance.logoId !== savedAppearance?.logoId &&
-    appearance.logoId !== supplier.appearance.logoId
-  )
-    throw new OperationError("conflict");
+  // Never let a browser or integration attach a guessed key or swap image roles.
+  for (const key of ["logoId", "stampId"] as const) {
+    const id = appearance?.[key];
+    if (id && id !== savedAppearance?.[key] && id !== supplier.appearance[key])
+      throw new OperationError("conflict");
+  }
   return {
     previous,
     supplier,

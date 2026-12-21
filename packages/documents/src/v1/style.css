@@ -288,6 +288,12 @@ small {
 .settlement .total strong {
   margin-left: auto;
 }
+.stamp {
+  display: block;
+  max-width: 48mm;
+  max-height: 22mm;
+  margin: 4mm 0 0 auto;
+}
 figure {
   width: 35mm;
   height: 35mm;

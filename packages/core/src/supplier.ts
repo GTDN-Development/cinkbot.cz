@@ -21,6 +21,13 @@ export const logoChange = z
   .nullable()
   .optional();
 
+export const invoiceImageChanges = { logoChange, stampChange: logoChange };
+const imageId = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .nullable()
+  .optional();
+
 // Existing template IDs and color values are part of issued documents.
 export const appearanceColors = {
   plum: "#2b1936",
@@ -33,14 +40,12 @@ export const appearanceColors = {
 export const invoiceAppearance = z.strictObject({
   template: z.enum(["classic-v1", "bold-v1"]),
   color: z.enum(["plum", "graphite", "navy", "forest", "rust"]),
-  logoId: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .nullable()
-    .optional()
-    .describe(
-      "Use the profile logo from prepare_invoice or keep the saved reference. Null hides the logo on this invoice."
-    ),
+  logoId: imageId.describe(
+    "Use the profile logo from prepare_invoice or keep the saved reference. Null hides the logo on this invoice."
+  ),
+  stampId: imageId.describe(
+    "Use the profile stamp and signature from prepare_invoice or keep the saved reference. Null hides the image on this invoice."
+  ),
   qrPayment: z.boolean().describe("Enable QR payment on eligible issued bank-transfer invoices."),
 });
 export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
