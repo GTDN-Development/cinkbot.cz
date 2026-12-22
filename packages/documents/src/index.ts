@@ -9,7 +9,8 @@ import {
 } from "@cinkbot/core/invoice";
 import { defaultAppearance } from "@cinkbot/core/supplier";
 import { loadLogo } from "@cinkbot/core/logos";
-import mark from "@cinkbot/ui/brand/symbol.svg?inline";
+// Keep the mark that was part of the issued v1 templates as the site identity evolves.
+import mark from "./v1/mark.svg?inline";
 import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?inline";
 import Legacy from "./legacy/Invoice.svelte";
 import legacyStyles from "./legacy/style.css?raw";
