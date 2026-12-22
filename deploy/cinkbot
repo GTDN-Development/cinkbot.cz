@@ -55,6 +55,10 @@ CINKBOT_SECRET_KEY=$secret
 CINKBOT_ADDRESS_HEADER=
 CINKBOT_XFF_DEPTH=1
 
+# Optional Cloudflare Turnstile for registration. Set both keys together.
+CINKBOT_TURNSTILE_SITE_KEY=
+CINKBOT_TURNSTILE_SECRET_KEY=
+
 # Local capture by default. See docs/self-hosting.md before enabling delivery.
 COMPOSE_PROFILES=capture
 CINKBOT_MAIL_CAPTURE=true

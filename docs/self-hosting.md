@@ -57,6 +57,12 @@ After `up`, run `./deploy/cinkbot mail-check`. It checks the sender address form
 
 Before enabling delivery, follow your provider’s instructions for SPF, DKIM and DMARC on the domain in `CINKBOT_FROM`. [Google’s sender guidelines](https://support.google.com/mail/answer/81126?hl=en) recommend all three. Check a message in a mailbox you control and confirm that the receiving server reports successful authentication.
 
+## Registration protection
+
+For optional [Turnstile protection](../README.md#registration-protection), create a Managed widget for the hostname in `CINKBOT_ORIGIN`. Set `CINKBOT_TURNSTILE_SITE_KEY` and `CINKBOT_TURNSTILE_SECRET_KEY` together in the private Compose environment file and run `./deploy/cinkbot up`. Leave both empty to disable it.
+
+When enabled, registration requires JavaScript. Allow scripts and frames from `https://challenges.cloudflare.com` if your proxy sets a Content Security Policy. The app also needs outbound HTTPS access to this host for verification. Check direct and invited registration in a fresh browser session after enabling it. An unavailable verification service blocks new accounts without interrupting existing users' sign-in.
+
 ## Record a returned message
 
 Monitor your SMTP provider's delivery reports for the configured envelope sender. The supplier receives replies via Reply-To. Cinkbot does not read a mailbox or subscribe to any provider automatically.

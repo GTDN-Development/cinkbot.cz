@@ -97,6 +97,12 @@ Run `pnpm db:migrate` before starting either process. Build the [worker](apps/wo
 
 The worker attaches one PDF to each invoice email. Reminders use plain text without attachments. SMTP acceptance is recorded as **Odesláno**. This confirms handoff to the mail server. Operators can [record a verified permanent bounce](docs/self-hosting.md#record-a-returned-message) so the app marks it **Nedoručeno** without resending the message. See [email operations](docs/architecture.md#invoice-email) for permissions, retries and limits.
 
+### Registration protection
+
+To enable [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) on both direct and invited registrations, create a **Managed** widget for the app hostname (e.g. `app.cinkbot.cz`). Set `PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` together at runtime on the SvelteKit app and restart it. Only the site key reaches the browser. The worker and marketing website need neither key. See [Compose settings](docs/self-hosting.md#registration-protection) for standalone installations.
+
+The [server check](apps/app/src/lib/server/turnstile.ts) requires a valid single-use token with action `register` and the hostname from `BETTER_AUTH_URL` before account creation or email delivery. Keep both keys unset for local development without Cloudflare. Configuring only one key blocks registration. Sign-in and email verification remain available. Run `pnpm test:browser` to exercise the protected flow using a simulated widget and Siteverify endpoint with a real local Mailpit inbox.
+
 ## Run the website
 
 Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The [brand page](http://localhost:4321/znacka) includes the artwork and a downloadable kit. Both pages use Astro components and the shared design tokens. They need no credentials or database.
