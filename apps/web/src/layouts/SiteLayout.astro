@@ -1,20 +1,17 @@
 ---
+import type { ComponentProps } from "astro/types";
 import Logo from "@cinkbot/ui/brand/logo.svg";
 import LogoInverse from "@cinkbot/ui/brand/logo-inverse.svg";
+import Seo from "../components/Seo.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
 import { loginUrl } from "../site";
 import "../styles/global.css";
 
-interface Props {
-  title: string;
-  description: string;
-}
+type Props = ComponentProps<typeof Seo>;
 
-const { title, description } = Astro.props;
 const home = Astro.url.pathname === "/";
 const Wordmark = home ? LogoInverse : Logo;
-const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
 
 <!doctype html>
@@ -22,15 +19,8 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
+    <Seo {...Astro.props} />
     <meta name="theme-color" content={home ? "#2a1832" : "#ffffff"} />
-    <link rel="canonical" href={canonical} />
-    <meta name="robots" content="noindex, nofollow, noimageindex, nosnippet" />
-    <meta property="og:locale" content="cs_CZ" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
     <link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />

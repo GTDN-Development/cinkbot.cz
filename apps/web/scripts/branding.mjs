@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { buffer } from "node:stream/consumers";
 import { parseColors } from "./colors.mjs";
+import { socialImages } from "./social-images.mjs";
 import { zipSync } from "fflate";
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
@@ -69,6 +70,12 @@ export async function prepareBranding(addWatchFile) {
   files["barvy.css"] = source("styles/tokens.css");
   const colors = parseColors(files["barvy.css"].toString());
   files["barvy.json"] = Buffer.from(JSON.stringify(colors, null, 2) + "\n");
+  const render = new URL("../src/assets/cinkbot.webp", import.meta.url);
+  addWatchFile(render);
+  Object.assign(
+    files,
+    await socialImages(artwork, colors, files["pismo/InstrumentSans.woff2"], readFileSync(render))
+  );
   files["cinkbot.zip"] = zipSync({ Cinkbot: files }, { level: 1 });
 
   mkdirSync(new URL("pismo/", output), { recursive: true });
