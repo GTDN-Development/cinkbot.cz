@@ -5,6 +5,8 @@
   "exports": {
     "./button/variants": "./src/button/variants.ts",
     "./brand/*.svg": "./src/brand/*.svg",
+    "./brand/favicon.ico": "./src/brand/favicon.ico",
+    "./brand/apple-touch-icon.png": "./src/brand/apple-touch-icon.png",
     "./fonts/OFL.txt": "./src/fonts/OFL.txt",
     "./fonts/*.woff2": "./src/fonts/*.woff2",
     "./styles/*.css": "./src/styles/*.css",

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { navigating } from "$app/state";
-  import symbol from "@cinkbot/ui/brand/symbol.svg";
+  import appleIcon from "@cinkbot/ui/brand/apple-touch-icon.png?no-inline";
+  import favicon from "@cinkbot/ui/brand/favicon.svg?no-inline";
+  import faviconIco from "@cinkbot/ui/brand/favicon.ico?no-inline";
   import type { LayoutProps } from "./$types";
   import "../app.css";
   let { children }: LayoutProps = $props();
@@ -17,7 +19,9 @@
 </script>
 
 <svelte:head>
-  <link rel="icon" href={symbol} type="image/svg+xml" />
+  <link rel="icon" href={faviconIco} sizes="16x16 24x24 32x32 48x48 64x64" />
+  <link rel="icon" href={favicon} type="image/svg+xml" sizes="any" />
+  <link rel="apple-touch-icon" href={appleIcon} sizes="180x180" />
 </svelte:head>
 
 {#if loading}
