@@ -6,6 +6,7 @@ import { authRequest } from "./credentials.ts";
 import { beginVerification, needsVerification } from "./email-challenge.ts";
 import { sendAccountEmail } from "@cinkbot/core/smtp";
 import { services } from "./services.ts";
+import { verifyRegistration } from "./turnstile.ts";
 import { goToBusiness, invitationPath, returnPath, profileForAction } from "./profiles.ts";
 import { routeView } from "../navigation.ts";
 import type { Feedback } from "../feedback.ts";
@@ -39,6 +40,20 @@ async function authenticate(event: RequestEvent, action: "signUp" | "signIn" | "
     }
     if (password.length < 10 || password.length > 128) {
       return invalid(action, "Heslo musí mít 10 až 128 znaků.", { email, name, field: "password" });
+    }
+  }
+  if (action === "signUp") {
+    const check = await verifyRegistration(data);
+    if (check === "unavailable") {
+      return invalid(
+        action,
+        "Ověření je dočasně nedostupné. Zkuste to později.",
+        { email, name },
+        503
+      );
+    }
+    if (check === "rejected") {
+      return invalid(action, "Ověření se nezdařilo. Zkuste to prosím znovu.", { email, name });
     }
   }
   const response =

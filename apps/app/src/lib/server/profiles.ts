@@ -2,6 +2,7 @@ import { error, redirect, type RequestEvent } from "@sveltejs/kit";
 import { businessBySlug, listBusinesses, readInvitationPreview } from "@cinkbot/core";
 import { resolveView, viewHref } from "../navigation.ts";
 import { identity, services } from "./services.ts";
+import { registrationSiteKey } from "./turnstile.ts";
 
 export function invitationPath(value: unknown) {
   return typeof value === "string" && /^[\w-]{16,128}$/.test(value) ? "/pozvanka/" + value : "/";
@@ -123,6 +124,7 @@ export function accountLoad(mode: "login" | "register" | "invite" | "create") {
       user: current?.user ?? null,
       recovered: (mode === "login" || mode === "invite") && query.get("heslo") === "obnoveno",
       register: mode === "register",
+      turnstileSiteKey: mode === "register" ? registrationSiteKey() : undefined,
       invite,
       requiresVerification: !!invite && current?.emailVerified === false,
       preview:

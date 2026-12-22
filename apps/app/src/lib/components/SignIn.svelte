@@ -7,6 +7,7 @@
   import { ArrowRight, CircleCheck, MailOpen, CircleAlert, LoaderCircle } from "@lucide/svelte";
   import AuthShell from "./AuthShell.svelte";
   import PasswordField from "./PasswordField.svelte";
+  import RegistrationCheck from "./RegistrationCheck.svelte";
   import type { Feedback } from "#lib/feedback.ts";
 
   let {
@@ -15,12 +16,20 @@
     submit,
     pending,
   }: {
-    data: { recovered?: boolean; register: boolean; invite: string | null; next: string | null };
+    data: {
+      recovered?: boolean;
+      register: boolean;
+      turnstileSiteKey?: string;
+      invite: string | null;
+      next: string | null;
+    };
     form?: Feedback | null;
     submit: SubmitFunction;
     pending: boolean;
   } = $props();
   const id = $props.id();
+  let token = $state("");
+  const siteKey = $derived(data.register ? data.turnstileSiteKey : undefined);
   const invalid = $derived(form?.field);
   const invite = $derived(data.invite ? "/" + encodeURIComponent(data.invite) : "");
   const signIn = $derived(invite ? "/pozvanka" + invite : "/");
@@ -131,8 +140,13 @@
               (invite ? "?invite=" + encodeURIComponent(data.invite!) : next ? "?" + next : "")}
         />
 
-        <Field.Field>
-          <Button type="submit" class="max-md:h-11" disabled={pending}>
+        <Field.Field class="gap-0">
+          {#if siteKey}
+            {#key form}
+              <RegistrationCheck {siteKey} bind:token />
+            {/key}
+          {/if}
+          <Button type="submit" class="max-md:h-11" disabled={pending || (!!siteKey && !token)}>
             {#if pending}
               <LoaderCircle class="animate-spin motion-reduce:animate-none" />
               {data.register ? "Vytvářím účet…" : "Přihlašuji…"}

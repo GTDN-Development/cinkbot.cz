@@ -16,6 +16,7 @@
     data: {
       user: { email: string } | null;
       register: boolean;
+      turnstileSiteKey?: string;
       recovered?: boolean;
       invite: string | null;
       next: string | null;
