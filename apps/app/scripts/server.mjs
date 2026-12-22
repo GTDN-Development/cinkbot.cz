@@ -39,6 +39,8 @@ function clientAddress(req) {
 }
 
 const server = createServer(async (req, res) => {
+  // Cover static files and downloads as well as pages served by SvelteKit.
+  res.setHeader("X-Robots-Tag", "noindex, nofollow, noimageindex, nosnippet");
   const { headers, method, url } = req;
   if (method === "GET" && url === "/healthz") {
     try {
