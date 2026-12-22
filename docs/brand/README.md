@@ -2,7 +2,7 @@
 
 Run `pnpm dev:web` and open [Značka](http://localhost:4321/znacka) to preview the current identity and download individual files or the full ZIP. Astro generates the [brand kit](../../apps/web/scripts/branding.mjs) in `apps/web/public/znacka` at startup and build time from [shared artwork](../../packages/ui/src/brand), colors and type.
 
-After editing `favicon.svg` or `app-icon.svg`, run `node apps/web/scripts/brand-icons.mjs` from the repository root. Commit the regenerated ICO and Apple touch icon with their sources so the app can build independently. The [v1 invoice mark](../../packages/documents/src/v1/mark.svg) stays fixed for reproducible documents.
+After editing `favicon.svg` or `app-icon.svg`, run `node apps/web/scripts/brand-icons.mjs` from the repository root. Commit the regenerated ICO, Apple touch icon and [PWA icons](../../apps/app/static/icons) with their sources so the app can build independently. The maskable icon leaves extra space for device-specific crops. The [v1 invoice mark](../../packages/documents/src/v1/mark.svg) stays fixed for reproducible documents.
 
 ## Original concepts
 

@@ -8,6 +8,7 @@
 !apps/app/vite.config.ts
 !apps/app/scripts/server.mjs
 !apps/app/src/**
+!apps/app/static/**
 !apps/worker/package.json
 !apps/worker/tsconfig.json
 !apps/worker/vite.config.ts

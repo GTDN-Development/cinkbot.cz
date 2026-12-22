@@ -1,5 +1,5 @@
 // Run with Node after changing the two SVG masters. The app builds independently of Astro.
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
 const brand = new URL("../../../packages/ui/src/brand/", import.meta.url);
@@ -30,5 +30,21 @@ for (const [i, image] of images.entries()) {
 await writeFile(new URL("favicon.ico", brand), Buffer.concat([header, ...images]));
 
 const appIcon = await readFile(new URL("app-icon.svg", brand));
-const apple = await sharp(appIcon).resize(180, 180).removeAlpha().png().toBuffer();
-await writeFile(new URL("apple-touch-icon.png", brand), apple);
+const icons = new URL("../../app/static/icons/", import.meta.url);
+await mkdir(icons, { recursive: true });
+
+async function writeIcon(file, size, inset = 0) {
+  const image = sharp(appIcon)
+    .resize(size - 2 * inset)
+    .removeAlpha();
+  if (inset) {
+    image.extend({ top: inset, bottom: inset, left: inset, right: inset, extendWith: "copy" });
+  }
+  await writeFile(file, await image.png().toBuffer());
+}
+
+await writeIcon(new URL("apple-touch-icon.png", brand), 180);
+await writeIcon(new URL("icon-192.png", icons), 192);
+await writeIcon(new URL("icon-512.png", icons), 512);
+// Keep the bell inside the central 80% diameter safe circle, extending the lime background.
+await writeIcon(new URL("maskable-512.png", icons), 512, 51);

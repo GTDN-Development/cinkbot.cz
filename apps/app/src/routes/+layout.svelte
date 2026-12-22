@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { navigating } from "$app/state";
+  import { navigating, page } from "$app/state";
+  import { isAppPage } from "#lib/pwa.ts";
   import appleIcon from "@cinkbot/ui/brand/apple-touch-icon.png?no-inline";
   import favicon from "@cinkbot/ui/brand/favicon.svg?no-inline";
   import faviconIco from "@cinkbot/ui/brand/favicon.ico?no-inline";
@@ -22,6 +23,13 @@
   <link rel="icon" href={faviconIco} sizes="16x16 24x24 32x32 48x48 64x64" />
   <link rel="icon" href={favicon} type="image/svg+xml" sizes="any" />
   <link rel="apple-touch-icon" href={appleIcon} sizes="180x180" />
+  {#if isAppPage(page.url.pathname)}
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#2a1832" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Cinkbot" />
+  {/if}
 </svelte:head>
 
 {#if loading}
