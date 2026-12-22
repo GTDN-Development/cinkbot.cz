@@ -1,0 +1,156 @@
+---
+import SiteLayout from "../layouts/SiteLayout.astro";
+import Button from "../components/ui/Button.astro";
+import Icon from "../components/ui/Icon.astro";
+import Asset from "../components/brand/Asset.astro";
+import Palette from "../components/brand/Palette.astro";
+import CopyFeedback from "../components/brand/CopyFeedback.astro";
+import Typeface from "../components/brand/Typeface.astro";
+import { brandColors, uiColors } from "../data/colors";
+
+const variants = [
+  { background: "paper", label: "na světlém", logo: "logo", symbol: "symbol" },
+  { background: "plum", label: "na švestkové", logo: "logo-inverse", symbol: "symbol-lime" },
+  { background: "lime", label: "na limetkové", logo: "logo", symbol: "symbol" },
+] as const;
+---
+
+<SiteLayout
+  title="Značka Cinkbot – logo a podklady ke stažení"
+  description="Stáhněte si logo, zvonek, ikony a písmo Cinkbotu. Zkopírujte si barvy značky i rozhraní ve formátech HEX, RGB, HSL a OKLCH."
+>
+  <main class="wrapper">
+    <div class="flex flex-wrap items-end justify-between gap-7 pt-[clamp(2rem,6vw,5rem)] pb-[clamp(2rem,4vw,3rem)]">
+      <div>
+        <h1 class="text-[10vw] sm:text-[clamp(2.4rem,5vw,4.5rem)]">Značka Cinkbot</h1>
+        <p class="mt-5 text-[clamp(1.1rem,1.6vw,1.25rem)]">
+          Švestková, limetková a&nbsp;zvonek se dvěma očima.
+        </p>
+      </div>
+      <Button
+        href="/znacka/cinkbot.zip"
+        download
+        size="lg"
+        class="h-12 gap-2 px-5 text-base"
+        aria-label="Stáhnout podklady značky (ZIP)"
+      >
+        <Icon name="download" size={16} /> Stáhnout podklady{" "}
+        <span class="font-mono text-sm opacity-75">ZIP</span>
+      </Button>
+    </div>
+
+    <section id="logo">
+      <h2>Logo a znak</h2>
+      <div class="gallery">
+        {variants.map(({ background, label, logo }) => (
+          <Asset file={logo} label={`Logo ${label}`} background={background} />
+        ))}
+        {variants.map(({ background, label, symbol }) => (
+          <Asset file={symbol} label={`Zvonek ${label}`} background={background} />
+        ))}
+      </div>
+      <details class="group mt-6" data-slot="accordion-item">
+        <summary
+          data-slot="accordion-trigger"
+          class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md border border-transparent py-4 text-left text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden"
+        >
+          Černobílé varianty pro tisk
+          <span class="text-muted-foreground group-open:rotate-180">
+            <Icon name="chevron" size={16} />
+          </span>
+        </summary>
+        <div data-slot="accordion-content" class="mt-4 grid gap-x-6 gap-y-10 sm:grid-cols-2">
+          <Asset file="logo-black" label="Černé logo" background="white" />
+          <Asset file="logo-white" label="Bílé logo" background="black" />
+          <Asset file="symbol-black" label="Černý zvonek" background="white" />
+          <Asset file="symbol-white" label="Bílý zvonek" background="black" />
+        </div>
+      </details>
+    </section>
+    <section id="ikony">
+      <h2>Ikony a profil</h2>
+      <p>
+        Na sociální sítě nahrajte čtvercový obrázek. Přerušovaná kružnice ukazuje, jak se profilová
+        fotka ořízne.
+      </p>
+      <div class="gallery">
+        <Asset file="app-icon" label="Ikona aplikace" />
+        <Asset file="profile" label="Profil na sítích" formats={["SVG", "PNG"]}>
+          <div class="relative size-24">
+            <img
+              src="/znacka/profile.svg"
+              alt="Čtvercový profilový obrázek s naznačeným kruhovým ořezem"
+              width="96"
+              height="96"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 rounded-full border border-dashed border-plum/55"
+            ></span>
+          </div>
+        </Asset>
+        <Asset file="favicon" label="Favikona" formats={["SVG", "PNG", "ICO"]} />
+      </div>
+      <Button class="mt-3 px-0" variant="link" href="/znacka/apple-touch-icon.png" download>
+        <Icon name="download" size={16} /> Ikona pro Apple (PNG, 180 × 180 px)
+      </Button>
+    </section>
+    <section id="barvy">
+      <h2>Barvy značky</h2>
+      <p>Na limetkové ploše pište švestkovou. Bílá na ní nemá dostatečný kontrast.</p>
+      <Palette colors={brandColors} />
+    </section>
+    <section id="rozhrani">
+      <h2>Barvy rozhraní</h2>
+      <Palette colors={uiColors} compact />
+      <div class="mt-6 flex flex-wrap items-center gap-2">
+        {["CSS", "JSON"].map((format) => (
+          <Button variant="outline" href={`/znacka/barvy.${format.toLowerCase()}`} download>
+            <Icon name="download" size={16} /> Barvy v {format}
+          </Button>
+        ))}
+      </div>
+    </section>
+    <section id="pismo">
+      <h2>Písmo</h2>
+      <Typeface />
+    </section>
+  </main>
+  <CopyFeedback />
+</SiteLayout>
+
+<style>
+  main {
+    letter-spacing: -0.01em;
+  }
+  section {
+    padding-block: clamp(2rem, 4vw, 3rem);
+    border-top: 1px solid var(--border);
+  }
+  h1,
+  h2 {
+    font-weight: 550;
+    letter-spacing: -0.04em;
+    word-spacing: 0.025em;
+    line-height: 1.08;
+  }
+  h2 {
+    font-size: clamp(1.7rem, 2.4vw, 2.2rem);
+    margin-bottom: 1.75rem;
+  }
+  h2:has(+ p) {
+    margin-bottom: 1rem;
+  }
+  p {
+    color: var(--muted-foreground);
+    text-wrap: pretty;
+  }
+  section > p {
+    margin-bottom: 1.75rem;
+  }
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: 2.5rem 1.5rem;
+  }
+</style>

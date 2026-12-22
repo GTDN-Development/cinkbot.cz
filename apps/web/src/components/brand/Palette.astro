@@ -1,0 +1,115 @@
+---
+import type { BrandColor } from "../../data/colors";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+
+interface Props {
+  colors: BrandColor[];
+  compact?: boolean;
+}
+const { colors, compact = false } = Astro.props;
+---
+
+<div class:list={["palette", { compact }]}>
+  {colors.map(({ name, description, values }) => (
+    <article class="min-w-0">
+      <div class="swatch">
+        <div
+          aria-hidden="true"
+          class="h-24 rounded-xl ring-1 ring-black/5 ring-inset"
+          style={`background-color: ${values.HEX}`}
+        ></div>
+        <div>
+          <h3 class="text-xl font-[550] tracking-tight">{name}</h3>
+          <p class="mt-1 text-[0.9375rem] text-pretty text-muted-foreground">{description}</p>
+        </div>
+      </div>
+      <dl class="codes">
+        {Object.entries(values).map(([format, value]) => (
+          <div class="flex min-w-0 items-center gap-1">
+            <dt class="w-13 shrink-0 text-[0.8rem] text-muted-foreground max-[380px]:w-11">
+              {format}
+            </dt>
+            <dd class="flex min-w-0 flex-1 items-center justify-between gap-1">
+              <code class="min-w-0 text-[0.8125rem] tracking-tight wrap-anywhere max-[380px]:text-xs">
+                {value}
+              </code>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="group text-muted-foreground"
+                data-copy={value}
+                aria-label={`Kopírovat ${format} ${value} · ${name}`}
+                disabled
+              >
+                <span class="group-data-copied:hidden">
+                  <Icon name="copy" size={16} />
+                </span>
+                <span class="hidden group-data-copied:block">
+                  <Icon name="check" size={16} />
+                </span>
+              </Button>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </article>
+  ))}
+</div>
+
+<style>
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: 2rem 1.5rem;
+  }
+  .swatch {
+    display: grid;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .compact .swatch {
+    grid-template-columns: 3rem 1fr;
+    align-items: center;
+  }
+  .compact .swatch > :first-child {
+    height: 3rem;
+  }
+  .codes > div {
+    min-height: 2.75rem;
+  }
+  .codes > div + div {
+    border-top: 1px solid var(--border);
+  }
+
+  @media (min-width: 76rem) {
+    .compact {
+      display: block;
+    }
+    .compact article {
+      display: grid;
+      grid-template-columns: 16rem 1fr;
+      align-items: center;
+      padding-block: 0.875rem;
+      border-top: 1px solid var(--border);
+    }
+    .compact .swatch {
+      margin: 0;
+    }
+    .compact .codes {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr 2fr 2.2fr;
+      gap: 1rem;
+    }
+    .compact .codes > div {
+      border: 0;
+    }
+    .compact dt {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+</style>

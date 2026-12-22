@@ -1,17 +1,23 @@
 # Cinkbot brand
 
+Run `pnpm dev:web` and open [Značka](http://localhost:4321/znacka) to preview the current identity and download individual files or the full ZIP. Astro generates the [brand kit](../../apps/web/scripts/branding.mjs) in `apps/web/public/znacka` at startup and build time from [shared artwork](../../packages/ui/src/brand), colors and type.
+
+After editing `favicon.svg` or `app-icon.svg`, run `node apps/web/scripts/brand-icons.mjs` from the repository root. Commit the regenerated ICO and Apple touch icon with their sources so the app can build independently. The [v1 invoice mark](../../packages/documents/src/v1/mark.svg) stays fixed for reproducible documents.
+
+## Original concepts
+
 [PDF guide](Cinkbot-identita-02.pdf) · [Offline HTML guide](Cinkbot-identita-02.html) · [Preview](Cinkbot-identita-02.png)
 
 The original Czech design exports show early website and mobile concepts with fictional data. The example copy describes design ideas only. For project status, see the [README](../../README.md). The mockups do not define pricing or service terms.
 
-Download the HTML file and open it locally to access the design kit. It includes SVG and PNG artwork, app icons, fonts and color values in CSS and JSON.
+The HTML file includes the original artwork and downloadable assets from the concept phase.
 
 ## Logo and symbol
 
 Write **Cinkbot** as one word. The bell represents an incoming payment. The two eyes in the dome give it the look of a small assistant. The custom wordmark has extra space between the “k” and “b”.
 
 - Use the [full logo](../../packages/ui/src/brand/logo.svg) at widths of 112 px or more. Use the [inverse version](../../packages/ui/src/brand/logo-inverse.svg) on plum.
-- Leave at least half the symbol's width around the logo. Use the [bell](../../packages/ui/src/brand/symbol.svg) alone in tight spaces. The kit includes dedicated 16 px and 24 px versions.
+- Leave at least half the symbol's width around the logo. Use the [bell](../../packages/ui/src/brand/symbol.svg) alone in tight spaces. Use the standalone mark from 24 px and the [simplified favicon](../../packages/ui/src/brand/favicon.svg) at 16 px.
 
 ## Color and type
 
@@ -34,7 +40,7 @@ Address customers formally. Keep success messages short, such as “Cink! Máte 
 The respective owners reserve all rights to the following brand assets.
 
 - Cinkbot artwork in [`packages/ui/src/brand`](../../packages/ui/src/brand)
-- The GTDN wordmark, favicons and app icon in [`apps/web/public`](../../apps/web/public)
+- The [GTDN wordmark](../../apps/web/public/gtdn.svg) and [3D bell illustration](../../apps/web/src/assets/cinkbot.webp)
 - The original HTML, PDF and PNG visual identity guides in this directory and the artwork in the embedded design kit
 
 Use your own branding for an independent deployment unless you have permission to reuse these assets. Instrument Sans, including the copies in the design kit, retains its [SIL Open Font License](../../packages/ui/src/fonts/OFL.txt).

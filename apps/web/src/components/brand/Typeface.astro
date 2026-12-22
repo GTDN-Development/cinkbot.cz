@@ -1,0 +1,58 @@
+---
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+
+const samples = [
+  {
+    title: "Tloušťky na webu",
+    weights: [
+      ["Běžný text", 400],
+      ["Nadpisy sekcí", 550],
+      ["Hlavní nadpis", 650],
+    ],
+  },
+  {
+    title: "Tloušťky v aplikaci",
+    weights: [
+      ["Běžný text", 480],
+      ["Tlačítka a navigace", 560],
+      ["Nadpisy stránek", 650],
+    ],
+  },
+] as const;
+---
+
+<div class="grid items-center gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+  <div class="sm:col-span-2 lg:col-span-1">
+    <div
+      aria-hidden="true"
+      class="text-[clamp(5rem,9vw,8rem)] leading-none font-[550] tracking-[-0.04em]"
+    >
+      Aa
+    </div>
+    <h3 class="mt-5 text-xl font-[550] tracking-tight">Instrument Sans</h3>
+    <Button
+      variant="link"
+      class="mt-1 px-0"
+      href="https://fonts.google.com/specimen/Instrument+Sans"
+      aria-label="Instrument Sans na Google Fonts"
+    >
+      Otevřít v Google Fonts <Icon name="external" size={16} />
+    </Button>
+  </div>
+  {samples.map(({ title, weights }) => (
+    <div>
+      <h3 class="mb-3 text-xl font-[550] tracking-tight">{title}</h3>
+      <dl class="divide-y divide-border">
+        {weights.map(([label, weight]) => (
+          <div class="flex items-center justify-between gap-3 py-3">
+            <dt class="text-lg tracking-tight" style={{ fontWeight: weight }}>
+              {label}
+            </dt>
+            <dd class="font-mono text-sm text-muted-foreground">{weight}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  ))}
+</div>

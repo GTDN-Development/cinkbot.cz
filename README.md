@@ -95,7 +95,7 @@ The worker attaches one PDF to each invoice email. Reminders use plain text with
 
 ## Run the website
 
-Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The website uses Astro components and the shared design tokens. It needs no credentials or database.
+Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The [brand page](http://localhost:4321/znacka) includes the artwork and a downloadable kit. Both pages use Astro components and the shared design tokens. They need no credentials or database.
 
 Registration and sign-in link to [the local app](http://127.0.0.1:5174) during development and the existing Railway app in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
 
