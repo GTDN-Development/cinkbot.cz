@@ -41,7 +41,9 @@ try {
     BETTER_AUTH_URL: "http://127.0.0.1:5184",
     BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
   };
-  // Never send to an external SMTP relay or use the developer's bucket.
+  // Keep the disposable stack isolated from the developer's external services.
+  delete env.PUBLIC_TURNSTILE_SITE_KEY;
+  delete env.TURNSTILE_SECRET_KEY;
   for (const key of Object.keys(env)) {
     if (key.startsWith("S3_") || key.startsWith("SMTP_")) delete env[key];
   }
