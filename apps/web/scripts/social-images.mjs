@@ -1,5 +1,6 @@
 import { create } from "fontkit";
 import sharp from "sharp";
+import { tagline } from "../src/data/brand.ts";
 
 // Outline the actual brand font so the build does not depend on system fonts.
 function line(face, text, size, baseline, fill, tracking = -0.024) {
@@ -45,11 +46,10 @@ export async function socialImages(artwork, colors, font, render) {
     <ellipse cx="886" cy="296" rx="536" ry="516" fill="url(#light)"/>
     <ellipse cx="874" cy="566" rx="247" ry="34" fill="url(#shadow)"/>
     <g transform="translate(76 58) scale(.46)">${artwork["logo-inverse"]}</g>
-    ${line(title, "Vystavit.", 114, 228, "white")}
-    ${line(title, "Poslat.", 114, 342, "white")}
-    ${line(title, "Cink!", 114, 456, lime)}
-    ${line(caption, "Česká open source fakturace zdarma.", 32, 533, "white", -0.015)}
-    ${line(caption, "Zdrojový kód zveřejníme později.", 27, 574, "#e2d9e6", -0.015)}
+    ${line(title, "Vystavit.", 120, 237, "white")}
+    ${line(title, "Poslat.", 120, 357, "white")}
+    ${line(title, "Cink!", 120, 477, lime)}
+    ${line(caption, tagline, 32, 566, "#e2d9e6", -0.015)}
   `)
     .composite([{ input: bell, top: -15, left: 575 }])
     .png()

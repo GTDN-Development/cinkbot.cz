@@ -30,7 +30,8 @@ for (const [path, name] of [
     assert.equal(meta("twitter:card"), "summary_large_image");
     assert.equal(meta("og:title"), one("title").children[0].value);
     assert.equal(meta("og:description"), meta("description"));
-    assert.equal(meta("og:image"), origin + "/" + image);
+    const preview = new URL(meta("og:image"));
+    assert.equal(preview.origin + preview.pathname, origin + "/" + image);
     assert.equal(meta("og:image:type"), "image/png");
     assert.ok(meta("og:image:alt").trim());
     for (const key of ["title", "description", "image", "image:alt"]) {

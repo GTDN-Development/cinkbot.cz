@@ -15,6 +15,7 @@ Allow: /znacka?
 Allow: /znacka/$
 Allow: /znacka/?
 Allow: /znacka/sdileni.png$
+Allow: /znacka/sdileni.png?
 Allow: /znacka/sdileni-znacka.png$
 
 User-agent: *
