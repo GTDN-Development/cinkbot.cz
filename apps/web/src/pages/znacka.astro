@@ -22,10 +22,8 @@ const variants = [
   <main class="wrapper">
     <div class="flex flex-wrap items-end justify-between gap-7 pt-[clamp(2rem,6vw,5rem)] pb-[clamp(2rem,4vw,3rem)]">
       <div>
-        <h1 class="text-[10vw] sm:text-[clamp(2.4rem,5vw,4.5rem)]">Značka Cinkbot</h1>
-        <p class="mt-5 text-[clamp(1.1rem,1.6vw,1.25rem)]">
-          Švestková, limetková a&nbsp;zvonek se dvěma očima.
-        </p>
+        <h1 class="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl">Značka Cinkbot</h1>
+        <p class="mt-5 text-lg xl:text-xl">Švestková, limetková a&nbsp;zvonek se dvěma očima.</p>
       </div>
       <Button
         href="/znacka/cinkbot.zip"
@@ -40,7 +38,7 @@ const variants = [
     </div>
 
     <section id="logo">
-      <h2>Logo a znak</h2>
+      <h2 class="text-3xl xl:text-4xl">Logo a znak</h2>
       <div class="gallery">
         {variants.map(({ background, label, logo }) => (
           <Asset file={logo} label={`Logo ${label}`} background={background} />
@@ -68,8 +66,8 @@ const variants = [
       </details>
     </section>
     <section id="ikony">
-      <h2>Ikony a profil</h2>
-      <p>
+      <h2 class="text-3xl xl:text-4xl">Ikony a profil</h2>
+      <p class="text-base">
         Na sociální sítě nahrajte čtvercový obrázek. Přerušovaná kružnice ukazuje, jak se profilová
         fotka ořízne.
       </p>
@@ -96,12 +94,14 @@ const variants = [
       </Button>
     </section>
     <section id="barvy">
-      <h2>Barvy značky</h2>
-      <p>Na limetkové ploše pište švestkovou. Bílá na ní nemá dostatečný kontrast.</p>
+      <h2 class="text-3xl xl:text-4xl">Barvy značky</h2>
+      <p class="text-base">
+        Na limetkové ploše pište švestkovou. Bílá na ní nemá dostatečný kontrast.
+      </p>
       <Palette colors={brandColors} />
     </section>
     <section id="rozhrani">
-      <h2>Barvy rozhraní</h2>
+      <h2 class="text-3xl xl:text-4xl">Barvy rozhraní</h2>
       <Palette colors={uiColors} compact />
       <div class="mt-6 flex flex-wrap items-center gap-2">
         {["CSS", "JSON"].map((format) => (
@@ -112,7 +112,7 @@ const variants = [
       </div>
     </section>
     <section id="pismo">
-      <h2>Písmo</h2>
+      <h2 class="text-3xl xl:text-4xl">Písmo</h2>
       <Typeface />
     </section>
   </main>
@@ -132,10 +132,8 @@ const variants = [
     font-weight: 550;
     letter-spacing: -0.04em;
     word-spacing: 0.025em;
-    line-height: 1.08;
   }
   h2 {
-    font-size: clamp(1.7rem, 2.4vw, 2.2rem);
     margin-bottom: 1.75rem;
   }
   h2:has(+ p) {

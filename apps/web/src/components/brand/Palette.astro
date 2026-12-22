@@ -21,19 +21,15 @@ const { colors, compact = false } = Astro.props;
         ></div>
         <div>
           <h3 class="text-xl font-[550] tracking-tight">{name}</h3>
-          <p class="mt-1 text-[0.9375rem] text-pretty text-muted-foreground">{description}</p>
+          <p class="mt-1 text-sm text-pretty text-muted-foreground">{description}</p>
         </div>
       </div>
       <dl class="codes">
         {Object.entries(values).map(([format, value]) => (
           <div class="flex min-w-0 items-center gap-1">
-            <dt class="w-13 shrink-0 text-[0.8rem] text-muted-foreground max-[380px]:w-11">
-              {format}
-            </dt>
+            <dt class="w-11 shrink-0 text-xs text-muted-foreground sm:w-13">{format}</dt>
             <dd class="flex min-w-0 flex-1 items-center justify-between gap-1">
-              <code class="min-w-0 text-[0.8125rem] tracking-tight wrap-anywhere max-[380px]:text-xs">
-                {value}
-              </code>
+              <code class="min-w-0 text-xs tracking-tight wrap-anywhere sm:text-sm">{value}</code>
               <Button
                 variant="ghost"
                 size="icon"
@@ -82,7 +78,7 @@ const { colors, compact = false } = Astro.props;
     border-top: 1px solid var(--border);
   }
 
-  @media (min-width: 76rem) {
+  @media (min-width: 80rem) {
     .compact {
       display: block;
     }

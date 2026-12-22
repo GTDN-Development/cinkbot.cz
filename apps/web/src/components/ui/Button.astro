@@ -9,7 +9,7 @@ type Props = {
 } & ((HTMLAttributes<"a"> & { href: string }) | (HTMLAttributes<"button"> & { href?: never }));
 
 const { variant, size, class: className, ...props } = Astro.props;
-const classes = buttonVariants({ variant, size, class: className });
+const classes = buttonVariants({ variant, size, class: ["transition-colors", className] });
 ---
 
 {props.href !== undefined ? (
