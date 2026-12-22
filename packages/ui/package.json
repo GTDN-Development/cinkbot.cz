@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./button/variants": "./src/button/variants.ts",
     "./brand/*.svg": "./src/brand/*.svg",
     "./fonts/OFL.txt": "./src/fonts/OFL.txt",
     "./fonts/*.woff2": "./src/fonts/*.woff2",

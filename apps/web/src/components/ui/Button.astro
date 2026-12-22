@@ -1,0 +1,23 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import { buttonVariants, type ButtonVariant, type ButtonSize } from "@cinkbot/ui/button/variants";
+
+type Props = {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  class?: string;
+} & ((HTMLAttributes<"a"> & { href: string }) | (HTMLAttributes<"button"> & { href?: never }));
+
+const { variant, size, class: className, ...props } = Astro.props;
+const classes = buttonVariants({ variant, size, class: className });
+---
+
+{props.href !== undefined ? (
+  <a data-slot="button" class={classes} {...props}>
+    <slot />
+  </a>
+) : (
+  <button data-slot="button" class={classes} {...{ type: "button", ...props }}>
+    <slot />
+  </button>
+)}
