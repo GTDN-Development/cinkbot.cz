@@ -1,2 +1,41 @@
 @import "@cinkbot/ui/styles/tailwind.css";
+@import "@cinkbot/ui/styles/theme.css";
 @source "../";
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 5px;
+  }
+
+  :focus-visible:is(a, button, summary) {
+    outline-color: #9c62c5;
+  }
+
+  button:enabled,
+  summary {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--lime);
+    color: var(--plum);
+  }
+}
+
+@layer components {
+  .wrapper {
+    width: min(88%, 74rem);
+    margin-inline: auto;
+  }
+
+  .home .wrapper {
+    width: min(86%, 86rem);
+  }
+
+  @media (max-width: 800px) {
+    .home .wrapper {
+      width: 89%;
+    }
+  }
+}

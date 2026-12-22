@@ -8,6 +8,7 @@
         "DATABASE_URL",
         "BETTER_AUTH_SECRET",
         "BETTER_AUTH_URL",
+        "PUBLIC_APP_URL",
         "S3_*",
         "GOTENBERG_URL",
         "SMTP_*",
@@ -19,6 +20,7 @@
     },
     "build": {
       "dependsOn": ["^build"],
+      "env": ["PUBLIC_APP_URL"],
       "outputs": ["dist/**", "build/**"]
     }
   }

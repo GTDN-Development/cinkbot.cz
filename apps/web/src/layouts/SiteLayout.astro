@@ -1,0 +1,132 @@
+---
+import Logo from "@cinkbot/ui/brand/logo.svg";
+import LogoInverse from "@cinkbot/ui/brand/logo-inverse.svg";
+import Button from "../components/ui/Button.astro";
+import Icon from "../components/ui/Icon.astro";
+import { loginUrl } from "../site";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const home = Astro.url.pathname === "/";
+const Wordmark = home ? LogoInverse : Logo;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content={home ? "#2a1832" : "#ffffff"} />
+    <link rel="canonical" href={canonical} />
+    {!home && <meta name="robots" content="noindex" />}
+    <meta property="og:locale" content="cs_CZ" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+  </head>
+  <body
+    id="top"
+    class:list={["flex min-h-svh flex-col antialiased", home && "home bg-plum text-white"]}
+  >
+    <header
+      class:list={[
+        "wrapper flex items-center justify-between gap-2",
+        home ? "pt-6 sm:pt-9" : "py-5 sm:py-8",
+      ]}
+    >
+      <a href="/" aria-label="Cinkbot – úvodní stránka" class="inline-flex min-w-0 items-center">
+        <Wordmark
+          class:list={[
+            "h-auto",
+            home ? "w-[clamp(7rem,15vw,12rem)]" : "w-[clamp(9rem,26vw,11.5rem)]",
+          ]}
+          aria-hidden="true"
+        />
+      </a>
+      {home ? (
+        <nav
+          class="flex items-center gap-5 font-medium tracking-tight sm:gap-9"
+          aria-label="Hlavní navigace"
+        >
+          <Button
+            href={loginUrl}
+            variant="ghost"
+            class="h-10 gap-2 rounded-full border-current/30 px-4 font-semibold tracking-tight hover:bg-white/10 hover:text-white sm:h-12 sm:px-6 sm:text-base"
+          >
+            Přihlásit se{" "}
+            <span class="max-[380px]:hidden">
+              <Icon name="external" size={18} />
+            </span>
+          </Button>
+        </nav>
+      ) : (
+        <Button href="/" variant="link" class="h-11 gap-2 px-0 max-[380px]:text-[0.8rem]">
+          <span class="rotate-180">
+            <Icon name="arrow" size={16} />
+          </span>{" "}
+          Zpět na úvod
+        </Button>
+      )}
+    </header>
+    <slot />
+    <footer
+      class:list={[
+        "wrapper flex flex-wrap items-center justify-between gap-4 text-sm",
+        home ? "py-6 font-medium tracking-tight sm:py-9" : "border-t border-border py-5 sm:py-8",
+      ]}
+    >
+      <span class:list={[home ? "opacity-70" : "text-muted-foreground"]}>
+        © {new Date().getFullYear()} Cinkbot
+      </span>
+      {home ? (
+        <a
+          href="https://www.gtdn.online/"
+          class="inline-flex items-center gap-2 opacity-70 transition-opacity hover:opacity-100"
+        >
+          Od týmu <img src="/gtdn.svg" alt="GTDN" width="56" height="16" />
+        </a>
+      ) : (
+        <Button href="#top" variant="link" class="h-11 gap-2 px-0">
+          Zpět nahoru{" "}
+          <span class="-rotate-90">
+            <Icon name="arrow" size={16} />
+          </span>
+        </Button>
+      )}
+    </footer>
+  </body>
+</html>
+
+<style>
+  .home {
+    background-image:
+      radial-gradient(ellipse 42% 72% at 75% 48%, #5d366b88, transparent),
+      linear-gradient(120deg, #26142f, var(--plum) 65%);
+  }
+
+  @media (max-height: 760px) {
+    .home header {
+      padding-top: 1.25rem;
+    }
+    .home footer {
+      padding-block: 1.25rem;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .home {
+      background-image: radial-gradient(ellipse 75% 39% at 50% 73%, #5d366b88, transparent);
+    }
+  }
+</style>

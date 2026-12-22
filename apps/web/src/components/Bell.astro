@@ -1,0 +1,41 @@
+---
+import bell from "../assets/cinkbot.webp";
+---
+
+<div class="studio">
+  <img
+    src={bell.src}
+    width={bell.width}
+    height={bell.height}
+    alt=""
+    draggable="false"
+    fetchpriority="high"
+  />
+</div>
+
+<style>
+  .studio {
+    justify-self: center;
+    width: min(94%, 58svh, 36rem);
+    position: relative;
+  }
+
+  .studio::after {
+    content: "";
+    position: absolute;
+    inset: 103% 4% -13%;
+    background: radial-gradient(ellipse closest-side, #16082294, transparent);
+    pointer-events: none;
+  }
+
+  img {
+    width: 100%;
+    transform: translateY(-4%) rotate(10deg);
+  }
+
+  @media (max-width: 720px) {
+    .studio {
+      width: min(70%, 33svh, 18rem);
+    }
+  }
+</style>

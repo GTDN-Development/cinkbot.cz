@@ -95,7 +95,9 @@ The worker attaches one PDF to each invoice email. Reminders use plain text with
 
 ## Run the website
 
-Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The static site needs no credentials, database or external services.
+Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The website uses Astro components and the shared design tokens. It needs no credentials or database.
+
+Registration and sign-in link to [the local app](http://127.0.0.1:5174) during development and the existing Railway app in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
 
 ## Workspace commands
 
@@ -117,6 +119,6 @@ Use English for code and project documentation. The website, app and invoice cop
 
 ## Interface and assets
 
-The app uses the [shadcn-svelte Vega registry](https://github.com/huntabyte/shadcn-svelte/tree/7da90a37/docs/static/registry/styles/vega) in [packages/ui](packages/ui/src) under the [upstream MIT license](packages/ui/LICENSE.shadcn-svelte). The sign-in and sign-up forms follow the `login-02` and `signup-02` examples. Keep the shared control styles in the registry components and customize the [theme](packages/ui/src/styles/components.css) for Cinkbot.
+The app uses the [shadcn-svelte Vega registry](https://github.com/huntabyte/shadcn-svelte/tree/7da90a37/docs/static/registry/styles/vega) in [packages/ui](packages/ui/src) under the [upstream MIT license](packages/ui/LICENSE.shadcn-svelte). The sign-in and sign-up forms follow the `login-02` and `signup-02` examples. The [Astro button](apps/web/src/components/ui/Button.astro) and Svelte button use the same [Vega variants](packages/ui/src/button/variants.ts) and [theme](packages/ui/src/styles/theme.css). The website renders semantic HTML without loading Svelte.
 
 The [brand guide](docs/brand/README.md#rights) covers rights to the Cinkbot and GTDN artwork. Instrument Sans ships under the [SIL Open Font License 1.1](packages/ui/src/fonts/OFL.txt).
