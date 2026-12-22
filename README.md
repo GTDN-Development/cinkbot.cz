@@ -39,6 +39,8 @@ The first sign-in with an unverified email also requires a code. To recover a pa
 
 To install Cinkbot, open the sign-in page or a billing profile over HTTPS (or on local loopback) and choose the browser’s install or **Add to Home Screen** command. The [manifest](apps/app/static/manifest.webmanifest) launches **Přehled** in a standalone window. The server checks your session and selects your current billing profile at launch.
 
+The app requires a connection. After the first online visit, the [service worker](apps/app/src/service-worker/index.ts) can show **Jste offline**. If a page fails to load while the browser still reports a connection, **Zkusit znovu** also lets you reopen the same page without resubmitting a form. The worker does not cache billing data, intercept downloads or queue submissions. The public Astro site is separate.
+
 To try invitations, open **Nastavení → Tým a přístupy**, choose a role and send an invitation. Open the link from Mailpit in another browser profile and sign in or register with the invited address. The link expires after 48 hours. If delivery fails, the owner can still copy the link on the confirmation screen.
 
 Open **Kontakty** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to find a page, invoice, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.

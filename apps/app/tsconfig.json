@@ -4,5 +4,6 @@
     "strict": true,
     "types": ["$app/types", "node"]
   },
+  "exclude": ["src/service-worker"],
   "include": ["src", "tests", "playwright.config.ts", "vite.config.ts"]
 }

@@ -1,4 +1,10 @@
-// Only offer installation on ordinary app pages.
+export const offlineMessage = {
+  title: "Jste offline",
+  description: "Cinkbot potřebuje připojení k internetu. Zkontrolujte Wi-Fi nebo mobilní data.",
+  retry: "Zkusit znovu",
+};
+
+// Only offer installation and offline navigation on ordinary app pages.
 // Invitations, verification, account recovery and OAuth have their own flows.
 export function isAppPage(pathname: string) {
   const path = pathname.replace(/\/$/, "");
