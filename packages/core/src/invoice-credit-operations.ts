@@ -3,6 +3,7 @@ import { invoice } from "@cinkbot/db";
 import {
   calculateLineTotals,
   creditLineTotals,
+  hasNegativeLines,
   invoiceRecord,
   invoiceLine,
   type CreditNoteInput,
@@ -56,7 +57,9 @@ export async function creditDetails(tx: Transaction, original: Invoice, count: n
       grossHalere: row.grossHalere,
     };
   });
-  return { credits, creditable: [...amounts.values()] };
+  // A discount may not belong to a particular item or even share its VAT rate.
+  // Never offer a credit for the pre-discount balance.
+  return { credits, creditable: hasNegativeLines(original) ? [] : [...amounts.values()] };
 }
 
 export function creditContents(
@@ -64,6 +67,8 @@ export function creditContents(
   available: Credit["lines"],
   input: CreditNoteInput
 ) {
+  if (hasNegativeLines(original))
+    throw new OperationError("invalid_input", [{ field: "lines", code: "negative_invoice_lines" }]);
   const { issueDate, taxDate, reason } = input;
   const payer = original.supplier.fields.vatStatus === "payer";
   if (

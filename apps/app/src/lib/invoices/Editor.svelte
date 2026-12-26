@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { ArrowLeft, CircleAlert, Ellipsis, FileText, RefreshCw, Trash2 } from "@lucide/svelte";
   import {
+    hasNegativeLines,
     invoiceBankAccount,
     invoiceChanges,
     invoiceInput,
@@ -143,7 +144,12 @@
     }
     const result = invoiceInput.safeParse(values);
     if (!result.success) {
-      report("Zkontrolujte údaje a celkovou částku na faktuře.");
+      report(
+        hasNegativeLines(values) &&
+          result.error.issues.some((issue) => issue.path.length === 1 && issue.path[0] === "items")
+          ? "Po odečtení slev musí být částka bez DPH kladná a celková DPH alespoň nula."
+          : "Zkontrolujte údaje a celkovou částku na faktuře."
+      );
       return;
     }
     const issues = issuing ? invoiceIssues(result.data) : [];
@@ -395,6 +401,12 @@
             </Alert.Description>
           {/if}
         </Alert.Root>
+      {/if}
+      {#if start.copy && hasNegativeLines(values)}
+        <p role="status" class="mb-4 text-muted-foreground">
+          Původní faktura obsahuje slevu nebo zaokrouhlení. U nové faktury upravte ceny a odstraňte
+          záporné položky.
+        </p>
       {/if}
       {#if message || (start.warning && !draft.customer)}
         <p role="status" class="mb-4 text-muted-foreground">{message || start.warning}</p>

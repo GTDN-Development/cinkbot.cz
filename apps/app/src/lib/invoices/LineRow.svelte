@@ -20,6 +20,7 @@
     count,
     disabled,
     vat,
+    vatRates,
     check,
     submitted,
     onmove,
@@ -30,6 +31,7 @@
     count: number;
     disabled: boolean;
     vat: boolean;
+    vatRates: number[];
     check: ReturnType<typeof checkLine>;
     submitted: boolean;
     onmove: (offset: -1 | 1) => void;
@@ -44,7 +46,7 @@
   });
   const id = $derived("line-" + item.id);
   const errorId = $derived(id + "-error");
-  const rates = $derived([...new Set([21, 12, 0, item.vatRate])]);
+  const rates = $derived(vatRates.includes(item.vatRate) ? vatRates : [...vatRates, item.vatRate]);
   let description = $state(false);
   let blurred = $state(false);
   const report = $derived((submitted || blurred) && !!check.message);
@@ -62,7 +64,11 @@
   );
 
   function setPrice(text: string) {
-    const value = text.trim() ? (parsePrice(text) ?? NaN) : 0;
+    // Retain a signed value while editing. checkLine limits discounts to historical invoices.
+    const trimmed = text.trim();
+    const negative = /^[-−]/.test(trimmed);
+    const amount = trimmed ? parsePrice(negative ? trimmed.slice(1) : trimmed) : 0;
+    const value = amount === null ? NaN : negative && amount ? -amount : amount;
     typed = { text, value };
     item.priceHalere = value;
   }
@@ -146,7 +152,7 @@
         aria-label={"Cena za jednotku " + row}
         aria-invalid={report && check.price}
         aria-describedby={report && check.price ? errorId : undefined}
-        inputmode="decimal"
+        inputmode={check.historical ? "text" : "decimal"}
         class="text-right tabular-nums"
         placeholder="0"
         bind:value={() => price, setPrice}

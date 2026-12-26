@@ -146,6 +146,40 @@ it("keeps original numbers and leading zeroes but no import metadata in files", 
   }
 });
 
+it("keeps signed discounts and a negative 0% rounding group on ordinary imported invoices", async () => {
+  const invoice = issued([item(21, 10000, "1"), item(21, -501, "0,5"), item(0, -1, "1")]);
+  invoice.importedFrom = { source: "archivace", externalId: "A", numbering: "original" };
+  const xml = sample("discount", invoice);
+  expect(xml).toContain("<DocumentType>1</DocumentType>");
+  expect(xml).toContain("<UnitPrice>-5.01</UnitPrice>");
+  expect(xml).toContain("<UnitPriceTaxInclusive>-6.0621</UnitPriceTaxInclusive>");
+  expect(xml).toContain("<LineExtensionAmount>-2.51</LineExtensionAmount>");
+  expect(xml).toContain("<LineExtensionTaxAmount>-0.53</LineExtensionTaxAmount>");
+  expect(xml).toContain("<LineExtensionAmountTaxInclusive>-3.04</LineExtensionAmountTaxInclusive>");
+  expect(xml).toContain("<TaxableAmount>-0.01</TaxableAmount>");
+  expect(xml).toContain("<TaxExclusiveAmount>97.48</TaxExclusiveAmount>");
+  expect(xml).toContain("<TaxAmount>20.47</TaxAmount>");
+  expect(xml).toContain("<PayableAmount>117.95</PayableAmount>");
+  const html = await renderInvoiceHtml({
+    invoice,
+    number: invoice.number,
+    symbol: invoice.variableSymbol,
+    totals: invoice.totals,
+  });
+  for (const amount of ["-5,01", "-2,51", "-0,01", "117,95"])
+    expect(html).toContain(amount + "\u00a0Kč");
+  const settlement = {
+    status: "unpaid" as const,
+    paymentVersion: 0,
+    outstandingHalere: 11795,
+    paidHalere: 0,
+    overpaidHalere: 0,
+  };
+  const csv = invoiceCsv([{ ...invoice, settlement }], "csv");
+  expect(csv).toContain('"97.48","20.47","117.95"');
+  expect(csv).toContain('"-0.01","0.00","97.49","20.47"');
+});
+
 it("keeps the domestic account if the IBAN is unavailable and omits an unused symbol", () => {
   const invoice = issued();
   invoice.bankAccountOverride = null;

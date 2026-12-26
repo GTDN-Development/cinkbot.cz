@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { invoiceSettlement } from "./invoice-payment.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
-import { calculateDraftTotals } from "./draft-totals.ts";
+import { calculateDraftTotals, maxUnitPriceHalere } from "./draft-totals.ts";
 import { catalogRecord } from "./directory.ts";
 import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./supplier.ts";
 
@@ -25,7 +25,10 @@ const line = (limit: number) => text(limit).regex(/^[^\r\n]*$/);
 
 export const invoiceLine = z.strictObject({
   id: z.uuid().describe("Stable line UUID. Generate a new UUID for each added line."),
-  sourceId: z.uuid().nullable().describe("Catalog item ID, or null for a manual line."),
+  sourceId: catalogRecord.shape.id
+    .toLowerCase()
+    .nullable()
+    .describe("Catalog item ID, or null for a manual line."),
   sourceVersion: catalogRecord.shape.version
     .nullable()
     .describe("Catalog version copied, or null for a manual line."),
@@ -37,9 +40,13 @@ export const invoiceLine = z.strictObject({
     .regex(/^\d{1,16}(?:[.,]\d{1,3})?$/)
     .describe("Positive decimal quantity with up to three fractional digits."),
   unit: line(40),
-  priceHalere: catalogRecord.shape.priceHalere.describe(
-    "Unit price excluding VAT in whole haléře (100 = 1 CZK)."
-  ),
+  priceHalere: z
+    .int()
+    .min(-maxUnitPriceHalere)
+    .max(maxUnitPriceHalere)
+    .describe(
+      "Unit price excluding VAT in whole haléře (100 = 1 CZK). Historical imports and their corrections may include negative discounts and rounding lines. Keep quantity positive."
+    ),
   vatRate: z
     .int()
     .min(0)
@@ -48,6 +55,10 @@ export const invoiceLine = z.strictObject({
 });
 
 export type InvoiceLine = z.output<typeof invoiceLine>;
+
+export function hasNegativeLines(invoice: Pick<InvoiceInput, "items">) {
+  return invoice.items.some((item) => item.priceHalere < 0);
+}
 
 const [supplier, customer, catalog] = draftSnapshot.options;
 export const invoiceSourcesInput = z.strictObject({
@@ -102,7 +113,17 @@ const fields = {
   orderNumber: line(100),
 };
 
-export const invoiceInput = z.strictObject(fields).superRefine((input, ctx) => {
+// Preserve omission on writes until the saved draft can supply its selected account.
+const draftFields = {
+  ...fields,
+  bankAccountOverride: fields.bankAccountOverride
+    .removeDefault()
+    .optional()
+    .describe(
+      "Omit to keep the draft's selected account. Null uses the bank account in the supplier snapshot. Select another saved account from list_invoice_bank_accounts."
+    ),
+};
+const draftInput = z.strictObject(draftFields).superRefine((input, ctx) => {
   const ids = new Set<string>();
   for (const [index, item] of input.items.entries()) {
     if (ids.has(item.id) || (item.sourceId === null) !== (item.sourceVersion === null)) {
@@ -118,16 +139,37 @@ export const invoiceInput = z.strictObject(fields).superRefine((input, ctx) => {
     }
   }
   try {
-    calculateDraftTotals(input.items);
+    const totals = calculateDraftTotals(input.items);
+    if (hasNegativeLines(input) && (totals.netHalere <= 0 || totals.vatHalere < 0)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["items"],
+        message: "Discounted invoices require a positive net amount and nonnegative VAT.",
+      });
+    }
   } catch {
     ctx.addIssue({ code: "custom", path: ["items"], message: "Invalid quantity or amount." });
   }
+});
+export const invoiceInput = draftInput.safeExtend({
+  bankAccountOverride: fields.bankAccountOverride,
 });
 export type InvoiceInput = z.input<typeof invoiceInput>;
 
 export const invoiceWrite = z.strictObject({
   organizationId,
-  invoice: invoiceInput,
+  invoice: draftInput.safeExtend({
+    items: z
+      .array(
+        invoiceLine.extend({
+          priceHalere: catalogRecord.shape.priceHalere.describe(
+            "Nonnegative unit price excluding VAT in whole haléře (100 = 1 CZK)."
+          ),
+        })
+      )
+      .max(100)
+      .describe("Lines in display order. Keep each line ID when reordering."),
+  }),
   id: z.uuid().describe("Generate once for a new invoice. Use the same ID for subsequent changes."),
   version: version.describe(
     "Zero for a new invoice, otherwise the version returned by the last read or save."

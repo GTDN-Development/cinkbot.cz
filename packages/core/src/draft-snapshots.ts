@@ -35,7 +35,8 @@ const item = z.object(catalogRecord.shape).pick({
 
 const link = {
   organizationId: settings.organizationId,
-  sourceId: customerRecord.shape.id,
+  // JSON snapshots must match the canonical UUIDs returned by PostgreSQL.
+  sourceId: customerRecord.shape.id.toLowerCase(),
   sourceVersion: customerRecord.shape.version,
 };
 

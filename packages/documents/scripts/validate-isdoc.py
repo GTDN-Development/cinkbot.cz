@@ -43,7 +43,7 @@ with TemporaryDirectory() as output:
     checks = list(assertions())
     if len(checks) != 50:
         raise SystemExit("Unexpected Schematron file. Check the published ISDOC 6.0.2 rules.")
-    for name in ("invoice", "original", "credit", "cancellation"):
+    for name in ("invoice", "original", "credit", "cancellation", "discount"):
         sample = Path(output, name + ".isdoc")
         run(["xmllint", "--nonet", "--noout", "--schema", xsd, sample], check=True)
         document = ElementTree.parse(sample)

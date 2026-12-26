@@ -15,8 +15,11 @@ const historicalCustomer = customer.extend({
   fields: customer.shape.fields.extend({ dic: importedDic }),
 });
 
-export const invoiceImport = invoiceWrite
+export const invoiceImportPreview = invoiceWrite
   .extend({
+    requestId: invoiceWrite.shape.requestId
+      .optional()
+      .describe("Optional for previews. No request ID is reserved."),
     version: z.literal(0).default(0),
     ...importIdentity.shape,
     numbering: z
@@ -39,7 +42,7 @@ export const invoiceImport = invoiceWrite
       .describe("Reject if the computed total differs from the original in haléře."),
     invoice: invoiceInput.safeExtend({
       supplier: supplier.describe(
-        "Keep the profile link from prepare_invoice. Set fields to the historical supplier. Register any past bank account in the profile first."
+        "Keep the profile link from prepare_invoice. Set fields to the historical supplier. Preserve the original domestic account inline in supplier.fields.bankAccount, even if it is no longer in the profile. Leave bankAccountOverride null."
       ),
       customer: historicalCustomer.describe(
         "Keep the customer link from read_invoice_sources. Set fields to the historical customer. Archived contacts can keep their existing ID and version."
@@ -49,6 +52,10 @@ export const invoiceImport = invoiceWrite
   .refine((value) => (value.numbering === "original") === (value.number !== undefined), {
     path: ["number"],
   });
+
+export const invoiceImport = invoiceImportPreview.safeExtend({
+  requestId: invoiceWrite.shape.requestId,
+});
 
 export const billingCorrection = invoiceWrite
   .omit({ invoice: true })

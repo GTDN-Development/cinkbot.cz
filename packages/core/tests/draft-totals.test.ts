@@ -46,13 +46,30 @@ it("keeps large quantities exact and rejects line or draft totals beyond safe JS
   );
   expect(() => calculateLineTotals({ ...one, quantity: "10000000000000000" })).toThrow(RangeError);
   expect(() => calculateDraftTotals([large, one])).toThrow(RangeError);
+  const discount = { ...large, priceHalere: -1 };
+  expect(calculateDraftTotals([large, discount])).toEqual(zero);
+  expect(() => calculateDraftTotals([discount, large, one])).toThrow(RangeError);
+  expect(() => calculateDraftTotals([large, discount, { ...one, priceHalere: -1 }])).toThrow(
+    RangeError
+  );
+});
+
+it("rounds imported discounts symmetrically at a half haléř for both net and VAT", () => {
+  const sale = { quantity: "0,125", priceHalere: 4, vatRate: 50 };
+  const discount = { ...sale, priceHalere: -4 };
+  expect(calculateLineTotals(discount)).toEqual({ netHalere: -1, vatHalere: -1, grossHalere: -2 });
+  expect(calculateDraftTotals([sale, discount])).toEqual(zero);
+  expect(totalsByVatRate([sale, discount, { ...one, priceHalere: -1 }])).toEqual([
+    { rate: 0, netHalere: -1, vatHalere: 0, grossHalere: -1 },
+    { rate: 50, ...zero },
+  ]);
 });
 
 it("rejects malformed or nonpositive quantities, fractional haléře and invalid percentages", () => {
   for (const quantity of ["", "0", "0,000", "-1", "1.2345", "1,2.3", "1e2"]) {
     expect(() => calculateLineTotals({ ...one, quantity })).toThrow(RangeError);
   }
-  for (const priceHalere of [-1, 0.1, NaN, 100_000_000_000_000]) {
+  for (const priceHalere of [-0.1, 0.1, NaN, 100_000_000_000_000, -100_000_000_000_000]) {
     expect(() => calculateLineTotals({ ...one, priceHalere })).toThrow(RangeError);
   }
   for (const vatRate of [-1, 1.5, 101, Infinity]) {

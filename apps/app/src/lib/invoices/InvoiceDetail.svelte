@@ -16,6 +16,7 @@
   } from "@lucide/svelte";
   import {
     creditTitle,
+    hasNegativeLines,
     invoiceBankAccount,
     type InvoicePayment,
     type InvoiceDetail as Detail,
@@ -191,6 +192,11 @@
           </time>
         {/if}
       </p>
+      {#if !draft && editable && payments && !credit && hasNegativeLines(invoice)}
+        <p class="mt-1 text-sm text-muted-foreground">
+          K faktuře se zápornou položkou zatím nelze vystavit dobropis ani ji stornovat.
+        </p>
+      {/if}
       {#if detail.recurring}
         <p class="mt-1 text-sm wrap-anywhere text-muted-foreground">
           Pravidelná faktura ·

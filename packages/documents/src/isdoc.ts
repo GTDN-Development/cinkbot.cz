@@ -50,10 +50,14 @@ function revisionUuid(invoice: Pick<Invoice, "organizationId" | "id" | "version"
 }
 
 function decimal(amount: number | bigint, places = 2) {
-  // ISDOC 6.0.2, p. 15: DocumentType 2 expresses the subtraction. Its amounts
-  // must be positive, including the final PayableAmount.
   const digits = String(amount < 0 ? -amount : amount).padStart(places + 1, "0");
-  return digits.slice(0, -places) + "." + digits.slice(-places);
+  return (amount < 0 ? "-" : "") + digits.slice(0, -places) + "." + digits.slice(-places);
+}
+
+// DocumentType 2 expresses the subtraction itself (ISDOC 6.0.2, p. 15).
+// Ordinary invoices keep the sign of each discount and rounding adjustment.
+function monetary(amount: number, credit: Invoice["credit"]) {
+  return decimal(credit ? -amount : amount);
 }
 
 function originalDocument(invoice: Invoice) {
@@ -135,9 +139,9 @@ function line(item: InvoiceLine, vat: boolean, credit: Invoice["credit"]) {
   return `<InvoiceLine>
     <ID>${id}</ID>${reference}
     <InvoicedQuantity${unit}>${xml(item.quantity.replace(",", "."))}</InvoicedQuantity>
-    <LineExtensionAmount>${decimal(amounts.netHalere)}</LineExtensionAmount>
-    <LineExtensionAmountTaxInclusive>${decimal(amounts.grossHalere)}</LineExtensionAmountTaxInclusive>
-    <LineExtensionTaxAmount>${decimal(amounts.vatHalere)}</LineExtensionTaxAmount>
+    <LineExtensionAmount>${monetary(amounts.netHalere, credit)}</LineExtensionAmount>
+    <LineExtensionAmountTaxInclusive>${monetary(amounts.grossHalere, credit)}</LineExtensionAmountTaxInclusive>
+    <LineExtensionTaxAmount>${monetary(amounts.vatHalere, credit)}</LineExtensionTaxAmount>
     <UnitPrice>${decimal(item.priceHalere)}</UnitPrice>
     <UnitPriceTaxInclusive>${decimal(inclusive, 4)}</UnitPriceTaxInclusive>
     <ClassifiedTaxCategory>
@@ -150,10 +154,10 @@ function line(item: InvoiceLine, vat: boolean, credit: Invoice["credit"]) {
   </InvoiceLine>`;
 }
 
-function taxGroup(group: DraftTotals & { rate: number }, vat: boolean) {
-  const net = decimal(group.netHalere);
-  const tax = decimal(group.vatHalere);
-  const gross = decimal(group.grossHalere);
+function taxGroup(group: DraftTotals & { rate: number }, vat: boolean, credit: Invoice["credit"]) {
+  const net = monetary(group.netHalere, credit);
+  const tax = monetary(group.vatHalere, credit);
+  const gross = monetary(group.grossHalere, credit);
   return `<TaxSubTotal>
     <TaxableAmount>${net}</TaxableAmount>
     <TaxAmount>${tax}</TaxAmount>
@@ -212,8 +216,8 @@ export function invoiceIsdoc(invoice: Invoice): string {
     totals.netHalere + totals.vatHalere !== totals.grossHalere
   )
     throw new InvoiceIsdocError("The issued totals do not match the invoice lines.");
-  const net = decimal(totals.netHalere);
-  const gross = decimal(totals.grossHalere);
+  const net = monetary(totals.netHalere, invoice.credit);
+  const gross = monetary(totals.grossHalere, invoice.credit);
   const note = [invoice.credit?.reason, invoice.intro, invoice.note].filter(Boolean).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">
@@ -236,8 +240,8 @@ export function invoiceIsdoc(invoice: Invoice): string {
     ${invoice.items.map((item) => line(item, vat, invoice.credit)).join("\n    ")}
   </InvoiceLines>
   <TaxTotal>
-    ${groups.map((group) => taxGroup(group, vat)).join("\n    ")}
-    <TaxAmount>${decimal(totals.vatHalere)}</TaxAmount>
+    ${groups.map((group) => taxGroup(group, vat, invoice.credit)).join("\n    ")}
+    <TaxAmount>${monetary(totals.vatHalere, invoice.credit)}</TaxAmount>
   </TaxTotal>
   <LegalMonetaryTotal>
     <TaxExclusiveAmount>${net}</TaxExclusiveAmount>

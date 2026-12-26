@@ -54,7 +54,7 @@ export const recurringTerms = z.strictObject({
   previousMonthTax: z.boolean(),
   paymentMethod: invoice.paymentMethod,
   bankAccountOverride: invoice.bankAccountOverride.removeDefault(),
-  items: invoice.items.min(1),
+  items: invoiceWrite.shape.invoice.shape.items.min(1),
   intro: invoice.intro,
   note: invoice.note,
   orderNumber: invoice.orderNumber,

@@ -11,10 +11,11 @@ export type DraftTotals = {
 };
 
 const maxTotal = BigInt(Number.MAX_SAFE_INTEGER);
+export const maxUnitPriceHalere = 99_999_999_999_999;
 
-function lineNet({ quantity, priceHalere }: DraftAmountInput) {
-  if (!Number.isSafeInteger(priceHalere) || priceHalere < 0 || priceHalere > 99_999_999_999_999) {
-    throw new RangeError("Expected a nonnegative catalog price in whole haléře.");
+function absoluteLineNet({ quantity, priceHalere }: DraftAmountInput) {
+  if (!Number.isSafeInteger(priceHalere) || Math.abs(priceHalere) > maxUnitPriceHalere) {
+    throw new RangeError("Expected a unit price in whole haléře.");
   }
   const parts = typeof quantity === "string" && /^(\d+)(?:[.,](\d{1,3}))?$/.exec(quantity.trim());
   if (!parts) throw new RangeError("Expected a quantity with up to three decimal places.");
@@ -24,26 +25,34 @@ function lineNet({ quantity, priceHalere }: DraftAmountInput) {
 
   // Above 16 whole digits even a one-haléř unit price exceeds the safe integer range.
   if (thousandths.length > 19) throw new RangeError("Draft total exceeds the safe integer range.");
-  return (BigInt(thousandths) * BigInt(priceHalere) + 500n) / 1000n;
+  return (BigInt(thousandths) * BigInt(Math.abs(priceHalere)) + 500n) / 1000n;
 }
 
 /**
- * Draft assumption: unit prices exclude VAT. Round the net amount half up to one
- * haléř per line, then round VAT half up on that line's rounded net amount.
- * The caller supplies the percentage. Only JSON-safe integers leave this module.
+ * Round magnitudes half up per line, net first and then VAT on the rounded net.
+ * Apply the sign afterwards so a discount exactly cancels the equivalent sale.
  */
 export function calculateDraftTotals(lines: readonly DraftAmountInput[]): DraftTotals {
   let net = 0n;
   let vat = 0n;
+  let charges = 0n;
+  let discounts = 0n;
   for (const line of lines) {
     const { vatRate } = line;
     if (!Number.isInteger(vatRate) || vatRate < 0 || vatRate > 100) {
       throw new RangeError("VAT must be a whole percentage from 0 to 100.");
     }
-    const amount = lineNet(line);
-    net += amount;
-    vat += (amount * BigInt(vatRate) + 50n) / 100n;
-    if (net + vat > maxTotal) throw new RangeError("Draft total exceeds the safe integer range.");
+    const amount = absoluteLineNet(line);
+    const tax = (amount * BigInt(vatRate) + 50n) / 100n;
+    const sign = line.priceHalere < 0 ? -1n : 1n;
+    net += sign * amount;
+    vat += sign * tax;
+    // Both sides must fit independently, so every line and VAT group remains safe
+    // regardless of row ordering or cancellation in the final invoice total.
+    if (sign < 0n) discounts += amount + tax;
+    else charges += amount + tax;
+    if (charges > maxTotal || discounts > maxTotal)
+      throw new RangeError("Draft total exceeds the safe integer range.");
   }
   return { netHalere: Number(net), vatHalere: Number(vat), grossHalere: Number(net + vat) };
 }

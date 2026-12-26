@@ -64,6 +64,15 @@
   const account = $derived(invoiceBankAccount(draft));
   const supplier = $derived(draft.supplier.fields);
   const vat = $derived(supplier.vatStatus === "payer");
+  // Keep the original rates available after edits and on new discount lines.
+  const vatRates = $derived([
+    ...new Set([
+      21,
+      12,
+      0,
+      ...(issued?.importedFrom ? issued.items.map((item) => item.vatRate) : []),
+    ]),
+  ]);
   const customer = $derived(draft.customer?.fields);
   const customerInfo = $derived(
     customer
@@ -84,12 +93,19 @@
   const limit = $derived(draft.items.length >= 100);
   const checks = $derived(
     draft.items.map((item, index) =>
-      checkLine(item, issuing && (!isBlankLine(item, defaultUnit) || (noItems && index === 0)))
+      checkLine(
+        item,
+        issuing && (!isBlankLine(item, defaultUnit) || (noItems && index === 0)),
+        !!issued?.importedFrom
+      )
     )
   );
 
   async function focus(id: string) {
+    const origin = document.activeElement;
     await tick();
+    // A user may already be typing in another field while the new row renders.
+    if (document.activeElement !== origin && document.activeElement !== document.body) return;
     root.querySelector<HTMLElement>("#" + id)?.focus();
   }
 
@@ -349,6 +365,7 @@
         <BankAccount
           {accounts}
           {profile}
+          historical={!!issued?.importedFrom}
           base={supplier.bankAccount}
           saved={savedAccount}
           bind:override={draft.bankAccountOverride}
@@ -451,6 +468,7 @@
               bind:item={draft.items[index]}
               {index}
               {vat}
+              {vatRates}
               {submitted}
               {disabled}
               count={draft.items.length}

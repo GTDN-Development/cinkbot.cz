@@ -12,12 +12,14 @@
     accounts,
     profile,
     base,
+    historical,
     saved,
     override = $bindable(),
   }: {
     accounts: ReturnType<typeof getInvoiceBankAccounts>;
     profile: WorkspaceData["profile"];
     base: string;
+    historical: boolean;
     saved?: string | null;
     override: string | null | undefined;
   } = $props();
@@ -71,6 +73,8 @@
       </Button>
     {:else if !current}
       Načítám účty…
+    {:else if removed && historical && !override}
+      Původní účet se uloží pouze na této faktuře. Do profilu ho přidávat nemusíte.
     {:else if removed}
       {override && override !== saved
         ? "Tento účet už v profilu není. Vyberte jiný."

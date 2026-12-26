@@ -11,7 +11,9 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   notExists,
+  or,
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
@@ -33,6 +35,7 @@ import {
   copyCatalogItem,
   copyCustomer,
   copySupplier,
+  hasNegativeLines,
   invoiceBankAccounts,
   invoiceChanges,
   invoiceCorrection,
@@ -60,7 +63,7 @@ import {
   type Transaction,
 } from "./operations.ts";
 import { groupVatMarker } from "./directory.ts";
-import { billingCorrection, invoiceImport } from "./invoice-import.ts";
+import { billingCorrection, invoiceImport, invoiceImportPreview } from "./invoice-import.ts";
 import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
 import {
   assignedInvoiceTags,
@@ -433,6 +436,9 @@ export async function getIssuedRevision(
         eq(invoiceChange.organizationId, input.organizationId),
         eq(invoiceChange.invoiceId, input.id),
         gt(invoiceChange.version, input.version),
+        // The delivery worker reads outside a transaction. A correction that
+        // committed after the first SELECT is newer than our starting point.
+        lte(invoiceChange.version, latest.version),
         eq(invoiceChange.type, "corrected")
       )
     )
@@ -792,7 +798,7 @@ type FormTarget = "draft" | "correction";
 
 async function checkForm(
   { tx, business }: Context,
-  input: z.output<typeof invoicePreviewInput>,
+  input: z.output<typeof invoicePreviewInput> & { requestId?: string },
   target: FormTarget,
   policy: SnapshotPolicy = "live",
   allocateNumber = false
@@ -805,33 +811,38 @@ async function checkForm(
   if (stored?.lockedAt || stored?.creditOfId || stored?.creditVersion)
     throw new OperationError("conflict");
   if ((target === "correction") !== Boolean(stored?.number)) throw new OperationError("conflict");
+  if (policy !== "historical" && !stored?.importSource && hasNegativeLines(values))
+    throw new OperationError("invalid_input", [{ field: "invoice.items", code: "import_only" }]);
   if (!version) {
-    const [deleted] = await tx
+    // A proposed import may supply its future request ID. Reject a used
+    // receipt here as well. Writes replay matching receipts before checkForm.
+    const [used] = await tx
       .select({ id: invoiceChange.invoiceId })
       .from(invoiceChange)
       .where(
-        and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.invoiceId, input.id))
+        and(
+          eq(invoiceChange.organizationId, organizationId),
+          or(
+            eq(invoiceChange.invoiceId, input.id),
+            policy === "historical" && input.requestId
+              ? eq(invoiceChange.requestId, input.requestId)
+              : undefined
+          )
+        )
       )
       .limit(1);
-    if (deleted) throw new OperationError("conflict");
+    if (used) throw new OperationError("conflict");
   }
   const year = Number((values.issueDate || pragueToday()).slice(0, 4));
   const { supplier, nextNumber } = await supplierForYear(tx, business, year, allocateNumber);
-  // Historical identity fields are independent, but a new payment destination
-  // (including the embedded account printed in the QR code) still needs owner approval.
-  const historicalAccount = values.supplier.fields.bankAccount;
-  if (
-    policy === "historical" &&
-    historicalAccount &&
-    historicalAccount !== supplier.bankAccount &&
-    !supplier.additionalBankAccounts.includes(historicalAccount)
-  ) {
-    throw new OperationError("invalid_input", [
-      { field: "invoice.supplier.fields.bankAccount", code: "account_not_in_profile" },
-    ]);
-  }
+  // An import records the account printed on the original supplier snapshot.
+  // Never add it to the profile. Live invoices still validate the complete
+  // supplier in validateSources and a new override must be a saved account.
   // Removal from settings must not invalidate a previously saved choice.
-  const account = values.bankAccountOverride;
+  const account =
+    values.bankAccountOverride === undefined
+      ? (stored?.bankAccountOverride ?? null)
+      : values.bankAccountOverride;
   if (
     account !== null &&
     account !== stored?.bankAccountOverride &&
@@ -858,6 +869,7 @@ async function checkForm(
     supplier,
     nextNumber,
     year,
+    bankAccountOverride: account,
     appearance,
     intro: values.intro ?? previous?.intro ?? supplier.defaultIntro,
     totals: calculateDraftTotals(values.items),
@@ -876,9 +888,13 @@ async function preview(
   input: z.output<typeof invoicePreviewInput>,
   target: FormTarget
 ) {
-  const { previous, appearance, intro, totals } = await checkForm(context, input, target);
+  const { previous, bankAccountOverride, appearance, intro, totals } = await checkForm(
+    context,
+    input,
+    target
+  );
   return {
-    invoice: { ...input.invoice, appearance, intro },
+    invoice: { ...input.invoice, bankAccountOverride, appearance, intro },
     totals,
     ...(previous?.number ? { number: previous.number, symbol: previous.variableSymbol } : {}),
   };
@@ -906,6 +922,108 @@ export const previewInvoiceCorrection = defineOperation({
   run: (context, input) => preview(context, input, "correction"),
 });
 
+// A preview computes the same number, symbol and expected total as issuance.
+// The final insert under the organization lock still decides availability.
+function issueFields(
+  {
+    supplier,
+    nextNumber,
+    year,
+    totals,
+  }: Pick<Awaited<ReturnType<typeof checkForm>>, "supplier" | "nextNumber" | "year" | "totals">,
+  imported?: z.output<typeof invoiceImportPreview>
+) {
+  if (
+    imported?.expectedGrossHalere !== undefined &&
+    imported.expectedGrossHalere !== totals.grossHalere
+  )
+    throw new OperationError("invalid_input", [{ field: "expectedGrossHalere", code: "custom" }]);
+  const original = imported?.numbering === "original";
+  if (!original && nextNumber > 999999) throw new OperationError("conflict");
+  return {
+    ...(imported ? { importSource: imported.source, importId: imported.externalId } : {}),
+    number: imported?.number ?? formatInvoiceNumber({ ...supplier, nextNumber }, year),
+    sequence: original ? null : nextNumber,
+    seriesYear: original ? null : year,
+    variableSymbol:
+      imported?.variableSymbol !== undefined
+        ? imported.variableSymbol
+        : !original && supplier.variableSymbol
+          ? formatVariableSymbol({ ...supplier, nextNumber }, year)
+          : null,
+  };
+}
+
+export const previewInvoiceImport = defineOperation({
+  name: "preview_invoice_import",
+  description:
+    "Validate a proposed historical import, including signed lines, source ID and number availability. Returns a proposed number, symbol and totals. No invoice, tag, payment, number or request ID is reserved. Recheck before writing with import_invoice.",
+  permission: "invoice:write",
+  additionalPermissions: ["invoice:read"],
+  kind: "read",
+  input: invoiceImportPreview,
+  output: previewOutput,
+  async run(context, input) {
+    const checked = await checkForm(
+      context,
+      input,
+      "draft",
+      "historical",
+      input.numbering === "automatic"
+    );
+    const { bankAccountOverride, appearance, intro, totals } = checked;
+    const values = { ...input.invoice, bankAccountOverride, appearance, intro };
+    if (invoiceIssues(values).length) throw new OperationError("invalid_input");
+    const { number, variableSymbol } = issueFields(checked, input);
+    const [existing] = await context.tx
+      .select({ id: invoice.id })
+      .from(invoice)
+      .where(
+        and(
+          eq(invoice.organizationId, input.organizationId),
+          or(
+            eq(invoice.number, number),
+            and(eq(invoice.importSource, input.source), eq(invoice.importId, input.externalId))
+          )
+        )
+      )
+      .limit(1);
+    if (existing) throw new OperationError("duplicate");
+    return { invoice: values, totals, number, symbol: variableSymbol };
+  },
+});
+
+// Old receipts hashed UUIDs as supplied, before normalization. Only recover
+// the spelling of the same reference from the matching saved revision.
+function originalSourceCase<T extends { sourceId: string | null }>(value: T, stored: unknown) {
+  const id = stored && typeof stored === "object" && "sourceId" in stored ? stored.sourceId : null;
+  return typeof id === "string" && id.toLowerCase() === value.sourceId
+    ? { ...value, sourceId: id }
+    : value;
+}
+
+function invoiceRequestHash(
+  type: string,
+  input: z.output<typeof invoiceWrite>,
+  legacy?: typeof invoice.$inferSelect
+) {
+  const payload = { ...input.invoice };
+  if (legacy) {
+    if (payload.customer) payload.customer = originalSourceCase(payload.customer, legacy.customer);
+    const items = legacy.items;
+    if (Array.isArray(items))
+      payload.items = payload.items.map((item, index) => originalSourceCase(item, items[index]));
+  }
+  // Old clients always cleared an omitted override. Give both new draft
+  // actions distinct receipts so neither can match the other's legacy fallback.
+  const draft = !legacy && input.version > 0 && type !== "corrected";
+  if (!draft && payload.bankAccountOverride === null) payload.bankAccountOverride = undefined;
+  return createHash("sha256")
+    .update(JSON.stringify([type, { ...input, invoice: payload }]))
+    .update(draft && payload.bankAccountOverride === undefined ? "keep-draft-account" : "")
+    .digest("hex");
+}
+
 async function persist(
   context: Context,
   input: z.output<typeof invoiceWrite>,
@@ -917,66 +1035,52 @@ async function persist(
   }: { recurringId?: string; billing?: boolean; imported?: z.output<typeof invoiceImport> } = {}
 ) {
   const { tx, actor } = context;
-  const { organizationId, id, version, invoice: values, requestId } = input;
+  const { organizationId, id, version, invoice: submitted, requestId } = input;
   const type =
     mode === "save" ? (version ? "updated" : "created") : mode === "issue" ? "issued" : "corrected";
-  // Omit the null default so retries keep matching receipts from before account selection.
-  const payload =
-    values.bankAccountOverride === null ? { ...values, bankAccountOverride: undefined } : values;
-  const requestHash = createHash("sha256")
-    .update(JSON.stringify([type, { ...input, invoice: payload }]))
-    .digest("hex");
+  const requestHash = invoiceRequestHash(type, input);
   const [receipt] = await tx
-    .select({ requestHash: invoiceChange.requestHash, version: invoiceChange.version })
+    .select({
+      requestHash: invoiceChange.requestHash,
+      version: invoiceChange.version,
+      id: invoiceChange.invoiceId,
+    })
     .from(invoiceChange)
     .where(
       and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.requestId, requestId))
     );
   if (receipt) {
-    if (receipt.requestHash !== requestHash) throw new OperationError("conflict");
+    if (receipt.id !== id.toLowerCase()) throw new OperationError("conflict");
     const [existing] = await tx.select().from(invoice).where(key(input));
     if (!existing || receipt.version !== existing.version) throw new OperationError("conflict");
+    if (
+      receipt.requestHash !== requestHash &&
+      ((submitted.bankAccountOverride == null && existing.bankAccountOverride !== null) ||
+        receipt.requestHash !== invoiceRequestHash(type, input, existing))
+    )
+      throw new OperationError("conflict");
     return toRecord(existing);
   }
+  const { previous, supplier, nextNumber, year, bankAccountOverride, appearance, intro, totals } =
+    await checkForm(
+      context,
+      input,
+      mode === "correct" ? "correction" : "draft",
+      imported ? "historical" : billing ? "billing" : "live",
+      mode === "issue" && imported?.numbering !== "original"
+    );
+  const values = { ...submitted, bankAccountOverride };
   if (mode !== "save" && invoiceIssues(values).length) throw new OperationError("invalid_input");
-  const { previous, supplier, nextNumber, year, appearance, intro, totals } = await checkForm(
-    context,
-    input,
-    mode === "correct" ? "correction" : "draft",
-    imported ? "historical" : billing ? "billing" : "live",
-    mode === "issue" && imported?.numbering !== "original"
-  );
   if (
     mode === "correct" &&
     previous &&
     !invoiceChanges(previous, { ...previous, ...values, appearance, intro, totals }).length
   )
     throw new OperationError("invalid_input");
-  if (
-    imported?.expectedGrossHalere !== undefined &&
-    imported.expectedGrossHalere !== totals.grossHalere
-  )
-    throw new OperationError("invalid_input", [{ field: "expectedGrossHalere", code: "custom" }]);
-  const original = imported?.numbering === "original";
-  if (mode === "issue" && !original && nextNumber > 999999) throw new OperationError("conflict");
   const now = new Date();
-  // A correction can move the issue date across years. Only an initial
-  // issuance assigns the number, annual sequence and variable symbol.
   const issuance =
     mode === "issue"
-      ? {
-          ...(imported ? { importSource: imported.source, importId: imported.externalId } : {}),
-          number: imported?.number ?? formatInvoiceNumber({ ...supplier, nextNumber }, year),
-          issuedAt: now,
-          sequence: original ? null : nextNumber,
-          seriesYear: original ? null : year,
-          variableSymbol:
-            imported?.variableSymbol !== undefined
-              ? imported.variableSymbol
-              : !original && supplier.variableSymbol
-                ? formatVariableSymbol({ ...supplier, nextNumber }, year)
-                : null,
-        }
+      ? { ...issueFields({ supplier, nextNumber, year, totals }, imported), issuedAt: now }
       : null;
   const changes = {
     ...values,
@@ -1098,7 +1202,7 @@ export const issueInvoice = defineOperation({
 export const importInvoice = defineOperation({
   name: "import_invoice",
   description:
-    "Import a historical issued invoice without emailing. Check list_invoices by source and externalId before creating it. Preserve the original billing fields, number and variable symbol or choose automatic numbering. Supply stable source, externalId and UUIDs. Retry the identical request with the same requestId.",
+    "Import a historical issued invoice without emailing. Check list_invoices by source and externalId before creating it. Preserve the original billing fields, number and variable symbol or choose automatic numbering. Use invoice.supplier.fields.bankAccount for the original domestic account even if absent from the profile, with bankAccountOverride null. Historical discounts and rounding may use negative priceHalere. Supply stable source, externalId and UUIDs. Retry the identical request with the same requestId.",
   permission: "invoice:write",
   kind: "write",
   input: invoiceImport,

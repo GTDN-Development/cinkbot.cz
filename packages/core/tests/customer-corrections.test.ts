@@ -124,6 +124,21 @@ async function setup() {
   };
 }
 
+it("keeps a customer's UUID linked for later corrections when an integration uses uppercase", async () => {
+  const { actor, customer, write, move, review, read } = await setup();
+  const command = write();
+  command.invoice.customer.sourceId = customer.id.toUpperCase();
+  const issued = await execute(db, actor, issueInvoice, command);
+  await move();
+  const approval = await review();
+  expect(approval.selected).toEqual([{ id: issued.id, version: 1, lockVersion: 0 }]);
+  await execute(db, actor, applyCustomerCorrections, approval);
+  expect((await read(issued.id)).customer).toMatchObject({
+    sourceId: customer.id,
+    fields: { city: "Brno" },
+  });
+});
+
 it("refreshes selected customer fields by exact contact and inclusive issue dates, preserving other fields and old versions", async () => {
   const { actor, another, selection, issue, write, move, preview, review, read } = await setup();
   const earlier = await issue("2025-02-28");

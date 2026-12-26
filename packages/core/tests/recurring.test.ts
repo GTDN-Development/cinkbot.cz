@@ -327,6 +327,7 @@ it("isolates profiles, permissions and schedule inputs", async () => {
     { every: 121 },
     { unit: "days", monthEnd: true },
     { items: [] },
+    { items: [...input.items, { ...input.items[0], id: randomUUID(), priceHalere: -1 }] },
     { endDate: "2032-01-30" },
     { nextDate: "2032-01-30" },
     { dueDays: 366 },

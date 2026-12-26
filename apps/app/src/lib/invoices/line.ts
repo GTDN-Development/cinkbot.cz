@@ -30,11 +30,13 @@ export function isBlankLine(item: InvoiceLine, defaultUnit: string) {
   );
 }
 
-export function checkLine(item: InvoiceLine, requireName: boolean) {
+export function checkLine(item: InvoiceLine, requireName: boolean, historical: boolean) {
   const name = requireName && !item.name.trim();
   const quantity =
     !invoiceLine.shape.quantity.safeParse(item.quantity).success || !/[1-9]/.test(item.quantity);
-  const price = !invoiceLine.shape.priceHalere.safeParse(item.priceHalere).success;
+  const price =
+    (!historical && item.priceHalere < 0) ||
+    !invoiceLine.shape.priceHalere.safeParse(item.priceHalere).success;
   const rate = !invoiceLine.shape.vatRate.safeParse(item.vatRate).success;
 
   let net: number | null = null;
@@ -50,13 +52,16 @@ export function checkLine(item: InvoiceLine, requireName: boolean) {
     : quantity
       ? "Zadejte kladný počet s nejvýše třemi desetinnými místy."
       : price
-        ? "Zadejte nezápornou cenu v Kč, například 700,50."
+        ? historical
+          ? "Zadejte cenu v Kč, například 700,50 nebo −0,44."
+          : "Zadejte nezápornou cenu v Kč, například 700,50."
         : rate
           ? "Zkontrolujte sazbu DPH."
           : net === null
             ? "Částka je příliš vysoká. Zkontrolujte počet a cenu."
             : "";
   return {
+    historical,
     name,
     quantity,
     price: price || (!quantity && !rate && net === null),

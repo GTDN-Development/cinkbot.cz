@@ -8,7 +8,8 @@ export function parsePrice(text: string) {
   return Number.isSafeInteger(amount) ? amount : null;
 }
 
-export function priceText(halere: number) {
+export function priceText(halere: number): string {
+  if (halere < 0) return "-" + priceText(-halere);
   const digits = String(halere).padStart(3, "0");
   const whole = digits.slice(0, -2);
   const fraction = digits.slice(-2);
