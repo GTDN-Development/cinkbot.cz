@@ -29,11 +29,32 @@ export function smtpSettings(env: NodeJS.ProcessEnv) {
   };
 }
 
-export function smtpTransport(env: NodeJS.ProcessEnv) {
-  const from = z.email().safeParse(env.INVOICE_MAIL_FROM);
-  if (!from.success) throw new Error("Configure INVOICE_MAIL_FROM before sending email.");
+type MailKind = "invoice" | "notification";
+
+function mailAddress(value: string | undefined, key: string) {
+  const address = z.email().max(254).safeParse(value);
+  if (!address.success) throw new Error(`Configure ${key} before sending email.`);
+  return address.data;
+}
+
+export function mailSender(env: NodeJS.ProcessEnv, kind: MailKind) {
+  // Existing installations can keep using one authorized sender for both streams.
+  const fromKey =
+    kind === "notification" && env.NOTIFICATION_MAIL_FROM?.trim()
+      ? "NOTIFICATION_MAIL_FROM"
+      : "INVOICE_MAIL_FROM";
+  const from = mailAddress(env[fromKey], fromKey);
+  const replyTo =
+    kind === "notification" && env.NOTIFICATION_MAIL_REPLY_TO?.trim()
+      ? mailAddress(env.NOTIFICATION_MAIL_REPLY_TO, "NOTIFICATION_MAIL_REPLY_TO")
+      : undefined;
+  return { from, replyTo };
+}
+
+export function smtpTransport(env: NodeJS.ProcessEnv, kind: MailKind) {
+  const sender = mailSender(env, kind);
   const smtp = nodemailer.createTransport(smtpSettings(env));
-  return { from: from.data, smtp };
+  return { ...sender, smtp };
 }
 
 export type AccountEmail =
@@ -89,10 +110,11 @@ export async function sendAccountEmail(message: AccountEmail): Promise<void> {
   try {
     const recipient = z.email().max(254).parse(message.email);
     const { subject, intro, value, action, note } = accountContent(message);
-    const { from, smtp } = smtpTransport(process.env);
+    const { from, replyTo, smtp } = smtpTransport(process.env, "notification");
     const result = await smtp.sendMail({
       envelope: { from, to: [recipient] },
       from: { name: "Cinkbot", address: from },
+      replyTo,
       to: { name: "", address: recipient },
       subject,
       text: [intro, value, note, "Cinkbot"].join("\n\n"),

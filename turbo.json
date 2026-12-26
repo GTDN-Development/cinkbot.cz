@@ -14,7 +14,9 @@
         "S3_*",
         "GOTENBERG_URL",
         "SMTP_*",
-        "INVOICE_MAIL_FROM"
+        "INVOICE_MAIL_FROM",
+        "NOTIFICATION_MAIL_FROM",
+        "NOTIFICATION_MAIL_REPLY_TO"
       ]
     },
     "typecheck": {

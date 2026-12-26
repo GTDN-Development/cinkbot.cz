@@ -14,7 +14,9 @@ function localStorage() {
 }
 
 const localMail = [
-  "INVOICE_MAIL_FROM=faktury@cinkbot.cz",
+  "INVOICE_MAIL_FROM=faktury@mail.cinkbot.cz",
+  "NOTIFICATION_MAIL_FROM=oznameni@mail.cinkbot.cz",
+  "NOTIFICATION_MAIL_REPLY_TO=info@cinkbot.cz",
   "SMTP_HOST=127.0.0.1",
   "SMTP_PORT=51025",
 ];
@@ -40,7 +42,7 @@ if (!existsSync(".env")) {
   if (!keys.some((key) => key.startsWith("S3_"))) {
     appendFileSync(".env", ["", ...localStorage(), ""].join("\n"));
   }
-  if (!keys.some((key) => key.startsWith("SMTP_") || key === "INVOICE_MAIL_FROM")) {
+  if (!keys.some((key) => /^(SMTP_|INVOICE_MAIL_FROM$|NOTIFICATION_MAIL_)/.test(key))) {
     appendFileSync(".env", ["", ...localMail, ""].join("\n"));
   }
 }

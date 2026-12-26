@@ -30,7 +30,7 @@ export function smtpFailure(error: unknown): DeliveryOutcome {
 }
 
 export function mailTransport(env: NodeJS.ProcessEnv): Pick<Transport, "from" | "send"> {
-  const { from, smtp } = smtpTransport(env);
+  const { from, smtp } = smtpTransport(env, "invoice");
   return {
     from,
     async send(delivery, invoice, pdf) {

@@ -22,8 +22,9 @@ import {
 import { copyCustomer } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings } from "@cinkbot/core/supplier";
 import { db, fixture } from "../../../packages/core/tests/profile-fixture.ts";
+import { captureSmtp } from "../../../packages/core/tests/smtp-fixture.ts";
 import { deliverInvoice, recoverInterrupted, type Transport } from "../src/delivery.ts";
-import { smtpFailure, smtpSettings } from "../src/smtp.ts";
+import { mailTransport, smtpFailure, smtpSettings } from "../src/smtp.ts";
 
 async function queued(kind: "invoice" | "reminder" = "invoice", paidHalere = 0) {
   const { actor, organizationId } = await fixture();
@@ -126,6 +127,23 @@ async function queued(kind: "invoice" | "reminder" = "invoice", paidHalere = 0) 
     send,
   };
 }
+
+it.each(["invoice", "reminder"] as const)(
+  "sends the %s from the invoice address with replies to the supplier",
+  async (kind) => {
+    const { commands, message } = await captureSmtp(async () => {
+      const { delivery, render } = await queued(kind);
+      await deliverInvoice(db, delivery.id, { ...mailTransport(process.env), render }, false);
+    });
+    expect(commands).toContain("MAIL FROM:<invoices@example.test>");
+    expect(commands).toContain("RCPT TO:<customer@example.test>");
+    const headers = message.split("\n\n")[0].replace(/\n[ \t]+/g, " ");
+    expect(headers).toMatch(/^From: .*<invoices@example\.test>/m);
+    expect(headers).toMatch(/^Reply-To: .*<supplier@example\.test>/m);
+    expect(message).not.toContain("notifications@example.test");
+    expect(message).not.toContain("support@example.test");
+  }
+);
 
 it.each(["invoice", "reminder"] as const)(
   "keeps a later internal note out of the PDF renderer and %s message after locking",

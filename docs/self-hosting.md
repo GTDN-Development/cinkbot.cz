@@ -43,19 +43,29 @@ To enable real delivery, first stop the stack with the original capture configur
 COMPOSE_PROFILES=
 CINKBOT_MAIL_CAPTURE=false
 CINKBOT_FROM=invoices@example.org
+CINKBOT_NOTIFICATION_FROM=notifications@example.org
+CINKBOT_NOTIFICATION_REPLY_TO=info@example.org
 CINKBOT_SMTP_HOST=smtp.example.org
 CINKBOT_SMTP_PORT=587
 CINKBOT_SMTP_USER=invoices@example.org
 CINKBOT_SMTP_PASSWORD='replace-with-provider-secret'
 ```
 
-The app and worker share the SMTP configuration. Compose passes `CINKBOT_ORIGIN` to both as `BETTER_AUTH_URL`. The worker needs this URL to link to **Upozornění** in opt-in morning summaries. The scheduler checks every ten minutes in the 07:00 hour in Prague. A stopped worker skips that morning and can include still-unread alerts on the next run. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
+The app and worker use one SMTP login. Each address setting accepts one email address without a display name.
+
+- `CINKBOT_FROM` sends invoices and reminders. Replies go to the supplier specified on the reviewed message.
+- `CINKBOT_NOTIFICATION_FROM` sends verification and reset codes, invitations and morning summaries. Leave it empty to use `CINKBOT_FROM` for all mail.
+- `CINKBOT_NOTIFICATION_REPLY_TO` directs replies to notifications to a monitored inbox. Leave it empty if the notification sender already receives replies.
+
+Compose passes `CINKBOT_ORIGIN` to both services as `BETTER_AUTH_URL`. The worker needs this URL to link to **Upozornění** in opt-in morning summaries. The scheduler checks every ten minutes in the 07:00 hour in Prague. A stopped worker skips that morning and can include still-unread alerts on the next run. The app sends codes and invitations directly, so registration and account recovery depend on working mail delivery even if invoice sending is unused. Test verification and password recovery after changing SMTP providers. Keep Mailpit inaccessible to other users because it receives sign-in codes.
 
 Both processes use STARTTLS on port 587 and implicit TLS on 465. With `SMTP_LOCAL_CAPTURE=true`, the only allowed targets are `mailpit:1025` on Compose and `mailpit.railway.internal:1025` on Railway, both without SMTP credentials. Keep that port private. Anyone with access to the inbox can read verification codes and password resets for all accounts. Restrict its UI and API to the test team and switch to a real relay before onboarding customers.
 
-After `up`, run `./deploy/cinkbot mail-check`. It checks the sender address format and [verifies SMTP](https://nodemailer.com/smtp#verifying-the-configuration) from each running container, including TLS and login when configured. It reports `Mailpit capture` or `delivery` for each service, sends no mail and exits with an error if either check fails. A successful connection leaves sender authorization and inbox delivery untested.
+After `up`, run `./deploy/cinkbot mail-check`. It checks all configured sender and reply address formats and [verifies SMTP](https://nodemailer.com/smtp#verifying-the-configuration) from each running container, including TLS and login when configured. It reports `Mailpit capture` or `delivery` for each service, sends no mail and exits with an error if either check fails. A successful connection leaves sender authorization and inbox delivery untested.
 
-Before enabling delivery, follow your provider’s instructions for SPF, DKIM and DMARC on the domain in `CINKBOT_FROM`. [Google’s sender guidelines](https://support.google.com/mail/answer/81126?hl=en) recommend all three. Check a message in a mailbox you control and confirm that the receiving server reports successful authentication.
+Before switching from capture to delivery or changing senders, run `node packages/core/scripts/mail-check.mjs --require-empty-queue` inside the worker container. It reports counts of pending deliveries, active mail jobs and digest subscriptions. It exits with an error if deliveries or jobs are pending. Review any digest subscriptions separately to avoid sending test summaries to real recipients.
+
+Before enabling delivery, authorize each sender and follow your provider’s instructions for SPF, DKIM and DMARC on each sending domain. [Google’s sender guidelines](https://support.google.com/mail/answer/81126?hl=en) recommend all three. Test each sender with a mailbox you control. Check authentication and the address offered when replying.
 
 ## Registration protection
 

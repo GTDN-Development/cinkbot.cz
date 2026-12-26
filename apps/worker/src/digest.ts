@@ -8,15 +8,16 @@ export async function sendDigest({ to, text }: { to: string; text: string }) {
   if (!recipient.success) return "failed";
   let transport;
   try {
-    transport = smtpTransport(process.env);
+    transport = smtpTransport(process.env, "notification");
   } catch {
     return "retry";
   }
-  const { from, smtp } = transport;
+  const { from, replyTo, smtp } = transport;
   try {
     const result = await smtp.sendMail({
       envelope: { from, to: [recipient.data] },
       from: { name: "Cinkbot", address: from },
+      replyTo,
       to: { name: "", address: recipient.data },
       subject: "Ranní souhrn upozornění v Cinkbotu",
       text,

@@ -48,6 +48,8 @@ try {
     if (key.startsWith("S3_") || key.startsWith("SMTP_")) delete env[key];
   }
   env.INVOICE_MAIL_FROM = "invoices@example.test";
+  delete env.NOTIFICATION_MAIL_FROM;
+  delete env.NOTIFICATION_MAIL_REPLY_TO;
   for (let attempt = 0; ; attempt++) {
     if (
       spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
@@ -74,6 +76,8 @@ try {
       "@example[.]test$"
     );
     env.SMTP_HOST = "127.0.0.1";
+    env.NOTIFICATION_MAIL_FROM = "notifications@example.test";
+    env.NOTIFICATION_MAIL_REPLY_TO = "info@example.test";
     env.SMTP_PORT = docker("port", mailbox, "1025/tcp").split(":").at(-1);
     env.TEST_MAILPIT_URL =
       "http://127.0.0.1:" + docker("port", mailbox, "8025/tcp").split(":").at(-1);

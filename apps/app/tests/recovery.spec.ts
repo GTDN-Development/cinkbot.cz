@@ -61,8 +61,16 @@ test("resetting a forgotten password ends the original session and requires the 
     await expect(recovery).toHaveURL(/\/obnova-hesla$/);
     await expect.poll(async () => (await messagesFor(page.request, email)).length).toBe(2);
     const messages = await messagesFor(page.request, email);
-    const url = messages.find((m) => m.subject === "Obnovení hesla v Cinkbotu")!.url;
-    const { Text } = await (await page.request.get(url)).json();
+    const mails = await Promise.all(
+      messages.map(async ({ url }) => (await page.request.get(url)).json())
+    );
+    for (const mail of mails) {
+      expect(mail).toMatchObject({
+        From: { Address: "notifications@example.test" },
+        ReplyTo: [{ Address: "info@example.test" }],
+      });
+    }
+    const { Text } = mails.find((mail) => mail.Subject === "Obnovení hesla v Cinkbotu")!;
     const code = /^(\d{6})$/m.exec(Text)![1]!;
     const changed = randomUUID();
     await recovery.getByLabel("Ověřovací kód").fill(code);

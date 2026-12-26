@@ -1155,7 +1155,11 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   const matches = await messagesFor(request, recipient);
   expect(matches).toHaveLength(1);
   const mail = await (await request.get(matches[0].url)).json();
-  expect(mail.Subject).toBe(title);
+  expect(mail).toMatchObject({
+    From: { Address: "invoices@example.test" },
+    ReplyTo: [{ Address: "billing@example.test" }],
+    Subject: title,
+  });
   expect(mail.Text.replaceAll("\r\n", "\n").trim()).toBe(text);
   expect(mail.Attachments ?? []).toHaveLength(0);
   await button("Poslat upomínku").click();
