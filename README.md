@@ -105,6 +105,10 @@ Use one bare email address per setting. Authorize both senders with the same SMT
 
 The worker attaches one PDF to each invoice email. Reminders use plain text without attachments. SMTP acceptance is recorded as **Odesláno**. This confirms handoff to the mail server. Operators can [record a verified permanent bounce](docs/self-hosting.md#record-a-returned-message) so the app marks it **Nedoručeno** without resending the message. See [email operations](docs/architecture.md#invoice-email) for permissions, retries and limits.
 
+### Remote MCP
+
+Set `CINKBOT_MCP_REGISTRATION=1` on the HTTPS app to accept [MCP client registration](docs/architecture.md#connecting-mcp-clients). Each connection needs the user's consent for one billing profile. The worker does not need this setting.
+
 ### Registration protection
 
 To enable [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) on both direct and invited registrations, create a **Managed** widget for the app hostname (e.g. `app.cinkbot.cz`). Set `PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` together at runtime on the SvelteKit app and restart it. Only the site key reaches the browser. The worker and marketing website need neither key. See [Compose settings](docs/self-hosting.md#registration-protection) for standalone installations.

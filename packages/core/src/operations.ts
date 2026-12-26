@@ -34,9 +34,11 @@ type Context = { tx: Transaction; actor: Actor; business: z.output<typeof profil
 export class OperationError extends Error {
   readonly code:
     "invalid_input" | "access_denied" | "conflict" | "duplicate" | "not_found" | "rate_limited";
-  constructor(code: OperationError["code"]) {
+  readonly issues?: { field: string; code: string }[];
+  constructor(code: OperationError["code"], issues?: OperationError["issues"]) {
     super(code);
     this.code = code;
+    this.issues = issues;
   }
 }
 
@@ -201,7 +203,17 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
   raw: unknown
 ): Promise<z.output<O>> {
   const input = operation.input.safeParse(raw);
-  if (!input.success) throw new OperationError("invalid_input");
+  if (!input.success) {
+    // Let MCP clients correct the offending fields without echoing invoice or contact values.
+    const issues =
+      actor.surface === "mcp"
+        ? input.error.issues.slice(0, 5).map(({ path, code }) => ({
+            field: path.join(".").slice(0, 128) || "arguments",
+            code,
+          }))
+        : undefined;
+    throw new OperationError("invalid_input", issues);
+  }
 
   return db.transaction(async (tx) => {
     const { business, permissions } = await authorize(

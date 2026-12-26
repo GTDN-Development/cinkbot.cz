@@ -37,7 +37,7 @@ The [web forms](../apps/app/src/lib/directory.remote.ts) and [interface registry
 
 In the Czech interface, use **Kontakty** for the directory, navigation and dashboard. On invoices, including the editor, history and PDF, **Odběratel** and **Dodavatel** identify the two parties. **Kontaktní údaje** means email and phone. The API uses `customer` for both a directory record and the customer snapshot on an invoice.
 
-The public contract at `GET /api/v1/openapi.json` describes customers, catalog items and invoices. REST derives the profile from the OAuth grant. MCP and WebMCP advertise it as a constant `organizationId` and the server checks it on every call.
+The public contract at `GET /api/v1/openapi.json` describes customers, catalog items and invoices. REST derives the profile from the OAuth grant. Remote MCP fills in `organizationId` from the grant when omitted. Clients can still pass the advertised constant. An explicit mismatch fails. WebMCP requires the current tab’s profile ID. All interfaces recheck membership and permissions on each call.
 
 | Action                                                   | REST path under `/api/v1`                                                          |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -51,9 +51,19 @@ Prices are integer haléře. Search ignores case and diacritics. Each nonempty I
 
 The editor holds the version it opened even when the list refreshes. On a conflict it compares the original, local and latest values. Unrelated edits can be combined. If two people changed the same field differently, the person editing chooses which value to keep. Applying the comparison only updates the form. Saving still checks the version that was reviewed.
 
-REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE (S256). Request one resource per grant, the absolute URL of `/api/v1` or `/mcp`. Discover the authorization server under `/.well-known/oauth-protected-resource/api/v1` or `/.well-known/oauth-protected-resource/mcp`. Select `directory:read` for customer details including notes and the catalog, `directory:write` for changes and optionally `offline_access` for refresh tokens. Approval binds the connection to one profile and membership. Users revoke individual grants in **Nastavení → Moje propojení**. Dynamic registration is limited to loopback installations with loopback callbacks. Other installations need provisioned clients.
+REST and the Streamable HTTP MCP endpoint use authorization code flow with PKCE (S256). Request one resource per grant, the absolute URL of `/api/v1` or `/mcp`. Discover the authorization server under `/.well-known/oauth-protected-resource/api/v1` or `/.well-known/oauth-protected-resource/mcp`. Select `directory:read` for customer details including notes and the catalog, `directory:write` for changes and optionally `offline_access` for refresh tokens. Approval binds the connection to one profile and membership. Users revoke individual grants in **Nastavení → Moje propojení**. A new connection gets its own grant. Revoking it leaves other grants intact.
 
 [WebMCP](../apps/app/src/lib/webmcp.ts) uses the browser session and the profile displayed in the tab. Changing profiles removes the previous tool registrations. The app remains usable when the browser lacks a tool registration API.
+
+### Connecting MCP clients
+
+In **Nastavení → Moje propojení**, copy the MCP address into a client that supports Streamable HTTP, OAuth and dynamic client registration (DCR). Choose the billing profile and enable only the needed operations. Directory read access starts selected when requested. Writes, sending, reminders and background access each need explicit consent. Connect a second client separately. To check a new connection, list the available tools and read a single page of contacts with `list_customers` if enabled.
+
+- The client uses the protected resource URL ending in `/mcp`, including the exact scheme and host, with no trailing slash. Supply one `resource` parameter per authorization request. Let clients that discover the resource automatically do so.
+- On HTTPS installations, set `CINKBOT_MCP_REGISTRATION=1` on the app to advertise and enable DCR. New registrations can request **only MCP**. Hosted REST integrations still need separately provisioned clients. Turning off registration does not revoke existing grants.
+- Native clients such as [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) use public PKCE clients and HTTP loopback callbacks. Hosted clients use the exact [ChatGPT](https://developers.openai.com/plugins/build/auth) or [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) callback in [the registration policy](../packages/core/src/mcp-registration.ts). Clients with other callback URLs need a reviewed policy change or separate provisioning. Registration alone grants no access to user data.
+- Loopback development installations allow local registration for MCP and REST. Hosted callbacks require the same opt-in flag as production.
+- Tools share validation and permission checks with the app. Write annotations flag potential data changes or external effects. For validation errors, MCP returns up to five field paths and issue codes without the submitted values. Re-read records after a version conflict before attempting a new change.
 
 ## Invoice interfaces
 

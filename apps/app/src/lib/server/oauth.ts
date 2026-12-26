@@ -2,7 +2,8 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { z } from "zod";
 import type { RequestEvent } from "@sveltejs/kit";
 import {
-  isLocalOrigin,
+  mcpClientMetadata,
+  mcpRegistrationEnabled,
   listPermissions,
   oauthScopes,
   OperationError,
@@ -28,50 +29,32 @@ const providerPaths = new Set([
   "/api/auth/oauth2/introspect",
 ]);
 
-// Allow native development clients with a loopback callback. Never register
-// server-side fetch targets or allow a client to bypass interactive consent.
-const registration = z.strictObject({
-  redirect_uris: z
-    .array(
-      z.url().refine((value) => {
-        const url = new URL(value);
-        return (
-          ["http:", "https:"].includes(url.protocol) &&
-          isLocalOrigin(value) &&
-          !url.username &&
-          !url.password &&
-          !url.hash
-        );
-      })
-    )
-    .min(1)
-    .max(10),
-  token_endpoint_auth_method: z.literal("none").optional(),
-  application_type: z.literal("native").optional(),
-  grant_types: z.array(z.enum(["authorization_code", "refresh_token"])).optional(),
-  response_types: z.array(z.literal("code")).optional(),
-  client_name: z.string().trim().min(1).max(100).optional(),
-  client_uri: z.url().optional(),
-  scope: z.string().optional(),
-});
-
 export async function oauthEndpoint(event: RequestEvent) {
   const path = event.url.pathname;
   if (!providerPaths.has(path)) return null;
   const { auth, origin } = services();
   if (event.url.origin !== origin) return new Response(null, { status: 403 });
+  const headers = new Headers(event.request.headers);
+  headers.set("x-cinkbot-client-ip", event.getClientAddress());
+  let request: Request;
   if (path === "/api/auth/oauth2/register") {
-    if (!isLocalOrigin(origin)) return new Response(null, { status: 404 });
-    const data = await event.request
-      .clone()
-      .json()
-      .catch(() => null);
-    if (
-      event.request.headers.get("content-type")?.split(";")[0] !== "application/json" ||
-      !registration.safeParse(data).success
-    ) {
+    if (!mcpRegistrationEnabled(origin)) return new Response(null, { status: 404 });
+    if (event.request.method !== "POST")
+      return new Response(null, { status: 405, headers: { allow: "POST" } });
+    if (headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
       return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
-    }
+    const data = mcpClientMetadata(await event.request.json().catch(() => null));
+    if (!data) return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
+    // Register the validated public metadata, never the original request body.
+    headers.delete("content-length");
+    request = new Request(event.url, { method: "POST", headers, body: JSON.stringify(data) });
+  } else if (path === "/.well-known/oauth-authorization-server") {
+    request = new Request(new URL("/api/auth" + path, event.url), {
+      method: event.request.method,
+      headers,
+    });
+  } else {
+    request = new Request(event.request, { headers });
   }
   if (path === "/.well-known/oauth-protected-resource/api/v1") {
     return Response.json(
@@ -84,15 +67,6 @@ export async function oauthEndpoint(event: RequestEvent) {
       { headers: { "access-control-allow-origin": "*" } }
     );
   }
-  const headers = new Headers(event.request.headers);
-  headers.set("x-cinkbot-client-ip", event.getClientAddress());
-  const request =
-    path === "/.well-known/oauth-authorization-server"
-      ? new Request(new URL("/api/auth" + path, event.url), {
-          method: event.request.method,
-          headers,
-        })
-      : new Request(event.request, { headers });
   const result = await auth.handler(request);
   const response = new Response(result.body, { status: result.status, headers: result.headers });
   if (path.includes("/.well-known/") || path === "/api/auth/jwks")

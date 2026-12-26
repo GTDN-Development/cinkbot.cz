@@ -187,8 +187,7 @@
               <Empty.Media variant="icon"><Plug /></Empty.Media>
               <Empty.Title>Žádné propojené aplikace</Empty.Title>
               <Empty.Description>
-                Propojení zahájíte v aplikaci, kterou chcete připojit. V Cinkbotu pak vyberete
-                profil a povolíte přístup.
+                U každé připojené aplikace tu můžete zkontrolovat oprávnění nebo jí odebrat přístup.
               </Empty.Description>
             </Empty.Header>
           </Empty.Root>
@@ -199,20 +198,41 @@
     <p role="status" class="noscript:hidden">Načítám propojení…</p>
     <noscript><p>Pro správu propojených aplikací zapněte JavaScript.</p></noscript>
   {/if}
-  <dl class="grid min-w-0 gap-4 text-sm">
-    {#each [{ label: "Adresa MCP serveru", path: "/mcp", action: "Kopírovat adresu MCP serveru" }, { label: "Adresa REST API", path: "/api/v1", action: "Kopírovat adresu REST API" }] as endpoint}
-      <div class="grid min-w-0 gap-1.5">
-        <dt class="font-medium">{endpoint.label}</dt>
-        <dd class="grid min-w-0 gap-1">
-          <CopyLink
-            value={page.url.origin + endpoint.path}
-            label={endpoint.label}
-            action={endpoint.action}
-          />
-        </dd>
-      </div>
-    {/each}
-  </dl>
+  <section aria-labelledby="mcp-title" class="grid min-w-0 gap-3 rounded-xl border p-4 text-sm">
+    <h3 id="mcp-title" class="text-base font-semibold">Připojit aplikaci přes MCP</h3>
+    <p class="text-muted-foreground">
+      Ve webové nebo desktopové aplikaci přidejte vzdálený MCP server a vložte jeho adresu.
+    </p>
+    <div class="grid min-w-0 gap-1.5">
+      <span class="font-medium">Adresa MCP serveru</span>
+      <CopyLink
+        value={page.url.origin + "/mcp"}
+        label="Adresa MCP serveru"
+        action="Kopírovat adresu MCP serveru"
+      />
+    </div>
+    <p class="text-muted-foreground">
+      Zvolte <strong class="font-medium text-foreground">Streamable HTTP</strong> a
+      {#if connections.current?.registrationEnabled}
+        <strong class="font-medium text-foreground">OAuth</strong> s automatickou registrací (DCR). API
+        klíč nepotřebujete.
+      {:else}
+        <strong class="font-medium text-foreground">OAuth</strong>.
+        {#if connections.current}O registraci aplikace požádejte správce serveru.{/if}
+      {/if}
+    </p>
+    <p class="text-muted-foreground">
+      V Cinkbotu pak vyberte fakturační profil a nastavte oprávnění pro každou aplikaci zvlášť.
+    </p>
+  </section>
+  <div class="grid min-w-0 gap-1.5 text-sm">
+    <span class="font-medium">Adresa REST API</span>
+    <CopyLink
+      value={page.url.origin + "/api/v1"}
+      label="Adresa REST API"
+      action="Kopírovat adresu REST API"
+    />
+  </div>
   <a
     class="w-fit text-sm underline underline-offset-4"
     href="/api/v1/openapi.json"

@@ -67,6 +67,10 @@ Before switching from capture to delivery or changing senders, run `node package
 
 Before enabling delivery, authorize each sender and follow your provider’s instructions for SPF, DKIM and DMARC on each sending domain. [Google’s sender guidelines](https://support.google.com/mail/answer/81126?hl=en) recommend all three. Test each sender with a mailbox you control. Check authentication and the address offered when replying.
 
+## Remote MCP
+
+To enable [MCP registration](architecture.md#connecting-mcp-clients) on an HTTPS installation, set `CINKBOT_MCP_REGISTRATION=1` in the standalone environment file and recreate the app. This option is off by default for remote origins.
+
 ## Registration protection
 
 For optional [Turnstile protection](../README.md#registration-protection), create a Managed widget for the hostname in `CINKBOT_ORIGIN`. Set `CINKBOT_TURNSTILE_SITE_KEY` and `CINKBOT_TURNSTILE_SECRET_KEY` together in the private Compose environment file and run `./deploy/cinkbot up`. Leave both empty to disable it.

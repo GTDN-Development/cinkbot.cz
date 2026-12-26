@@ -148,18 +148,36 @@ test("connection addresses fit on a phone and stay selectable when clipboard per
   const { path } = await currentProfile(page);
   await page.goto(path + "/nastaveni/propojene-aplikace");
   await expect(page.getByText("Žádné propojené aplikace")).toBeVisible();
+  const mcp = page.getByRole("region", { name: "Připojit aplikaci přes MCP" });
+  await expect(mcp).toContainText("Streamable HTTP");
+  await expect(mcp).toContainText("OAuth s automatickou registrací (DCR)");
+  await expect(mcp).toContainText("API klíč nepotřebujete.");
+  const address = mcp.getByLabel("Adresa MCP serveru");
+  await expect(address).toHaveValue(baseURL + "/mcp");
   await page.evaluate(() => {
+    let firstAttempt = true;
     Object.defineProperty(navigator, "clipboard", {
       value: {
         async writeText(text: string) {
-          if (text.endsWith("/api/v1"))
+          if (firstAttempt || text.endsWith("/api/v1")) {
+            firstAttempt = false;
             throw new DOMException("Permission denied", "NotAllowedError");
+          }
           document.body.dataset.copied = text;
         },
       },
     });
   });
-  await page.getByRole("button", { name: "Kopírovat adresu MCP serveru" }).click();
+  const copy = mcp.getByRole("button", { name: "Kopírovat adresu MCP serveru" });
+  await copy.click();
+  await expect(mcp.getByText("Zkopírujte označený odkaz ručně.")).toBeVisible();
+  await expect(address).toBeFocused();
+  expect(
+    await address.evaluate((input: HTMLInputElement) =>
+      input.value.slice(input.selectionStart!, input.selectionEnd!)
+    )
+  ).toBe(baseURL + "/mcp");
+  await copy.click();
   await expect(page.locator("body")).toHaveAttribute("data-copied", baseURL + "/mcp");
   await page.getByRole("button", { name: "Kopírovat adresu REST API" }).click();
   await expect(page.getByText("Zkopírujte označený odkaz ručně.")).toBeVisible();

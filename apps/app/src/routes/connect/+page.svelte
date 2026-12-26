@@ -185,9 +185,8 @@
       </div>
     {/if}
     <p class="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-      Přístup udělte jen aplikaci, kterou znáte. Po potvrzení se vrátíte na <span
-        class="font-medium wrap-anywhere text-foreground"
-      >
+      Přístup povolte jen tehdy, pokud jste připojení sami zahájili. Název místní aplikace nelze
+      ověřit. Po potvrzení se vrátíte na <span class="font-medium wrap-anywhere text-foreground">
         {data.redirectUri}
       </span>.
     </p>

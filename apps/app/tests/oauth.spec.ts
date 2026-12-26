@@ -198,8 +198,27 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
       { timeout: 5000 }
     );
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toContain("list_customers");
+    expect(client.getInstructions()).toContain("Omit organizationId");
+    expect(tools.find((t) => t.name === "list_customers")).toMatchObject({
+      inputSchema: { properties: { organizationId: { const: business } }, required: [] },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    });
+    expect(tools.find((t) => t.name === "lookup_customer_in_ares")?.annotations).toMatchObject({
+      readOnlyHint: true,
+      openWorldHint: true,
+    });
     expect(tools.map((t) => t.name)).not.toContain("create_customer");
+    expect((await client.callTool({ name: "list_customers" })).structuredContent).toMatchObject({
+      items: [{ name: "Test REST", organizationId: business }],
+    });
+    const invalid = await client.callTool({
+      name: "list_customers",
+      arguments: { limit: 0, search: "private input" },
+    });
+    expect(invalid.structuredContent).toMatchObject({
+      error: { code: "invalid_input", issues: [{ field: "limit", code: "too_small" }] },
+    });
+    expect(JSON.stringify(invalid)).not.toContain("private input");
     const read = (organizationId: string) =>
       client.callTool({ name: "list_customers", arguments: { organizationId } });
     expect((await read(business)).structuredContent).toMatchObject({
@@ -219,9 +238,22 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
       new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => writeToken } }),
       { timeout: 5000 }
     );
+    const writable = (await authorized.listTools()).tools;
+    expect(writable.find((t) => t.name === "create_customer")).toMatchObject({
+      inputSchema: { required: ["name"] },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    });
+    expect(writable.find((t) => t.name === "update_customer")?.annotations).toMatchObject({
+      destructiveHint: true,
+    });
+    const mismatch = await authorized.callTool({
+      name: "create_customer",
+      arguments: { organizationId: other, name: "Wrong profile" },
+    });
+    expect(mismatch.structuredContent).toMatchObject({ error: { code: "access_denied" } });
     const created = await authorized.callTool({
       name: "create_customer",
-      arguments: { organizationId: business, name: "Test MCP" },
+      arguments: { name: "Test MCP" },
     });
     expect(created.structuredContent).toMatchObject({ name: "Test MCP", organizationId: business });
     expect((await (await get(apiToken)).json()).total).toBe(2);

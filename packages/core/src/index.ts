@@ -12,6 +12,7 @@ export { scheduleNotificationDigests, deliverNotificationDigest } from "./notifi
 export * from "./recurring-operations.ts";
 export * from "./invoice-email-operations.ts";
 export * from "./oauth.ts";
+export * from "./mcp-registration.ts";
 export * from "./operations.ts";
 export * from "./organizations.ts";
 export {

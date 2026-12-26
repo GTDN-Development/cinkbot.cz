@@ -6,6 +6,7 @@ import { APIError } from "better-auth/api";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { integrationGrant, member, oauthClient, oauthConsent, type Database } from "@cinkbot/db";
+import { isLocalOrigin, mcpRegistrationEnabled } from "./mcp-registration.ts";
 import {
   activeGrant,
   businessInput,
@@ -37,9 +38,6 @@ export const oauthScopes = [
   "invoice:remind",
   "offline_access",
 ] as const;
-export function isLocalOrigin(origin: string) {
-  return ["127.0.0.1", "[::1]", "localhost"].includes(new URL(origin).hostname);
-}
 
 // A consent form chooses its own profile. Simultaneous flows in two tabs must
 // never inherit a mutable session default or a different request's selection.
@@ -72,12 +70,14 @@ export function oauthProvider(db: Database, origin: string) {
     );
     return { cinkbot_grant: input.referenceId, cinkbot_profile: organizationId };
   }
-  const register = isLocalOrigin(origin);
+  const register = mcpRegistrationEnabled(origin);
   const api = origin + "/api/v1";
   return mcp({
     resource: origin + "/mcp",
     resources: [api],
-    clientRegistrationDefaultResources: [api],
+    // The MCP plugin always adds /mcp. Only local test and development clients
+    // also get the REST resource. Hosted REST clients are provisioned separately.
+    clientRegistrationDefaultResources: isLocalOrigin(origin) ? [api] : [],
     loginPage: "/connect/login",
     consentPage: "/connect",
     scopes: [...oauthScopes],

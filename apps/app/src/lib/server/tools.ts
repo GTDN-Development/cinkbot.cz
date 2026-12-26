@@ -110,11 +110,16 @@ export async function listTools(actor: Actor, organizationId: string) {
     .filter((op) => permissions.includes(op.permission))
     .map((op) => {
       const inputSchema = schema(op.input, "input");
+      if (actor.surface === "mcp") {
+        inputSchema.required = inputSchema.required?.filter((key) => key !== "organizationId");
+      }
       // Make the bound profile discoverable. execute() still checks it on every request.
       return {
         name: op.name,
         description: op.description,
         readOnly: op.kind === "read",
+        // Only these two writes are strictly additive. Saves can replace existing data.
+        destructive: op.kind === "write" && op !== createCustomer && op !== createCatalogItem,
         openWorld:
           op === lookupCustomerInAres ||
           op === sendInvoiceEmail ||
@@ -156,6 +161,13 @@ const problems = {
 export function failure(cause: unknown) {
   if (cause instanceof OperationError) {
     const [status, message] = problems[cause.code];
+    if (cause.issues?.length) {
+      const fields = cause.issues.map(({ field, code }) => field + " (" + code + ")").join(", ");
+      return {
+        status,
+        error: { code: cause.code, message: "Check " + fields + ".", issues: cause.issues },
+      };
+    }
     return { status, error: { code: cause.code, message } };
   }
   return {

@@ -4,6 +4,8 @@ type Definition = {
   inputSchema: object;
   outputSchema: object;
   readOnly: boolean;
+  destructive: boolean;
+  openWorld: boolean;
 };
 
 type ToolManager = {
@@ -97,6 +99,8 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
           outputSchema,
           annotations: {
             readOnlyHint: readOnly,
+            destructiveHint: tool.destructive,
+            openWorldHint: tool.openWorld,
             untrustedContentHint: true,
             consequentialHint: !readOnly,
             idempotentHint: readOnly,
