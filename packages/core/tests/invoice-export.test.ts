@@ -382,6 +382,101 @@ it("detects invoices entering a period after correction, regardless of the origi
   });
 });
 
+it("exports only reviewed revisions across pages and rejects partial matches before pagination", async () => {
+  const { actor, organizationId, period, issue, write } = await example();
+  const first = await issue();
+  const last = await issue({ issueDate: period.to });
+  const ignored = await issue();
+  const draft = await execute(db, actor, saveInvoiceDraft, write());
+  const foreign = await (await example()).issue();
+  const ref = ({ id, version }: { id: string; version: number }) => ({ id, version });
+  const selected = [ref(last), ref(first)];
+  const input = { ...period, selected, limit: 1 };
+  const page = await execute(db, actor, exportInvoices, input);
+  expect(page).toMatchObject({ total: 2, grossHalere: "20002", items: [ref(first)] });
+  const more = {
+    ...input,
+    snapshot: page.snapshot,
+    offset: 1,
+    selected: [{ ...ref(first), id: first.id.toUpperCase() }, ref(last)],
+  };
+  await execute(db, actor, correctInvoice, {
+    ...write({ note: "Outside the selection" }),
+    ...ref(ignored),
+  });
+  expect(await execute(db, actor, exportInvoices, more)).toMatchObject({
+    total: 2,
+    snapshot: page.snapshot,
+    items: [ref(last)],
+  });
+  await execute(db, actor, updateInvoiceTags, {
+    organizationId,
+    ids: [first.id],
+    add: [{ name: "One" }],
+  });
+  await expect(execute(db, actor, exportInvoices, more)).rejects.toMatchObject(conflict);
+  for (const patch of [
+    { selected: [ref(first), ref(draft)] },
+    { selected: [ref(first), ref(foreign)] },
+    { selected: [ref(first), { id: randomUUID(), version: 1 }] },
+    { to: period.from },
+    { status: "paid" },
+    { tag: "One" },
+    { search: "No matches" },
+  ]) {
+    await expect(execute(db, actor, exportInvoices, { ...input, ...patch })).rejects.toMatchObject(
+      conflict
+    );
+  }
+  const revised = await execute(db, actor, correctInvoice, {
+    ...write({ issueDate: period.to, note: "Revised" }),
+    ...ref(last),
+  });
+  // The unpaged summary must check the version for each corresponding ID.
+  await expect(execute(db, actor, exportInvoices, input)).rejects.toMatchObject(conflict);
+  await expect(execute(db, actor, previewAccountingExport, input)).rejects.toMatchObject(conflict);
+  await expect(
+    execute(db, actor, exportInvoices, {
+      ...input,
+      selected: [{ id: first.id, version: revised.version }, ref(last)],
+    })
+  ).rejects.toMatchObject(conflict);
+  expect(
+    await execute(db, actor, exportInvoices, {
+      ...period,
+      selected: [ref(first), ref(revised)],
+      search: "PEKARNA",
+      status: "unpaid",
+    })
+  ).toMatchObject({ total: 2, items: [ref(first), ref(revised)] });
+});
+
+it("keeps explicit selections out of the accounting baseline even when they cover a whole period", async () => {
+  const { actor, period, issue } = await example();
+  const { id, version } = await issue();
+  const initial = await execute(db, actor, previewAccountingExport, period);
+  await execute(db, actor, recordAccountingExport, { ...period, snapshot: initial.snapshot });
+  const full = await execute(db, actor, previewAccountingExport, period);
+  expect(full.comparison?.changes).toEqual([]);
+  const input = { ...period, selected: [{ id, version }] };
+  const selection = await execute(db, actor, previewAccountingExport, input);
+  expect(selection).toMatchObject({ total: 1, comparison: null });
+  expect(selection.snapshot).not.toEqual(full.snapshot);
+  await expect(
+    execute(db, actor, recordAccountingExport, {
+      ...input,
+      snapshot: selection.snapshot,
+    })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(
+    execute(db, actor, recordAccountingExport, {
+      ...period,
+      snapshot: selection.snapshot,
+    })
+  ).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, previewAccountingExport, period)).toEqual(full);
+});
+
 it("keeps a full-period exact total beyond Number precision across pages and rejects stale versions", async () => {
   const { actor, period, line, write, issue } = await example();
   const items = [{ ...line, quantity: "100", priceHalere: 90_000_000_000_001 }];
@@ -489,6 +584,9 @@ it("scopes exports and snapshot tokens to the profile and requires invoice read 
 
 it("rejects malformed or inverted periods, draft selection and unbounded pages", () => {
   const period = { organizationId: randomUUID(), from: "2025-02-01", to: "2025-02-28" };
+  const selected = Array.from({ length: 100 }, () => ({ id: randomUUID(), version: 1 }));
+  const [first] = selected;
+  expect(invoiceExportInput.parse({ ...period, selected }).selected).toEqual(selected);
   expect(invoiceExportInput.parse(period)).toMatchObject({
     dateBy: "issue",
     status: "issued",
@@ -504,6 +602,13 @@ it("rejects malformed or inverted periods, draft selection and unbounded pages",
     { offset: -1 },
     { limit: 0 },
     { limit: 101 },
+    { selected: [] },
+    { selected: [...selected, { id: randomUUID(), version: 1 }] },
+    { selected: [first, { id: first.id.toUpperCase(), version: 2 }] },
+    { selected: [{ id: first.id }] },
+    { selected: [{ ...first, version: 0 }] },
+    { selected: [{ ...first, id: "invalid" }] },
+    { selected: [{ ...first, number: "unreviewed" }] },
   ]) {
     expect(invoiceExportInput.safeParse({ ...period, ...patch }).success).toBe(false);
   }

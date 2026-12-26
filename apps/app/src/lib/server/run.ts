@@ -24,6 +24,8 @@ export async function read<I extends z.ZodType<{ organizationId: string }>, O ex
   try {
     return await run(operation, input);
   } catch (cause) {
+    if (cause instanceof OperationError && cause.code === "conflict")
+      error(409, "Údaje se mezitím změnily.");
     if (cause instanceof OperationError)
       error(cause.code === "not_found" ? 404 : 403, "Údaje nejsou dostupné.");
     throw cause;

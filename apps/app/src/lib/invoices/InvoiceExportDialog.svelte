@@ -1,7 +1,11 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { Download, LoaderCircle, RefreshCw, X } from "@lucide/svelte";
-  import { invoiceExportInput, type InvoiceListInput } from "@cinkbot/core/invoice";
+  import {
+    invoiceExportInput,
+    type InvoiceList,
+    type InvoiceListInput,
+  } from "@cinkbot/core/invoice";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
@@ -21,19 +25,24 @@
     type Period,
   } from "./export.ts";
   import { today } from "./format.ts";
+  import InvoiceSelection from "./InvoiceSelection.svelte";
 
   let {
     profile,
-    search,
+    targets,
+    onclose,
+    search = "",
     tag,
-    status,
-    disabled,
+    status = "issued",
+    disabled = false,
   }: {
     profile: WorkspaceData["profile"];
-    search: string;
+    targets?: InvoiceList["items"];
+    onclose?: () => void;
+    search?: string;
     tag?: string;
-    status: NonNullable<InvoiceListInput["status"]>;
-    disabled: boolean;
+    status?: NonNullable<InvoiceListInput["status"]>;
+    disabled?: boolean;
   } = $props();
 
   const states = {
@@ -42,9 +51,18 @@
     overdue: "Po splatnosti",
     paid: "Uhrazené",
   };
-  let open = $state(false);
+  let open = $state(untrack(() => !!targets));
   let period = $state<Period>("month");
-  let range = $state(periodDates("month", today()));
+  // A selection spans the dates on the chosen invoices. Pin the revisions too,
+  // so another document issued on the same day can never enter this export.
+  let range = $state(
+    untrack(() => {
+      const dates = targets?.map((row) => row.issueDate).sort();
+      return dates?.length
+        ? { from: dates[0], to: dates[dates.length - 1] }
+        : periodDates("month", today());
+    })
+  );
   let dateBy = $state<"issue" | "tax">("issue");
   let invoiceStatus = $state<keyof typeof states>("issued");
   let term = $state("");
@@ -57,7 +75,14 @@
   const validFrom = $derived(invoiceExportInput.shape.from.safeParse(range.from).success);
   const validTo = $derived(invoiceExportInput.shape.to.safeParse(range.to).success);
   const backwards = $derived(validFrom && validTo && range.from > range.to);
-  const selection = $derived({ ...range, dateBy, status: invoiceStatus, search: term, tag: label });
+  const selection = $derived({
+    ...range,
+    dateBy,
+    status: invoiceStatus,
+    search: term,
+    tag: label,
+    selected: targets?.map(({ id, version }) => ({ id, version })),
+  });
   let problem = $state("");
   const preview = $derived(
     open && validFrom && validTo && !backwards
@@ -150,8 +175,9 @@
           problem =
             "Faktury nebo úhrady se změnily. Zkontrolujte nový souhrn a spusťte export znovu.";
           await refresh();
+          if (targets && preview?.error) problem = "";
         } else if (response.status === 413) {
-          problem = "Soubor by byl příliš velký. Zkraťte období nebo vyberte jiný formát.";
+          problem = "Soubor by byl příliš velký. Vyberte méně faktur nebo jiný formát.";
         } else if (data?.error?.code === "invalid_isdoc") {
           problem =
             "Doklad " +
@@ -160,7 +186,8 @@
         } else if ([401, 403, 404].includes(response.status)) {
           problem = "K fakturám už nemáte přístup. Obnovte stránku a zkontrolujte přihlášení.";
         } else {
-          problem = "Nepodařilo se připravit všechny doklady. Zkuste to znovu nebo zkraťte období.";
+          problem =
+            "Nepodařilo se připravit všechny doklady. Zkuste to znovu nebo vyberte méně faktur.";
         }
         return;
       }
@@ -168,7 +195,7 @@
       if (controller.signal.aborted) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(file);
-      link.download = exportName(format, range.from, range.to, profile.slug);
+      link.download = exportName(format, range.from, range.to, profile.slug, !!targets);
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       open = false;
@@ -181,18 +208,26 @@
   }
 </script>
 
-<Dialog.Root {open} onOpenChange={toggle}>
-  <Dialog.Trigger
-    class={buttonVariants({
-      variant: "outline",
-      class: "max-md:h-11 max-[30rem]:w-11 max-[30rem]:px-0 noscript:hidden",
-    })}
-    {disabled}
-    aria-label="Exportovat faktury"
-    title="Exportovat faktury"
-  >
-    <Download /><span class="max-[30rem]:hidden">Exportovat</span>
-  </Dialog.Trigger>
+<Dialog.Root
+  {open}
+  onOpenChange={toggle}
+  onOpenChangeComplete={(visible) => {
+    if (!visible) onclose?.();
+  }}
+>
+  {#if !targets}
+    <Dialog.Trigger
+      class={buttonVariants({
+        variant: "outline",
+        class: "max-md:h-11 max-[30rem]:w-11 max-[30rem]:px-0 noscript:hidden",
+      })}
+      {disabled}
+      aria-label="Exportovat faktury"
+      title="Exportovat faktury"
+    >
+      <Download /><span class="max-[30rem]:hidden">Exportovat</span>
+    </Dialog.Trigger>
+  {/if}
   <Dialog.Content
     showCloseButton={false}
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
@@ -202,9 +237,10 @@
       onchange={() => (problem = "")}
     >
       <Dialog.Header class="relative pr-10 text-left">
-        <Dialog.Title>Export faktur</Dialog.Title>
+        <Dialog.Title>{targets ? "Export výběru" : "Export faktur"}</Dialog.Title>
         <Dialog.Description class="wrap-anywhere">
-          {profile.name} · Poslední verze vystavených faktur včetně dobropisů a storen. Koncepty se neexportují.
+          {profile.name} · {#if targets}Pouze označené vystavené doklady.{:else}Poslední verze
+            vystavených faktur včetně dobropisů a storen.{/if} Koncepty se neexportují.
         </Dialog.Description>
         <Dialog.Close
           aria-label="Zavřít"
@@ -217,20 +253,24 @@
           <X />
         </Dialog.Close>
       </Dialog.Header>
-      <Button
-        variant="outline"
-        class="w-full max-md:h-11"
-        disabled={pending}
-        onclick={() => {
-          invoiceStatus = "issued";
-          term = "";
-          label = undefined;
-          changePeriod("previousMonth");
-          problem = "";
-        }}
-      >
-        Podklady za minulý měsíc
-      </Button>
+      {#if targets}
+        <InvoiceSelection {targets} />
+      {:else}
+        <Button
+          variant="outline"
+          class="w-full max-md:h-11"
+          disabled={pending}
+          onclick={() => {
+            invoiceStatus = "issued";
+            term = "";
+            label = undefined;
+            changePeriod("previousMonth");
+            problem = "";
+          }}
+        >
+          Podklady za minulý měsíc
+        </Button>
+      {/if}
       <Field.Field class="min-w-0 gap-2">
         <Field.Label for="export-format">Formát</Field.Label>
         <NativeSelect.Root
@@ -248,131 +288,135 @@
           {formats[format][1]}
         </Field.Description>
       </Field.Field>
-      <div class="grid min-w-0 grid-cols-2 gap-3">
+      {#if !targets}
+        <div class="grid min-w-0 grid-cols-2 gap-3">
+          <Field.Field class="min-w-0 gap-2">
+            <Field.Label for="export-period">Období</Field.Label>
+            <NativeSelect.Root
+              id="export-period"
+              class="w-full max-md:[&_select]:h-11"
+              bind:value={() => period, changePeriod}
+              disabled={pending}
+            >
+              {#each Object.entries(periods) as [key, label] (key)}
+                <NativeSelect.Option value={key}>{label}</NativeSelect.Option>
+              {/each}
+            </NativeSelect.Root>
+          </Field.Field>
+          <Field.Field class="min-w-0 gap-2">
+            <Field.Label for="export-basis">Podle data</Field.Label>
+            <NativeSelect.Root
+              id="export-basis"
+              class="w-full max-md:[&_select]:h-11"
+              bind:value={dateBy}
+              disabled={pending}
+            >
+              <NativeSelect.Option value="issue">Vystavení</NativeSelect.Option>
+              <NativeSelect.Option value="tax">DUZP</NativeSelect.Option>
+            </NativeSelect.Root>
+          </Field.Field>
+          <Field.Field class="min-w-0 gap-2" data-invalid={!validFrom}>
+            <Field.Label for="export-from">Od</Field.Label>
+            <DatePicker
+              id="export-from"
+              label="Datum od"
+              disabled={pending}
+              invalid={!validFrom}
+              bind:value={
+                () => range.from,
+                (value) => {
+                  period = "custom";
+                  range.from = value;
+                  problem = "";
+                }
+              }
+            />
+          </Field.Field>
+          <Field.Field class="min-w-0 gap-2" data-invalid={!validTo || backwards}>
+            <Field.Label for="export-to">Do</Field.Label>
+            <DatePicker
+              id="export-to"
+              label="Datum do"
+              disabled={pending}
+              invalid={!validTo || backwards}
+              bind:value={
+                () => range.to,
+                (value) => {
+                  period = "custom";
+                  range.to = value;
+                  problem = "";
+                }
+              }
+            />
+          </Field.Field>
+          {#if !validFrom || !validTo || backwards}
+            <Field.Error role="alert" class="col-span-2">
+              {backwards
+                ? "Konec období nesmí být před začátkem."
+                : "Zadejte platné datum od i do."}
+            </Field.Error>
+          {/if}
+          {#if dateBy === "tax"}
+            <p class="col-span-2 text-[13px] text-muted-foreground">
+              U faktur bez DUZP použijeme datum vystavení.
+            </p>
+          {/if}
+        </div>
         <Field.Field class="min-w-0 gap-2">
-          <Field.Label for="export-period">Období</Field.Label>
+          <Field.Label for="export-status">Stav faktur</Field.Label>
           <NativeSelect.Root
-            id="export-period"
+            id="export-status"
             class="w-full max-md:[&_select]:h-11"
-            bind:value={() => period, changePeriod}
+            bind:value={invoiceStatus}
             disabled={pending}
           >
-            {#each Object.entries(periods) as [key, label] (key)}
+            {#each Object.entries(states) as [key, label] (key)}
               <NativeSelect.Option value={key}>{label}</NativeSelect.Option>
             {/each}
           </NativeSelect.Root>
+          {#if label}
+            <div class="flex items-center justify-between gap-2 text-[13px]">
+              <span class="wrap-anywhere">Štítek „{label}“</span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="max-md:size-11"
+                aria-label="Zrušit filtr štítku"
+                disabled={pending}
+                onclick={() => {
+                  label = undefined;
+                  problem = "";
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+          {/if}
+          {#if term}
+            <div class="flex items-center justify-between gap-2 text-[13px]">
+              <span class="wrap-anywhere">Hledaný výraz „{term}“</span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="max-md:size-11"
+                aria-label="Zrušit filtr hledání"
+                disabled={pending}
+                onclick={() => {
+                  term = "";
+                  problem = "";
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+          {/if}
+          {#if format === "bundle" || format === "csv" || format === "excel" || invoiceStatus !== "issued"}
+            <Field.Description class="text-[13px]">
+              Úhrady odpovídají stavu v okamžiku exportu.
+            </Field.Description>
+          {/if}
         </Field.Field>
-        <Field.Field class="min-w-0 gap-2">
-          <Field.Label for="export-basis">Podle data</Field.Label>
-          <NativeSelect.Root
-            id="export-basis"
-            class="w-full max-md:[&_select]:h-11"
-            bind:value={dateBy}
-            disabled={pending}
-          >
-            <NativeSelect.Option value="issue">Vystavení</NativeSelect.Option>
-            <NativeSelect.Option value="tax">DUZP</NativeSelect.Option>
-          </NativeSelect.Root>
-        </Field.Field>
-        <Field.Field class="min-w-0 gap-2" data-invalid={!validFrom}>
-          <Field.Label for="export-from">Od</Field.Label>
-          <DatePicker
-            id="export-from"
-            label="Datum od"
-            disabled={pending}
-            invalid={!validFrom}
-            bind:value={
-              () => range.from,
-              (value) => {
-                period = "custom";
-                range.from = value;
-                problem = "";
-              }
-            }
-          />
-        </Field.Field>
-        <Field.Field class="min-w-0 gap-2" data-invalid={!validTo || backwards}>
-          <Field.Label for="export-to">Do</Field.Label>
-          <DatePicker
-            id="export-to"
-            label="Datum do"
-            disabled={pending}
-            invalid={!validTo || backwards}
-            bind:value={
-              () => range.to,
-              (value) => {
-                period = "custom";
-                range.to = value;
-                problem = "";
-              }
-            }
-          />
-        </Field.Field>
-        {#if !validFrom || !validTo || backwards}
-          <Field.Error role="alert" class="col-span-2">
-            {backwards ? "Konec období nesmí být před začátkem." : "Zadejte platné datum od i do."}
-          </Field.Error>
-        {/if}
-        {#if dateBy === "tax"}
-          <p class="col-span-2 text-[13px] text-muted-foreground">
-            U faktur bez DUZP použijeme datum vystavení.
-          </p>
-        {/if}
-      </div>
-      <Field.Field class="min-w-0 gap-2">
-        <Field.Label for="export-status">Stav faktur</Field.Label>
-        <NativeSelect.Root
-          id="export-status"
-          class="w-full max-md:[&_select]:h-11"
-          bind:value={invoiceStatus}
-          disabled={pending}
-        >
-          {#each Object.entries(states) as [key, label] (key)}
-            <NativeSelect.Option value={key}>{label}</NativeSelect.Option>
-          {/each}
-        </NativeSelect.Root>
-        {#if label}
-          <div class="flex items-center justify-between gap-2 text-[13px]">
-            <span class="wrap-anywhere">Štítek „{label}“</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="max-md:size-11"
-              aria-label="Zrušit filtr štítku"
-              disabled={pending}
-              onclick={() => {
-                label = undefined;
-                problem = "";
-              }}
-            >
-              <X />
-            </Button>
-          </div>
-        {/if}
-        {#if term}
-          <div class="flex items-center justify-between gap-2 text-[13px]">
-            <span class="wrap-anywhere">Hledaný výraz „{term}“</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="max-md:size-11"
-              aria-label="Zrušit filtr hledání"
-              disabled={pending}
-              onclick={() => {
-                term = "";
-                problem = "";
-              }}
-            >
-              <X />
-            </Button>
-          </div>
-        {/if}
-        {#if format === "bundle" || format === "csv" || format === "excel" || invoiceStatus !== "issued"}
-          <Field.Description class="text-[13px]">
-            Úhrady odpovídají stavu v okamžiku exportu.
-          </Field.Description>
-        {/if}
-      </Field.Field>
+      {/if}
       {#if comparison}
         <div class="grid min-w-0 gap-2 rounded-lg bg-muted p-3 text-sm">
           <div class="font-medium">Změny od posledního úplného exportu</div>
@@ -468,7 +512,11 @@
         {:else if summary}
           <span>Výběru neodpovídá žádná vystavená faktura.</span>
         {:else if preview?.error}
-          <span>Souhrn se nepodařilo načíst.</span>
+          <span>
+            {targets
+              ? "Výběr se nepodařilo ověřit. Pokud se doklady změnily, obnovte seznam a vyberte je znovu."
+              : "Souhrn se nepodařilo načíst."}
+          </span>
           <Button variant="link" class="h-auto p-0 underline" onclick={refresh}>
             <RefreshCw />Zkusit znovu
           </Button>
@@ -480,8 +528,8 @@
       </div>
       {#if tooMany}
         <p role="alert" class="text-destructive text-sm">
-          Pro tento formát lze stáhnout nejvýše {invoices(exportLimits[format])} najednou. Zkraťte období
-          nebo změňte formát.
+          Pro tento formát lze stáhnout nejvýše {invoices(exportLimits[format])} najednou. Vyberte méně
+          faktur nebo změňte formát.
         </p>
       {:else if problem}
         <p role="alert" class="text-destructive text-sm">{problem}</p>

@@ -200,13 +200,15 @@ Use `preview_credit_note` with the proposed `issue_credit_note` input. The reque
 
 `export_invoices` and `POST /api/v1/invoices/export` use the same `invoice:read` permission as the list. Send `from` and `to` as inclusive ISO dates. Optional filters include `dateBy` (`issue` or `tax`), `status` (`issued`, `unpaid`, `overdue` or `paid`) and `search`. JSON results include `items` with settlement summaries, the full `total`, `grossHalere` as a decimal integer string and a `snapshot`. They omit payment entries and their notes.
 
-Use `offset` and `limit` (default 50, maximum 100) for JSON pages. Pass the original filters and `snapshot` on subsequent requests. A changed selection, revision or payment returns HTTP 409. Restart from the first page after reviewing the new totals.
+To export specific issued documents, include `selected` with 1–100 distinct `{id, version}` pairs from `list_invoices`. The same selection works for the preview, JSON pages and file downloads. Each document must match the current profile, revision, period and filters. A missing, changed, excluded or draft document rejects the entire selection with `conflict`. Results keep the usual date and invoice number order.
+
+Use `offset` and `limit` (default 50, maximum 100) for JSON pages. Pass the entire original selection, filters and `snapshot` on subsequent requests. A changed selection, revision or payment returns HTTP 409. Restart from the first page after reviewing the new totals.
 
 For a complete [file download](accounting-exports.md), add `?format=bundle`, `pdf`, `isdoc`, `csv` or `excel` to the REST endpoint and omit pagination fields. The browser requires the snapshot from its preview. REST clients may supply it too. Each page rechecks access and the snapshot. Rendering starts after the read transactions finish. The server buffers the complete response, sets `Cache-Control: private, no-store` and discards the files after the request.
 
 `preview_accounting_export` uses the export filters without replacing the last complete file. For an unfiltered issued period up to 5,000 documents, check `comparison` for an earlier export. Page through `comparison.changes` with `offset` and `limit`, passing back `snapshot` and `comparison.exportedAt` as `exportedAt`. Compare `previousNumber` with the current number after renumbering. A conflict requires a new preview.
 
-The [accounting comparison](../packages/core/src/accounting-operations.ts) stores the last complete file's document IDs, numbers and revisions by profile, inclusive date range and date basis. Only a file rendered for all issued documents without search can replace that inventory. The server checks authorization and the snapshot again after rendering. Payment-only changes invalidate a stale download preview but do not appear in the revision comparison.
+The [accounting comparison](../packages/core/src/accounting-operations.ts) stores the last complete file's document IDs, numbers and revisions by profile, inclusive date range and date basis. Only a file rendered for all issued documents without search, a tag or an explicit selection can replace that inventory. Selected exports leave it untouched even if every document in the period was selected. The server checks authorization and the snapshot again before recording a complete export. Payment-only changes invalidate a stale download preview but do not appear in the revision comparison.
 
 ### Invoice email
 

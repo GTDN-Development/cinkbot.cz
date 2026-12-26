@@ -148,8 +148,16 @@ export async function downloadInvoices(
     signal.throwIfAborted();
     if (isFullExport(selection.data)) {
       await execute(services().db, actor, recordAccountingExport, { ...selection.data, snapshot });
+    } else if (selection.data.selected) {
+      // PDF rendering can outlast an edit. Recheck the reviewed selection
+      // before returning the file, without advancing the accounting baseline.
+      await execute(services().db, actor, exportInvoices, {
+        ...selection.data,
+        snapshot,
+        limit: 1,
+      });
     }
-    const filename = exportName(format.data, from, to);
+    const filename = exportName(format.data, from, to, undefined, !!selection.data.selected);
     return new Response(new Uint8Array(content), {
       headers: {
         "Content-Type": csv ? "text/csv; charset=utf-8" : "application/zip",

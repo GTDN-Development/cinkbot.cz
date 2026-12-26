@@ -2,11 +2,13 @@
 
 Open **Faktury → Exportovat** in the supplier’s profile. The dialog starts with the current month, search and payment filter. Choose **Podklady za minulý měsíc** for the whole previous month. This clears the search and selects **Všechny vystavené** inside the dialog. The invoice list keeps its filters. Owners can set the initial format in **Nastavení → Daně a účetnictví**. Check the count and gross amount across all pages before downloading.
 
+To export individual invoices instead, check the rows on one page and choose **Hromadné akce → Exportovat výběr**. Review the numbers, recipients and amounts, then choose a format. Drafts are excluded. The file name contains `-vyber-`. If a selected invoice has been revised, refresh the list and review the selection again.
+
 ## Checking for changes
 
 A complete file export sets the comparison point for everyone in the profile. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.
 
-The server records the comparison when it has built the entire file and rechecked the selection. It cannot confirm that the browser saved it or that the accountant imported it. Previewing a period, requesting JSON, using search or a payment filter, or failing to generate the file leaves the previous comparison in place. Exporting never locks a document.
+The server records the comparison when it has built the entire file and rechecked the selection. It cannot confirm that the browser saved it or that the accountant imported it. Previewing a period, requesting JSON, using search, a tag, a payment filter or an explicit selection, or failing to generate the file leaves the previous comparison in place. Exporting never locks a document.
 
 ## What goes into a period
 

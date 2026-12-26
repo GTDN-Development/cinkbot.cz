@@ -15,11 +15,18 @@ export const formats = {
   csv: ["CSV", "UTF-8 s čárkou a desetinnou tečkou. Jeden řádek na doklad."],
 } as const;
 
-export function exportName(format: ExportFormat, from: string, to: string, slug?: string) {
+export function exportName(
+  format: ExportFormat,
+  from: string,
+  to: string,
+  slug?: string,
+  selected = false
+) {
   const csv = format === "csv" || format === "excel";
   const label = { bundle: "podklady", pdf: "pdf", isdoc: "isdoc", excel: "excel", csv: "prehled" };
   return (
     "cinkbot-" +
+    (selected ? "vyber-" : "") +
     label[format] +
     "-" +
     (slug ? slug + "-" : "") +

@@ -46,7 +46,7 @@ export const updateAccountingSettings = defineOperation({
 
 type Selection = z.output<typeof invoiceExportInput>;
 export function isFullExport(input: Selection) {
-  return !input.search && !input.tag && input.status === "issued";
+  return !input.selected && !input.search && !input.tag && input.status === "issued";
 }
 const documentRef = z.strictObject({
   id: z.uuid(),

@@ -375,7 +375,7 @@ export function invoicePeriod(
 export const exportInvoices = defineOperation({
   name: "export_invoices",
   description:
-    "Export current issued revisions for an inclusive billing period, ordered by date and number. Include current settlement summaries. For later pages, keep the same filters and snapshot. Restart after a conflict.",
+    "Export current issued revisions for an inclusive billing period, ordered by date and number. Optionally select up to 100 exact document revisions. Include current settlement summaries. For later pages, keep the same selection, filters and snapshot. Restart after a conflict.",
   permission: "invoice:read",
   kind: "read",
   input: invoiceExportInput,
@@ -384,7 +384,17 @@ export const exportInvoices = defineOperation({
     const { matches, source, totals, filter } = invoiceSelection(tx, input);
     const { limit, offset, snapshot: expected, ...selection } = input;
     const { taxDate, day, inPeriod } = invoicePeriod(input);
-    const where = and(matches, filter, inPeriod);
+    // A selection is a set. Keep its snapshot stable across page requests
+    // even if the client submits the same reviewed pairs in a different order.
+    const selected = selection.selected?.toSorted((a, b) => a.id.localeCompare(b.id));
+    const reviewed = selected
+      ? or(
+          ...selected.map(({ id, version }) =>
+            and(eq(invoice.id, id), eq(invoice.version, version))
+          )
+        )
+      : undefined;
+    const where = and(matches, filter, inPeriod, reviewed);
 
     // Keep the summary constant in size even for a long period. Each matching id
     // occurs once. Corrections, payment reversals and tag changes affect its checksum.
@@ -399,8 +409,11 @@ export const exportInvoices = defineOperation({
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(where);
+    // Count before pagination. Never silently omit a stale or inaccessible
+    // document, and never identify which foreign ID failed to match.
+    if (selected && summary.total !== selected.length) throw new OperationError("conflict");
     const snapshot = createHash("sha256")
-      .update(JSON.stringify([selection, summary]))
+      .update(JSON.stringify([{ ...selection, selected }, summary]))
       .digest("hex");
     if (expected !== undefined && expected !== snapshot) throw new OperationError("conflict");
 

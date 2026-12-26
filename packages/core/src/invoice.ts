@@ -545,6 +545,15 @@ export const invoiceExportInput = z
     search: invoiceListInput.shape.search,
     tag: invoiceListInput.shape.tag,
     status: z.enum(["issued", "unpaid", "paid", "overdue"]).default("issued"),
+    selected: z
+      .array(z.strictObject({ id: z.uuid().toLowerCase(), version: version.positive() }))
+      .min(1)
+      .max(100)
+      .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length)
+      .optional()
+      .describe(
+        "Up to 100 distinct issued documents from list_invoices. Each ID must still match its version, the period and every filter, or the whole request fails with conflict."
+      ),
     offset: invoiceListInput.shape.offset,
     limit: z.int().min(1).max(100).default(50),
     snapshot: exportSnapshot
