@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { missingImportReads, importReadNames } from "../../lib/import-access.ts";
+  import { missingImportReads } from "../../lib/import-access.ts";
+  import ImportReadHint from "../../lib/components/ImportReadHint.svelte";
   import { onMount } from "svelte";
   import * as Card from "@cinkbot/ui/card";
   import * as Field from "@cinkbot/ui/field";
@@ -208,11 +209,11 @@
         </div>
         {#if mounted && profile && missing.length}
           <div class="rounded-lg border bg-muted/40 p-3 text-sm">
-            <p>
-              Pro kontrolu importu chybí čtení {missing
-                .map((scope) => importReadNames[scope])
-                .join(", ")}.
-            </p>
+            <ImportReadHint
+              {missing}
+              mcp={data.resource === "MCP"}
+              profileRead={!!enabled["supplier:read"]}
+            />
             {#if requestedReads.length}
               <Button
                 type="button"
@@ -223,9 +224,10 @@
               >
                 Doplnit čtení pro import
               </Button>
-            {:else}
-              <p class="text-muted-foreground">
-                Aplikace musí o tato oprávnění požádat při připojení.
+            {/if}
+            {#if requestedReads.length < missing.length}
+              <p class="mt-2 text-muted-foreground">
+                O {requestedReads.length ? "zbývající" : "tato"} oprávnění musí aplikace požádat při připojení.
               </p>
             {/if}
           </div>

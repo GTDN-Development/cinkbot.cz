@@ -1516,3 +1516,53 @@ test.describe("delegated previews", () => {
     });
   });
 });
+
+test.describe("import verification", () => {
+  const headers = { "x-test-client": "127.0.0.194" };
+  test.use({ extraHTTPHeaders: headers });
+  test("explains missing MCP tools without granting read access to an invoice writer", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { path } = await prepareInvoiceProfile(page);
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, headers);
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "writeOnly");
+    const writer = new Client({ name: "importer", version: "0.1.0" });
+    const missing = [
+      "preview_invoice_import",
+      "list_invoices",
+      "list_invoice_payments",
+      "read_dashboard",
+    ];
+    try {
+      await writer.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const tools = (await writer.listTools()).tools.map((tool) => tool.name);
+      expect(tools).toContain("import_invoice");
+      for (const name of missing) {
+        expect(tools).not.toContain(name);
+        expect(writer.getInstructions()).toContain(name);
+      }
+      expect(writer.getInstructions()).not.toContain("supplier:read");
+    } finally {
+      await writer.close();
+    }
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(path + "/nastaveni/propojene-aplikace");
+    await page.getByRole("button", { name: /Zobrazit oprávnění Invoice writeOnly/ }).click();
+    const dialog = page.getByRole("dialog", { name: /Invoice writeOnly/ });
+    await expect(dialog).toContainText("ke stejnému profilu");
+    const details = dialog.locator("details");
+    await expect(details.getByText(/list_invoices/)).toBeHidden();
+    await details.locator("summary").press("Enter");
+    for (const name of [...missing, "read_billing_profile"])
+      await expect(details.getByText(name, { exact: false })).toBeVisible();
+    await expect(details).toContainText("K importu ho nepotřebujete");
+    expect(await details.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  });
+});

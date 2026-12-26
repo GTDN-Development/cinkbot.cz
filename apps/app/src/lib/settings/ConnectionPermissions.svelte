@@ -3,16 +3,20 @@
   import { buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import { labels, type connectionAccess } from "../integration-permissions.ts";
-  import { importReadNames } from "../import-access.ts";
+  import ImportReadHint from "../components/ImportReadHint.svelte";
 
   let {
     name,
     detail,
     access,
+    mcp,
+    profileRead,
   }: {
     name: string;
     detail: string;
     access: ReturnType<typeof connectionAccess>;
+    mcp: boolean;
+    profileRead: boolean;
   } = $props();
   let trigger = $state<HTMLButtonElement | null>(null);
 </script>
@@ -71,13 +75,11 @@
       {/if}
       {#if access.missing.length}
         <div class="rounded-lg bg-muted p-3">
-          <p class="font-medium">
-            Pro kontrolu importu chybí čtení {access.missing
-              .map((scope) => importReadNames[scope])
-              .join(", ")}.
-          </p>
-          <p class="mt-1 text-muted-foreground">
-            Při novém připojení zvolte „Doplnit čtení pro import“.
+          <ImportReadHint missing={access.missing} {mcp} {profileRead} />
+          <p class="mt-2 text-muted-foreground">
+            V aplikaci znovu připojte Cinkbot ke stejnému profilu. V části Zápis povolte import
+            faktur, zvolte „Doplnit čtení pro import“ a potvrďte přístup. Pokud volba chybí,
+            aplikace musí o čtení požádat.
           </p>
         </div>
       {/if}

@@ -1,6 +1,6 @@
 import { createMcpHandler, McpServer, type Tool } from "@modelcontextprotocol/server";
 import { OperationError, type OAuthActor } from "@cinkbot/core";
-import { missingImportReads } from "../../lib/import-access.ts";
+import { importReads, missingImportReads } from "../../lib/import-access.ts";
 import { withBearer } from "../../lib/server/oauth.ts";
 import { failure, listTools, useTool } from "../../lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
@@ -20,8 +20,8 @@ function transport(actor: OAuthActor) {
             "Use previews before saving templates, issuing credits or changing historical invoices. " +
             "Previews reserve nothing. On a conflict, read the current record and review the new preview before retrying." +
             (missing.length
-              ? " For import verification, reconnect with these missing read permissions: " +
-                missing.join(", ") +
+              ? " For import verification, ask the user to reconnect the same profile with only the missing reads they need: " +
+                missing.map((scope) => scope + " (" + importReads[scope].tools + ")").join(", ") +
                 "."
               : ""),
         }

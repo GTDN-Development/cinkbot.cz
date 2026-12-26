@@ -122,7 +122,13 @@
             <Item.Actions
               class="col-start-2 row-start-1 gap-1 @min-[32rem]/grant:col-start-3 @min-[32rem]/grant:row-span-2 @min-[32rem]/grant:row-start-1"
             >
-              <ConnectionPermissions name={grant.name} {detail} {access} />
+              <ConnectionPermissions
+                name={grant.name}
+                {detail}
+                {access}
+                mcp={channel === "MCP"}
+                profileRead={grant.activeScopes.includes("supplier:read")}
+              />
               <AlertDialog.Root>
                 <AlertDialog.Trigger
                   disabled={!!revoking}
