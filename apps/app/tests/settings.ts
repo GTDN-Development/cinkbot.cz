@@ -152,12 +152,12 @@ export async function checkNativeSettings(page: Page) {
       '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="70" height="20"/></svg>'
     ),
   });
-  await page.getByLabel("Šablona faktury").selectOption("bold-v1");
+  await page.getByLabel("Šablona faktury").selectOption("bold-v2");
   await page.getByLabel("Barva").selectOption("forest");
   await page.getByLabel("QR platba").selectOption("no");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
-  await expect(page.getByLabel("Šablona faktury")).toHaveValue("bold-v1");
+  await expect(page.getByLabel("Šablona faktury")).toHaveValue("bold-v2");
   await expect(page.getByLabel("Barva")).toHaveValue("forest");
   await expect(page.getByLabel("QR platba")).toHaveValue("no");
   await page.getByLabel("Odebrat logo").check();

@@ -2,11 +2,13 @@
   import { onMount, tick, untrack } from "svelte";
   import { ArrowLeft, Check, LoaderCircle, Trash2 } from "@lucide/svelte";
   import { invoiceTag, invoiceTagKey, type InvoiceTag } from "@cinkbot/core/invoice";
+  import { tagColors } from "@cinkbot/core/supplier";
   import { Button } from "@cinkbot/ui/button";
   import { Input } from "@cinkbot/ui/input";
   import * as Field from "@cinkbot/ui/field";
   import { deleteInvoiceTag, saveInvoiceTag } from "../invoice-tags.remote.ts";
   import { assignTag, type TagTarget } from "./tag-actions.ts";
+  import { colorLabels } from "./templates.ts";
 
   let {
     organizationId,
@@ -30,18 +32,18 @@
     onsaved: (next?: InvoiceTag) => Promise<void>;
   } = $props();
 
-  const palette = [
-    ["#2563eb", "Modrá"],
-    ["#7c3aed", "Fialová"],
-    ["#db2777", "Růžová"],
-    ["#dc2626", "Červená"],
-    ["#ea580c", "Oranžová"],
-    ["#059669", "Zelená"],
-    ["#64748b", "Šedá"],
+  const palette = Object.keys(tagColors) as (keyof typeof tagColors)[];
+  const spectrum = [
+    tagColors.pink,
+    tagColors.orange,
+    tagColors.green,
+    tagColors.blue,
+    tagColors.violet,
+    tagColors.pink,
   ];
   const id = $props.id();
   let name = $state(untrack(() => previous?.name ?? initial));
-  let color = $state(untrack(() => previous?.color ?? palette[0][0]));
+  let color = $state(untrack(() => previous?.color ?? tagColors.blue));
   let input = $state<HTMLInputElement>(null!);
   let problem = $state("");
   let deleting = $state(false);
@@ -160,7 +162,9 @@
     </Field.Field>
     <fieldset disabled={pending} class="flex min-w-0 items-center justify-between">
       <legend class="mb-1 text-sm font-medium">Barva</legend>
-      {#each palette as [value, label]}
+      {#each palette as key (key)}
+        {@const value = tagColors[key]}
+        {@const label = colorLabels[key]}
         <label
           class="has-focus-visible:ring-ring relative grid h-9 flex-1 cursor-pointer place-items-center rounded-full has-focus-visible:ring-2 max-md:h-11"
           title={label}
@@ -193,8 +197,8 @@
         />
         <span
           class="ring-border pointer-events-none size-6 rounded-full border-2 border-background ring-1"
-          style:background={palette.some(([value]) => value === color)
-            ? "conic-gradient(#db2777,#ea580c,#059669,#2563eb,#7c3aed,#db2777)"
+          style:background={palette.some((key) => tagColors[key] === color)
+            ? "conic-gradient(" + spectrum.join(",") + ")"
             : color}
         ></span>
       </label>

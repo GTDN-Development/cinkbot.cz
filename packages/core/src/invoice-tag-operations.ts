@@ -10,6 +10,7 @@ import {
   type InvoiceTag,
 } from "./invoice.ts";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
+import { tagColors } from "./supplier.ts";
 
 export function invoiceTagFilter(tx: Transaction, organizationId: string, name?: string) {
   if (!name) return undefined;
@@ -185,7 +186,7 @@ export async function changeInvoiceTags(
       organizationId,
       key: invoiceTagKey(name),
       name,
-      color: color ?? "#64748b",
+      color: color ?? tagColors.slate,
     }));
     await tx.insert(tag).values(labels).onConflictDoNothing();
     const added = await tx

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check, ExternalLink } from "@lucide/svelte";
-  import { appearanceColors, type InvoiceAppearance } from "@cinkbot/core/supplier";
+  import { appearanceColors, invoiceAccent, type InvoiceAppearance } from "@cinkbot/core/supplier";
   import { czechIban } from "@cinkbot/core/invoice";
   import * as Field from "@cinkbot/ui/field";
   import * as NativeSelect from "@cinkbot/ui/native-select";
@@ -8,7 +8,7 @@
   import { Switch } from "@cinkbot/ui/switch";
 
   import TemplatePreview from "./TemplatePreview.svelte";
-  import { templateLabels } from "./templates.ts";
+  import { colorLabels, currentTemplates, templateLabels } from "./templates.ts";
 
   let {
     value,
@@ -17,7 +17,7 @@
     bankHref,
     transfer = true,
     compact = false,
-    allowOriginalTemplate = false,
+    savedTemplate,
     ready = true,
     logo = null,
     stamp = null,
@@ -29,7 +29,7 @@
     bankHref?: string;
     transfer?: boolean;
     compact?: boolean;
-    allowOriginalTemplate?: boolean;
+    savedTemplate?: InvoiceAppearance["template"];
     ready?: boolean;
     logo?: string | null;
     stamp?: string | null;
@@ -40,8 +40,11 @@
 
   type Template = InvoiceAppearance["template"];
   const hints = {
+    "classic-v3": "Platební údaje a termíny vedle sebe.",
+    "compact-v2": "Více položek na jedné stránce.",
+    "bold-v2": "Celková částka hned v záhlaví.",
     "classic-v2": "Platba a termíny ve zvýrazněném bloku.",
-    "compact-v1": "Více položek na jedné stránce.",
+    "compact-v1": "Částka v barevném pruhu pod položkami.",
     "bold-v1": "Částka v barevném záhlaví.",
     "classic-v1": "Původní rozvržení s částkou pod položkami.",
   } satisfies Record<Template, string>;
@@ -49,18 +52,10 @@
   // Keep the saved choice available if the user tries a different layout before saving.
   const templates = $derived(
     templateIds.filter(
-      (id) => id !== "classic-v1" || allowOriginalTemplate || value.template === id
+      (id) => id in currentTemplates || savedTemplate === id || value.template === id
     )
   );
-  const colors = {
-    plum: "Švestková",
-    graphite: "Grafitová",
-    navy: "Modrá",
-    forest: "Zelená",
-    rust: "Cihlová",
-  } satisfies Record<InvoiceAppearance["color"], string>;
-  const swatches = Object.keys(colors) as InvoiceAppearance["color"][];
-  const accent = $derived(appearanceColors[value.color]);
+  const swatches = Object.keys(colorLabels) as InvoiceAppearance["color"][];
 
   function chooseTemplate(template: string) {
     const choice = templates.find((item) => item === template);
@@ -92,7 +87,13 @@
             orientation="horizontal"
             class="gap-3 @min-[29rem]/panel:flex-col @min-[29rem]/panel:items-stretch"
           >
-            <TemplatePreview {template} {accent} {logo} {stamp} qrPayment={value.qrPayment} />
+            <TemplatePreview
+              {template}
+              accent={invoiceAccent(template, value.color)}
+              {logo}
+              {stamp}
+              qrPayment={value.qrPayment}
+            />
             <div class="min-w-0 space-y-1">
               <Field.Title>
                 <RadioGroup.Item
@@ -134,29 +135,33 @@
   </Field.Field>
 {/if}
 
-<Field.Field class="min-w-0 gap-2">
+<Field.Field class="@container/palette min-w-0 gap-2">
   {#if ready}
     <Field.Title>
-      Barva <span class="font-normal text-muted-foreground">{colors[value.color]}</span>
+      Barva <span class="font-normal text-muted-foreground">{colorLabels[value.color]}</span>
     </Field.Title>
     <RadioGroup.Root
       name="color"
       aria-label="Barva"
-      class="-ml-1.5 flex flex-wrap gap-0"
+      class="-ml-1.5 max-w-44 grid-cols-4 gap-0 @min-[16.5rem]/palette:max-w-66 @min-[16.5rem]/palette:grid-cols-6 @min-[33rem]/palette:max-w-[33rem] @min-[33rem]/palette:grid-cols-12"
       value={value.color}
       onValueChange={chooseColor}
     >
-      {#each swatches as color}
+      {#each swatches as color (color)}
         <span class="relative grid size-11 place-items-center">
           <RadioGroup.Item
             value={color}
-            title={colors[color]}
-            aria-label={colors[color]}
+            title={colorLabels[color]}
+            aria-label={colorLabels[color]}
             style={"background-color: " + appearanceColors[color]}
-            class="size-8 border-none after:-inset-1.5 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-foreground [&>div]:hidden"
+            class="size-8 border-foreground/10 after:-inset-1.5 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-foreground [&>div]:hidden"
           />
           {#if color === value.color}
-            <Check aria-hidden="true" class="pointer-events-none absolute size-4 text-white" />
+            <Check
+              aria-hidden="true"
+              strokeWidth={3}
+              class="pointer-events-none absolute size-4 text-white"
+            />
           {/if}
         </span>
       {/each}
@@ -166,7 +171,7 @@
     <NativeSelect.Root id="color" name="color" class="w-full">
       {#each swatches as color}
         <NativeSelect.Option value={color} selected={value.color === color}>
-          {colors[color]}
+          {colorLabels[color]}
         </NativeSelect.Option>
       {/each}
     </NativeSelect.Root>

@@ -456,7 +456,7 @@
       bind:draft
       {profile}
       savedAccount={baseline?.bankAccountOverride}
-      allowOriginalTemplate={baseline?.appearance?.template === "classic-v1"}
+      savedTemplate={baseline?.appearance?.template}
       stampOptions={{ saved: baseline?.appearance?.stampId, profile: start.profileStampId }}
       {disabled}
       bind:this={fields}

@@ -29,21 +29,40 @@ const imageId = z
   .optional();
 
 // Existing template IDs and color values are part of issued documents.
+export const tagColors = {
+  blue: "#2563eb",
+  violet: "#7c3aed",
+  pink: "#db2777",
+  red: "#dc2626",
+  orange: "#ea580c",
+  green: "#059669",
+  slate: "#64748b",
+} as const;
+
 export const appearanceColors = {
   plum: "#2b1936",
   graphite: "#262629",
   navy: "#1e3a5f",
   forest: "#1e4d3b",
   rust: "#983712",
+  ...tagColors,
 } as const;
 
 export const invoiceAppearance = z.strictObject({
   template: z
-    .enum(["classic-v2", "compact-v1", "bold-v1", "classic-v1"])
+    .enum([
+      "classic-v3",
+      "compact-v2",
+      "bold-v2",
+      "classic-v2",
+      "compact-v1",
+      "bold-v1",
+      "classic-v1",
+    ])
     .describe(
       "Keep the saved template on edits unless the user asks for a new layout. New invoices use the profile preference from prepare_invoice."
     ),
-  color: z.enum(["plum", "graphite", "navy", "forest", "rust"]),
+  color: z.enum(Object.keys(appearanceColors) as (keyof typeof appearanceColors)[]),
   logoId: imageId.describe(
     "Use the profile logo from prepare_invoice or keep the saved reference. Null hides the logo on this invoice."
   ),
@@ -53,8 +72,25 @@ export const invoiceAppearance = z.strictObject({
   qrPayment: z.boolean().describe("Enable QR payment on eligible issued bank-transfer invoices."),
 });
 export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
+
+// Earlier layouts use a single color behind white text and for small type.
+// Only adjust newly available swatches. Existing documents must render identically.
+export function invoiceAccent(
+  template: InvoiceAppearance["template"],
+  color: InvoiceAppearance["color"]
+) {
+  const accent = appearanceColors[color];
+  if (
+    color in tagColors &&
+    ["classic-v1", "classic-v2", "compact-v1", "bold-v1"].includes(template)
+  ) {
+    return "color-mix(in srgb, " + accent + " 78%, black)";
+  }
+  return accent;
+}
+
 export const defaultAppearance: InvoiceAppearance = {
-  template: "classic-v2",
+  template: "classic-v3",
   color: "plum",
   qrPayment: true,
 };

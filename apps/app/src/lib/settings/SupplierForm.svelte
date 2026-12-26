@@ -344,6 +344,7 @@
       {stamp}
       {ready}
       value={draft.appearance}
+      savedTemplate={editor.savedTemplate}
       account={draft.bankAccount}
       bankHref={viewHref(slug, "bank")}
       onchange={(appearance) => {

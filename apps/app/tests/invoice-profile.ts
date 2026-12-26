@@ -43,7 +43,7 @@ export async function prepareInvoiceProfile(page: Page, mailbox?: string) {
     ...invoiceInput.parse(await invoke(page, "prepare_invoice")),
     customer: copyCustomer(organizationId, customer),
     paymentMethod: "bank",
-    appearance: { template: "bold-v1", color: "forest", qrPayment: true },
+    appearance: { template: "bold-v2", color: "forest", qrPayment: true },
     items: [
       {
         id: randomUUID(),

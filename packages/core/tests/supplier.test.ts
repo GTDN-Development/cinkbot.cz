@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import {
+  appearanceColors,
+  invoiceAccent,
   defaultAppearance,
   defaultSupplierSettings,
   formatInvoiceNumber,
@@ -7,6 +9,7 @@ import {
   formatVariableSymbol,
   missingSupplierFields,
   supplierSettings,
+  tagColors,
 } from "@cinkbot/core/supplier";
 
 const initial = defaultSupplierSettings("supplier", "Supplier");
@@ -43,14 +46,22 @@ it.each(["", "42", "2026-0", "FA-2026-0000000", "FA-2026-999999", "FB20250042", 
 
 it("accepts only known PDF templates, palette colors and a boolean QR setting", () => {
   const { appearance, ...legacy } = initial;
-  expect(appearance.template).toBe("classic-v2");
+  expect(appearance).toEqual({ template: "classic-v3", color: "plum", qrPayment: true });
   expect(supplierSettings.parse(legacy).appearance).toEqual(defaultAppearance);
-  for (const template of ["classic-v1", "classic-v2", "bold-v1", "compact-v1"]) {
+  for (const template of [
+    "classic-v1",
+    "classic-v2",
+    "classic-v3",
+    "bold-v1",
+    "bold-v2",
+    "compact-v1",
+    "compact-v2",
+  ]) {
     const saved = { ...initial, appearance: { ...appearance, template } };
     expect(supplierSettings.parse(saved)).toEqual(saved);
   }
   for (const invalid of [
-    { template: "classic-v3" },
+    { template: "unknown" },
     { color: "#123456" },
     { qrPayment: "false" },
     { qrPayload: "custom" },
@@ -60,6 +71,27 @@ it("accepts only known PDF templates, palette colors and a boolean QR setting", 
       appearance: { ...appearance, ...invalid },
     });
     expect(result.error?.issues[0]?.path[0]).toBe("appearance");
+  }
+});
+
+it("darkens only new accents on older layouts with reversed text", () => {
+  expect(invoiceAccent("bold-v1", "plum")).toBe(appearanceColors.plum);
+  expect(invoiceAccent("compact-v1", "orange")).toContain("color-mix");
+  expect(invoiceAccent("bold-v2", "orange")).toBe(tagColors.orange);
+});
+
+it("keeps issued PDF colors stable and accepts every tag swatch by name", () => {
+  expect(appearanceColors).toEqual({
+    plum: "#2b1936",
+    graphite: "#262629",
+    navy: "#1e3a5f",
+    forest: "#1e4d3b",
+    rust: "#983712",
+    ...tagColors,
+  });
+  for (const color of Object.keys(appearanceColors)) {
+    const saved = { ...initial, appearance: { ...initial.appearance, color } };
+    expect(supplierSettings.parse(saved).appearance.color).toBe(color);
   }
 });
 

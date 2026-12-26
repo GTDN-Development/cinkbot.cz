@@ -6,7 +6,7 @@
   import { arrayMove, move } from "@dnd-kit/helpers";
   import { ChevronDown, Plus, UserPlus } from "@lucide/svelte";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
-  import { defaultAppearance } from "@cinkbot/core/supplier";
+  import { defaultAppearance, type InvoiceAppearance } from "@cinkbot/core/supplier";
   import {
     copyCatalogItem,
     copyCustomer,
@@ -40,7 +40,7 @@
     profile,
     accounts,
     savedAccount,
-    allowOriginalTemplate,
+    savedTemplate,
     stampOptions,
     recurring,
     itemHelp,
@@ -52,7 +52,7 @@
     profile: WorkspaceData["profile"];
     accounts: ReturnType<typeof getInvoiceBankAccounts>;
     savedAccount?: string | null;
-    allowOriginalTemplate?: boolean;
+    savedTemplate?: InvoiceAppearance["template"];
     stampOptions?: { saved?: string | null; profile?: string | null };
     recurring?: Snippet;
     itemHelp?: Snippet;
@@ -402,7 +402,7 @@
         {:else}
           <Appearance
             compact
-            {allowOriginalTemplate}
+            {savedTemplate}
             {stampOptions}
             value={draft.appearance ?? defaultAppearance}
             {account}

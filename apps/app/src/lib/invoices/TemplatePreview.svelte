@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { InvoiceAppearance } from "@cinkbot/core/supplier";
   import { QrCode } from "@lucide/svelte";
+  import { currentTemplates } from "./templates.ts";
 
   let {
     template,
@@ -16,14 +17,20 @@
     qrPayment: boolean;
   } = $props();
 
-  const classic = $derived(template === "classic-v2");
-  const compact = $derived(template === "compact-v1");
+  const current = $derived(template in currentTemplates);
+  const classic = $derived(template === "classic-v2" || template === "classic-v3");
+  const compact = $derived(template === "compact-v1" || template === "compact-v2");
   const totalRight = $derived(compact && qrPayment ? 86 : 111);
-  const bold = $derived(template === "bold-v1");
+  const bold = $derived(template === "bold-v1" || template === "bold-v2");
+  const classicLayout = { parties: 32, details: 64, items: 88, qr: [9, 119] };
+  const compactLayout = { parties: 42, details: 26, items: 70, qr: [89, 124] };
   const layout = $derived(
     {
-      "classic-v2": { parties: 32, details: 64, items: 88, qr: [9, 119] },
-      "compact-v1": { parties: 42, details: 26, items: 68, qr: [89, 124] },
+      "classic-v3": classicLayout,
+      "compact-v2": compactLayout,
+      "bold-v2": { parties: 49, details: 79, items: 100, qr: [90, 10] },
+      "classic-v2": classicLayout,
+      "compact-v1": compactLayout,
       "bold-v1": { parties: 55, details: 81, items: 101, qr: [89, 12] },
       "classic-v1": { parties: 32, details: 64, items: 83, qr: [9, 114] },
     }[template]
@@ -44,7 +51,18 @@
     font-weight="700"
     focusable="false"
   >
-    {#if bold}
+    {#if template === "bold-v2"}
+      {#if logo}
+        <image href={logo} x="9" y="5" width="27" height="8" preserveAspectRatio="xMinYMid meet" />
+      {/if}
+      <g transform={logo ? "translate(9 19)" : "translate(9 13)"}>
+        <text font-size="5" fill={ink}>Faktura 2026-001</text>
+        <rect y="3" width="20" height="1.5" fill={ink} opacity=".6" />
+        <text y="13" font-size="9">12 500 Kč</text>
+        <rect y="16" width="26" height="1.5" fill={ink} opacity=".45" />
+      </g>
+      <rect x="9" y="40" width="102" height="2" />
+    {:else if bold}
       <rect width="120" height="45" />
       {#if logo}
         <rect x="7" y="15" width="25" height="15" fill="white" rx="1" />
@@ -87,16 +105,27 @@
           {#if compact}<rect y="4" width="47" height=".6" opacity=".3" />{/if}
           <path fill={ink} opacity=".7" d="M0 6h32v2H0z" />
           <path fill={ink} opacity=".34" d="M0 10h26v1.5H0zm0 4h31v1.5H0zm0 4h37v1.5H0z" />
+          {#if current && x === 0}
+            <path fill={ink} opacity=".55" d="M0 22h23v1.5H0zm26 0h14v1.5H26z" />
+          {/if}
         </g>
       {/each}
     </g>
 
-    {#if classic}
+    {#if current && !compact}
+      <path
+        transform={"translate(9 " + (layout.details - 5) + ")"}
+        d="M0 0h102m-102 21h102"
+        stroke={ink}
+        stroke-opacity=".22"
+        stroke-width=".6"
+      />
+    {:else if classic}
       <rect x="9" y="59" width="102" height="22" opacity=".09" rx="1.5" />
     {/if}
     <g transform={"translate(9 " + layout.details + ")"} fill={ink}>
       {#each [0, 55] as x}
-        <g transform={"translate(" + (x + (classic ? 3 : 0)) + " 0)"}>
+        <g transform={"translate(" + (x + (template === "classic-v2" ? 3 : 0)) + " 0)"}>
           <path opacity=".36" d="M0 0h14v1.5H0zm0 5h17v1.5H0z" />
           <path opacity=".8" d="M24 0h17v1.5H24zm3 5h14v1.5H27z" />
           {#if !compact}<path opacity=".4" d="M0 10h15v1.5H0zm26 0h15v1.5H26z" />{/if}
@@ -105,7 +134,7 @@
     </g>
 
     <g transform={"translate(9 " + layout.items + ")"}>
-      {#if classic}<rect width="102" height="8" opacity=".065" />{/if}
+      {#if template === "classic-v2"}<rect width="102" height="8" opacity=".065" />{/if}
       <path d="M2 3h16v1.8H2zm50 0h8v1.8H52zm15 0h10v1.8H67zm19 0h14v1.8H86z" />
       <rect y="7" width="102" height=".8" opacity=".55" />
       {#each compact ? [32, 24, 39, 20, 33] : [32, 24] as width, index}
@@ -121,24 +150,42 @@
     </g>
 
     {#if compact}
-      <rect x="9" y="107" width="102" height="13" fill="none" stroke={ink} stroke-opacity=".55" />
-      <path d="M47 107v13m33 -13v13" stroke={ink} opacity=".45" stroke-width=".5" />
+      {#if current}
+        <path d="M9 120h102" stroke={ink} opacity=".35" stroke-width=".6" />
+      {:else}
+        <rect x="9" y="107" width="102" height="13" fill="none" stroke={ink} stroke-opacity=".55" />
+        <path d="M47 107v13m33 -13v13" stroke={ink} opacity=".45" stroke-width=".5" />
+      {/if}
       {#each [13, 51, 84] as x}
         <g transform={"translate(" + x + " 110)"} fill={ink}>
           <rect width="13" height="1.4" opacity=".45" />
           <rect y="4" width="21" height="2" />
         </g>
       {/each}
-      <rect x={qrPayment ? 9 : 54} y="125" width={qrPayment ? 77 : 57} height="13" />
-      <rect x={qrPayment ? 13 : 58} y="131" width="18" height="2" fill="white" />
-      <text x={totalRight - 4} y="134" text-anchor="end" fill="white" font-size="6">12 500 Kč</text>
+      {#if !current}
+        <rect x={qrPayment ? 9 : 54} y="125" width={qrPayment ? 77 : 57} height="13" />
+      {/if}
+      <rect x={qrPayment ? 13 : 58} y="131" width="18" height="2" fill={current ? ink : "white"} />
+      <text
+        x={totalRight - 4}
+        y="134"
+        text-anchor="end"
+        fill={current ? accent : "white"}
+        font-size="6"
+      >
+        12 500 Kč
+      </text>
+    {:else if template === "bold-v2"}
+      <rect x="60" y="128" width="51" height="1" />
+      <rect x="60" y="133" width="15" height="1.5" opacity=".8" />
+      <text x="111" y="135" text-anchor="end" font-size="6">12 500 Kč</text>
     {:else if !bold}
       <rect x="89" y={classic ? 120 : 115} width="22" height="2" opacity=".65" />
       <text x="111" y={classic ? 132 : 127} text-anchor="end" font-size="9">12 500 Kč</text>
     {/if}
 
     {#if qrPayment}
-      {#if bold}<rect x="87" y="10" width="25" height="25" fill="white" />{/if}
+      {#if template === "bold-v1"}<rect x="87" y="10" width="25" height="25" fill="white" />{/if}
       <QrCode x={layout.qr[0]} y={layout.qr[1]} size={21} color={ink} />
     {/if}
     {#if stamp}
@@ -151,6 +198,10 @@
         preserveAspectRatio="xMaxYMid meet"
       />
     {/if}
-    <path fill={ink} opacity=".28" d="M9 160h39v1.5H9zm77 0h25v1.5H86z" />
+    {#if current}
+      <path fill={ink} opacity=".4" d="M9 150h23v1.5H9zm0 10h39v1.5H9z" />
+    {:else}
+      <path fill={ink} opacity=".28" d="M9 160h39v1.5H9zm77 0h25v1.5H86z" />
+    {/if}
   </svg>
 </div>

@@ -49,6 +49,7 @@ export class SupplierEditor {
   aresPending = $state(false);
   revision = $state(0);
   minimumNumber = $derived(this.saved.nextNumber);
+  savedTemplate = $derived(this.saved.appearance.template);
   validation = $derived(validateSupplier(this.draft, this.minimumNumber));
   dirty = $derived(
     this.addressChanged ||

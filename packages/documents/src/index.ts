@@ -18,6 +18,7 @@ import printStyles from "./print.css?raw";
 import type { Component } from "svelte";
 import V2 from "./v2/Invoice.svelte";
 import v2Styles from "./v2/style.css?raw";
+import lightStyles from "./v2/light.css?raw";
 import V1 from "./v1/Invoice.svelte";
 import v1Styles from "./v1/style.css?raw";
 
@@ -53,11 +54,15 @@ export type TemplateProps = InvoiceDocument & {
 };
 
 // Each stored version keeps its layout, including old revisions and drafts.
+const light = { component: V2, css: v2Styles + lightStyles };
 const templates = {
   "classic-v1": { component: V1, css: v1Styles },
   "bold-v1": { component: V1, css: v1Styles },
   "classic-v2": { component: V2, css: v2Styles },
   "compact-v1": { component: V2, css: v2Styles },
+  "classic-v3": light,
+  "compact-v2": light,
+  "bold-v2": light,
 } satisfies Record<
   InvoiceAppearance["template"],
   { component: Component<TemplateProps>; css: string }

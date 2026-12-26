@@ -390,7 +390,7 @@ it("keeps the selected appearance on the invoice across edits, profile changes a
   const original = { ...key, invoice: legacy, version: 1 };
   const preview = await execute(db, agent, previewInvoice, original);
   expect(preview.invoice.appearance).toEqual(appearance);
-  const override = { ...defaultAppearance, template: "compact-v1", color: "navy" } as const;
+  const override = { ...defaultAppearance, template: "compact-v2", color: "blue" } as const;
   const edited = { ...legacy, appearance: override };
   const changed = await execute(db, actor, previewInvoice, { ...original, invoice: edited });
   expect(changed.invoice.appearance).toEqual(override);
@@ -537,7 +537,7 @@ it("keeps classic-v1 through profile refresh, draft issuance, corrections and re
     ...profile,
     city: "Praha",
     nextNumber: 8,
-    appearance: { ...classic, template: "classic-v2" },
+    appearance: { ...classic, template: "classic-v3", color: "violet" },
   });
   await expect(
     execute(db, actor, updateSupplierSettings, { ...profile, nextNumber: 8 })

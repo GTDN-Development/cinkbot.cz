@@ -5,7 +5,9 @@ import { defaultSupplierSettings, defaultAppearance } from "@cinkbot/core/suppli
 import * as logos from "@cinkbot/core/logos";
 import { convertInvoice, renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
 
-const templates = ["classic-v1", "classic-v2", "bold-v1", "compact-v1"] as const;
+const current = ["classic-v3", "compact-v2", "bold-v2"] as const;
+const archived = ["classic-v1", "classic-v2", "bold-v1", "compact-v1"] as const;
+const templates = [...current, ...archived] as const;
 
 const stampPng =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -288,4 +290,43 @@ it("keeps the previous classic layout and puts the transfer strip below items on
   });
   expect(compact.indexOf("Bankovní účet")).toBeGreaterThan(compact.lastIndexOf("</table>"));
   expect(compact.indexOf("Datum vystavení")).toBeLessThan(compact.indexOf("Dodavatel"));
+});
+
+it("prints optional supplier contacts once, alongside the supplier in new templates only", async () => {
+  for (const template of templates) {
+    const doc = issued();
+    doc.invoice.appearance = { ...defaultAppearance, template };
+    const contact = "studio@example.test";
+    const phone = "+420 000 000 000";
+    const fields = doc.invoice.supplier.fields;
+    fields.email = "";
+    fields.phone = "";
+    fields.registry = "";
+    expect(await renderInvoiceHtml(doc)).not.toMatch(/<footer|class="contact"/);
+    fields.email = contact;
+    fields.phone = phone;
+    fields.registry = "Spisová značka";
+    doc.invoice.note = "Děkuji za spolupráci.";
+    const html = await renderInvoiceHtml(doc);
+    expect(html.indexOf(fields.registry)).toBeGreaterThan(html.indexOf(doc.invoice.note));
+    for (const value of [contact, phone]) {
+      expect(html.split(value)).toHaveLength(2);
+      if (current.some((id) => id === template)) {
+        expect(html.indexOf(value)).toBeGreaterThan(html.indexOf("Dodavatel"));
+        expect(html.indexOf(value)).toBeLessThan(html.indexOf("Odběratel"));
+      } else {
+        expect(html.indexOf(value)).toBeGreaterThan(html.indexOf(fields.registry));
+      }
+    }
+  }
+});
+
+it("keeps the payment QR and prominent total in the new bold header", async () => {
+  const doc = issued();
+  doc.invoice.appearance = { ...defaultAppearance, template: "bold-v2", color: "blue" };
+  const html = await renderInvoiceHtml(doc);
+  const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+  expect(header).toContain('alt="QR platba"');
+  expect(header).toContain("Celkem k úhradě");
+  expect(header).toContain("121,00\u00a0Kč");
 });

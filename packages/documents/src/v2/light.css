@@ -1,0 +1,124 @@
+/* Use the original swatch on rules, with a darker ink for small type. */
+main {
+  --ink: color-mix(in srgb, var(--accent) 78%, black);
+  --wash: transparent;
+}
+header,
+h2,
+th,
+.total,
+figcaption {
+  color: var(--ink);
+}
+h2 {
+  border-color: var(--accent);
+}
+.title > div:not(.total),
+.contact {
+  color: var(--secondary);
+}
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4mm;
+  margin-top: 1mm;
+  font-size: 9pt;
+}
+.details {
+  border-block: 0.25mm solid var(--line);
+  padding: 3.5mm 0;
+  border-radius: 0;
+  column-gap: var(--gap);
+  margin-bottom: 5mm;
+}
+th {
+  border-bottom: 0.4mm solid var(--accent);
+}
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+.recap th {
+  border-bottom-color: var(--line);
+}
+.compact .contact {
+  font-size: 8.5pt;
+}
+.compact .details {
+  border: none;
+}
+.compact .payment {
+  border: none;
+  border-bottom: 0.25mm solid var(--line);
+  margin-bottom: 3mm;
+}
+.compact .payment > div {
+  padding: 0 0 2.5mm;
+  border: none;
+}
+.compact .total {
+  background: none;
+  color: var(--ink);
+  padding: 0;
+}
+.compact .total strong {
+  font-size: 16pt;
+}
+.compact .total.large strong {
+  font-size: 12pt;
+}
+.bold header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3mm 6mm;
+  border-bottom-width: 1mm;
+}
+.bold .logo {
+  grid-column: 1;
+  max-height: 13mm;
+}
+.bold .title {
+  grid-column: 1;
+  text-align: left;
+}
+.bold header figure {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.bold h1 {
+  font-size: 16pt;
+  color: #201f25;
+}
+.bold .title .total {
+  margin-top: 4mm;
+}
+.bold .title .total:not(.large) strong {
+  font-size: 28pt;
+}
+.bold h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 8pt;
+  padding: 0;
+  border: none;
+}
+.bold .sum {
+  width: 50%;
+  border-top: 0.6mm solid var(--accent);
+  padding-top: 2mm;
+}
+.bold .sum .total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1mm 3mm;
+}
+.bold .sum strong {
+  font-size: 16pt;
+  margin-left: auto;
+}

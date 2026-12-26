@@ -1,6 +1,6 @@
 <script lang="ts">
   import { creditTitle, invoiceBankAccount, type InvoiceInput } from "@cinkbot/core/invoice";
-  import { appearanceColors } from "@cinkbot/core/supplier";
+  import { invoiceAccent } from "@cinkbot/core/supplier";
   import { date, money } from "../format.ts";
   import type { TemplateProps } from "../index.ts";
   import Items from "../Items.svelte";
@@ -24,7 +24,14 @@
   const payer = $derived(supplier.vatStatus === "payer");
   const credit = $derived(invoice.credit);
   const transfer = $derived(!credit && invoice.paymentMethod === "bank");
-  const compact = $derived(appearance.template === "compact-v1");
+  const compact = $derived(
+    appearance.template === "compact-v1" || appearance.template === "compact-v2"
+  );
+  const bold = $derived(appearance.template === "bold-v2");
+  const contactInFooter = $derived(
+    appearance.template === "classic-v2" || appearance.template === "compact-v1"
+  );
+  const contact = $derived([supplier.email, supplier.phone].filter(Boolean).join(" · "));
   const amount = $derived(money(totals.grossHalere));
 </script>
 
@@ -45,6 +52,12 @@
           </span>
         {/if}
       </div>
+      {#if fields === supplier && !contactInFooter && contact}
+        <div class="contact">
+          {#if supplier.email}<span>{supplier.email}</span>{/if}
+          {#if supplier.phone}<span>{supplier.phone}</span>{/if}
+        </div>
+      {/if}
     {:else}
       Odběratel není vybraný
     {/if}
@@ -87,7 +100,18 @@
   </div>
 {/snippet}
 
-<main class:compact style:--accent={appearanceColors[appearance.color]}>
+{#snippet total()}
+  <div class="total" class:large={amount.length > 17}>
+    <span>{credit ? "Rozdíl celkem" : "Celkem k úhradě"}</span>
+    <strong>{amount}</strong>
+  </div>
+{/snippet}
+
+<main
+  class:compact
+  class:bold
+  style:--accent={invoiceAccent(appearance.template, appearance.color)}
+>
   {#if !number || preview}<aside>NÁHLED</aside>{/if}
   <header>
     {#if logoPng}
@@ -109,7 +133,14 @@
       {:else if payer}
         <div>{credit ? "Dobropis" : "Daňový doklad"}</div>
       {/if}
+      {#if bold}
+        {@render total()}
+        {#if !credit}
+          <div>Splatnost <strong>{date(invoice.dueDate)}</strong></div>
+        {/if}
+      {/if}
     </div>
+    {#if bold}<PaymentCode {qr} {placeholder} {number} />{/if}
   </header>
 
   {#if compact}{@render details()}{/if}
@@ -133,12 +164,9 @@
       </dl>
     {/if}
     <div class="balance">
-      <PaymentCode {qr} {placeholder} {number} />
+      {#if !bold}<PaymentCode {qr} {placeholder} {number} />{/if}
       <div class="sum">
-        <div class="total" class:large={amount.length > 17}>
-          <span>{credit ? "Rozdíl celkem" : "Celkem k úhradě"}</span>
-          <strong>{amount}</strong>
-        </div>
+        {@render total()}
         {#if stampPng}
           <img class="stamp" src={"data:image/png;base64," + stampPng} alt="Razítko a podpis" />
         {/if}
@@ -146,10 +174,10 @@
     </div>
   </div>
   {#if invoice.note}<p class="note">{invoice.note}</p>{/if}
-  {#if supplier.registry || supplier.email || supplier.phone}
+  {#if supplier.registry || (contactInFooter && contact)}
     <footer>
       {#if supplier.registry}<div>{supplier.registry}</div>{/if}
-      {[supplier.email, supplier.phone].filter(Boolean).join(" · ")}
+      {#if contactInFooter}{contact}{/if}
     </footer>
   {/if}
 </main>
