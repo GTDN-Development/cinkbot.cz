@@ -8,8 +8,8 @@ import {
   getCatalogItem,
   listCatalogItems,
   listCustomers,
-  listInvoices,
   lookupCustomerInAres,
+  searchWorkspace,
   setCatalogItemArchived,
   setCustomerArchived,
   updateCustomer,
@@ -32,35 +32,8 @@ export const openCustomer = query(getCustomer.input, (input) => read(getCustomer
 export const openCatalogItem = query(getCatalogItem.input, (input) => read(getCatalogItem, input));
 
 export const searchDirectory = query(
-  listCustomers.input.pick({ organizationId: true, search: true }),
-  async ({ organizationId, search }) => {
-    const filter = { organizationId, search, limit: 4 };
-    const [customers, catalog, invoices] = await Promise.all([
-      read(listCustomers, filter),
-      read(listCatalogItems, filter),
-      read(listInvoices, filter),
-    ]);
-    return [
-      ...invoices.items.map(({ id, number, customer }) => ({
-        id,
-        name: number ? "Faktura " + number : "Koncept faktury",
-        detail: customer?.fields.name || "Bez odběratele",
-        view: "invoices" as const,
-      })),
-      ...customers.items.map(({ id, name, ico, city }) => ({
-        id,
-        name,
-        detail: ico ? "IČO " + ico : city,
-        view: "customers" as const,
-      })),
-      ...catalog.items.map(({ id, name, unit }) => ({
-        id,
-        name,
-        detail: unit,
-        view: "catalog" as const,
-      })),
-    ];
-  }
+  searchWorkspace.input,
+  async (input) => (await read(searchWorkspace, input)).items
 );
 
 export const saveCustomer = command(

@@ -15,6 +15,7 @@ import {
   type CustomerFields,
 } from "./directory.ts";
 import { lookupSupplierInAres } from "./ares.ts";
+import { directorySearch, foldDirectory } from "./search-queries.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
 const archiveInput = recordKey.extend({
@@ -41,17 +42,12 @@ async function failedEdit(tx: Transaction, table: DirectoryTable, input: Key): P
   throw new OperationError(present ? "conflict" : "not_found");
 }
 
-// Normalize both sides without requiring a PostgreSQL extension or interpreting LIKE wildcards.
-function fold(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
-
 function customerSearch(fields: CustomerFields) {
-  return fold([fields.name, fields.ico, fields.email].join("\n"));
+  return foldDirectory([fields.name, fields.ico, fields.email].join("\n"));
 }
 
 function catalogSearch(fields: CatalogFields) {
-  return fold([fields.name, fields.description].join("\n"));
+  return foldDirectory([fields.name, fields.description].join("\n"));
 }
 
 function page<T extends z.ZodType>(record: T) {
@@ -68,11 +64,7 @@ async function filterPage(
   table: DirectoryTable,
   input: z.output<typeof directoryQuery>
 ) {
-  const profile = eq(table.organizationId, input.organizationId);
-  const matches = and(
-    eq(table.archived, input.archived),
-    input.search ? sql`strpos(${table.searchText}, ${fold(input.search)}) > 0` : undefined
-  );
+  const { profile, matches, where, order } = directorySearch(table, input);
   const [counts] = await tx
     .select({
       total: sql`count(*) filter (where ${matches})`.mapWith(Number),
@@ -81,7 +73,7 @@ async function filterPage(
     })
     .from(table)
     .where(profile);
-  return { counts, where: and(profile, matches) };
+  return { counts, where, order };
 }
 
 export const listCustomers = defineOperation({
@@ -93,12 +85,12 @@ export const listCustomers = defineOperation({
   input: directoryQuery,
   output: page(customerRecord),
   async run({ tx }, input) {
-    const { counts, where } = await filterPage(tx, customer, input);
+    const { counts, where, order } = await filterPage(tx, customer, input);
     const items = await tx
       .select(customerColumns)
       .from(customer)
       .where(where)
-      .orderBy(customer.searchText, customer.id)
+      .orderBy(...order)
       .limit(input.limit)
       .offset(input.offset);
     return { ...counts, items };
@@ -229,12 +221,12 @@ export const listCatalogItems = defineOperation({
   input: directoryQuery,
   output: page(catalogRecord),
   async run({ tx }, input) {
-    const { counts, where } = await filterPage(tx, catalogItem, input);
+    const { counts, where, order } = await filterPage(tx, catalogItem, input);
     const items = await tx
       .select(catalogColumns)
       .from(catalogItem)
       .where(where)
-      .orderBy(catalogItem.searchText, catalogItem.id)
+      .orderBy(...order)
       .limit(input.limit)
       .offset(input.offset);
     return { ...counts, items };

@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { createCustomer } from "../src/directory-operations.ts";
+import {
+  createCatalogItem,
+  createCustomer,
+  listCatalogItems,
+  listCustomers,
+  setCatalogItemArchived,
+  setCustomerArchived,
+} from "../src/directory-operations.ts";
 import { prepareInvoiceEmail, prepareInvoiceReminder } from "../src/invoice-email-operations.ts";
 import {
   correctInvoice,
@@ -17,6 +24,7 @@ import { copyCustomer, type CreditNoteInput } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
+import { searchWorkspace } from "../src/workspace-search.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
 const conflict = { code: "conflict" };
@@ -80,6 +88,153 @@ async function example(payer = false) {
   };
   return { ...profile, original, invoice, key, input };
 }
+
+it.each([false, true])(
+  "ranks the original's own number ahead of a page of credits (payer %s)",
+  async (payer) => {
+    const { actor, organizationId, original, input } = await example(payer);
+    const label = payer ? "Opravný daňový doklad" : "Storno faktura";
+    for (let index = 0; index < 5; index++) {
+      await execute(db, actor, issueCreditNote, {
+        ...input,
+        requestId: randomUUID(),
+        paymentVersion: index,
+        lines: [{ ...input.lines[0], netHalere: 1000 }],
+      });
+    }
+    const query = { organizationId, search: original.number };
+    const first = await execute(db, actor, listInvoices, { ...query, limit: 1 });
+    expect(first).toMatchObject({ total: 6, items: [{ id: original.id }] });
+    const { items } = await execute(db, actor, searchWorkspace, query);
+    expect(items).toHaveLength(4);
+    expect(items[0]).toEqual({
+      id: original.id,
+      view: "invoices",
+      number: original.number,
+      name: "Faktura " + original.number,
+      detail: "Pekárna",
+    });
+    const rest = await execute(db, actor, searchWorkspace, { ...query, offset: 4 });
+    expect(rest.items).toHaveLength(2);
+    const all = [...items, ...rest.items];
+    const full = await execute(db, actor, listInvoices, query);
+    expect(all.map(({ id }) => id)).toEqual(full.items.map(({ id }) => id));
+    expect(new Set(all.map(({ id }) => id)).size).toBe(6);
+    for (const credit of all.slice(1)) expect(credit.name).toBe(label + " " + credit.number);
+    const own = await execute(db, actor, searchWorkspace, { ...query, search: items[1].number });
+    expect(own.items).toEqual([items[1]]);
+  }
+);
+
+it("searches only active records in the authorized workspace, paging minimal results per category", async () => {
+  const ctx = await example();
+  const { actor, organizationId, other, original, invoice } = ctx;
+  const writer = await delegateGrant(ctx, ["invoice:write", "directory:read"]);
+  const reader = await delegateGrant(ctx, ["invoice:read"]);
+  const agent = await delegateGrant(ctx, ["directory:read", "invoice:read"]);
+  const query = { organizationId, search: "  pekarna  " };
+  for (const limited of [reader, writer]) {
+    await expect(execute(db, limited, searchWorkspace, query)).rejects.toMatchObject({
+      code: "access_denied",
+    });
+  }
+  await expect(
+    execute(db, agent, searchWorkspace, { ...query, organizationId: other })
+  ).rejects.toMatchObject({ code: "access_denied" });
+  for (const extra of [
+    { search: "  " },
+    { search: "x" },
+    { search: "a\nb" },
+    { limit: 21 },
+    { offset: -1 },
+    { archived: true },
+  ]) {
+    await expect(execute(db, agent, searchWorkspace, { ...query, ...extra })).rejects.toMatchObject(
+      { code: "invalid_input" }
+    );
+  }
+  await execute(db, actor, createCustomer, { organizationId: other, name: "Pekárna mimo profil" });
+  const hidden = await execute(db, actor, createCustomer, {
+    organizationId,
+    name: "Pekárna dříve",
+  });
+  await execute(db, actor, setCustomerArchived, {
+    organizationId,
+    id: hidden.id,
+    version: hidden.version,
+    archived: true,
+  });
+  const added = await execute(db, actor, createCustomer, {
+    organizationId,
+    name: "Pekárna nová",
+    ico: "87654321",
+    note: "Private",
+  });
+  const item = await execute(db, actor, createCatalogItem, {
+    organizationId,
+    name: "Pečivo",
+    description: "Pekárna",
+    unit: "ks",
+    priceHalere: 20000,
+  });
+  const archived = await execute(db, actor, createCatalogItem, {
+    organizationId,
+    name: "Pekárna archiv",
+    unit: "ks",
+    priceHalere: 100,
+  });
+  await execute(db, actor, setCatalogItemArchived, {
+    organizationId,
+    id: archived.id,
+    version: archived.version,
+    archived: true,
+  });
+  const draft = await execute(db, actor, saveInvoiceDraft, {
+    organizationId,
+    id: randomUUID(),
+    requestId: randomUUID(),
+    version: 0,
+    invoice,
+  });
+  const { items } = await execute(db, agent, searchWorkspace, query);
+  const documents = await execute(db, agent, listInvoices, query);
+  const customers = await execute(db, agent, listCustomers, query);
+  const catalog = await execute(db, agent, listCatalogItems, query);
+  expect(items.map(({ id }) => id)).toEqual(
+    [...documents.items, ...customers.items, ...catalog.items].map(({ id }) => id)
+  );
+  expect(items).toHaveLength(5);
+  expect(items).toContainEqual({
+    id: draft.id,
+    name: "Koncept faktury",
+    detail: "Pekárna",
+    view: "invoices",
+  });
+  expect(items).toContainEqual({
+    id: invoice.customer.sourceId,
+    name: "Pekárna",
+    detail: "",
+    view: "customers",
+  });
+  expect(items).toContainEqual({
+    id: added.id,
+    name: added.name,
+    detail: "IČO 87654321",
+    view: "customers",
+  });
+  expect(items).toContainEqual({ id: item.id, name: "Pečivo", detail: "ks", view: "catalog" });
+  expect(items).toContainEqual({
+    id: original.id,
+    name: "Faktura " + original.number,
+    number: original.number,
+    detail: "Pekárna",
+    view: "invoices",
+  });
+  const first = await execute(db, agent, searchWorkspace, { ...query, limit: 1 });
+  const next = await execute(db, agent, searchWorkspace, { ...query, limit: 1, offset: 1 });
+  expect(first.items).toEqual([items[0], items[2], items[4]]);
+  expect(next.items).toEqual([items[1], items[3]]);
+});
 
 it("issues a linked cancellation once, preserves the original and offsets its balance without a payment", async () => {
   const ctx = await example();

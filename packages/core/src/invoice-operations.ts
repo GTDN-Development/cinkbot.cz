@@ -74,6 +74,7 @@ import {
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
 import { formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
+import { foldInvoice, invoiceSearch } from "./search-queries.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
 type Key = z.output<typeof recordKey>;
@@ -136,10 +137,6 @@ export function toRecord(row: typeof invoice.$inferSelect) {
   });
 }
 
-function fold(value: string) {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
-}
-
 export function searchText(
   input: InvoiceInput,
   number: string | null,
@@ -148,7 +145,7 @@ export function searchText(
 ) {
   const digits = String(Math.abs(grossHalere)).padStart(3, "0");
   const price = digits.slice(0, -2) + "." + digits.slice(-2);
-  return fold(
+  return foldInvoice(
     [
       number,
       symbol,
@@ -211,14 +208,13 @@ async function mailSummaries(tx: Transaction, organizationId: string, ids: strin
 }
 
 function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
+  const { where, order } = invoiceSearch(input);
   const matches = and(
-    eq(invoice.organizationId, input.organizationId),
+    where,
     invoiceTagFilter(tx, input.organizationId, input.tag),
     input.source ? eq(invoice.importSource, input.source) : undefined,
     input.externalId ? eq(invoice.importId, input.externalId) : undefined,
-    input.customerId ? eq(invoice.customerId, input.customerId) : undefined,
-    input.recurringId ? eq(invoice.recurringId, input.recurringId) : undefined,
-    input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
+    input.customerId ? eq(invoice.customerId, input.customerId) : undefined
   );
   const issued = isNotNull(invoice.number);
   const draft = isNull(invoice.number);
@@ -232,7 +228,7 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
   );
   const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
   const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
-  return { matches, source, totals, due, issued, draft, overdue, unpaid, paid, filter };
+  return { matches, order, source, totals, due, issued, draft, overdue, unpaid, paid, filter };
 }
 
 export const listInvoices = defineOperation({
@@ -244,8 +240,9 @@ export const listInvoices = defineOperation({
   input: invoiceListInput,
   output: invoiceList,
   async run({ tx }, input) {
+    const selection = invoiceSelection(tx, input);
     const { matches, source, totals, due, issued, draft, overdue, unpaid, paid, filter } =
-      invoiceSelection(tx, input);
+      selection;
     // Unlike the status badges, reconciliation follows the active filter. A
     // credit contributes its own negative gross, but only the original carries a balance.
     const selected = and(issued, filter);
@@ -281,10 +278,7 @@ export const listInvoices = defineOperation({
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(and(matches, filter))
-      .orderBy(
-        desc(input.recurringId ? invoice.recurringDate : invoice.updatedAt),
-        desc(invoice.id)
-      )
+      .orderBy(...selection.order)
       .limit(input.limit)
       .offset(input.offset);
     const mail = await mailSummaries(
@@ -1351,7 +1345,7 @@ export const issueCreditNote = defineOperation({
         searchText:
           searchText(fields, number, null, totals.grossHalere) +
           " " +
-          fold(
+          foldInvoice(
             [
               creditTitle(original),
               original.supplier.fields.vatStatus === "payer" ? "dobropis" : "",

@@ -104,6 +104,13 @@ test("credits a paid invoice on mobile, downloads the linked document and record
   await button("Uložit vratku").click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Stornováno", { exact: true })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const search = dialog.getByRole("searchbox");
+  await search.fill(issued.number!);
+  await expect(dialog.getByRole("link", { name: /Storno faktura/ })).toHaveCount(2);
+  await expect(dialog.getByRole("link").first()).toHaveAttribute("href", url);
+  await search.press("Enter");
+  await expect(page).toHaveURL(url);
   await page.goto(path);
   await expect(page.getByRole("heading", { name: "Splatnosti" })).toBeVisible();
   await expect(refunds).toHaveCount(0);
@@ -197,4 +204,15 @@ test("the VAT credit agrees with the exported invoice, CSV, ISDOC and mailed PDF
   await expect.poll(async () => (await messages()).length, { timeout: 15000 }).toBe(1);
   const mail = await (await page.request.get((await messages())[0].url)).json();
   expect(mail.Attachments[0].FileName).toEqual("dobropis-" + credit.number + ".pdf");
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Hledat v aplikaci" });
+  const field = search.getByRole("searchbox");
+  await field.fill(credit.number!);
+  await expect(search.getByRole("link").first()).toContainText(
+    "Opravný daňový doklad " + credit.number
+  );
+  await field.fill(source.number!);
+  // Enter before the debounce timer finishes must use the new query's exact invoice.
+  await field.press("Enter");
+  await expect(page).toHaveURL(path + "/faktury/" + id);
 });

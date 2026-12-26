@@ -1,8 +1,12 @@
 import type { Invoice } from "./invoice.ts";
 import type { DraftTotals } from "./draft-totals.ts";
 
+export function creditTitleForVatStatus(status: Invoice["supplier"]["fields"]["vatStatus"]) {
+  return status === "payer" ? "Opravný daňový doklad" : "Storno faktura";
+}
+
 export function creditTitle(invoice: Pick<Invoice, "supplier">) {
-  return invoice.supplier.fields.vatStatus === "payer" ? "Opravný daňový doklad" : "Storno faktura";
+  return creditTitleForVatStatus(invoice.supplier.fields.vatStatus);
 }
 
 export function invoiceFilePrefix(invoice: Pick<Invoice, "supplier" | "credit">) {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page as currentPage } from "$app/state";
+  import { tick } from "svelte";
   import {
     ArrowRight,
     ContactRound,
@@ -50,9 +51,12 @@
   let hits = $state.raw<Awaited<ReturnType<typeof searchDirectory>>>([]);
   let loading = $state(false);
   let retry = $state<() => void>();
+  const exactNumber = $derived(hits[0]?.number?.toLowerCase() === query.trim().toLowerCase());
+  let openWhenReady = false;
   $effect(() => {
     const search = query.trim();
     const organizationId = profileId;
+    openWhenReady = false;
     hits = [];
     retry = undefined;
     if (results) results.scrollTop = 0;
@@ -67,6 +71,11 @@
         if (request.ready || request.error) await request.refresh();
         const records = await request;
         if (active) hits = records;
+        if (active && openWhenReady) {
+          await tick();
+          if (active && open && document.activeElement === input)
+            results?.querySelector("a")?.click();
+        }
       } catch {
         if (active) retry = load;
       } finally {
@@ -128,7 +137,8 @@
     const links = Array.from(results.querySelectorAll<HTMLElement>("a,button"));
     if (event.key === "Enter" && event.target === input) {
       event.preventDefault();
-      links[0]?.click();
+      if (loading) openWhenReady = true;
+      else links[0]?.click();
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -155,14 +165,12 @@
     class={buttonVariants({
       variant: "outline",
       class:
-        "justify-start gap-2 text-muted-foreground transition-colors max-lg:size-11 max-lg:justify-center max-lg:border-none max-lg:px-0 max-lg:shadow-none lg:w-56 lg:max-xl:size-9 lg:max-xl:justify-center lg:max-xl:border-none lg:max-xl:px-0 lg:max-xl:shadow-none xl:w-66 noscript:hidden",
+        "justify-start gap-2 text-muted-foreground transition-colors max-xl:justify-center max-xl:border-none max-xl:px-0 max-xl:shadow-none max-lg:size-11 lg:max-xl:size-9 xl:w-52 noscript:hidden",
     })}
   >
     <Search class="max-lg:size-5" />
-    <span class="hidden flex-1 text-left font-normal lg:block lg:max-xl:hidden">
-      Hledat v aplikaci
-    </span>
-    <Kbd class="hidden lg:inline-flex lg:max-xl:hidden">⌘ K</Kbd>
+    <span class="hidden flex-1 text-left font-normal xl:block"> Hledat v aplikaci </span>
+    <Kbd class="hidden xl:inline-flex">⌘ K</Kbd>
   </Dialog.Trigger>
   <Dialog.Content
     class="h-[min(32rem,85dvh)] grid-rows-[auto_auto_minmax(0,1fr)] gap-4 max-md:top-[min(5dvh,2rem)] max-md:translate-y-0 max-md:gap-3 max-md:p-4"
@@ -195,19 +203,24 @@
       aria-label="Výsledky hledání"
       class="-mx-1 grid min-w-0 auto-rows-max content-start overflow-y-auto overscroll-contain px-1 pb-1"
     >
-      {#each matches as page (page)}
-        <a
-          class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
-          aria-current={view === page ? "page" : undefined}
-          href={viewHref(slug, page)}
-          onkeydown={move}
-          onclick={() => (open = false)}
-        >
-          {viewLabel(page, owner)}
-          {#if page === matches[0]}<ArrowRight class="ml-auto size-4 text-muted-foreground" />{/if}
-        </a>
-      {/each}
-      {#each hits as hit (hit.view + hit.id)}
+      {#snippet pages()}
+        {#each matches as page (page)}
+          <a
+            class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
+            aria-current={view === page ? "page" : undefined}
+            href={viewHref(slug, page)}
+            onkeydown={move}
+            onclick={() => (open = false)}
+          >
+            {viewLabel(page, owner)}
+            {#if !exactNumber && page === matches[0]}<ArrowRight
+                class="ml-auto size-4 text-muted-foreground"
+              />{/if}
+          </a>
+        {/each}
+      {/snippet}
+      {#if !exactNumber}{@render pages()}{/if}
+      {#each hits as hit, index (hit.view + hit.id)}
         <a
           class="focus-visible:bg-secondary flex min-h-11 min-w-0 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
           href={recordHref(hit.view, hit.id)}
@@ -225,7 +238,11 @@
               {labels[hit.view]}{hit.detail ? " · " + hit.detail : ""}
             </span>
           </span>
+          {#if exactNumber && index === 0}<ArrowRight
+              class="ml-auto size-4 shrink-0 text-muted-foreground"
+            />{/if}
         </a>
+        {#if exactNumber && index === 0}{@render pages()}{/if}
       {/each}
       {#if retry}
         <div class="grid justify-items-center gap-2 p-3 text-center">
