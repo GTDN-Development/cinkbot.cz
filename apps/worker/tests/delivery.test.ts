@@ -307,6 +307,25 @@ it("does not automatically repeat an uncertain handoff or a permanent rejection"
   expect(rejected.send).toHaveBeenCalledTimes(1);
 });
 
+it("retries a refused connection but does not replay a socket failure during handoff", async () => {
+  const { run, read, send } = await queued();
+  const error = { code: "ESOCKET", command: "CONN" };
+  send
+    .mockResolvedValueOnce(
+      smtpFailure({ ...error, syscall: "connect", originalCode: "ECONNREFUSED" })
+    )
+    .mockResolvedValueOnce(smtpFailure({ ...error, syscall: "read", originalCode: "ECONNRESET" }));
+  await expect(run()).rejects.toThrow("Temporary SMTP rejection.");
+  expect(await read()).toMatchObject({ status: "queued", startedAt: null, sentAt: null });
+  await run();
+  await run();
+  expect(await read()).toMatchObject({ status: "unknown", sentAt: null });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(smtpFailure({ ...error, originalCode: "ECONNREFUSED" })).toBe("retry");
+  expect(smtpFailure({ ...error, syscall: "connect", originalCode: "ETIMEDOUT" })).toBe("retry");
+  expect(smtpFailure({ ...error, originalCode: "ECONNRESET" })).toBe("unknown");
+});
+
 it("recovers interrupted sends without replaying them or disturbing fresh handoffs", async () => {
   const { delivery, run, read, send } = await queued();
   const claim = (startedAt: Date) =>
@@ -329,6 +348,25 @@ it("does not send if the configured sender changed since approval", async () => 
   transport.from = "other@example.test";
   await run();
   expect((await read()).status).toBe("failed");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("finishes a failed SMTP initialization on the last job attempt without claiming mail", async () => {
+  const { delivery, read, render, send } = await queued();
+  const transport = {
+    get from() {
+      return mailTransport({ INVOICE_MAIL_FROM: delivery.fromAddress }).from;
+    },
+    render,
+    send,
+  };
+  await expect(deliverInvoice(db, delivery.id, transport, false)).rejects.toThrow(
+    "Invoice SMTP transport is unavailable."
+  );
+  expect((await read()).status).toBe("queued");
+  await deliverInvoice(db, delivery.id, transport, true);
+  expect(await read()).toMatchObject({ status: "failed", startedAt: null, sentAt: null });
+  expect(render).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
 });
 

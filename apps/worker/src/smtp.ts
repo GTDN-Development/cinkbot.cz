@@ -7,15 +7,26 @@ export { smtpSettings } from "@cinkbot/core/smtp";
 export type DeliveryOutcome = "sent" | "failed" | "retry" | "unknown";
 
 export function smtpFailure(error: unknown): DeliveryOutcome {
-  const { responseCode, code, command, timeoutType } = (error ?? {}) as {
+  const { responseCode, code, command, timeoutType, syscall, originalCode } = (error ?? {}) as {
     responseCode?: number;
     code?: string;
     command?: string;
     timeoutType?: string;
+    syscall?: string;
+    originalCode?: string;
   };
   if (responseCode && responseCode >= 500 && responseCode < 600) return "failed";
   if (responseCode && responseCode >= 400 && responseCode < 500) return "retry";
   if (code === "EAUTH" || code === "EENVELOPE" || code === "ETLS") return "failed";
+  // Nodemailer also reports socket errors after DATA as CONN. Retry only
+  // errors that prove the TCP connection was never established. Multi-address
+  // connection refusals can carry an originalCode without a syscall.
+  if (
+    code === "ESOCKET" &&
+    command === "CONN" &&
+    (syscall === "connect" || (!syscall && originalCode === "ECONNREFUSED"))
+  )
+    return "retry";
   if (
     code === "EDNS" ||
     command === "MAIL FROM" ||

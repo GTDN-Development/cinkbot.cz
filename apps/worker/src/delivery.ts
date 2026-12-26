@@ -97,7 +97,15 @@ export async function deliverInvoice(
 ) {
   const [delivery] = await db.select().from(invoiceDelivery).where(withStatus(id, "queued"));
   if (!delivery) return;
-  if (delivery.fromAddress !== transport.from) {
+  // The worker initializes SMTP lazily. Finish a configuration failure on
+  // the last attempt instead of leaving the message queued until recovery.
+  let sender: string | undefined;
+  try {
+    sender = transport.from;
+  } catch {
+    if (!lastAttempt) throw new Error("Invoice SMTP transport is unavailable.");
+  }
+  if (delivery.fromAddress !== sender) {
     await db.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
     return;
   }
