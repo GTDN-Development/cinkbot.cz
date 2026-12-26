@@ -24,6 +24,7 @@ import { setInvoiceLock } from "../src/invoice-review-operations.ts";
 import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
+import { applyInvoiceRenumbering, previewInvoiceRenumbering } from "../src/renumber-operations.ts";
 import {
   readBillingProfile,
   patchBillingProfile,
@@ -501,6 +502,62 @@ it("compares revisions, additions and date moves only against a complete success
   ]);
   await execute(db, actor, recordAccountingExport, { ...period, snapshot: last.snapshot });
   expect((await preview()).comparison?.changes).toEqual([]);
+});
+
+it("pages revisions against the same export and identifies both sides of renumbering", async () => {
+  const ctx = await example();
+  const { actor, period, issue, organizationId } = ctx;
+  const reader = await delegateGrant(ctx, ["invoice:read"]);
+  const original = await issue();
+  const second = await issue("2026-03-02");
+  const preview = (options = {}) =>
+    execute(db, reader, previewAccountingExport, { ...period, ...options });
+  await execute(db, actor, recordAccountingExport, {
+    ...period,
+    snapshot: (await preview()).snapshot,
+  });
+  const changes = [
+    { id: original.id, number: "FB-26/09" },
+    { id: second.id, variableSymbol: "000023" },
+  ];
+  const plan = await execute(db, actor, previewInvoiceRenumbering, { organizationId, changes });
+  await execute(db, actor, applyInvoiceRenumbering, {
+    organizationId,
+    changes,
+    approval: plan.approval,
+  });
+  const added = await issue("2026-03-03");
+  const first = await preview({ limit: 1 });
+  expect(first).toMatchObject({
+    total: 3,
+    comparison: {
+      total: 3,
+      changes: [
+        {
+          id: original.id,
+          number: "FB-26/09",
+          previousNumber: original.number,
+          kind: "revised",
+          previousVersion: 1,
+          version: 2,
+        },
+      ],
+    },
+  });
+  const cursor = { snapshot: first.snapshot, exportedAt: first.comparison!.exportedAt };
+  const rest = await preview({ ...cursor, offset: 1 });
+  expect(rest.comparison?.changes).toEqual([
+    { id: second.id, kind: "revised", number: second.number, version: 2, previousVersion: 1 },
+    { id: added.id, kind: "added", number: added.number, version: 1 },
+  ]);
+  expect((await preview({ ...cursor, offset: 3 })).comparison?.changes).toEqual([]);
+  await expect(preview({ limit: 101 })).rejects.toMatchObject(invalid);
+  await expect(preview({ ...cursor, status: "unpaid" })).rejects.toMatchObject(conflict);
+  await execute(db, actor, recordAccountingExport, { ...period, snapshot: first.snapshot });
+  await expect(preview({ ...cursor, offset: 1 })).rejects.toMatchObject(conflict);
+  expect((await preview()).comparison?.total).toBe(0);
+  await issue();
+  await expect(preview({ snapshot: first.snapshot })).rejects.toMatchObject(conflict);
 });
 
 it("limits each approval to one page and keeps later documents available for review", async () => {

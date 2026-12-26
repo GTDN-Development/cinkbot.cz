@@ -74,6 +74,27 @@
   });
   const comparison = $derived(summary?.comparison);
   const tooMany = $derived(!!summary && summary.total > exportLimits[format]);
+  // Keep the summary and reuse its first page when navigating back.
+  let page = $state<{ snapshot: string; exportedAt: string; offset: number }>();
+  const activePage = $derived(
+    page && page.snapshot === summary?.snapshot && page.exportedAt === comparison?.exportedAt
+      ? page
+      : undefined
+  );
+  const later = $derived(
+    activePage
+      ? getExportSummary({ organizationId: profile.id, ...selection, ...activePage })
+      : undefined
+  );
+  const offset = $derived(activePage?.offset ?? 0);
+  const changes = $derived(later ? later.current?.comparison?.changes : comparison?.changes);
+
+  function showChanges(offset: number) {
+    page =
+      offset && summary && comparison
+        ? { snapshot: summary.snapshot, exportedAt: comparison.exportedAt, offset }
+        : undefined;
+  }
 
   function changePeriod(next: Period) {
     period = next;
@@ -81,6 +102,7 @@
   }
 
   function toggle(value: boolean) {
+    page = undefined;
     if (!value) {
       request?.abort();
       request = undefined;
@@ -97,6 +119,7 @@
   }
 
   async function refresh() {
+    page = undefined;
     try {
       await preview?.refresh();
     } catch {
@@ -360,25 +383,69 @@
               timeZone: "Europe/Prague",
             })} · Stejné období a typ data
           </div>
-          {#if comparison.changes.length}
-            <details open={comparison.changes.length <= 6}>
+          {#if comparison.total}
+            {@const size = comparison.changes.length}
+            <details open={comparison.total <= 6}>
               <summary class="cursor-pointer">
-                Změněné doklady ({comparison.changes.length})
+                Změněné doklady ({comparison.total})
               </summary>
-              <ul class="mt-2 grid max-h-56 gap-2 overflow-auto">
-                {#each comparison.changes as doc (doc.id)}
-                  <li class="flex flex-wrap justify-between gap-1 border-t pt-2">
-                    <span class="font-medium wrap-anywhere">{doc.number}</span>
-                    <span>
-                      {doc.kind === "moved"
-                        ? "Mimo období"
-                        : doc.kind === "added"
-                          ? "Nově v období"
-                          : "Verze " + doc.previousVersion + " → " + doc.version}
-                    </span>
-                  </li>
-                {/each}
-              </ul>
+              {#if comparison.total > size}
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="max-md:h-11"
+                    disabled={!offset || pending}
+                    onclick={() => showChanges(offset - size)}
+                  >
+                    Předchozí
+                  </Button>
+                  <span role="status">
+                    {offset + 1}–{Math.min(offset + size, comparison.total)} z {comparison.total}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="max-md:h-11"
+                    disabled={offset + size >= comparison.total ||
+                      pending ||
+                      !!later?.loading ||
+                      !!later?.error}
+                    onclick={() => showChanges(offset + size)}
+                  >
+                    Další
+                  </Button>
+                </div>
+              {/if}
+              {#if later?.error}
+                <p class="mt-2" role="alert">Změny se nepodařilo načíst. Obnovte souhrn.</p>
+                <Button variant="outline" size="sm" class="mt-2 max-md:h-11" onclick={refresh}>
+                  Obnovit souhrn
+                </Button>
+              {:else if later?.loading}
+                <p class="mt-2" role="status">Načítám změny…</p>
+              {:else}
+                {#key offset}
+                  <ul class="mt-2 grid max-h-56 gap-2 overflow-auto">
+                    {#each changes ?? [] as doc (doc.id)}
+                      <li class="flex flex-wrap justify-between gap-1 border-t pt-2">
+                        <span class="font-medium wrap-anywhere">
+                          {doc.previousNumber
+                            ? doc.previousNumber + " → " + doc.number
+                            : doc.number}
+                        </span>
+                        <span>
+                          {doc.kind === "moved"
+                            ? "Mimo období"
+                            : doc.kind === "added"
+                              ? "Nově v období"
+                              : "Verze " + doc.previousVersion + " → " + doc.version}
+                        </span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/key}
+              {/if}
             </details>
           {:else}
             <div>Doklady se od exportu nezměnily.</div>

@@ -56,12 +56,16 @@ const documentRef = z.strictObject({
 type DocumentRef = z.infer<typeof documentRef>;
 const comparison = z.strictObject({
   exportedAt: z.iso.datetime(),
-  changes: z.array(
-    documentRef.extend({
-      kind: z.enum(["added", "revised", "moved"]),
-      previousVersion: z.int().positive().optional(),
-    })
-  ),
+  total: z.int().nonnegative().describe("Changed documents across all pages."),
+  changes: z
+    .array(
+      documentRef.extend({
+        kind: z.enum(["added", "revised", "moved"]),
+        previousVersion: z.int().positive().optional(),
+        previousNumber: z.string().optional().describe("Number in the last export if renumbered."),
+      })
+    )
+    .max(100),
 });
 const maxDocuments = Math.max(...Object.values(exportLimits));
 
@@ -85,7 +89,12 @@ function changesSince(previous: DocumentRef[], current: DocumentRef[]) {
     const before = old.get(doc.id);
     if (!before) changes.push({ ...doc, kind: "added" });
     else if (before.version !== doc.version)
-      changes.push({ ...doc, kind: "revised", previousVersion: before.version });
+      changes.push({
+        ...doc,
+        kind: "revised",
+        previousVersion: before.version,
+        ...(before.number !== doc.number ? { previousNumber: before.number } : {}),
+      });
     old.delete(doc.id);
   }
   for (const doc of old.values()) changes.push({ ...doc, kind: "moved" });
@@ -94,14 +103,23 @@ function changesSince(previous: DocumentRef[], current: DocumentRef[]) {
 
 export const previewAccountingExport = defineOperation({
   name: "preview_accounting_export",
-  description: "Compare complete periods with the last successful file export.",
+  description:
+    "Summarize an export and compare document revisions against the last complete file export for the same dates and date basis. Only unfiltered issued periods up to 5000 documents are compared. Page through comparison.changes with offset, snapshot and comparison.exportedAt as exportedAt. Does not advance the baseline.",
   permission: "invoice:read",
   kind: "read",
-  input: invoiceExportInput,
+  input: invoiceExportInput.safeExtend({
+    offset: invoiceExportInput.shape.offset.describe("Changes to skip in the comparison."),
+    limit: invoiceExportInput.shape.limit.describe("Maximum changes in this comparison page."),
+    exportedAt: comparison.shape.exportedAt
+      .optional()
+      .describe(
+        "Pass the first comparison's exportedAt on later pages to reject a changed baseline."
+      ),
+  }),
   output: invoiceExport
     .omit({ items: true })
     .extend({ format: exportFormat, comparison: comparison.nullable() }),
-  async run(context, input) {
+  async run(context, { exportedAt, ...input }) {
     const { tx } = context;
     const { organizationId, from, to, dateBy } = input;
     const { total, grossHalere, snapshot } = await exportInvoices.run(context, {
@@ -127,15 +145,21 @@ export const previewAccountingExport = defineOperation({
             eq(accountingExport.dateBy, dateBy)
           )
         );
-      if (last)
+      if (last) {
+        const baseline = last.exportedAt.toISOString();
+        if (exportedAt && exportedAt !== baseline) throw new OperationError("conflict");
+        const changes = changesSince(last.documents, await inventory(tx, input));
         return {
           ...summary,
           comparison: {
-            exportedAt: last.exportedAt.toISOString(),
-            changes: changesSince(last.documents, await inventory(tx, input)),
+            exportedAt: baseline,
+            total: changes.length,
+            changes: changes.slice(input.offset, input.offset + input.limit),
           },
         };
+      }
     }
+    if (exportedAt) throw new OperationError("conflict");
     return { ...summary, comparison: null };
   },
 });

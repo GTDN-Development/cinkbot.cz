@@ -85,6 +85,19 @@ test("owner hands off a period, reviews a billing change and sees the new revisi
   await expect(dialog.getByLabel("Formát", { exact: true })).toHaveValue("excel");
   await dialog.getByRole("button", { name: "Zrušit", exact: true }).click();
   await expect(page).toHaveURL(/search=sici&status=unpaid/);
+
+  const number = "HIST-2025/001";
+  const changes = [{ id, number }];
+  const { approval } = renumberPreview.parse(
+    await invoke(page, "preview_invoice_renumbering", { changes })
+  );
+  await invoke(page, "apply_invoice_renumbering", { changes, approval });
+  await page.goto(path + "/faktury");
+  await expectTools(page, true);
+  await button("Exportovat faktury").click();
+  await expect(dialog).toContainText(issued.number + " → " + number);
+  await expect(dialog).toContainText("Verze 1 → 3");
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test("owner corrects one historical supplier by number and tag on a phone without changing the saved profile", async ({
