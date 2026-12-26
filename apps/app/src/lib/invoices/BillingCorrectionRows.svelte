@@ -33,6 +33,8 @@
     locked: "Doklad je zamčený.",
     unchanged: "Údaje už souhlasí.",
     invalid: "Po změně by doklad neprošel kontrolou údajů.",
+    not_bank: "Na faktuře není zvolen bankovní převod.",
+    not_paid: "Účet lze opravit jen po úplné úhradě bez přeplatku.",
   };
 </script>
 
@@ -103,7 +105,9 @@
       {:else}
         {#each row.changes as change (change.field)}
           <div class="grid min-w-0 gap-1 text-[13px] sm:grid-cols-[8rem_1fr]" class:ml-7={!single}>
-            <span class="text-muted-foreground">{fieldLabels[change.field]}</span>
+            <span class="text-muted-foreground">
+              {change.field === "bankAccount" ? "Účet na faktuře" : fieldLabels[change.field]}
+            </span>
             <span class="flex min-w-0 flex-wrap items-center gap-2">
               <span class="text-muted-foreground line-through">
                 {change.before || "Nevyplněno"}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bulkApproval, bulkPreview, bulkSelection } from "./accounting.ts";
+import { bulkSelection, correctionPreviewRow, selectedCorrections } from "./accounting.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
 
 // Keep contact notes and other directory-only fields outside the public contract.
@@ -25,9 +25,9 @@ export const customerCorrectionSelection = z
 
 export const customerCorrectionApproval = customerCorrectionSelection.safeExtend({
   customerVersion: buyer.sourceVersion,
-  selected: bulkApproval.shape.selected,
+  selected: selectedCorrections,
 });
-const row = bulkPreview.shape.items.element;
+const row = correctionPreviewRow;
 export const customerCorrectionPreview = z.strictObject({
   customerVersion: buyer.sourceVersion,
   total: z.int().nonnegative(),

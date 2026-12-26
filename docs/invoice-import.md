@@ -58,7 +58,7 @@ Změna platí i pro další pravidelné faktury. Po změně režimu DPH ověř �
 
 ## Opravy a štítky
 
-V detailu faktury vyber **Dodavatel → Opravit údaje dodavatele**. Pro více dokladů otevři **Nastavení → Fakturační profil → Hromadná oprava faktur**, zvol období, číslo nebo štítek a možnost **Vlastní údaje**. Zkontroluj **Náhled změn**, vyber až 50 faktur a potvrď. Oprava zachová profil, adresář, čísla, VS, bankovní účet, režim DPH i předchozí verze. Uzamčené doklady, dobropisy, storna a doklady s navázaným dobropisem nebo stornem se přeskočí.
+V detailu faktury vyber **Dodavatel → Opravit údaje dodavatele**. Pro více dokladů otevři **Nastavení → Fakturační profil → Hromadná oprava faktur**, zvol období, číslo nebo štítek a možnost **Vlastní údaje**. Zkontroluj **Náhled změn**, vyber až 50 faktur a potvrď. Tato volba zachová profil, adresář, čísla, VS, bankovní účet, režim DPH i předchozí verze. Uzamčené doklady, dobropisy, storna a doklady s navázaným dobropisem nebo stornem se přeskočí.
 
 Hromadnou opravu dodavatele může vlastník zkontrolovat přes `preview_bulk_supplier_corrections` s oprávněními `supplier:read` a `invoice:read`. Začni například s `{ from: "2025-01-01", tag: "migrace", fields: ["city"], offset: 0 }`. Vynech položky s vyplněným `excluded`. Po kontrole pošli do `apply_bulk_supplier_corrections` stejný výběr bez `offset`, hodnotu `supplierVersion` z náhledu a pole `selected` s `id`, `version` a `lockVersion` každého schváleného dokladu. Zápis navíc vyžaduje `invoice:corrections:write`.
 
@@ -77,6 +77,44 @@ Označ doklady na jedné stránce. U akcí, které se vztahují jen na část v�
 Přes **Hromadné akce → Exportovat výběr** zkontroluj čísla a součet vystavených dokladů a zvol formát. Výběr se nezapočítá jako úplné předání účetní. Koncepty se do souboru nedostanou.
 
 V MCP lze do `preview_accounting_export` a `export_invoices` přidat `selected` s jednou až 100 dvojicemi `{ id, version }` z aktuálního výpisu. Zadej také `from` a `to` tak, aby období zahrnovalo celý výběr. Při stránkování zachovej výběr, filtry i `snapshot`. Pokud některý doklad chybí, změnil se nebo neodpovídá filtrům, načti výpis znovu a výběr zkontroluj.
+
+## Jak opravit účet dodavatele na uhrazených fakturách
+
+Vlastník může v **Nastavení → Fakturační profil → Hromadná oprava faktur → Původní účet** obnovit účet podle původních dokladů. Vyber faktury se stejným cílovým účtem. Pro jedinou fakturu zadej její číslo. Zkontroluj předčíslí, číslo účtu i kód banky. Kontrola formátu a kontrolního součtu českého účtu neověřuje jeho vlastníka.
+
+Účet se opravuje samostatně. V náhledu lze vybrat jen odemčené faktury s platbou převodem, plně uhrazené bez přeplatku a bez navázaného opravného dokladu. Náhled ukazuje účet skutečně uvedený na faktuře. Pokud už odpovídá originálu, doklad se přeskočí včetně případné vlastní volby účtu. Oprava uloží původní účet do `supplier.fields.bankAccount` a nastaví `bankAccountOverride` na `null`. Nezmění profil, zaznamenané úhrady ani jiné údaje faktury. Duplikát použije aktuální účet z profilu.
+
+**Nové PDF i případný platební QR kód budou obsahovat opravený účet.** Starší verzi najdeš v historii. Zrušíš-li později úhradu, účet na faktuře zůstane opravený. Před opětovným odesláním faktury nebo upomínky ověř, kam má odběratel zaplatit.
+
+Přes MCP použij stejná oprávnění jako pro hromadnou opravu dodavatele. Nástroj `correct_invoice_billing` účet zachová. Pro opravu účtu nejprve načti náhled a porovnej každý doklad s originálem.
+
+```js
+const vyber = {
+  from: null,
+  tag: "migrace",
+  fields: ["bankAccount"],
+  overrides: { bankAccount: puvodniUcet },
+};
+const nahled = await preview_bulk_supplier_corrections({ ...vyber, offset: 0 });
+// schvalenaId obsahuje jen ID výslovně schválená po kontrole náhledu
+const selected = nahled.items
+  .filter((radek) => !radek.excluded && schvalenaId.includes(radek.id))
+  .map(({ id, version, lockVersion, accountApproval }) => ({
+    id,
+    version,
+    lockVersion,
+    accountApproval,
+  }));
+if (selected.length) {
+  await apply_bulk_supplier_corrections({
+    ...vyber,
+    supplierVersion: nahled.supplierVersion,
+    selected,
+  });
+}
+```
+
+Pro další stránku zvyš `offset` o 50. Hodnota `accountApproval` patří vždy konkrétnímu řádku, výběru a změně účtu. Změna verze faktury, zámku, profilu nebo úhrad po náhledu zastaví celou dávku. Při konfliktu načti nový náhled a výběr znovu zkontroluj.
 
 ## Jak opravit čísla a VS u dříve přenesených faktur
 

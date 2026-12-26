@@ -11,8 +11,10 @@ import {
 import { bulkPageSize } from "../src/accounting.ts";
 import { applyBulkCorrections, previewBulkCorrections } from "../src/bulk-corrections.ts";
 import { createCustomer } from "../src/directory-operations.ts";
+import { prepareInvoiceCopy } from "../src/invoice-copy.ts";
 import {
   correctInvoice,
+  correctInvoiceBilling,
   importInvoice,
   issueCreditNote,
   issueInvoice,
@@ -20,6 +22,7 @@ import {
   readInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
+import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
 import { setInvoiceLock } from "../src/invoice-review-operations.ts";
 import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
@@ -585,3 +588,242 @@ it("limits each approval to one page and keeps later documents available for rev
   await execute(db, actor, applyBulkCorrections, { ...approval, selected: [unapproved] });
   expect((await next()).items).toMatchObject([{ id: last.id, version: 2, excluded: "unchanged" }]);
 }, 20000);
+
+it("restores only reviewed accounts on paid invoices and invalidates the batch on any payment change", async () => {
+  const profile = await example();
+  const { actor, organizationId, issue, write, move } = profile;
+  const owner = await delegateGrant(profile, [
+    "invoice:read",
+    "supplier:read",
+    "invoice:corrections:write",
+  ]);
+  const override = "123457/0710";
+  const bankAccount = "19-2000145399/0800";
+  const settings = () => execute(db, actor, readSupplierSettings, { organizationId });
+  await execute(db, actor, updateSupplierSettings, {
+    ...(await settings()),
+    additionalBankAccounts: [override],
+  });
+  const historical = write("2022-01-01");
+  const imported = await execute(db, actor, importInvoice, {
+    ...historical,
+    invoice: {
+      ...historical.invoice,
+      bankAccountOverride: override,
+      appearance: { template: "classic-v1", color: "forest", qrPayment: true },
+      supplier: {
+        ...historical.invoice.supplier,
+        fields: { ...historical.invoice.supplier.fields, name: "Dodavatel v roce 2022" },
+      },
+    },
+    source: "archivace",
+    externalId: "123",
+    number: "FB2022-01",
+    variableSymbol: "0000123",
+    tags: [{ name: "Archivace" }],
+  });
+  const second = await issue("2022-01-02");
+  const untouched = await issue("2022-01-03");
+  const before = await move();
+  const pay = (id: string, paymentVersion = 0) =>
+    execute(db, actor, recordInvoicePayment, {
+      organizationId,
+      id,
+      requestId: randomUUID(),
+      version: 1,
+      paymentVersion,
+      amountHalere: 1000,
+      paidOn: "2022-01-15",
+      method: "bank",
+    });
+  await pay(imported.id);
+  const payment = await pay(second.id);
+  await pay(untouched.id);
+  const change = {
+    organizationId,
+    from: null,
+    fields: ["bankAccount"],
+    overrides: { bankAccount },
+  };
+  const review = async () => {
+    const preview = await execute(db, owner, previewBulkCorrections, { ...change, offset: 0 });
+    const selected = preview.items
+      .filter((row) => row.id !== untouched.id)
+      .map(({ id, version, lockVersion, accountApproval }) => ({
+        id,
+        version,
+        lockVersion,
+        accountApproval,
+      }));
+    return { preview, approval: { ...change, supplierVersion: preview.supplierVersion, selected } };
+  };
+  const { preview, approval } = await review();
+  expect(preview.items[0]).toMatchObject({
+    id: imported.id,
+    excluded: null,
+    accountApproval: expect.stringMatching(/^[a-f0-9]{64}$/),
+    changes: [{ field: "bankAccount", before: override, after: bankAccount }],
+  });
+  expect(preview.items[1].changes).toEqual([
+    { field: "bankAccount", before: "1234567/0100", after: bankAccount },
+  ]);
+  const [first, last] = approval.selected;
+  for (const changes of [
+    { selected: [{ ...first, accountApproval: undefined }] },
+    { fields: ["bankAccount", "city"], overrides: { bankAccount, city: "Praha" } },
+    { overrides: undefined },
+    { overrides: { bankAccount: "" } },
+    { overrides: { bankAccount: "123458/0710" } },
+    { overrides: { bankAccount: "123457/0000" } },
+  ]) {
+    await expect(
+      execute(db, owner, applyBulkCorrections, { ...approval, ...changes })
+    ).rejects.toMatchObject(invalid);
+  }
+  await expect(
+    execute(db, owner, correctInvoiceBilling, {
+      organizationId,
+      id: imported.id,
+      version: 1,
+      requestId: randomUUID(),
+      supplier: { bankAccount },
+    })
+  ).rejects.toMatchObject(invalid);
+  for (const changes of [
+    { selected: [first, { ...last, accountApproval: first.accountApproval }] },
+    { overrides: { bankAccount: "178124-4159/0710" } },
+    { from: "2021-12-31" },
+  ]) {
+    await expect(
+      execute(db, owner, applyBulkCorrections, { ...approval, ...changes })
+    ).rejects.toMatchObject(conflict);
+  }
+  const limited = await delegateGrant(profile, ["invoice:read", "invoice:corrections:write"]);
+  await expect(execute(db, limited, applyBulkCorrections, approval)).rejects.toMatchObject(denied);
+  await execute(db, actor, reverseInvoicePayment, {
+    organizationId,
+    id: second.id,
+    requestId: randomUUID(),
+    version: 1,
+    paymentVersion: 1,
+    paymentId: payment.id,
+  });
+  await expect(execute(db, owner, applyBulkCorrections, approval)).rejects.toMatchObject(conflict);
+  await pay(second.id, 2);
+  await expect(execute(db, owner, applyBulkCorrections, approval)).rejects.toMatchObject(conflict);
+  const read = (id: string, version?: number) =>
+    execute(db, actor, readInvoice, { organizationId, id, version });
+  expect((await read(imported.id)).invoice).toEqual(imported);
+  const fresh = await review();
+  expect(await execute(db, owner, applyBulkCorrections, fresh.approval)).toEqual({ updated: 2 });
+  await expect(execute(db, owner, applyBulkCorrections, fresh.approval)).rejects.toMatchObject(
+    conflict
+  );
+  for (const original of [imported, second]) {
+    const result = await read(original.id);
+    expect(result.invoice).toEqual({
+      ...original,
+      version: 2,
+      updatedAt: expect.any(String),
+      bankAccountOverride: null,
+      supplier: { ...original.supplier, fields: { ...original.supplier.fields, bankAccount } },
+    });
+    expect(result.settlement).toMatchObject({ status: "paid", paidHalere: 1000 });
+    expect(result.events[0].changes).toContainEqual({
+      field: "bankAccount",
+      before: original.bankAccountOverride ?? original.supplier.fields.bankAccount,
+      after: bankAccount,
+    });
+    expect((await read(original.id, 1)).invoice).toEqual(original);
+  }
+  expect((await read(imported.id)).tags).toMatchObject([{ name: "Archivace" }]);
+  const { draft } = await execute(db, actor, prepareInvoiceCopy, {
+    organizationId,
+    id: imported.id,
+  });
+  expect(draft.bankAccountOverride).toBeNull();
+  expect(draft.supplier.fields.bankAccount).toBe(before.bankAccount);
+  expect((await read(untouched.id)).invoice).toEqual(untouched);
+  expect(await settings()).toEqual(before);
+  expect((await review()).preview.items.map(({ excluded }) => excluded)).toEqual([
+    "unchanged",
+    "unchanged",
+    null,
+  ]);
+});
+
+it("limits bank account previews to fully paid, unlocked transfer invoices of the owner", async () => {
+  const { actor, organizationId, memberId, issue, write } = await example();
+  const cash = write();
+  await execute(db, actor, saveInvoiceDraft, write());
+  const rows = [
+    await issue(),
+    await issue(),
+    await execute(db, actor, issueInvoice, {
+      ...cash,
+      invoice: { ...cash.invoice, paymentMethod: "cash" },
+    }),
+    await issue(),
+    await issue(),
+    await issue(),
+  ];
+  for (const [index, row] of rows.entries()) {
+    if (!index) continue;
+    await execute(db, actor, recordInvoicePayment, {
+      organizationId,
+      id: row.id,
+      requestId: randomUUID(),
+      paymentVersion: 0,
+      version: 1,
+      amountHalere: index === 1 ? 50 : 1000,
+      paidOn: "2026-03-08",
+      method: index === 2 ? "cash" : "bank",
+    });
+  }
+  await execute(db, actor, setInvoiceLock, {
+    organizationId,
+    id: rows[3].id,
+    version: 1,
+    lockVersion: 0,
+    locked: true,
+    requestId: randomUUID(),
+  });
+  await execute(db, actor, issueCreditNote, {
+    organizationId,
+    id: rows[4].id,
+    version: 1,
+    paymentVersion: 1,
+    requestId: randomUUID(),
+    issueDate: "2026-03-08",
+    taxDate: "",
+    reason: "Vráceno",
+    lines: [{ id: rows[4].items[0].id, netHalere: 1000 }],
+  });
+  const selection = {
+    organizationId,
+    from: null,
+    fields: ["bankAccount"],
+    overrides: { bankAccount: "123457/0710" },
+  };
+  const preview = () => execute(db, actor, previewBulkCorrections, { ...selection, offset: 0 });
+  const { items, supplierVersion } = await preview();
+  expect(items.map(({ excluded }) => excluded)).toEqual([
+    "not_paid",
+    "not_paid",
+    "not_bank",
+    "locked",
+    "credited",
+    null,
+    "cancellation",
+  ]);
+  expect(items.filter((item) => item.accountApproval)).toHaveLength(1);
+  const { id, version, lockVersion, accountApproval } = items[5];
+  const approval = {
+    ...selection,
+    supplierVersion,
+    selected: [{ id, version, lockVersion, accountApproval }],
+  };
+  await db.update(member).set({ role: "clerk" }).where(eq(member.id, memberId));
+  await expect(preview()).rejects.toMatchObject(denied);
+  await expect(execute(db, actor, applyBulkCorrections, approval)).rejects.toMatchObject(denied);
+});

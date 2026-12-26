@@ -7,7 +7,6 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
-  import * as NativeSelect from "@cinkbot/ui/native-select";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
   import { Textarea } from "@cinkbot/ui/textarea";
   import {
@@ -15,13 +14,14 @@
     billingField,
     bulkPageSize,
     bulkSelection,
+    historicalAccount,
     type BillingField,
     type BulkPreview,
   } from "@cinkbot/core/accounting";
   import { invoiceRecord } from "@cinkbot/core/invoice";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
   import { applyCorrections, previewCorrections } from "../accounting.remote.ts";
-  import { getInvoiceTags } from "../invoice-tags.remote.ts";
+  import InvoiceTagPicker from "../invoices/InvoiceTagPicker.svelte";
   import { getInvoice } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import BillingCorrectionRows from "../invoices/BillingCorrectionRows.svelte";
@@ -45,6 +45,7 @@
   let target = $state("");
   let tag = $state("");
   let source = $state("profile");
+  let account = $state("");
   let custom = $state<Partial<Record<BillingField, string>>>({});
   let fields = $state<BillingField[]>([]);
   let result = $state.raw<BulkPreview>();
@@ -54,21 +55,22 @@
   let panel = $state<HTMLDivElement>();
   const eligible = $derived(result?.items.filter((row) => !row.excluded) ?? []);
   const total = $derived(result ? result.invoices + result.credits + result.cancellations : 0);
-  const tags = $derived(
-    open && !target ? getInvoiceTags({ organizationId: settings.organizationId }) : undefined
-  );
   const validFrom = $derived(!from || bulkSelection.shape.from.safeParse(from).success);
   const validTo = $derived(!to || bulkSelection.shape.to.safeParse(to).success);
   const backwards = $derived(validFrom && validTo && !!to && from > to);
+  const correctingAccount = $derived(source === "account");
   const selection = $derived({
     organizationId: settings.organizationId,
     from: from || null,
     to: to || undefined,
     number: number.trim() || undefined,
     tag: tag || undefined,
-    fields,
-    overrides:
-      source === "custom" ? Object.fromEntries(fields.map((key) => [key, custom[key]])) : undefined,
+    fields: correctingAccount ? ["bankAccount" as const] : fields,
+    overrides: correctingAccount
+      ? { bankAccount: account }
+      : source === "custom"
+        ? Object.fromEntries(fields.map((key) => [key, custom[key]]))
+        : undefined,
   });
   const valid = $derived(bulkSelection.safeParse(selection).success);
   const summary = $derived(
@@ -101,6 +103,7 @@
     if (value) {
       reset();
       from = to = number = tag = target = "";
+      account = "";
       source = "profile";
       custom = Object.fromEntries(billingField.options.map((key) => [key, settings[key]]));
       fields = [];
@@ -184,7 +187,12 @@
         supplierVersion: result.supplierVersion,
         selected: eligible
           .filter((row) => selected.includes(row.id))
-          .map(({ id, version, lockVersion }) => ({ id, version, lockVersion })),
+          .map(({ id, version, lockVersion, accountApproval }) => ({
+            id,
+            version,
+            lockVersion,
+            accountApproval,
+          })),
       });
       if (response.ok) {
         completed = response.record.updated;
@@ -307,33 +315,28 @@
                   maxlength={200}
                 />
               </Field.Field>
-              {#if tags?.error}
-                <p class="self-end text-sm text-muted-foreground">Štítky se nepodařilo načíst.</p>
-              {:else if tags?.current?.tags.length}
-                <Field.Field class="min-w-0 gap-2">
-                  <Field.Label for="bulk-tag">Štítek</Field.Label>
-                  <NativeSelect.Root
-                    id="bulk-tag"
-                    bind:value={tag}
-                    class="w-full max-md:[&_select]:h-11"
-                  >
-                    <NativeSelect.Option value="">Všechny faktury</NativeSelect.Option>
-                    {#each tags.current.tags as option (option.name)}
-                      <NativeSelect.Option value={option.name}>{option.name}</NativeSelect.Option>
-                    {/each}
-                  </NativeSelect.Root>
-                </Field.Field>
-              {/if}
+              <Field.Field class="min-w-0 gap-2">
+                <Field.Label for="bulk-tag">Štítek</Field.Label>
+                <InvoiceTagPicker
+                  triggerId="bulk-tag"
+                  organizationId={settings.organizationId}
+                  filter={tag}
+                  onfilter={(name) => (tag = name)}
+                  refresh={async (previous, next) => {
+                    if (previous?.name === tag) tag = next?.name ?? "";
+                  }}
+                />
+              </Field.Field>
             </fieldset>
           {/if}
           <div class="grid min-w-0 gap-2">
             <RadioGroup.Root
               aria-label="Údaje dodavatele"
               bind:value={source}
-              class="grid-cols-2 gap-2"
+              class="grid-cols-1 gap-2 sm:grid-cols-3"
               disabled={pending}
             >
-              {#each [{ id: "profile", label: "Z profilu" }, { id: "custom", label: "Vlastní údaje" }] as choice}
+              {#each [{ id: "profile", label: "Z profilu" }, { id: "custom", label: "Vlastní údaje" }, { id: "account", label: "Původní účet" }] as choice}
                 <label
                   class="has-data-checked:border-primary flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm font-medium has-data-checked:bg-muted"
                 >
@@ -343,79 +346,116 @@
               {/each}
             </RadioGroup.Root>
             <p class="text-sm text-muted-foreground">
-              {target && source === "custom"
-                ? "Zaškrtněte údaje a upravte je přímo na této faktuře. Fakturační profil zůstane beze změny."
-                : source === "custom"
-                  ? "Zaškrtněte údaje a upravte je podle původních faktur. Fakturační profil zůstane beze změny."
-                  : "Zaškrtnuté údaje převezmeme z uloženého profilu."}
+              {correctingAccount
+                ? "Účet lze opravit jen na plně uhrazených fakturách s platbou převodem a bez přeplatku. Účet v profilu i záznamy úhrad zůstanou beze změny."
+                : target && source === "custom"
+                  ? "Zaškrtněte údaje a upravte je přímo na této faktuře. Fakturační profil zůstane beze změny."
+                  : source === "custom"
+                    ? "Zaškrtněte údaje a upravte je podle původních faktur. Fakturační profil zůstane beze změny."
+                    : "Zaškrtnuté údaje převezmeme z uloženého profilu."}
             </p>
           </div>
-          <fieldset class="min-w-0" disabled={pending}>
-            <legend class="mb-2 text-sm font-medium">Které údaje dodavatele chcete opravit?</legend>
-            <div class="grid items-start gap-2 sm:grid-cols-2">
-              {#each billingField.options as key (key)}
-                {@const editing = source === "custom" && fields.includes(key)}
-                <div
-                  class="has-checked:border-primary grid min-w-0 rounded-lg border text-sm has-checked:bg-muted"
-                >
-                  <label class="flex min-w-0 cursor-pointer items-center gap-3 p-3">
-                    <input
-                      type="checkbox"
-                      class="accent-primary size-4 shrink-0"
-                      value={key}
-                      bind:group={fields}
-                      aria-label={fieldLabels[key]}
-                      aria-describedby={source === "profile" ? "supplier-value-" + key : undefined}
-                    />
-                    <span class="grid min-w-0 gap-0.5">
-                      <span class="font-medium">{fieldLabels[key]}</span>
-                      {#if source === "profile"}
-                        <span id={"supplier-value-" + key} class="text-xs text-muted-foreground">
-                          {settings[key] || "Vymazat údaj"}
-                        </span>
-                      {/if}
-                    </span>
-                  </label>
-                  {#if editing}
-                    {@const invalid = !billingDetails.shape[key].safeParse(custom[key]).success}
-                    {@const hint =
-                      invalid || !custom[key]?.trim() ? "supplier-hint-" + key : undefined}
-                    <div class="grid min-w-0 gap-1 px-3 pb-3">
-                      {#if key === "registry"}
-                        <Textarea
-                          aria-label={fieldLabels[key]}
-                          bind:value={custom[key]}
-                          aria-invalid={invalid}
-                          aria-describedby={hint}
-                        />
-                      {:else}
-                        <Input
-                          aria-label={fieldLabels[key]}
-                          aria-invalid={invalid}
-                          aria-describedby={hint}
-                          autocomplete="off"
-                          inputmode={key === "ico" || key === "postalCode" ? "numeric" : undefined}
-                          class="bg-background max-md:h-11"
-                          bind:value={custom[key]}
-                        />
-                      {/if}
-                      {#if invalid}
-                        <Field.Error id={hint}>
-                          {errors[key] ??
-                            (custom[key]?.trim() ? "Zkontrolujte hodnotu." : "Vyplňte tento údaj.")}
-                        </Field.Error>
-                      {:else if !custom[key]?.trim()}
-                        <p id={hint} class="text-xs text-muted-foreground">Tento údaj se vymaže.</p>
-                      {/if}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </fieldset>
-          <p class="text-sm text-muted-foreground">
-            Režim DPH, platební údaje, částky a čísla faktur zůstanou beze změny.
-          </p>
+          {#if correctingAccount}
+            {@const invalid = !!account && !historicalAccount.safeParse(account).success}
+            <Field.Field class="min-w-0 gap-2">
+              <Field.Label for="bulk-account">Číslo účtu na původní faktuře</Field.Label>
+              <Input
+                id="bulk-account"
+                bind:value={account}
+                disabled={pending}
+                autocomplete="off"
+                placeholder="Např. 19-2000145399/0800"
+                aria-invalid={invalid}
+                aria-describedby={invalid ? "bulk-account-error" : "bulk-account-help"}
+                class="max-md:h-11"
+              />
+              {#if invalid}
+                <Field.Error id="bulk-account-error">
+                  Zkontrolujte číslo českého účtu včetně předčíslí a kódu banky.
+                </Field.Error>
+              {/if}
+              <p id="bulk-account-help" class="text-sm text-muted-foreground">
+                Zadejte účet podle původního dokladu. Nahradí i účet zvolený přímo na faktuře.
+              </p>
+            </Field.Field>
+          {:else}
+            <fieldset class="min-w-0" disabled={pending}>
+              <legend class="mb-2 text-sm font-medium">
+                Které údaje dodavatele chcete opravit?
+              </legend>
+              <div class="grid items-start gap-2 sm:grid-cols-2">
+                {#each billingField.options as key (key)}
+                  {@const editing = source === "custom" && fields.includes(key)}
+                  <div
+                    class="has-checked:border-primary grid min-w-0 rounded-lg border text-sm has-checked:bg-muted"
+                  >
+                    <label class="flex min-w-0 cursor-pointer items-center gap-3 p-3">
+                      <input
+                        type="checkbox"
+                        class="accent-primary size-4 shrink-0"
+                        value={key}
+                        bind:group={fields}
+                        aria-label={fieldLabels[key]}
+                        aria-describedby={source === "profile"
+                          ? "supplier-value-" + key
+                          : undefined}
+                      />
+                      <span class="grid min-w-0 gap-0.5">
+                        <span class="font-medium">{fieldLabels[key]}</span>
+                        {#if source === "profile"}
+                          <span id={"supplier-value-" + key} class="text-xs text-muted-foreground">
+                            {settings[key] || "Vymazat údaj"}
+                          </span>
+                        {/if}
+                      </span>
+                    </label>
+                    {#if editing}
+                      {@const invalid = !billingDetails.shape[key].safeParse(custom[key]).success}
+                      {@const hint =
+                        invalid || !custom[key]?.trim() ? "supplier-hint-" + key : undefined}
+                      <div class="grid min-w-0 gap-1 px-3 pb-3">
+                        {#if key === "registry"}
+                          <Textarea
+                            aria-label={fieldLabels[key]}
+                            bind:value={custom[key]}
+                            aria-invalid={invalid}
+                            aria-describedby={hint}
+                          />
+                        {:else}
+                          <Input
+                            aria-label={fieldLabels[key]}
+                            aria-invalid={invalid}
+                            aria-describedby={hint}
+                            autocomplete="off"
+                            inputmode={key === "ico" || key === "postalCode"
+                              ? "numeric"
+                              : undefined}
+                            class="bg-background max-md:h-11"
+                            bind:value={custom[key]}
+                          />
+                        {/if}
+                        {#if invalid}
+                          <Field.Error id={hint}>
+                            {errors[key] ??
+                              (custom[key]?.trim()
+                                ? "Zkontrolujte hodnotu."
+                                : "Vyplňte tento údaj.")}
+                          </Field.Error>
+                        {:else if !custom[key]?.trim()}
+                          <p id={hint} class="text-xs text-muted-foreground">
+                            Tento údaj se vymaže.
+                          </p>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            </fieldset>
+            <p class="text-sm text-muted-foreground">
+              Režim DPH, platební údaje, částky a čísla faktur zůstanou beze změny.
+            </p>
+          {/if}
         {:else}
           <div class="grid gap-1 text-sm">
             {#if !target}<p class="font-medium">
@@ -427,8 +467,12 @@
                 )} · {count(result.cancellations, "storno", "storna", "storen")}
               </p>{/if}
             <p class="text-muted-foreground">
-              {target ? "Zkontrolujte změny." : "Vyberte doklady k opravě."} Každá oprava vytvoří novou
-              verzi se stejným číslem. E-mail se neodešle.
+              {correctingAccount
+                ? "Ověřte účet podle původní faktury. Nové PDF i případný platební QR kód budou používat opravený účet. Pokud úhradu později zrušíte, účet na faktuře se tím nezmění."
+                : target
+                  ? "Zkontrolujte změny."
+                  : "Vyberte doklady k opravě."} Každá oprava vytvoří novou verzi se stejným číslem. E-mail
+              se neodešle.
             </p>
           </div>
           <BillingCorrectionRows

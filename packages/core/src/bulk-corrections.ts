@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { invoice } from "@cinkbot/db";
@@ -10,20 +10,25 @@ import {
   type BillingField,
   type BulkPreview,
 } from "./accounting.ts";
-import { invoiceInput, invoiceIssues } from "./invoice.ts";
+import { invoiceBankAccount, invoiceInput, invoiceIssues } from "./invoice.ts";
 import { correctSupplierSnapshot, toRecord } from "./invoice-operations.ts";
+import { paymentTotals } from "./invoice-payment-operations.ts";
 import { invoiceTagFilter } from "./invoice-tag-operations.ts";
 import { defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { readBillingProfile } from "./supplier-operations.ts";
 import type { SupplierSettings } from "./supplier.ts";
 
 type Row = typeof invoice.$inferSelect;
+type Selection = z.output<typeof bulkSelection>;
+type Balance = { paidHalere: number; paymentVersion: number };
 const editable = z.object(invoiceInput.shape);
 function candidate(
   row: Row,
   supplier: Pick<SupplierSettings, BillingField | "version">,
-  { fields, overrides }: z.output<typeof bulkSelection>
+  input: Selection,
+  balance?: Balance
 ) {
+  const { fields, overrides } = input;
   const saved = toRecord(row);
   const review: BulkPreview["items"][number] = {
     id: row.id,
@@ -39,12 +44,18 @@ function candidate(
     review.excluded = saved.supplier.fields.vatStatus === "payer" ? "credit" : "cancellation";
   else if (row.creditVersion) review.excluded = "credited";
   else if (row.lockedAt) review.excluded = "locked";
+  else if (fields.includes("bankAccount")) {
+    if (row.paymentMethod !== "bank") review.excluded = "not_bank";
+    else if (!balance || row.grossHalere <= 0 || balance.paidHalere !== row.grossHalere)
+      review.excluded = "not_paid";
+  }
   if (review.excluded) return { review };
 
   const refreshed = { ...saved.supplier.fields };
   for (const field of fields) {
-    const before = refreshed[field];
-    const after = overrides?.[field] ?? supplier[field];
+    const before = field === "bankAccount" ? invoiceBankAccount(saved) : refreshed[field];
+    const after =
+      field === "bankAccount" ? overrides!.bankAccount! : (overrides?.[field] ?? supplier[field]);
     if (before === after) continue;
     review.changes.push({ field, before, after });
     refreshed[field] = after;
@@ -53,18 +64,69 @@ function candidate(
     review.excluded = "unchanged";
     return { review };
   }
-  const input = invoiceInput.safeParse({
+  const account = fields.includes("bankAccount");
+  const proposed = invoiceInput.safeParse({
     ...editable.parse(saved),
-    supplier: { ...saved.supplier, sourceVersion: supplier.version, fields: refreshed },
+    supplier: {
+      ...saved.supplier,
+      sourceVersion: account ? saved.supplier.sourceVersion : supplier.version,
+      fields: refreshed,
+    },
+    bankAccountOverride: account ? null : saved.bankAccountOverride,
   });
-  if (!input.success || invoiceIssues(input.data).length) {
+  if (!proposed.success || invoiceIssues(proposed.data).length) {
     review.excluded = "invalid";
     return { review };
   }
-  return { review, values: input.data };
+  if (account) {
+    // Bind this one reviewed change to the payment history too. Reversing and
+    // replacing a payment restores the same balance but invalidates the preview.
+    review.accountApproval = createHash("sha256")
+      .update(
+        JSON.stringify([
+          row.organizationId,
+          input.from,
+          input.to,
+          input.number,
+          input.tag,
+          supplier.version,
+          balance!.paymentVersion,
+          review,
+        ])
+      )
+      .digest("hex");
+  }
+  return { review, values: proposed.data };
 }
 
-function scope(tx: Transaction, input: z.output<typeof bulkSelection>) {
+async function reviewRows(
+  tx: Transaction,
+  supplier: Parameters<typeof candidate>[1],
+  input: Selection,
+  rows: Row[]
+) {
+  const balances = new Map<string, Balance>();
+  if (input.fields.includes("bankAccount") && rows.length) {
+    const { source, fields } = paymentTotals(tx, input.organizationId);
+    const payments = await tx
+      .select({ id: invoice.id, ...fields })
+      .from(invoice)
+      .leftJoin(source, eq(source.invoiceId, invoice.id))
+      .where(
+        and(
+          eq(invoice.organizationId, input.organizationId),
+          inArray(
+            invoice.id,
+            rows.map((row) => row.id)
+          )
+        )
+      );
+    for (const payment of payments) balances.set(payment.id, payment);
+  }
+  return rows.map((row) => candidate(row, supplier, input, balances.get(row.id)));
+}
+
+function scope(tx: Transaction, input: Selection) {
   return and(
     eq(invoice.organizationId, input.organizationId),
     isNotNull(invoice.number),
@@ -78,7 +140,7 @@ function scope(tx: Transaction, input: z.output<typeof bulkSelection>) {
 export const previewBulkCorrections = defineOperation({
   name: "preview_bulk_supplier_corrections",
   description:
-    "Preview changes to issued invoices by issue dates, tag or exact number. Specify fields to copy from the profile or matching overrides. Use from: null for no start date, offset: 0 then pages of 50. Skip rows with a non-null excluded reason.",
+    "Preview supplier corrections by issue dates, tag or exact number. Specify fields to copy from the profile or matching overrides. For fully paid bank invoices only, set fields to [bankAccount] with overrides.bankAccount to restore the historical account and clear any invoice override. Use from: null for no start date, offset: 0 then pages of 50. Skip rows with a non-null excluded reason.",
   permission: "supplier:read",
   additionalPermissions: ["invoice:read"],
   kind: "read",
@@ -113,7 +175,7 @@ export const previewBulkCorrections = defineOperation({
     return {
       ...counts,
       supplierVersion: supplier.version,
-      items: rows.map((row) => candidate(row, supplier, input).review),
+      items: (await reviewRows(tx, supplier, input, rows)).map(({ review }) => review),
     };
   },
 });
@@ -121,7 +183,7 @@ export const previewBulkCorrections = defineOperation({
 export const applyBulkCorrections = defineOperation({
   name: "apply_bulk_supplier_corrections",
   description:
-    "Apply a reviewed preview_bulk_supplier_corrections selection atomically. Repeat filters, fields, overrides and supplierVersion. Pass only id, version and lockVersion per selected row (up to 50). Does not change the billing profile.",
+    "Apply a reviewed preview_bulk_supplier_corrections selection atomically. Repeat filters, fields, overrides and supplierVersion. Pass id, version and lockVersion per selected row (up to 50). For bankAccount also pass each row's accountApproval from preview. Does not change the billing profile.",
   permission: "invoice:corrections:write",
   additionalPermissions: ["invoice:read", "supplier:read"],
   kind: "write",
@@ -140,21 +202,30 @@ export const applyBulkCorrections = defineOperation({
 
     // Rebuild every proposed change from saved data under the profile write lock.
     // A changed revision, credit or intervening lock invalidates the entire batch.
-    const writes = rows.map((row) => {
-      const expected = approved.get(row.id)!;
-      if (expected.version !== row.version || expected.lockVersion !== row.lockVersion)
+    const proposals = await reviewRows(tx, supplier, input, rows);
+    const writes = proposals.map(({ review, values }) => {
+      const expected = approved.get(review.id)!;
+      if (
+        expected.version !== review.version ||
+        expected.lockVersion !== review.lockVersion ||
+        expected.accountApproval !== review.accountApproval ||
+        !values
+      )
         throw new OperationError("conflict");
-      const { values } = candidate(row, supplier, input);
-      if (!values) throw new OperationError("conflict");
       return {
-        id: row.id,
-        organizationId: row.organizationId,
-        version: row.version,
+        id: review.id,
+        organizationId: input.organizationId,
+        version: review.version,
         requestId: randomUUID(),
         invoice: values,
       };
     });
-    for (const write of writes) await correctSupplierSnapshot(context, write);
+    for (const write of writes)
+      await correctSupplierSnapshot(
+        context,
+        write,
+        input.fields.includes("bankAccount") ? "paidAccount" : "billing"
+      );
     return { updated: writes.length };
   },
 });

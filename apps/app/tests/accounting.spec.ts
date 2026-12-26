@@ -127,7 +127,13 @@ test("owner corrects one historical supplier by number and tag on a phone withou
   const dialog = page.getByRole("dialog");
   await button("Hromadná oprava faktur").click();
   await dialog.getByLabel("Číslo faktury").fill(issued.number!);
-  await dialog.getByLabel("Štítek").selectOption("Archivace");
+  await dialog.getByRole("button", { name: /Filtrovat podle štítku/ }).click();
+  const picker = page.getByRole("dialog", { name: "Filtr štítků" });
+  await picker.getByRole("button", { name: "Archivace", exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(dialog.getByRole("button", { name: /Filtrovat podle štítku/ })).toHaveText(
+    "Archivace"
+  );
   await dialog.getByRole("radio", { name: "Vlastní údaje" }).click();
   await dialog.getByRole("checkbox", { name: "IČO" }).check();
   const ico = dialog.getByRole("textbox", { name: "IČO" });
@@ -240,4 +246,66 @@ test("native accounting form preserves the saved choices and clears a band when 
   } finally {
     await context.close();
   }
+});
+
+test.describe("account restoration", () => {
+  test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.193" } });
+  test("owner restores a historical bank account only on a fully paid invoice", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const { path, id, invoice, bankAccount } = await prepareInvoiceProfile(page);
+    const issue = async (id: string) =>
+      invoiceRecord.parse(
+        await invoke(page, "issue_invoice", { id, version: 0, requestId: randomUUID(), invoice })
+      );
+    const paid = await issue(id);
+    const unpaid = await issue(randomUUID());
+    await invoke(page, "record_invoice_payment", {
+      id,
+      version: paid.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: paid.totals.grossHalere,
+      paidOn: paid.issueDate,
+      method: "bank",
+    });
+    await page.goto(path + "/nastaveni/fakturacni-udaje");
+    await expectTools(page, true);
+    await page.setViewportSize({ width: 360, height: 740 });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const dialog = page.getByRole("dialog");
+    await button("Hromadná oprava faktur").click();
+    await dialog.getByRole("radio", { name: "Původní účet" }).click();
+    const account = dialog.getByLabel("Číslo účtu na původní faktuře");
+    await expect(account).toHaveValue("");
+    await account.fill("123458/0710");
+    await expect(button("Náhled změn")).toBeDisabled();
+    const original = "19-2000145399/0800";
+    await account.fill(original);
+    await button("Náhled změn").click();
+    await expect(dialog).toContainText("platební QR kód");
+    await expect(dialog).toContainText(bankAccount);
+    await expect(dialog).toContainText(original);
+    await expect(
+      dialog.getByRole("checkbox", { name: "Opravit fakturu " + unpaid.number })
+    ).toBeDisabled();
+    await expect(button("Potvrdit opravy (0)")).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: "Opravit fakturu " + paid.number }).check();
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await button("Potvrdit opravy (1)").click();
+    await expect(dialog).toContainText("Opravené faktury (1)");
+    await button("Hotovo").click();
+    expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+      invoice: {
+        version: 2,
+        bankAccountOverride: null,
+        supplier: { fields: { bankAccount: original } },
+      },
+      settlement: { status: "paid" },
+    });
+    expect(await invoke(page, "read_invoice", { id: unpaid.id })).toMatchObject({
+      invoice: { version: 1, supplier: { fields: { bankAccount } } },
+    });
+  });
 });

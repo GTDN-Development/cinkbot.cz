@@ -825,6 +825,15 @@ async function validateSources(
   }
   if (policy === "live") validateCopy(supplier, previous?.supplier, latest);
   else if (supplier.sourceVersion > latest.sourceVersion) throw new OperationError("conflict");
+  if (policy === "paidAccount") {
+    // The owner-only batch already verified the approval and net payment.
+    // Permit only a historical snapshot account and clearing the override.
+    if (!previous || previous.paymentMethod !== "bank") throw new OperationError("conflict");
+    const expected = z.object(invoiceInput.shape).parse(previous);
+    expected.supplier.fields.bankAccount = supplier.fields.bankAccount;
+    expected.bankAccountOverride = null;
+    if (!isDeepStrictEqual(input, expected)) throw new OperationError("conflict");
+  }
   if (
     policy === "billing" &&
     (!previous ||
@@ -874,7 +883,8 @@ async function validateSources(
     throw new OperationError("conflict");
 }
 
-type SnapshotPolicy = "live" | "historical" | "billing";
+type ReviewedCorrection = "billing" | "paidAccount";
+type SnapshotPolicy = "live" | "historical" | ReviewedCorrection;
 type WriteMode = "save" | "issue" | "correct";
 type FormTarget = "draft" | "correction";
 
@@ -1112,9 +1122,13 @@ async function persist(
   mode: WriteMode,
   {
     recurringId,
-    billing,
+    correction,
     imported,
-  }: { recurringId?: string; billing?: boolean; imported?: z.output<typeof invoiceImport> } = {}
+  }: {
+    recurringId?: string;
+    correction?: ReviewedCorrection;
+    imported?: z.output<typeof invoiceImport>;
+  } = {}
 ) {
   const { tx, actor } = context;
   const { organizationId, id, version, invoice: submitted, requestId } = input;
@@ -1148,7 +1162,7 @@ async function persist(
       context,
       input,
       mode === "correct" ? "correction" : "draft",
-      imported ? "historical" : billing ? "billing" : "live",
+      imported ? "historical" : (correction ?? "live"),
       mode === "issue" && imported?.numbering !== "original"
     );
   const values = { ...submitted, bankAccountOverride };
@@ -1296,7 +1310,7 @@ export const importInvoice = defineOperation({
 export const correctInvoiceBilling = defineOperation({
   name: "correct_invoice_billing",
   description:
-    "Correct only the specified supplier or customer billing fields on one issued invoice, retaining its number, variable symbol, bank account, VAT regime and previous versions. Does not edit the profile or directory.",
+    "Correct only the specified supplier or customer billing fields on one issued invoice, retaining its number, variable symbol, bank account, VAT regime and previous versions. To restore a paid invoice's historical bank account, use preview_bulk_supplier_corrections then apply_bulk_supplier_corrections. Does not edit the profile or directory.",
   permission: "invoice:corrections:write",
   kind: "write",
   input: billingCorrection,
@@ -1324,7 +1338,7 @@ export const correctInvoiceBilling = defineOperation({
       context,
       { organizationId, id, requestId, version, invoice: result.data },
       "correct",
-      { billing: true }
+      { correction: "billing" }
     );
   },
 });
@@ -1530,8 +1544,12 @@ export const issueCreditNote = defineOperation({
 });
 
 // Only used for reviewed supplier changes. Other invoice edits retain live source checks.
-export function correctSupplierSnapshot(context: Context, write: z.output<typeof invoiceWrite>) {
-  return persist(context, write, "correct", { billing: true });
+export function correctSupplierSnapshot(
+  context: Context,
+  write: z.output<typeof invoiceWrite>,
+  correction: ReviewedCorrection
+) {
+  return persist(context, write, "correct", { correction });
 }
 
 export const correctInvoice = defineOperation({
