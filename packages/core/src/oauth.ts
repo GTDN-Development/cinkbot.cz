@@ -19,6 +19,7 @@ import {
   type Actor,
 } from "./operations.ts";
 
+export const accessTokenMinutes = 15;
 export const oauthScopes = [
   "directory:read",
   "directory:write",
@@ -82,7 +83,7 @@ export function oauthProvider(db: Database, origin: string) {
     consentPage: "/connect",
     scopes: [...oauthScopes],
     grantTypes: ["authorization_code", "refresh_token"],
-    accessTokenExpiresIn: 15 * 60,
+    accessTokenExpiresIn: accessTokenMinutes * 60,
     allowDynamicClientRegistration: register,
     allowUnauthenticatedClientRegistration: register,
     clientRegistrationDefaultApplicationType: "infer",

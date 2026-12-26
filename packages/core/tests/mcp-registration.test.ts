@@ -19,6 +19,17 @@ const codex = {
   scope: "directory:read directory:write offline_access",
   application_type: "native",
 };
+const vscode = {
+  ...codex,
+  client_name: "Visual Studio Code",
+  client_uri: "https://code.visualstudio.com",
+  redirect_uris: [
+    "https://insiders.vscode.dev/redirect",
+    "https://vscode.dev/redirect",
+    "http://127.0.0.1/",
+    "http://127.0.0.1:33418/",
+  ],
+};
 const claude = "https://claude.ai/api/mcp/auth_callback";
 const chatgpt = "https://chatgpt.com/connector_platform_oauth_redirect";
 const grok = {
@@ -39,8 +50,11 @@ it("keeps dynamic registration local unless explicitly enabled on HTTPS", () => 
   expect(mcpRegistrationEnabled(origin)).toBe(false);
   expect(mcpRegistrationEnabled("http://127.0.0.1:5184")).toBe(true);
   expect(mcpClientMetadata(codex)).toMatchObject(codex);
-  expect(mcpClientMetadata({ redirect_uris: [claude] })).toBeNull();
-  expect(mcpClientMetadata(grok)).toBeNull();
+  expect(mcpClientMetadata({ redirect_uris: [claude] })).toMatchObject({
+    error: "invalid_redirect_uri",
+  });
+  expect(mcpClientMetadata(grok)).toMatchObject({ error: "invalid_redirect_uri" });
+  expect(mcpClientMetadata(vscode)).toMatchObject({ error: "invalid_redirect_uri" });
   vi.stubEnv("CINKBOT_MCP_REGISTRATION", "1");
   expect(mcpRegistrationEnabled(origin)).toBe(true);
   expect(mcpRegistrationEnabled("http://billing.example.test")).toBe(false);
@@ -75,12 +89,38 @@ it("accepts only published Grok and Cursor callbacks together as a public client
     web + "#other",
     "cursor://anysphere.cursor-mcp/oauth/callback",
   ]) {
-    expect(mcpClientMetadata({ ...grok, redirect_uris: [web, desktop, uri] })).toBeNull();
+    expect(mcpClientMetadata({ ...grok, redirect_uris: [web, desktop, uri] })).toMatchObject({
+      error: "invalid_redirect_uri",
+    });
   }
   expect(
     mcpClientMetadata({ ...grok, token_endpoint_auth_method: "client_secret_post" })
-  ).toBeNull();
-  expect(mcpClientMetadata({ ...grok, application_type: "web" })).toBeNull();
+  ).toMatchObject({ error: "invalid_client_metadata" });
+  expect(mcpClientMetadata({ ...grok, application_type: "web" })).toMatchObject({
+    error: "invalid_client_metadata",
+  });
+});
+
+it("accepts VS Code without mixing hosted providers or passing client URLs on", () => {
+  vi.stubEnv("CINKBOT_MCP_REGISTRATION", "1");
+  const client = mcpClientMetadata({ ...vscode, client_name: "Other" });
+  expect(client).toMatchObject({
+    client_name: "Visual Studio Code",
+    application_type: "native",
+    token_endpoint_auth_method: "none",
+    redirect_uris: vscode.redirect_uris,
+  });
+  expect(client).not.toHaveProperty("client_uri");
+  for (const uri of [
+    grok.redirect_uris[0],
+    claude,
+    "https://vscode.dev/other",
+    "http://127.0.0.1:33418/other",
+  ]) {
+    const result = mcpClientMetadata({ ...vscode, redirect_uris: [...vscode.redirect_uris, uri] });
+    expect(result).toMatchObject({ error: "invalid_redirect_uri" });
+    expect(JSON.stringify(result)).not.toContain(uri);
+  }
 });
 
 it("limits callbacks to a single hosted provider or native loopback and strips display URLs", () => {
@@ -106,7 +146,9 @@ it("limits callbacks to a single hosted provider or native loopback and strips d
     ["http://user@localhost/callback"],
     ["http://localhost:3210/cb#fragment"],
   ]) {
-    expect(mcpClientMetadata({ redirect_uris: uris })).toBeNull();
+    expect(mcpClientMetadata({ redirect_uris: uris })).toMatchObject({
+      error: "invalid_redirect_uri",
+    });
   }
   for (const extra of [
     { skip_consent: true },
@@ -115,7 +157,9 @@ it("limits callbacks to a single hosted provider or native loopback and strips d
     { resources: [origin + "/api/v1"] },
     { jwks_uri: "https://example.test/keys" },
   ]) {
-    expect(mcpClientMetadata({ ...codex, ...extra })).toBeNull();
+    expect(mcpClientMetadata({ ...codex, ...extra })).toMatchObject({
+      error: "invalid_client_metadata",
+    });
   }
 });
 
@@ -131,6 +175,7 @@ it("publishes DCR on an opted-in installation and links new clients to MCP only"
   expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
   for (const client of [
     codex,
+    vscode,
     grok,
     { redirect_uris: [claude], token_endpoint_auth_method: "none" },
     { redirect_uris: [chatgpt], token_endpoint_auth_method: "client_secret_post" },

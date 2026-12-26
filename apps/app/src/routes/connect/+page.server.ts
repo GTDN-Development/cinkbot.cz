@@ -1,5 +1,6 @@
 import { error, fail, redirect, type RequestEvent } from "@sveltejs/kit";
 import {
+  accessTokenMinutes,
   approveIntegration,
   delegatedPermissions,
   listBusinesses,
@@ -27,6 +28,7 @@ async function details(event: RequestEvent) {
   return {
     actor: current.actor,
     info: {
+      accessTokenMinutes,
       clientName: client.client_name || client.client_id,
       email: current.user.email,
       owner: current.user.id,
@@ -62,12 +64,14 @@ export const actions: Actions = {
       );
     if (decision !== "allow") invalidRequest();
     const organizationId = String(form.get("organizationId") ?? "");
-    const scopes = [...new Set(form.getAll("scope").map(String))];
+    // Keep token scopes stable regardless of how the consent screen groups them.
+    const submitted = new Set(form.getAll("scope").map(String));
+    const scopes = info.scopes.filter((scope) => submitted.has(scope));
+    if (submitted.size !== scopes.length) invalidRequest();
     if (!info.businesses.some((b) => b.id === organizationId))
       return fail(400, { message: "Vyberte fakturační profil." });
     if (!scopes.some((scope) => scope !== "offline_access"))
       return fail(400, { message: "Vyberte alespoň jednu činnost." });
-    if (!scopes.every((scope) => info.scopes.some((s) => s === scope))) invalidRequest();
     try {
       const result = await approveIntegration(services().db, actor, organizationId, scopes, () =>
         authRequest(event, "oauth2/consent", {

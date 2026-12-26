@@ -3,6 +3,9 @@
   import * as Card from "@cinkbot/ui/card";
   import * as Field from "@cinkbot/ui/field";
   import { Button } from "@cinkbot/ui/button";
+  import { ChevronDownIcon } from "@lucide/svelte";
+  import { Checkbox } from "@cinkbot/ui/checkbox";
+  import { groups, summary, describe, labels, descriptions, type Scope } from "./permissions";
   import { Switch } from "@cinkbot/ui/switch";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import { roles } from "../../lib/roles.ts";
@@ -15,81 +18,33 @@
       ? data.businesses[0]
       : data.businesses.find((b) => b.id === selected)
   );
-  const labels = {
-    "directory:read": "Číst kontakty a ceník",
-    "directory:write": "Přidávat, upravovat a archivovat kontakty a položky ceníku",
-    "dashboard:read": "Číst přehled fakturace",
-    "invoice:read": "Číst faktury a koncepty",
-    "invoice:emails:read": "Číst historii e-mailů s fakturami a upomínkami",
-    "invoice:payments:read": "Číst jednotlivé úhrady faktur",
-    "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
-    "invoice:locks:write": "Zamykat a odemykat vystavené doklady",
-    "invoice:notes:read": "Číst interní poznámky u dokladů",
-    "invoice:notes:write": "Přidávat a upravovat vlastní interní poznámky",
-    "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
-    "invoice:corrections:write": "Opravovat vystavené faktury",
-    "invoice:recurring:write": "Spravovat pravidelné faktury",
-    "invoice:credits:write": "Vystavovat dobropisy a storno faktury",
-    "invoice:send": "Odesílat faktury e-mailem",
-    "invoice:remind": "Odesílat upomínky e-mailem",
-    offline_access: "Obnovovat přístup bez dalšího přihlášení",
-  };
-  const enabled = $state({
-    "directory:read": true,
-    "directory:write": false,
-    "dashboard:read": false,
-    "invoice:read": false,
-    "invoice:emails:read": false,
-    "invoice:payments:read": false,
-    "invoice:payments:write": false,
-    "invoice:locks:write": false,
-    "invoice:notes:read": false,
-    "invoice:notes:write": false,
-    "invoice:write": false,
-    "invoice:corrections:write": false,
-    "invoice:credits:write": false,
-    "invoice:recurring:write": false,
-    "invoice:send": false,
-    "invoice:remind": false,
-    offline_access: false,
-  });
-  const descriptions: Record<string, string> = {
-    "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky.",
-    "dashboard:read":
-      "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
-    "invoice:read":
-      "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Uvidí také součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Může exportovat vystavené faktury.",
-    "invoice:emails:read":
-      "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání včetně dlužných částek v upomínkách.",
-    "invoice:payments:read":
-      "Aplikace uvidí částky, data a způsoby jednotlivých úhrad včetně poznámek a zrušených záznamů.",
-    "invoice:payments:write":
-      "Aplikace může bez dalšího potvrzení měnit stav úhrady faktur v Cinkbotu. Peníze se tím nepřevádějí.",
-    "invoice:locks:write":
-      "Aplikace může zamknout doklad proti úpravám i odemknout doklad zamčený jiným členem týmu.",
-    "invoice:notes:read":
-      "Aplikace uvidí texty interních poznámek členů týmu včetně autorů a času zápisu.",
-    "invoice:notes:write":
-      "Aplikace může vaším jménem psát poznámky pro tým a měnit i vaše dřívější poznámky.",
-    "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
-    "invoice:corrections:write":
-      "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
-    "invoice:recurring:write":
-      "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. Naplánované šablony zůstanou v provozu i po odpojení aplikace.",
-    "invoice:credits:write":
-      "Aplikace může vystavit samostatný doklad na část nebo celou výši faktury. Sníží tím zůstatek faktury. Peníze se tím nepřevádějí.",
-    "invoice:send":
-      "Aplikace uvidí předvyplněný e-mail a může bez dalšího potvrzení odeslat fakturu v PDF i na jinou adresu, než má odběratel.",
-    "invoice:remind":
-      "Aplikace uvidí dlužnou částku, návrh zprávy s platebními údaji, příjemce, adresu pro odpověď a stav poslední upomínky. Po splatnosti může bez dalšího potvrzení poslat upomínku i na jinou adresu, než má odběratel.",
-  };
-  function blockedForProfile(scope: (typeof data.scopes)[number]) {
+  let enabled = $state<Partial<Record<Scope, boolean>>>({ "directory:read": true });
+  function blockedForProfile(scope: Scope) {
     return scope !== "offline_access" && !!profile && !profile.permissions.includes(scope);
   }
-  const available = $derived(
-    data.scopes.filter((scope) => scope !== "offline_access" && !blockedForProfile(scope))
+  const available = $derived(data.scopes.filter((scope) => !blockedForProfile(scope)));
+  const permissions = $derived(
+    groups
+      .map(({ id, title }) => {
+        const requested = data.scopes.filter((scope) => summary[scope][0] === id);
+        const scopes = requested.filter((scope) => !blockedForProfile(scope));
+        const checked = scopes.filter((scope) => enabled[scope]);
+        return { id, title, requested, scopes, checked };
+      })
+      .filter((group) => group.requested.length)
   );
-  const allowed = $derived(available.some((scope) => enabled[scope]));
+  const all = $derived(available.length > 0 && available.every((scope) => enabled[scope]));
+  const allowed = $derived(available.some((scope) => scope !== "offline_access" && enabled[scope]));
+  const canAct = $derived(available.some((scope) => scope !== "offline_access"));
+  const canRead = $derived(available.some((scope) => summary[scope][0] === "read"));
+  const sends = $derived(available.some((scope) => summary[scope][0] === "send" && enabled[scope]));
+  const issues = $derived(available.includes("invoice:write") && enabled["invoice:write"]);
+  function toggle(scopes: Scope[], active: boolean) {
+    for (const scope of scopes) enabled[scope] = active;
+  }
+  function onlyRead() {
+    for (const scope of available) enabled[scope] = summary[scope][0] === "read";
+  }
   let mounted = $state(false);
   onMount(() => {
     mounted = true;
@@ -101,7 +56,7 @@
   <Card.Description>Účet {data.email} · {data.resource}</Card.Description>
 </Card.Header>
 <Card.Content class="min-w-0">
-  <form method="POST" class="grid gap-5">
+  <form method="POST" class="grid gap-4">
     <input type="hidden" name="owner" value={data.owner} />
     {#if data.businesses.length}
       <Field.Field>
@@ -111,6 +66,9 @@
           name="organizationId"
           class="w-full"
           bind:value={selected}
+          onchange={() => {
+            enabled = { "directory:read": true };
+          }}
           required
         >
           {#if data.businesses.length > 1}<NativeSelect.Option value="" selected disabled>
@@ -123,55 +81,137 @@
           {/each}
         </NativeSelect.Root>
       </Field.Field>
-      <Field.Set>
-        <Field.Legend>Co může aplikace dělat?</Field.Legend>
-        <Field.Group class="gap-4">
-          {#each data.scopes as scope}
-            {@const blocked = blockedForProfile(scope)}
-            {@const description = blocked
-              ? "Vaše role tuto činnost neumožňuje."
-              : descriptions[scope]}
-            {@const describedBy = description ? scope + "-details" : undefined}
-            <Field.Field orientation="horizontal" class="justify-between">
-              <Field.Content>
-                <Field.Label for={scope}>{labels[scope]}</Field.Label>
-                {#if description}
-                  <Field.Description id={describedBy}>{description}</Field.Description>
-                {/if}
-              </Field.Content>
+      <section class="grid min-w-0 gap-2" aria-labelledby="access-heading">
+        <div class="flex flex-wrap items-center justify-between gap-x-1">
+          <h2 class="text-base font-medium" id="access-heading">Oprávnění</h2>
+          {#if mounted && canAct}
+            <div class="flex items-center gap-1">
+              {#if canRead && permissions.length > 1}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!profile}
+                  onclick={onlyRead}
+                >
+                  Jen čtení
+                </Button>
+              {/if}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!profile}
+                onclick={() => toggle(available, !all)}
+              >
+                {all ? "Vypnout vše" : "Zapnout vše"}
+              </Button>
+            </div>
+          {/if}
+        </div>
+        <div class="min-w-0 divide-y rounded-lg border">
+          {#each permissions as group (group.id)}
+            {@const count = group.checked.length}
+            {@const total = group.scopes.length}
+            <div class="relative">
               {#if mounted}
-                <Switch
-                  id={scope}
-                  name="scope"
-                  value={scope}
-                  aria-describedby={describedBy}
-                  checked={!blocked && enabled[scope]}
-                  onCheckedChange={(checked) => (enabled[scope] = checked)}
-                  disabled={blocked}
-                />
-              {:else}
-                <input
-                  type="checkbox"
-                  id={scope}
-                  name="scope"
-                  value={scope}
-                  aria-describedby={describedBy}
-                  bind:checked={enabled[scope]}
-                  disabled={blocked}
+                <Checkbox
+                  class="data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground absolute top-5 left-3 size-5"
+                  aria-label={group.title}
+                  aria-describedby={"description-" + group.id}
+                  disabled={!profile || !total}
+                  checked={total > 0 && count === total}
+                  indeterminate={count > 0 && count < total}
+                  onCheckedChange={(active) => toggle(group.scopes, active)}
                 />
               {/if}
-            </Field.Field>
+              <details class="group/permissions">
+                <summary
+                  class="focus-visible:ring-ring flex min-h-15 cursor-pointer list-none items-center gap-2 rounded-lg py-2 pr-3 pl-11 hover:bg-muted/40 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+                >
+                  <div class="min-w-0 grow">
+                    <div class="flex items-center gap-2">
+                      <span class="font-medium">{group.title}</span>
+                      {#if mounted && total > 1}
+                        <span class="text-xs text-muted-foreground tabular-nums">
+                          {count}/{total}
+                        </span>
+                      {/if}
+                    </div>
+                    <p
+                      class="text-xs leading-4 text-muted-foreground"
+                      id={"description-" + group.id}
+                    >
+                      {group.id === "background" && !count
+                        ? `Pro přístup delší než ${data.accessTokenMinutes} minut`
+                        : describe(mounted && count ? group.checked : group.scopes)}
+                    </p>
+                  </div>
+                  <ChevronDownIcon
+                    class="size-4 shrink-0 text-muted-foreground group-open/permissions:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <Field.Group class="gap-4 px-3 pt-1 pb-4">
+                  {#each group.requested as scope (scope)}
+                    {@const blocked = blockedForProfile(scope)}
+                    {@const description = blocked
+                      ? "Vaše role tuto činnost neumožňuje."
+                      : descriptions[scope]}
+                    {@const describedBy = description ? scope + "-details" : undefined}
+                    <Field.Field orientation="horizontal" class="justify-between">
+                      <Field.Content>
+                        <Field.Label for={scope}>{labels[scope]}</Field.Label>
+                        {#if description}
+                          <Field.Description id={describedBy}>{description}</Field.Description>
+                        {/if}
+                      </Field.Content>
+                      {#if mounted}
+                        <Switch
+                          id={scope}
+                          name="scope"
+                          value={scope}
+                          aria-describedby={describedBy}
+                          checked={!blocked && !!enabled[scope]}
+                          onCheckedChange={(checked) => (enabled[scope] = checked)}
+                          disabled={!profile || blocked}
+                        />
+                      {:else}
+                        <input
+                          type="checkbox"
+                          id={scope}
+                          name="scope"
+                          value={scope}
+                          aria-describedby={describedBy}
+                          bind:checked={enabled[scope]}
+                          disabled={blocked}
+                        />
+                      {/if}
+                    </Field.Field>
+                  {/each}
+                </Field.Group>
+              </details>
+            </div>
           {/each}
-        </Field.Group>
-      </Field.Set>
-      {#if !available.length}
+        </div>
+        {#if mounted && (issues || sends)}
+          <p role="status" class="text-sm font-medium">
+            Aplikace může vaším jménem bez dalšího potvrzení {issues && sends
+              ? "vystavovat faktury a odesílat e-maily"
+              : issues
+                ? "vystavovat faktury"
+                : "odesílat e-maily"}.
+          </p>
+        {/if}
+      </section>
+      {#if !canAct}
         <p role="status" class="text-sm text-muted-foreground">
           Pro tento profil nemůžete povolit žádnou z požadovaných činností.
           {data.businesses.length > 1
             ? "Vyberte jiný profil nebo připojení zrušte."
             : "Přihlaste se jiným účtem nebo připojení zrušte."}
         </p>
-      {:else if mounted && !allowed}
+      {:else if mounted && profile && !allowed}
         <p role="status" class="text-sm text-muted-foreground">Vyberte alespoň jednu činnost.</p>
       {/if}
     {:else}
@@ -184,26 +224,43 @@
         </Button>
       </div>
     {/if}
-    <p class="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-      Přístup povolte jen tehdy, pokud jste připojení sami zahájili. Název místní aplikace nelze
-      ověřit. Po potvrzení se vrátíte na <span class="font-medium wrap-anywhere text-foreground">
+    <p class="text-xs leading-5 text-muted-foreground">
+      Přístup povolte, jen pokud jste připojení sami zahájili.
+      {#if data.redirectUri.startsWith("http://")}Název místní aplikace nelze ověřit.{/if}
+      Po potvrzení se vrátíte na
+      <span class="font-medium wrap-anywhere text-foreground">
         {data.redirectUri}
       </span>.
     </p>
     {#if form?.message}<Field.Error role="alert">{form.message}</Field.Error>{/if}
-    <div class="grid gap-2">
+    <div class="flex flex-wrap gap-2">
+      <Button
+        class="grow"
+        type="submit"
+        name="decision"
+        value="deny"
+        variant="outline"
+        formnovalidate
+      >
+        Zrušit
+      </Button>
       {#if data.businesses.length}<Button
+          class="grow-[2]"
           type="submit"
           name="decision"
           value="allow"
-          disabled={!available.length || (mounted && (!profile || !allowed))}
+          disabled={!canAct || (mounted && (!profile || !allowed))}
         >
           Povolit přístup
         </Button>{/if}
-      <Button type="submit" name="decision" value="deny" variant="outline" formnovalidate>
-        Zrušit
-      </Button>
-      <Button type="submit" name="decision" value="switch" variant="link" formnovalidate>
+      <Button
+        class="w-full"
+        type="submit"
+        name="decision"
+        value="switch"
+        variant="link"
+        formnovalidate
+      >
         Přihlásit se jiným účtem
       </Button>
     </div>

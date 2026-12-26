@@ -18,14 +18,29 @@ const hosted = new Map([
   ["https://claude.ai/api/mcp/auth_callback", "Claude"],
 ]);
 
-// Grok Bot and Cursor register web and desktop redirects together. Match the
-// published endpoints individually (https://cursor.com/oauth/mcp-client.json).
-const cursorWeb = new Set([
-  "https://www.cursor.com/agents/mcp/oauth/callback",
-  "https://www.cursor.com/bot/mcp/oauth/callback",
-  "https://grok.com/connectors-oauth-exchange-code/",
-]);
-const cursorDesktop = new Set(["http://localhost:8787/callback", "http://127.0.0.1:8787/callback"]);
+// Some public clients register web and desktop redirects together. Each
+// registration must stay within one client's published set (see architecture.md).
+const publicClients = [
+  {
+    name: "Grok Bot / Cursor",
+    redirects: new Set([
+      "https://www.cursor.com/agents/mcp/oauth/callback",
+      "https://www.cursor.com/bot/mcp/oauth/callback",
+      "https://grok.com/connectors-oauth-exchange-code/",
+      "http://localhost:8787/callback",
+      "http://127.0.0.1:8787/callback",
+    ]),
+  },
+  {
+    name: "Visual Studio Code",
+    redirects: new Set([
+      "https://insiders.vscode.dev/redirect",
+      "https://vscode.dev/redirect",
+      "http://127.0.0.1/",
+      "http://127.0.0.1:33418/",
+    ]),
+  },
+];
 
 function localCallback(uri: string) {
   const url = new URL(uri);
@@ -46,11 +61,14 @@ function callbackPolicy(redirects: string[]) {
   if (process.env.CINKBOT_MCP_REGISTRATION !== "1") return null;
   const name = redirects.length === 1 ? hosted.get(redirects[0]) : undefined;
   if (name) return { name, applicationType: "web", publicOnly: false };
-  if (!redirects.every((uri) => cursorWeb.has(uri) || cursorDesktop.has(uri))) return null;
+  const client = publicClients.find((client) =>
+    redirects.every((uri) => client.redirects.has(uri))
+  );
+  if (!client) return null;
   // An HTTP loopback requires native-client rules, even alongside HTTPS.
   return {
-    name: "Grok Bot / Cursor",
-    applicationType: redirects.some((uri) => cursorDesktop.has(uri)) ? "native" : "web",
+    name: client.name,
+    applicationType: redirects.some((uri) => uri.startsWith("http:")) ? "native" : "web",
     publicOnly: true,
   };
 }
@@ -72,21 +90,43 @@ const metadata = z.strictObject({
   // Some clients send these descriptive fields. Never pass them to the provider.
   client_uri: z.url().max(512).optional(),
   logo_uri: z.url().max(512).optional(),
+  contacts: z.array(z.string().max(254)).max(10).optional(),
+  tos_uri: z.url().max(512).optional(),
+  policy_uri: z.url().max(512).optional(),
   software_id: z.string().max(128).optional(),
   software_version: z.string().max(128).optional(),
 });
 
+// Only return fixed descriptions. These are displayed by clients and should
+// never include submitted metadata or secrets.
+function invalidMetadata(error_description: string) {
+  return { error: "invalid_client_metadata", error_description };
+}
+
 export function mcpClientMetadata(input: unknown) {
   const parsed = metadata.safeParse(input);
-  if (!parsed.success) return null;
+  if (!parsed.success)
+    return invalidMetadata(
+      "Invalid or unsupported registration fields. Use authorization_code with PKCE and provide redirect_uris."
+    );
   const data = parsed.data;
-  if (data.grant_types && !data.grant_types.includes("authorization_code")) return null;
+  if (data.grant_types && !data.grant_types.includes("authorization_code"))
+    return invalidMetadata("grant_types must include authorization_code.");
   const policy = callbackPolicy(data.redirect_uris);
-  if (!policy || (data.application_type && data.application_type !== policy.applicationType))
-    return null;
+  if (!policy)
+    return {
+      error: "invalid_redirect_uri",
+      error_description:
+        "Use HTTP loopback callbacks or the supported redirect URIs of a single provider.",
+    };
+  if (data.application_type && data.application_type !== policy.applicationType)
+    return invalidMetadata(
+      "These redirect URIs require application_type " + policy.applicationType + "."
+    );
   const authMethod =
     data.token_endpoint_auth_method ?? (policy.publicOnly ? "none" : "client_secret_basic");
-  if (policy.publicOnly && authMethod !== "none") return null;
+  if (policy.publicOnly && authMethod !== "none")
+    return invalidMetadata("This public client must use token_endpoint_auth_method none and PKCE.");
   return {
     client_name: policy.name ?? data.client_name ?? "Místní aplikace",
     application_type: policy.applicationType,

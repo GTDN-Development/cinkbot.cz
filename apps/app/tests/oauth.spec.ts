@@ -33,13 +33,14 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
   expect((await page.request.post("/api/auth/organization/create", { data: {} })).status()).toBe(
     404
   );
-  expect(
-    (
-      await page.request.post("/api/auth/oauth2/register", {
-        data: { redirect_uris: ["https://example.test/"] },
-      })
-    ).status()
-  ).toBe(400);
+  const rejected = await page.request.post("/api/auth/oauth2/register", {
+    data: { redirect_uris: ["https://example.test/"] },
+  });
+  expect(rejected.status()).toBe(400);
+  expect(await rejected.json()).toMatchObject({
+    error: "invalid_redirect_uri",
+    error_description: expect.stringContaining("loopback"),
+  });
 
   const register = async (name: string) => {
     const response = await fetch(baseURL + "/api/auth/oauth2/register", {
@@ -102,21 +103,31 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
       modified.searchParams.set("scope", "directory:write");
       expect((await page.request.get(modified.href)).status()).toBe(400);
     }
+    const selector = page.getByRole("combobox", { name: "Fakturační profil" });
+    await expect(selector).toHaveValue("");
+    const enableAll = page.getByRole("button", { name: "Zapnout vše" });
+    await expect(enableAll).toBeDisabled();
+    if (login) {
+      await selector.selectOption(other);
+      await enableAll.click();
+      await expect(page.getByRole("checkbox", { name: "Zápis" })).toBeChecked();
+    }
+    await selector.selectOption(business);
+    await expect(page.getByRole("checkbox", { name: "Zápis" })).not.toBeChecked();
+    await page.locator("summary").filter({ hasText: "Čtení" }).click();
+    await page.locator("summary").filter({ hasText: "Zápis" }).click();
     const permission = page.getByRole("switch", { name: /Přidávat/ });
     await expect(permission).toBeVisible();
     await expect(page.getByRole("switch", { name: /Číst kontakty/ })).toHaveAccessibleDescription(
       /kontaktní údaje a poznámky/
     );
-    const selector = page.getByRole("combobox", { name: "Fakturační profil" });
-    await expect(selector).toHaveValue("");
-    await selector.selectOption(business);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360
     );
     await expect(selector).toHaveValue(business);
     await expect(permission).not.toBeChecked();
     if (client_id === writer) await permission.click();
-    await page.getByRole("switch", { name: /Obnovovat přístup/ }).click();
+    await page.getByRole("checkbox", { name: "Přístup na pozadí" }).click();
     await page.getByRole("button", { name: "Povolit přístup" }).click();
     await page.waitForURL((url) => url.href.startsWith(callback + "?"), { timeout: 5000 });
     const result = new URL(page.url()).searchParams;

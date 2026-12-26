@@ -91,6 +91,8 @@ async function invoiceConsent(
       code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
     });
     await consent.goto("/api/auth/oauth2/authorize?" + query);
+    for (const section of ["Čtení", "Zápis", "Odesílání"])
+      await consent.locator("summary").filter({ hasText: section }).click();
     const dashboard = consent.getByRole("switch", { name: "Číst přehled fakturace" });
     const read = consent.getByRole("switch", { name: /Číst faktury/ });
     const history = consent.getByRole("switch", {
@@ -238,16 +240,27 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     number: invoice.issueDate.slice(0, 4) + "-001",
   });
   expect(await (await send()).json()).toEqual(issued);
-  const pdf = await request.get(url, { headers: pdfHeaders });
+  const pdf = await request.get(url, {
+    headers: { ...headers, accept: "application/json;q=0.1, application/pdf;q=1" },
+  });
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   expect(pdf.headers()["content-disposition"]).toContain(issued.number);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  const preferredJson = await request.get(url, {
+    headers: { ...headers, accept: "application/pdf;q=0, application/json" },
+  });
+  expect(await preferredJson.json()).toMatchObject({ invoice: { id } });
   expect((await request.delete(url, { headers, data: { version: 2 } })).status()).toBe(409);
   expect(
     await invoke(page, "save_invoice_draft", { id, ...issue, requestId: randomUUID() })
   ).toMatchObject({ code: "conflict" });
   const results = await request.get("/api/v1/invoices?status=issued&search=sici", { headers });
   expect(await results.json()).toMatchObject({ total: 1, draftCount: 0, items: [{ id }] });
+  const invalid = await request.get("/api/v1/invoices?limit=0", { headers });
+  expect(invalid.status()).toBe(400);
+  expect(await invalid.json()).toMatchObject({
+    error: { code: "invalid_input", issues: [{ field: "limit", code: "too_small" }] },
+  });
 
   const correction = {
     version: issued.version,

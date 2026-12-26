@@ -44,7 +44,7 @@ export async function oauthEndpoint(event: RequestEvent) {
     if (headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
       return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
     const data = mcpClientMetadata(await event.request.json().catch(() => null));
-    if (!data) return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
+    if ("error" in data) return Response.json(data, { status: 400 });
     // Register the validated public metadata, never the original request body.
     headers.delete("content-length");
     request = new Request(event.url, { method: "POST", headers, body: JSON.stringify(data) });
