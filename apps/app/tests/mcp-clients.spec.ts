@@ -6,7 +6,7 @@ import { bulkPreview } from "@cinkbot/core/accounting";
 import { renumberPreview } from "@cinkbot/core/invoice";
 import { customerCorrectionPreview } from "@cinkbot/core/customer-corrections";
 import { connectionAccess } from "../src/lib/integration-permissions.ts";
-import { prepareInvoiceProfile } from "./invoice-profile.ts";
+import { prepareInvoiceProfile, recurringInput } from "./invoice-profile.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
@@ -229,6 +229,46 @@ test("MCP clients use independent grants and only the checked permissions", asyn
         if (name === "list_invoices" || name === "export_invoices")
           expect(result).toMatchObject({ total: 1, items: [{ id: business.id }] });
       }
+      expect(await call("lookup_supplier_in_ares", { ico: "00123456" })).toMatchObject({
+        status: "found",
+        name: "Zkušební dílna",
+        city: "Brno",
+      });
+      const hit = await call("search_workspace", { search: original.number, limit: 1 });
+      expect(hit).toEqual({
+        items: [
+          {
+            id: business.id,
+            view: "invoices",
+            name: "Faktura " + original.number,
+            detail: business.customer.name,
+            number: original.number,
+          },
+        ],
+      });
+      const copy = await call("prepare_invoice_copy", { id: business.id });
+      expect(copy).toMatchObject({
+        warnings: ["negative_lines"],
+        draft: {
+          supplier: { fields: { bankAccount: business.bankAccount } },
+          customer: { fields: { city: business.customer.city } },
+          items: [{ priceHalere: 10001 }, { priceHalere: -44 }],
+        },
+      });
+      const recurring = recurringInput(business);
+      expect(await call("preview_recurring_invoice", recurring)).toMatchObject({
+        issuesOnSave: true,
+        invoice: { items: [{ name: "Servis " + business.invoice.issueDate.slice(0, 4) }] },
+        totals: { grossHalere: 15002 },
+      });
+      expect(await call("list_recurring_invoices")).toMatchObject({ total: 0 });
+      expect(
+        await call("preview_accounting_export", { from: "2025-01-01", to: "2025-12-31" })
+      ).toMatchObject({
+        total: 1,
+        grossHalere: "14958",
+        comparison: null,
+      });
       const rawProfile = await call("read_billing_profile");
       const profile = billingProfile.parse(rawProfile);
       expect(rawProfile).not.toHaveProperty("bankAccount");

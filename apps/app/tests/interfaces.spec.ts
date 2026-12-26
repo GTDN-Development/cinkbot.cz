@@ -230,6 +230,41 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     ])
   );
   const api = await response.json();
+  const search = api.paths["/search"].get;
+  expect(search).toMatchObject({
+    operationId: "search_workspace",
+    "x-required-scopes": ["directory:read", "invoice:read"],
+  });
+  expect(search.parameters).toContainEqual(
+    expect.objectContaining({ name: "search", in: "query", required: true })
+  );
+  expect(api.paths["/invoices/{id}/copy"].get).toMatchObject({
+    operationId: "prepare_invoice_copy",
+    "x-required-scopes": ["invoice:write", "invoice:read", "directory:read"],
+  });
+  expect(api.paths["/invoices/{id}/credits/preview"].post).toMatchObject({
+    operationId: "preview_credit_note",
+    "x-required-scopes": ["invoice:credits:write", "invoice:read"],
+  });
+  expect(api.paths["/invoices/export/preview"].post).toMatchObject({
+    operationId: "preview_accounting_export",
+    "x-required-scopes": ["invoice:read"],
+  });
+  const recurringPreview = api.paths["/recurring-invoices/{id}/preview"].post;
+  expect(recurringPreview).toMatchObject({
+    operationId: "preview_recurring_invoice",
+    "x-required-scopes": [
+      "invoice:recurring:write",
+      "invoice:read",
+      "invoice:write",
+      "directory:read",
+    ],
+  });
+  expect(recurringPreview.responses["200"].content["application/pdf"]).toBeDefined();
+  expect(api.paths["/billing-profile/ares"].post).toMatchObject({
+    operationId: "lookup_supplier_in_ares",
+    "x-required-scopes": ["supplier:read"],
+  });
   const profile = api.paths["/billing-profile"];
   expect(profile.get).toMatchObject({
     operationId: "read_billing_profile",

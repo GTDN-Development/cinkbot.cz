@@ -74,9 +74,10 @@ export const labels: Record<Scope, string> = {
 export const descriptions: Partial<Record<Scope, string>> = {
   offline_access:
     "Aplikace si může přístup průběžně obnovovat. Kdykoli ho můžete odebrat v Nastavení v části Moje propojení.",
-  "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky.",
+  "directory:read":
+    "Aplikace uvidí také kontaktní údaje a poznámky. Podle IČO může vyhledat veřejné údaje v ARES.",
   "supplier:read":
-    "Aplikace uvidí název, IČO, DIČ, registraci, režim DPH, adresu a kontakty dodavatele.",
+    "Aplikace uvidí název, IČO, DIČ, registraci, režim DPH, adresu a kontakty dodavatele. Podle IČO může vyhledat veřejné údaje v ARES.",
   "supplier:write":
     "Vyžaduje čtení profilu. Změny platí pro nové i pravidelné faktury a pro e-mail na odpovědi. Vystavené doklady zůstanou beze změny. Tímto oprávněním nelze měnit bankovní účty ani číslování.",
   "dashboard:read":
@@ -100,7 +101,7 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "invoice:corrections:write":
     "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Při povoleném čtení může také hromadně opravit čísla, variabilní symboly a údaje odběratele. Se čtením faktur a fakturačního profilu může hromadně opravit i dodavatele na dokladech. Původní verze zůstanou v historii.",
   "invoice:recurring:write":
-    "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. Naplánované šablony zůstanou v provozu i po odpojení aplikace.",
+    "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. K náhledu potřebuje i čtení kontaktů a faktur a oprávnění vystavovat faktury. Šablony zůstanou v provozu i po odpojení aplikace.",
   "invoice:credits:write":
     "Aplikace může vystavit samostatný doklad na část nebo celou výši faktury. Sníží tím zůstatek faktury. Peníze se tím nepřevádějí.",
   "invoice:send":

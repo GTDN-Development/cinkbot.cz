@@ -1,8 +1,7 @@
 import {
   OperationError,
   exportInvoices,
-  listInvoices,
-  readCustomerBilling,
+  previewRecurringInvoice,
   readInvoice,
   previewInvoice,
   previewInvoiceCorrection,
@@ -12,10 +11,32 @@ import { jsonFields, routes, schema } from "./tools.ts";
 import { exportFormat } from "../invoices/export.ts";
 
 // Keep the advertised PDF previews and the renderer on the same list.
+const pdfPreviews = [
+  previewInvoice,
+  previewInvoiceCorrection,
+  previewInvoiceImport,
+  previewRecurringInvoice,
+] as const;
 export function isInvoicePreview(
   op: (typeof routes)[number][2]
-): op is typeof previewInvoice | typeof previewInvoiceCorrection | typeof previewInvoiceImport {
-  return op === previewInvoice || op === previewInvoiceCorrection || op === previewInvoiceImport;
+): op is (typeof pdfPreviews)[number] {
+  return pdfPreviews.some((preview) => preview === op);
+}
+
+// Query fields and their wire types come from the same cached schema as OpenAPI.
+// Only decode scalar values here. The operation validates bounds, formats and enums.
+function queryValue(key: string, field: unknown, value: string) {
+  if (field && typeof field === "object" && "type" in field) {
+    if (field.type === "string") return value;
+    if (field.type === "boolean" && (value === "true" || value === "false"))
+      return value === "true";
+    if (field.type === "integer") {
+      // Only pagination historically allowed padding with leading zeroes.
+      const decimal = key === "limit" || key === "offset" ? /^\d+$/ : /^(0|[1-9]\d*)$/;
+      if (decimal.test(value)) return Number(value);
+    }
+  }
+  throw new OperationError("invalid_input");
 }
 
 // JSON is the default. Honor explicit PDF requests even when a client lists
@@ -61,29 +82,12 @@ export async function resolveRequest(
   const input: Record<string, unknown> = { organizationId };
   if (resource.includes("/{id}")) input.id = segments[1];
   if (method === "GET") {
+    const { properties } = schema(operation.input, "input");
     for (const [key, value] of url.searchParams) {
-      if (key in input) throw new OperationError("invalid_input");
-      if (key === "search" || key === "ico" || key === "status") input[key] = value;
-      else if (
-        key === "customerId" &&
-        (operation === listInvoices || operation === readCustomerBilling)
-      )
-        input.customerId = value;
-      else if (
-        operation === listInvoices &&
-        (key === "tag" || key === "source" || key === "externalId")
-      )
-        input[key] = value;
-      else if (operation === listInvoices && key === "recurringId") input.recurringId = value;
-      else if (operation === readCustomerBilling && key === "year" && /^\d{4}$/.test(value))
-        input.year = Number(value);
-      else if (key === "archived" && (value === "true" || value === "false"))
-        input.archived = value === "true";
-      else if (operation === readInvoice && key === "version" && /^[1-9]\d*$/.test(value))
-        input.version = Number(value);
-      else if ((key === "offset" || key === "limit") && /^\d+$/.test(value))
-        input[key] = Number(value);
-      else throw new OperationError("invalid_input");
+      // The token supplies the profile, the path supplies the record, and no field can occur twice.
+      if (Object.hasOwn(input, key) || !properties || !Object.hasOwn(properties, key))
+        throw new OperationError("invalid_input");
+      input[key] = queryValue(key, properties[key], value);
     }
   } else {
     if (url.search && operation !== exportInvoices) throw new OperationError("invalid_input");

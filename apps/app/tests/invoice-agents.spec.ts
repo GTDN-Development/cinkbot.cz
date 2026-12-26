@@ -18,7 +18,7 @@ import {
 } from "@cinkbot/core/invoice-email";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { prepareInvoiceProfile } from "./invoice-profile.ts";
+import { prepareInvoiceProfile, recurringInput } from "./invoice-profile.ts";
 import { invoke } from "./webmcp.ts";
 
 async function checkConnections(page: Page, name: string, count: number, ...permissions: string[]) {
@@ -65,8 +65,15 @@ async function invoiceConsent(
     send: "invoice:send",
     remind: "invoice:remind",
   };
-  type Access = keyof typeof grants;
-  const scope = [...new Set(Object.values(grants).flatMap((grant) => grant.split(" ")))].join(" ");
+  const accessScopes = {
+    ...grants,
+    prepare: "directory:read invoice:read invoice:write invoice:recurring:write",
+  };
+  type Access = keyof typeof accessScopes;
+  const common = [...new Set(Object.values(grants).flatMap((grant) => grant.split(" ")))].join(" ");
+  function requested(access: Access) {
+    return access === "prepare" ? "directory:read " + common + " invoice:recurring:write" : common;
+  }
   const clients = new Map<Access, string>();
 
   async function register(access: Access) {
@@ -81,7 +88,7 @@ async function invoiceConsent(
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code"],
         response_types: ["code"],
-        scope,
+        scope: requested(access),
       },
     });
     expect(registration.ok()).toBeTruthy();
@@ -97,7 +104,7 @@ async function invoiceConsent(
     const query = new URLSearchParams({
       client_id,
       resource,
-      scope,
+      scope: requested(access),
       state,
       redirect_uri,
       response_type: "code",
@@ -155,7 +162,12 @@ async function invoiceConsent(
     }
     if (access === "supplier")
       await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
+    if (access === "prepare") {
+      await read.click();
+      await issue.click();
+    }
     const choices = {
+      prepare: consent.getByRole("switch", { name: "Spravovat pravidelné faktury" }),
       supplier: consent.getByRole("switch", { name: /Měnit údaje dodavatele/ }),
       dashboard,
       read,
@@ -188,7 +200,7 @@ async function invoiceConsent(
     });
     expect(exchange.status()).toBe(200);
     const token = await exchange.json();
-    expect(token.scope).toBe(grants[access]);
+    expect(token.scope).toBe(accessScopes[access]);
     return token.access_token as string;
   }
 
@@ -229,6 +241,21 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   const headers = { authorization: "Bearer " + (await connect(baseURL + "/api/v1", "issue")) };
   const url = "/api/v1/invoices/" + id;
   expect((await request.get("/api/v1/customers", { headers })).status()).toBe(403);
+  // Copy and cross-directory search both require explicit directory read access.
+  expect((await request.get(url + "/copy", { headers })).status()).toBe(403);
+  expect((await request.get("/api/v1/search?search=Oprava", { headers })).status()).toBe(403);
+  for (const query of [
+    "id=" + id,
+    "organizationId=" + organizationId,
+    "version=1&version=1",
+    "offset=0",
+    "unknown=true",
+    "version=1e1",
+    "version=1.5",
+    "version=01",
+  ]) {
+    expect((await request.get(url + "?" + query, { headers })).status(), query).toBe(400);
+  }
   const accounts = await request.get("/api/v1/invoices/bank-accounts", { headers });
   expect(accounts.status()).toBe(200);
   expect(await accounts.json()).toEqual({ bankAccount, additionalBankAccounts: [] });
@@ -469,6 +496,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
       "list_invoice_tags",
       "list_invoices",
       "list_recurring_invoices",
+      "preview_accounting_export",
       "preview_invoice_renumbering",
       "read_customer_billing",
       "read_invoice",
@@ -658,7 +686,7 @@ test.describe("customer billing", () => {
     });
     const pageOfInvoices = await request.get(api + "/invoices", { headers, params: filter });
     expect(await pageOfInvoices.json()).toEqual(invoices);
-    for (const invalid of ["&year=2025.5", "&year=0", "&customerId=" + other.id]) {
+    for (const invalid of ["&year=02025", "&year=2025.5", "&year=0", "&customerId=" + other.id]) {
       expect((await request.get(endpoint + invalid, { headers })).status()).toBe(400);
     }
     expect((await request.get(api + "/invoices?customerId=invalid", { headers })).status()).toBe(
@@ -750,7 +778,13 @@ test.describe("accounting exports", () => {
     const headers = { authorization: "Bearer " + (await connect(api, "read")) };
     const writer = { authorization: "Bearer " + (await connect(api, "writeOnly")) };
     const data = { ...selection, snapshot: current.snapshot };
-    for (const url of [endpoint, download]) {
+    const preview = await invoke(page, "preview_accounting_export", data);
+    expect(preview).toMatchObject({ total: 1, grossHalere: current.grossHalere, comparison: null });
+    expect(preview).not.toHaveProperty("items");
+    expect(await (await request.post(endpoint + "/preview", { headers, data })).json()).toEqual(
+      preview
+    );
+    for (const url of [endpoint, download, endpoint + "/preview"]) {
       expect((await request.post(url, { headers: writer, data })).status()).toBe(403);
       const stale = await request.post(url, {
         headers,
@@ -1227,10 +1261,27 @@ test.describe("delegated credits", () => {
       lines: [{ id: original.items[0].id, netHalere: 1000 }],
     };
     expect((await post(await connect(api, "correct"))).status()).toBe(403);
-    const response = await post(await connect(api, "credit"));
+    const creditToken = await connect(api, "credit");
+    const headers = { authorization: "Bearer " + creditToken };
+    const preview = await request.post(api + "/invoices/" + id + "/credits/preview", {
+      headers,
+      data,
+    });
+    expect(preview.status()).toBe(200);
+    const projected = await preview.json();
+    expect(projected).toMatchObject({
+      type: "cancellation",
+      totals: { grossHalere: -1000 },
+      settlementBefore: { outstandingHalere: 15002 },
+      settlementAfter: { outstandingHalere: 14002 },
+    });
+    expect(await invoke(page, "preview_credit_note", { ...data, id })).toEqual(projected);
+    expect(await invoke(page, "list_invoices")).toMatchObject({ total: 1 });
+    const response = await post(creditToken);
     expect(response.status()).toBe(201);
     const credit = invoiceRecord.parse(await response.json());
     expect(credit.credit?.originalId).toBe(id);
+    expect(credit.number).toBe(projected.number);
     const url = new URL("/mcp", baseURL);
     const token = await connect(url.href, "credit");
     const client = new Client({ name: "credits", version: "0.1.0" });
@@ -1369,6 +1420,13 @@ test.describe("delegated supplier", () => {
     const profile = await get.json();
     expect(profile).toMatchObject({ organizationId, city: "Plzeň" });
     expect(profile).not.toHaveProperty("bankAccount");
+    const lookup = await request.post(url + "/ares", { headers, data: { ico: "00123456" } });
+    expect(await lookup.json()).toMatchObject({
+      status: "found",
+      name: "Zkušební dílna",
+      city: "Brno",
+    });
+    expect(await (await request.get(url, { headers })).json()).toEqual(profile);
     const data = { version: profile.version, changes: { name: "Zkušební dílna", city: "Brno" } };
     const old = { authorization: "Bearer " + (await connect(api, "issue")) };
     expect((await request.patch(url, { headers: old, data })).status()).toBe(403);
@@ -1389,6 +1447,72 @@ test.describe("delegated supplier", () => {
     });
     expect(await invoke(page, "prepare_invoice")).toMatchObject({
       supplier: { fields: { ...data.changes, bankAccount } },
+    });
+  });
+});
+
+test.describe("delegated previews", () => {
+  const client = { "x-test-client": "127.0.0.177" };
+  test.use({ extraHTTPHeaders: client });
+  test("REST and WebMCP find and copy a draft and preview the next recurring invoice without issuing it", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const business = await prepareInvoiceProfile(page);
+    const { id, invoice } = business;
+    await invoke(page, "save_invoice_draft", { id, version: 0, invoice, requestId: randomUUID() });
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, client);
+    const api = baseURL + "/api/v1";
+    const headers = { authorization: "Bearer " + (await connect(api, "prepare")) };
+    const sorted = await request.get(api + "/invoices?sort=amount&direction=desc&limit=1", {
+      headers,
+    });
+    expect(await sorted.json()).toMatchObject({ items: [{ id }] });
+    for (const suffix of [
+      "sort=amount",
+      "direction=desc",
+      "sort=amount&direction=bad",
+      "sort=unknown&direction=asc",
+    ]) {
+      expect((await request.get(api + "/invoices?" + suffix, { headers })).status(), suffix).toBe(
+        400
+      );
+    }
+    const search = { search: "Oprava", limit: 1, offset: 0 };
+    const result = await request.get(api + "/search", { headers, params: search });
+    expect(result.status()).toBe(200);
+    const found = await result.json();
+    expect(found).toMatchObject({ items: [{ id, view: "invoices" }] });
+    expect(await invoke(page, "search_workspace", search)).toEqual(found);
+    const copy = await request.get(api + "/invoices/" + id + "/copy", { headers });
+    expect(copy.status()).toBe(200);
+    const expected = {
+      sourceVersion: 1,
+      warnings: [],
+      draft: { items: [{ name: "Oprava", priceHalere: 10001 }] },
+    };
+    expect(await copy.json()).toMatchObject(expected);
+    expect(await invoke(page, "prepare_invoice_copy", { id })).toMatchObject(expected);
+    const template = recurringInput(business);
+    const { id: templateId, ...data } = template;
+    const url = api + "/recurring-invoices/" + templateId + "/preview";
+    const preview = await request.post(url, { headers, data });
+    expect(preview.status()).toBe(200);
+    const summary = { issuesOnSave: true, totals: { grossHalere: 15002 } };
+    expect(await preview.json()).toMatchObject(summary);
+    expect(await invoke(page, "preview_recurring_invoice", template)).toMatchObject(summary);
+    const pdf = await request.post(url, {
+      headers: { ...headers, accept: "application/pdf" },
+      data,
+    });
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(await invoke(page, "list_recurring_invoices")).toMatchObject({ total: 0 });
+    expect(await invoke(page, "list_invoices")).toMatchObject({
+      total: 1,
+      items: [{ id, status: "draft" }],
     });
   });
 });

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   readDashboard,
+  searchWorkspace,
+  previewAccountingExport,
   readBillingProfile,
   patchBillingProfile,
   previewBulkCorrections,
@@ -12,6 +14,8 @@ import {
   exportInvoices,
   listInvoiceBankAccounts,
   prepareInvoice,
+  prepareInvoiceCopy,
+  previewRecurringInvoice,
   readInvoice,
   readInvoiceSources,
   issueInvoice,
@@ -22,6 +26,7 @@ import {
   previewCustomerCorrections,
   applyCustomerCorrections,
   canExecute,
+  previewCreditNote,
   issueCreditNote,
   listRecurringInvoices,
   readRecurringInvoice,
@@ -55,6 +60,7 @@ import {
   listCatalogItems,
   listPermissions,
   lookupCustomerInAres,
+  lookupSupplierInAres,
   OperationError,
   setCustomerArchived,
   setCatalogItemArchived,
@@ -67,7 +73,9 @@ import { services } from "./services.ts";
 // This is the explicit public surface. Session management and invitations stay outside it.
 export const routes = [
   ["GET", "dashboard", readDashboard],
+  ["GET", "search", searchWorkspace],
   ["GET", "billing-profile", readBillingProfile],
+  ["POST", "billing-profile/ares", lookupSupplierInAres],
   ["PATCH", "billing-profile", patchBillingProfile],
   ["GET", "customers", listCustomers],
   ["POST", "customers", createCustomer],
@@ -83,6 +91,7 @@ export const routes = [
   ["PATCH", "catalog/{id}", setCatalogItemArchived],
   ["GET", "recurring-invoices", listRecurringInvoices],
   ["GET", "recurring-invoices/{id}", readRecurringInvoice],
+  ["POST", "recurring-invoices/{id}/preview", previewRecurringInvoice],
   ["PUT", "recurring-invoices/{id}", saveRecurringInvoice],
   ["PATCH", "recurring-invoices/{id}", changeRecurringInvoice],
   ["GET", "invoice-tags", listInvoiceTags],
@@ -90,6 +99,7 @@ export const routes = [
   ["GET", "invoices", listInvoices],
   ["GET", "invoices/customer-billing", readCustomerBilling],
   ["POST", "invoices/export", exportInvoices],
+  ["POST", "invoices/export/preview", previewAccountingExport],
   ["GET", "invoices/prepare", prepareInvoice],
   ["GET", "invoices/bank-accounts", listInvoiceBankAccounts],
   ["POST", "invoices/sources", readInvoiceSources],
@@ -100,6 +110,7 @@ export const routes = [
   ["POST", "invoices/customer-corrections/preview", previewCustomerCorrections],
   ["POST", "invoices/customer-corrections/apply", applyCustomerCorrections],
   ["GET", "invoices/{id}", readInvoice],
+  ["GET", "invoices/{id}/copy", prepareInvoiceCopy],
   ["PUT", "invoices/{id}", saveInvoiceDraft],
   ["DELETE", "invoices/{id}", deleteInvoiceDraft],
   ["POST", "invoices/{id}/preview", previewInvoice],
@@ -107,6 +118,7 @@ export const routes = [
   ["POST", "invoices/{id}/import", importInvoice],
   ["POST", "invoices/{id}/import/preview", previewInvoiceImport],
   ["POST", "invoices/{id}/billing", correctInvoiceBilling],
+  ["POST", "invoices/{id}/credits/preview", previewCreditNote],
   ["POST", "invoices/{id}/credits", issueCreditNote],
   ["POST", "invoices/{id}/corrections", correctInvoice],
   ["POST", "invoices/{id}/corrections/preview", previewInvoiceCorrection],
@@ -162,6 +174,7 @@ export async function listTools(actor: Actor, organizationId: string) {
         destructive: op.kind === "write" && op !== createCustomer && op !== createCatalogItem,
         openWorld:
           op === lookupCustomerInAres ||
+          op === lookupSupplierInAres ||
           op === sendInvoiceEmail ||
           op === retryInvoiceEmail ||
           op === sendInvoiceReminder,

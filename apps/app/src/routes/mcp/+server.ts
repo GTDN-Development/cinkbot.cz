@@ -17,7 +17,8 @@ function transport(actor: OAuthActor) {
             "Calls use the invoicing profile chosen at authorization. Omit organizationId. " +
             "Use only the tools listed for this connection. Amounts in haléře are integers (100 = 1 CZK). " +
             "For historical invoices use preview_invoice_import when available, then import_invoice. " +
-            "On a version conflict, read the current record before retrying." +
+            "Use previews before saving templates, issuing credits or changing historical invoices. " +
+            "Previews reserve nothing. On a conflict, read the current record and review the new preview before retrying." +
             (missing.length
               ? " For import verification, reconnect with these missing read permissions: " +
                 missing.join(", ") +

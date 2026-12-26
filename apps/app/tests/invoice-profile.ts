@@ -60,3 +60,24 @@ export async function prepareInvoiceProfile(page: Page, mailbox?: string) {
   });
   return { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo };
 }
+
+export function recurringInput(business: Awaited<ReturnType<typeof prepareInvoiceProfile>>) {
+  return {
+    id: randomUUID(),
+    version: 0,
+    customerId: business.customer.id,
+    name: "Pravidelný servis",
+    items: [{ ...business.invoice.items[0], name: "Servis {rok}" }],
+    note: "",
+    orderNumber: "",
+    previousMonthTax: false,
+    dueDays: 7,
+    bankAccountOverride: null,
+    paymentMethod: "bank",
+    unit: "months",
+    every: 1,
+    monthEnd: false,
+    nextDate: business.invoice.issueDate,
+    endDate: null,
+  };
+}
