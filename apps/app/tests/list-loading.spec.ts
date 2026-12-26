@@ -1,10 +1,93 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { register } from "./auth.ts";
+import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
+
+test("reuses server lists on hydration, coalesces tab wake-ups and refreshes on back", async ({
+  page,
+}) => {
+  const { path, customer } = await prepareInvoiceProfile(page);
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    const query = request.url().match(/\/remote\/[^/]+\/(\w+)(?:\?|$)/)?.[1];
+    if (query) calls.push(query);
+  });
+  const count = (name: string) => calls.filter((query) => query === name).length;
+  for (const [section, query] of [
+    ["faktury", "getInvoices"],
+    ["cenik", "findCatalogItems"],
+    ["kontakty", "findCustomers"],
+  ] as const) {
+    calls.length = 0;
+    const badge = page.waitForResponse(/\/remote\/[^/]+\/getUnreadCount\?/);
+    const response = await page.goto(path + "/" + section);
+    const timing = await response?.headerValue("server-timing");
+    expect(timing?.match(/session;dur=/g)).toHaveLength(1);
+    expect(timing).toContain("profiles;dur=");
+    await (await badge).finished();
+    await expectTools(page, true);
+    expect(count("getUnreadCount")).toBe(1);
+    expect(count(query)).toBe(0);
+    if (section === "faktury") expect(count("getInvoiceTags")).toBe(0);
+    const refreshed = page.waitForResponse(new RegExp("/remote/[^/]+/" + query + "(\\?|$)"));
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await refreshed;
+    await expect.poll(() => count("getUnreadCount")).toBe(2);
+    expect(count(query)).toBe(1);
+  }
+
+  await page.getByRole("link", { name: customer.name, exact: true }).click();
+  await expect(page).toHaveURL(path + "/kontakty/" + customer.id);
+  await invoke(page, "create_customer", { name: "Nový kontakt při prohlížení detailu" });
+  await page.goBack();
+  await expect(
+    page.getByRole("link", { name: "Nový kontakt při prohlížení detailu" })
+  ).toBeVisible();
+});
+
+test("contact and invoice rows arrive with HTML even when the JS bundle is slow", async ({
+  page,
+}) => {
+  const { path, customer, id, invoice } = await prepareInvoiceProfile(page);
+  await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() });
+  for (const section of ["kontakty", "faktury", "kontakty/" + customer.id]) {
+    const scripts = Promise.withResolvers<void>();
+    await page.route(
+      /\/_app\/immutable\/entry\/app\..+\.js$/,
+      async (route) => {
+        await scripts.promise;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    try {
+      const response = await page.goto(path + "/" + section, { waitUntil: "commit" });
+      const timing = await response?.headerValue("server-timing");
+      expect(timing?.match(/session;dur=/g)).toHaveLength(1);
+      expect(timing).toContain(
+        section === "kontakty" ? "list_customers;dur=" : "list_invoices;dur="
+      );
+      await expect(page.locator("main tbody tr a").first()).toBeVisible();
+      if (section === "faktury") {
+        await expect(page.getByLabel("Souhrn vystavených dokladů po filtrování")).toContainText(
+          "150,02"
+        );
+      }
+    } finally {
+      scripts.resolve();
+    }
+    await expectTools(page, true);
+    await expect(page.locator("main tbody tr")).toHaveCount(1);
+  }
+});
 
 test("tab counters and controls stay in place during slow list requests", async ({ page }) => {
   await installToolManager(page);
