@@ -303,6 +303,8 @@ export const listInvoices = defineOperation({
     // credit contributes its own negative gross, but only the original carries a balance.
     const selected = and(issued, filter);
     const originals = and(selected, isNull(invoice.creditOfId));
+    const remaining = sql`greatest(0, ${due} - ${totals.paidHalere})`;
+    const selectedOverdue = and(originals, overdue);
     const [counts] = await tx
       .select({
         total: sql`count(*) filter (where ${filter ?? sql`true`})`.mapWith(Number),
@@ -323,7 +325,10 @@ export const listInvoices = defineOperation({
             ),
           grossHalere: sql<string>`coalesce(sum(${invoice.grossHalere}) filter (where ${selected}), 0)::text`,
           paidHalere: sql<string>`coalesce(sum(${totals.paidHalere}) filter (where ${originals}), 0)::text`,
-          outstandingHalere: sql<string>`coalesce(sum(greatest(0, ${due} - ${totals.paidHalere})) filter (where ${originals}), 0)::text`,
+          unpaidCount: sql`count(*) filter (where ${and(originals, unpaid)})`.mapWith(Number),
+          outstandingHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${originals}), 0)::text`,
+          overdueCount: sql`count(*) filter (where ${selectedOverdue})`.mapWith(Number),
+          overdueHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${selectedOverdue}), 0)::text`,
         },
       })
       .from(invoice)

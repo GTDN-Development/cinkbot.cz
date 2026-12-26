@@ -52,25 +52,44 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await expect(due).toHaveCount(0);
   await expect(table).not.toContainText("Oprava");
 
-  const totals = main.getByLabel("Součty vystavených dokladů");
-  const sum = main.getByRole("button", { name: "Součty", exact: true });
-  await sum.click();
-  await expect(main.getByText(/2 doklady · 0 plateb/)).toBeVisible();
-  await expect(totals.locator("dd")).toHaveText(["300,04 Kč", "0 Kč", "300,04 Kč"]);
+  const totals = main.getByLabel("Souhrn vystavených dokladů po filtrování");
+  await expect(main.getByRole("button", { name: "Součty", exact: true })).toHaveCount(0);
+  await expect(totals.locator("dt")).toHaveText([
+    "Fakturováno",
+    "Uhrazeno",
+    "Zbývá uhradit",
+    "Po splatnosti",
+  ]);
+  await expect(totals.locator("dd:last-child")).toHaveText([
+    "2 doklady",
+    "0 plateb",
+    "2 faktury",
+    "0 faktur",
+  ]);
+  await expect(totals.locator("dt + dd")).toHaveText(["300,04 Kč", "0 Kč", "300,04 Kč", "0 Kč"]);
   const tags = main.getByRole("button", { name: "Filtrovat podle štítku" });
   await tags.click();
   await page
     .getByRole("dialog", { name: "Filtr štítků" })
     .getByRole("button", { name: "Archivace", exact: true })
     .click();
-  await expect(main.getByText(/1 doklad · 0 plateb/)).toBeVisible();
-  await expect(totals.locator("dd")).toHaveText(["150,02 Kč", "0 Kč", "150,02 Kč"]);
+  await expect(totals.locator("dd:last-child")).toHaveText([
+    "1 doklad",
+    "0 plateb",
+    "1 faktura",
+    "0 faktur",
+  ]);
+  await expect(totals.getByRole("link", { name: "Zbývá uhradit" })).toHaveAttribute(
+    "href",
+    /status=unpaid&tag=Archivace/
+  );
+  await expect(totals.locator("dt + dd")).toHaveText(["150,02 Kč", "0 Kč", "150,02 Kč", "0 Kč"]);
   await tags.click();
   await page
     .getByRole("dialog", { name: "Filtr štítků" })
     .getByRole("button", { name: "Všechny štítky", exact: true })
     .click();
-  await expect(totals.locator("dd")).toHaveText(["300,04 Kč", "0 Kč", "300,04 Kč"]);
+  await expect(totals.locator("dt + dd")).toHaveText(["300,04 Kč", "0 Kč", "300,04 Kč", "0 Kč"]);
 
   await expect(page.getByRole("dialog", { name: "Filtr štítků" })).toHaveCount(0);
   for (const width of [320, 360, 574, 768, 864, 960, 1089, 1440]) {

@@ -465,6 +465,9 @@ it("separates invoice summaries, payment details and writes, including retries a
     grossHalere: "10001",
     paidHalere: "4000",
     outstandingHalere: "6001",
+    unpaidCount: 1,
+    overdueCount: 1,
+    overdueHalere: "6001",
   });
   expect(JSON.stringify([list, detail])).not.toContain(command.note);
   const undo = reverse(payment.id, 1);
@@ -531,6 +534,9 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
       grossHalere: "44003",
       paidHalere: "18001",
       outstandingHalere: "26003",
+      unpaidCount: 3,
+      overdueCount: 2,
+      overdueHalere: "16002",
     },
     draftCount: 1,
     unpaidCount: 3,
@@ -545,6 +551,9 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
     grossHalere: "0",
     paidHalere: "0",
     outstandingHalere: "0",
+    unpaidCount: 0,
+    overdueCount: 0,
+    overdueHalere: "0",
   });
   expect(all.items.find((row) => row.id === key.id)?.settlement).toMatchObject({
     status: "overpaid",
@@ -565,7 +574,15 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
   expect(filtered).toMatchObject({
     total: 1,
     issuedCount: 2,
-    issuedSummary: { count: 1, grossHalere: "10001", paidHalere: "10001", outstandingHalere: "0" },
+    issuedSummary: {
+      count: 1,
+      grossHalere: "10001",
+      paidHalere: "10001",
+      outstandingHalere: "0",
+      unpaidCount: 0,
+      overdueCount: 0,
+      overdueHalere: "0",
+    },
     draftCount: 0,
     paidCount: 1,
     unpaidCount: 1,
@@ -584,6 +601,9 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
       grossHalere: "20002",
       paidHalere: "4000",
       outstandingHalere: "16002",
+      unpaidCount: 2,
+      overdueCount: 2,
+      overdueHalere: "16002",
     },
   });
 });
@@ -616,6 +636,9 @@ it("reconciles an imported selection exactly across pages beyond Number precisio
     grossHalere: exact,
     paidHalere: "0",
     outstandingHalere: exact,
+    unpaidCount: 2,
+    overdueCount: 2,
+    overdueHalere: exact,
   };
   const first = await list(0);
   expect(first.issuedSummary).toEqual(expected);
@@ -632,7 +655,15 @@ it("reconciles an imported selection exactly across pages beyond Number precisio
   }
   expect(await list(2)).toMatchObject({
     items: [],
-    issuedSummary: { ...expected, paymentCount: 2, paidHalere: exact, outstandingHalere: "0" },
+    issuedSummary: {
+      ...expected,
+      paymentCount: 2,
+      paidHalere: exact,
+      outstandingHalere: "0",
+      unpaidCount: 0,
+      overdueCount: 0,
+      overdueHalere: "0",
+    },
   });
   expect(
     await execute(db, actor, listInvoices, { organizationId, source, externalId: "2" })

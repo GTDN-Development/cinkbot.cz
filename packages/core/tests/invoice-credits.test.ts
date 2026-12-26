@@ -410,6 +410,9 @@ it("keeps all haléře of mixed-rate VAT across repeated discounts and exports b
     grossHalere: "11202",
     paidHalere: "0",
     outstandingHalere: "11202",
+    unpaidCount: 1,
+    overdueCount: 1,
+    overdueHalere: "11202",
   });
   expect(await amounts("issued", first.number!)).toEqual({
     count: 1,
@@ -418,12 +421,18 @@ it("keeps all haléře of mixed-rate VAT across repeated discounts and exports b
     grossHalere: "-2",
     paidHalere: "0",
     outstandingHalere: "0",
+    unpaidCount: 0,
+    overdueCount: 0,
+    overdueHalere: "0",
   });
   // An original's balance still reflects credits outside the active filter.
   expect(await amounts("unpaid")).toMatchObject({
     count: 1,
     grossHalere: "11204",
     outstandingHalere: "11202",
+    unpaidCount: 1,
+    overdueCount: 1,
+    overdueHalere: "11202",
   });
   const detail = await execute(db, actor, readInvoice, key);
   expect(detail.creditable?.[1]).toEqual({ id, netHalere: 2, vatHalere: 0, grossHalere: 2 });
@@ -549,6 +558,9 @@ it("requires a fresh balance and distinguishes crediting a paid invoice from act
     grossHalere: "0",
     paidHalere: "8000",
     outstandingHalere: "0",
+    unpaidCount: 0,
+    overdueCount: 0,
+    overdueHalere: "0",
   });
   expect((await execute(db, actor, readInvoice, key)).settlement).toMatchObject({
     paidHalere: 8000,
@@ -574,6 +586,9 @@ it("requires a fresh balance and distinguishes crediting a paid invoice from act
     grossHalere: "0",
     paidHalere: "0",
     outstandingHalere: "0",
+    unpaidCount: 0,
+    overdueCount: 0,
+    overdueHalere: "0",
   });
   expect((await execute(db, actor, readInvoice, key)).settlement).toMatchObject({
     paidHalere: 0,

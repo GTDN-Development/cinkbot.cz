@@ -493,6 +493,12 @@ export const invoiceList = z.strictObject({
         .string()
         .regex(/^\d+$/)
         .describe("Net payments after refunds and reversals on matching originals."),
+      unpaidCount: z.int().nonnegative(),
+      overdueCount: z.int().nonnegative(),
+      overdueHalere: z
+        .string()
+        .regex(/^\d+$/)
+        .describe("Part of outstandingHalere past the due date in Prague."),
       outstandingHalere: z
         .string()
         .regex(/^\d+$/)

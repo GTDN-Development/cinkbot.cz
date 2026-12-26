@@ -82,7 +82,7 @@
     formatTotal(selected.reduce((sum, row) => sum + BigInt(row.totals.grossHalere), 0n).toString())
   );
   // Leave room for prefixed numbers, a customer name and both dates.
-  const compact = new MediaQuery("(width < 54rem)", true);
+  const compact = new MediaQuery("(width < 54rem)");
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",

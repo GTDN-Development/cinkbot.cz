@@ -39,6 +39,8 @@
   function showInvoices(status: string) {
     const target = new URL(url.pathname, url.href);
     if (url.searchParams.has("year")) target.searchParams.set("year", String(data.year));
+    if (url.searchParams.has("limit"))
+      target.searchParams.set("limit", url.searchParams.get("limit")!);
     target.searchParams.set("status", status);
     target.hash = "faktury";
     return target.pathname + target.search + target.hash;
@@ -79,7 +81,7 @@
               {/each}
             </NativeSelect.Root>
             <noscript>
-              {#each ["status", "offset", "search", "tag", "sort", "direction"] as key}
+              {#each ["status", "offset", "limit", "search", "tag", "sort", "direction"] as key}
                 {#if url.searchParams.has(key)}
                   <input type="hidden" name={key} value={url.searchParams.get(key)} />
                 {/if}

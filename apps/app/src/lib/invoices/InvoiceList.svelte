@@ -2,17 +2,7 @@
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { goto, onNavigate } from "$app/navigation";
   import { navigating, page } from "$app/state";
-  import {
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    FileText,
-    LoaderCircle,
-    Plus,
-    Search,
-    SearchX,
-    X,
-  } from "@lucide/svelte";
+  import { ChevronDown, FileText, LoaderCircle, Plus, Search, SearchX, X } from "@lucide/svelte";
   import {
     invoiceTagKey,
     invoiceTagName,
@@ -25,7 +15,11 @@
   import * as InputGroup from "@cinkbot/ui/input-group";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import ListLoading from "../components/ListLoading.svelte";
-  import { amount, count, documents, payments } from "../dashboard/format.ts";
+  import ListPagination from "../components/ListPagination.svelte";
+  import { rememberPageSize } from "../page-size.ts";
+  import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
+  import { addPagination, defaultPageSize, readPagination } from "../pagination.ts";
+  import InvoiceSummary from "./InvoiceSummary.svelte";
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
   import { getInvoices } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
@@ -64,8 +58,6 @@
   } = $props();
   let quickActions = $state<InvoiceQuickActions>();
   let columns = $state.raw(defaultColumns);
-  let showTotals = $state(false);
-  const totalsId = $props.id();
   let statusSelect = $state<HTMLButtonElement | null>(null);
   const workspace = getWorkspace();
   const editable = $derived(profile.role !== "accountant");
@@ -79,38 +71,50 @@
   } satisfies Record<NonNullable<InvoiceListInput["status"]>, string>;
   type Group = keyof typeof groups;
   const tabs = Object.keys(groups) as Group[];
-  const limit = 25;
+  const resize = rememberPageSize(() => (customer ? "faktury" : ""));
 
   const url = $derived(page.shallow?.url ?? page.url);
   const year = $derived(url.searchParams.get("year"));
   const status = $derived(tabs.find((tab) => tab === url.searchParams.get("status")) ?? "all");
   const sortFields = $derived(sortColumns(status === "draft", !!customer));
   const order = $derived(readOrder(url.searchParams, sortFields));
-  const start = $derived(Number(url.searchParams.get("offset")));
-  const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
+  const { offset, limit } = $derived(readPagination(url.searchParams));
   const search = $derived((url.searchParams.get("search") ?? "").slice(0, 200).trim());
   let text = $derived(search);
   const tag = $derived(invoiceTagName.safeParse(url.searchParams.get("tag")).data);
-  const labels = $derived(getInvoiceTags({ organizationId: profile.id }));
-  const tags = $derived(labels.error ? [] : (labels.current?.tags ?? []));
-  const activeTag = $derived(
-    tag ? (tags.find(({ name }) => invoiceTagKey(name) === invoiceTagKey(tag))?.name ?? tag) : ""
-  );
-  const hasTags = $derived(!!tag || !!tags.length);
-  const showTagFilter = $derived(editable || hasTags);
+  // Refreshing a contact or its billing year does not change the invoice query.
+  const organizationId = $derived(profile.id);
+  const customerId = $derived(customer?.id);
+  const sort = $derived(order?.sort);
+  const direction = $derived(order?.direction);
+  const labels = $derived(getInvoiceTags({ organizationId }));
   const listing = $derived(
     getInvoices({
-      organizationId: profile.id,
-      customerId: customer?.id,
+      organizationId,
+      customerId,
       status,
-      ...order,
+      sort,
+      direction,
       tag,
       search,
       offset,
       limit,
     })
   );
-  const result = $derived(listing.error ? undefined : listing.current);
+  // Render the first page with the document. On the client, keep the query
+  // reactive and leave search, filters and retry available during requests.
+  const serverPage = $derived(
+    typeof window === "undefined"
+      ? await Promise.all([listing.catch(() => undefined), labels.catch(() => undefined)])
+      : undefined
+  );
+  const result = $derived(listing.error ? undefined : serverPage ? serverPage[0] : listing.current);
+  const tags = $derived(labels.error ? [] : (serverPage?.[1]?.tags ?? labels.current?.tags ?? []));
+  const activeTag = $derived(
+    tag ? (tags.find(({ name }) => invoiceTagKey(name) === invoiceTagKey(tag))?.name ?? tag) : ""
+  );
+  const hasTags = $derived(!!tag || !!tags.length);
+  const showTagFilter = $derived(editable || hasTags);
   const tagColumn = $derived(
     hasTags || !!result?.items.some((row) => row.tags.length) || order?.sort === "tags"
   );
@@ -121,7 +125,7 @@
       order.sort !== "customer" &&
       !columns[order.sort]
   );
-  const loading = $derived(listing.loading || text.trim() !== search);
+  const loading = $derived(!serverPage && (listing.loading || text.trim() !== search));
   const counts = $derived(
     result && {
       all: result.issuedCount + result.draftCount,
@@ -135,12 +139,26 @@
   // Changing status or page reuses these totals. A different search or
   // tag has a different scope and must never display previous counts.
   const scope = $derived(JSON.stringify([profile.id, customer?.id, tag, search]));
-  let previous = $state.raw<{ scope: string; counts: Record<Group, number> }>();
+  let previous = $state.raw<{
+    scope: string;
+    status: Group;
+    counts: Record<Group, number>;
+    summary: Results["issuedSummary"];
+  }>();
   $effect(() => {
     if (listing.error) previous = undefined;
-    else if (counts) previous = { scope, counts };
+    else if (counts && result) previous = { scope, status, counts, summary: result.issuedSummary };
   });
   const totals = $derived(counts ?? (previous?.scope === scope ? previous.counts : undefined));
+
+  // Pagination and sorting do not change the aggregate. Never carry amounts
+  // over to another customer, filter or status.
+  const summary = $derived(
+    result?.issuedSummary ??
+      (!listing.error && previous?.scope === scope && previous.status === status
+        ? previous.summary
+        : undefined)
+  );
 
   function href(tab: Group, term: string, start = 0, filter = tag, by: InvoiceOrder = order) {
     const params = new URLSearchParams();
@@ -149,7 +167,7 @@
     if (filter) params.set("tag", filter);
     if (term.trim()) params.set("search", term.trim());
     if (by && sortColumns(tab === "draft", !!customer).includes(by.sort)) addOrder(params, by);
-    if (start > 0) params.set("offset", String(start));
+    addPagination(params, start, limit);
     return params.size ? url.pathname + "?" + params : url.pathname;
   }
 
@@ -287,11 +305,8 @@
     return () => clearTimeout(timer);
   });
 
-  // SvelteKit may retain an older result after a change to an invoice or its payments.
-  $effect(() => {
-    const request = listing;
-    if (untrack(() => request.ready)) untrack(() => refresh());
-  });
+  refreshOnReuse(() => listing);
+  refreshOnReuse(() => labels);
 
   async function refreshAfterAction() {
     await Promise.all([listing.refresh(), onrefresh?.()]);
@@ -303,6 +318,11 @@
     });
   }
 
+  onResume(() => {
+    if (!loading) refresh();
+    if (!labels.loading) void labels.refresh().catch(() => {});
+    if (!navigating.to) void onrefresh?.();
+  });
   onMount(() => {
     // A write can finish while an older list request is still in flight.
     const changed = () => {
@@ -311,12 +331,8 @@
       onrefresh?.();
     };
     workspace.refresh = changed;
-    window.addEventListener("focus", changed);
-    window.addEventListener("online", changed);
     return () => {
-      delete workspace.refresh;
-      window.removeEventListener("focus", changed);
-      window.removeEventListener("online", changed);
+      if (workspace.refresh === changed) delete workspace.refresh;
     };
   });
 
@@ -342,84 +358,15 @@
       management={{ tags, busy: assigning, open: manage, assign }}
       onaction={(action, invoice) => quickActions?.show(action, invoice)}
     />
-    <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <p class="text-[13px] text-muted-foreground" aria-live="polite">
-          {offset + 1}–{offset + data.items.length} z {data.total}
-        </p>
-        {#if data.issuedSummary.count}
-          <Button
-            variant="ghost"
-            size="sm"
-            class="max-md:h-11 noscript:hidden"
-            aria-expanded={showTotals}
-            aria-controls={totalsId}
-            onclick={() => (showTotals = !showTotals)}
-          >
-            Součty <ChevronDown class={showTotals ? "rotate-180" : ""} />
-          </Button>
-        {/if}
-      </div>
-      {#if data.total > limit || offset > 0}
-        <nav class="flex gap-2" aria-label="Stránky faktur">
-          <Button
-            size="sm"
-            class="aria-disabled:opacity-50 max-md:h-11"
-            variant="outline"
-            href={href(status, search, offset - limit)}
-            disabled={!offset || loading}
-          >
-            <ChevronLeft />Předchozí
-          </Button>
-          <Button
-            size="sm"
-            class="aria-disabled:opacity-50 max-md:h-11"
-            variant="outline"
-            href={href(status, search, offset + limit)}
-            disabled={offset + limit >= data.total || loading}
-          >
-            Další<ChevronRight />
-          </Button>
-        </nav>
-      {/if}
-    </div>
-    {#if data.issuedSummary.count}
-      {@const summary = data.issuedSummary}
-      <div id={totalsId} hidden={!showTotals}>
-        {#if showTotals && !loading}
-          <div class="mt-2 rounded-lg border bg-muted/30 p-4 text-sm">
-            <p class="mb-3 text-muted-foreground">
-              {documents(summary.count)} · {payments(summary.paymentCount)}
-              {#if summary.refundCount}
-                · {count(summary.refundCount, "vratka", "vratky", "vratek")}
-              {/if}
-              · Všechny stránky po filtrování, bez konceptů
-            </p>
-            <dl
-              aria-label="Součty vystavených dokladů"
-              class="grid gap-3 tabular-nums sm:grid-cols-3 [&_dd]:font-semibold [&_dd]:wrap-anywhere [&_dt]:text-muted-foreground [&>div]:grid [&>div]:gap-1 [&>div]:max-sm:flex [&>div]:max-sm:flex-wrap [&>div]:max-sm:justify-between"
-            >
-              <div>
-                <dt>Fakturováno</dt>
-                <dd>{amount(summary.grossHalere)}</dd>
-              </div>
-              <div>
-                <dt>Uhrazeno</dt>
-                <dd>{amount(summary.paidHalere)}</dd>
-              </div>
-              <div>
-                <dt>Zbývá uhradit</dt>
-                <dd>{amount(summary.outstandingHalere)}</dd>
-              </div>
-            </dl>
-            <p class="mt-3 text-xs text-muted-foreground">
-              Zbývající částka zohledňuje i dobropisy mimo filtr. Přeplatky na jiných fakturách ji
-              nesnižují.
-            </p>
-          </div>
-        {/if}
-      </div>
-    {/if}
+    <ListPagination
+      label="Stránky faktur"
+      {offset}
+      {limit}
+      total={data.total}
+      busy={loading}
+      href={(start) => href(status, search, start) + (customer ? "#faktury" : "")}
+      onresize={resize}
+    />
   {:else}
     <Empty.Root class="min-h-72 border">
       <Empty.Header>
@@ -495,11 +442,13 @@
   </header>
 {/if}
 
-{#snippet fallback(data: Results | undefined)}
-  {#if data}{@render rows(data)}{:else}<p role="alert">
-      Faktury se nepodařilo načíst. Obnovte stránku.
-    </p>{/if}
-{/snippet}
+{#if !customer && status !== "draft" && !listing.error}
+  <InvoiceSummary
+    {summary}
+    unpaidHref={status === "all" || status === "issued" ? href("unpaid", search) : undefined}
+    overdueHref={status !== "overdue" ? href("overdue", search) : undefined}
+  />
+{/if}
 
 <noscript>
   <div class="mb-3 flex flex-wrap gap-2">
@@ -512,6 +461,7 @@
   <form method="get" class="mb-3 flex gap-2">
     {#if customer && year}<input type="hidden" name="year" value={year} />{/if}
     <input type="hidden" name="status" value={status} />
+    {#if limit !== defaultPageSize}<input type="hidden" name="limit" value={limit} />{/if}
     {#if order}
       <input type="hidden" name="sort" value={order.sort} />
       <input type="hidden" name="direction" value={order.direction} />
@@ -529,13 +479,12 @@
     </InputGroup.Root>
     <Button type="submit" variant="outline">Hledat</Button>
   </form>
-  {@render fallback(await listing.catch(() => undefined))}
 </noscript>
 
-<div class="grid min-w-0 gap-3 noscript:hidden">
+<div class="grid min-w-0 gap-3">
   <div
     class={[
-      "grid min-w-0 items-center gap-2",
+      "grid min-w-0 items-center gap-2 noscript:hidden",
       showTagFilter
         ? "min-[22rem]:grid-cols-[1.15fr_1fr] md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
         : "min-[30rem]:grid-cols-[12rem_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)_auto]",
@@ -670,7 +619,7 @@
     </div>
   {/if}
   <section class="min-w-0" aria-label="Výsledky faktur" aria-busy={loading}>
-    {#if listing.error}
+    {#if listing.error || (serverPage && !result)}
       <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
         Seznam faktur se nepodařilo načíst.
         <Button
