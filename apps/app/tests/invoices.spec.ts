@@ -16,7 +16,7 @@ async function expectPdfDownload(link: Locator, version: number) {
   await expect(link).toHaveAttribute("download");
 }
 
-async function begin(page: Page) {
+async function begin(page: Page, { clearEmail = false } = {}) {
   await installToolManager(page);
   await page.goto("/registrace");
   await register(page, "Lenka Příkladová", `invoices-${randomUUID()}@example.test`);
@@ -25,6 +25,7 @@ async function begin(page: Page) {
   await page.getByLabel("Ulice a číslo").fill("Testovací 7");
   await page.getByLabel("PSČ").fill("301 00");
   await page.getByLabel("Obec").fill("Plzeň");
+  if (clearEmail) await page.getByLabel("E-mail na faktuře").clear();
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByRole("button", { name: "Uložit bez účtu" }).click();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
@@ -785,7 +786,7 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
 }) => {
   test.setTimeout(60_000);
   await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.28" });
-  const list = await begin(page);
+  const list = await begin(page, { clearEmail: true });
   const recipient = "customer-" + randomUUID() + "@example.test";
   const billing = "billing@example.test";
   const original = "team@example.test";
@@ -1097,6 +1098,9 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   const other = await page.context().newPage();
   await installToolManager(other);
   await other.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
+  await expect(other.getByLabel("E-mail na faktuře")).toHaveValue(
+    /^invoices-[\da-f-]+@example\.test$/
+  );
   await other.getByLabel("E-mail na faktuře").fill("billing@example.test");
   await other.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(other.getByRole("status")).toContainText("Uloženo v");

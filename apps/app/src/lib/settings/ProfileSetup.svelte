@@ -72,7 +72,8 @@
         errors.street ||
         errors.city ||
         errors.postalCode ||
-        errors.dic
+        errors.dic ||
+        errors.email
       ) {
         focusError();
         return;
@@ -146,7 +147,7 @@
       event.key === "Enter" &&
       !event.isComposing &&
       event.target instanceof HTMLInputElement &&
-      event.target.type === "text"
+      (event.target.type === "text" || event.target.type === "email")
     ) {
       event.preventDefault();
       goToStep("bankAccount");
@@ -231,6 +232,15 @@
           placeholder="CZ…"
           error={errors.dic}
         />
+        <SupplierField
+          bind:draft={editor.draft}
+          field="email"
+          label="E-mail na faktuře"
+          hint={draft.email.trim()
+            ? "Adresa se zobrazí v PDF faktury. Přijdou na ni odpovědi odběratelů."
+            : "Adresu můžete doplnit později. K odeslání faktur e-mailem ji budete potřebovat."}
+          error={errors.email}
+        />
       </Card.Content>
     </Questionnaire.Item>
 
@@ -255,6 +265,9 @@
         <div class="grid gap-1 rounded-lg bg-muted/50 p-4 text-sm wrap-anywhere">
           <p class="font-medium">{draft.name}</p>
           <p class="text-muted-foreground">{draft.street}, {draft.postalCode} {draft.city}</p>
+          {#if draft.email.trim()}
+            <p class="text-muted-foreground">{draft.email}</p>
+          {/if}
           <p class="text-muted-foreground">
             IČO {draft.ico}{draft.dic ? " · DIČ " + draft.dic : ""} · {vat.find(
               (item) => item.value === draft.vatStatus

@@ -27,15 +27,19 @@
     form: { draft?: SupplierSettings; address?: string } | null;
     view: SupplierView | "setup";
   } = $props();
-  const editor = untrack(
-    () =>
-      new SupplierEditor(
-        data.settings,
-        form?.draft,
-        view === "supplier" ? () => ({ ...data.profile, userId: data.user.id }) : undefined,
-        form?.address
-      )
-  );
+  const editor = untrack(() => {
+    // A suggested address is part of the untouched form. Skipping setup must not save it.
+    const initial =
+      view === "setup" && data.settings.version === 0 && !data.settings.email
+        ? { ...data.settings, email: data.user.email }
+        : data.settings;
+    return new SupplierEditor(
+      initial,
+      form?.draft,
+      view === "supplier" ? () => ({ ...data.profile, userId: data.user.id }) : undefined,
+      form?.address
+    );
+  });
 </script>
 
 {#if editor.problem}
