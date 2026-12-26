@@ -165,7 +165,7 @@
     class={buttonVariants({
       variant: "outline",
       class:
-        "justify-start gap-2 text-muted-foreground transition-colors max-xl:justify-center max-xl:border-none max-xl:px-0 max-xl:shadow-none max-lg:size-11 lg:max-xl:size-9 xl:w-52 noscript:hidden",
+        "justify-start gap-2 text-muted-foreground transition-colors max-xl:justify-center max-xl:border-none max-xl:px-0 max-xl:shadow-none max-lg:size-11 lg:max-xl:size-9 xl:w-66 noscript:hidden",
     })}
   >
     <Search class="max-lg:size-5" />

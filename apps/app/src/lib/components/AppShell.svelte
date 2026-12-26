@@ -10,7 +10,8 @@
   import { Separator } from "@cinkbot/ui/separator";
   import * as Sheet from "@cinkbot/ui/sheet";
   import Brand from "./Brand.svelte";
-  import ThemeSwitcher from "./ThemeSwitcher.svelte";
+  import ThemeSwitcher, { themeChoices } from "./ThemeSwitcher.svelte";
+  import { getTheme } from "../theme.svelte.ts";
   import { isSettingsView, labels, viewHref, type View } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
@@ -34,6 +35,7 @@
   } = $props();
 
   const width = "mx-auto w-full max-w-7xl min-w-0 px-4 sm:px-6 lg:px-8";
+  const theme = getTheme();
   const profileId = $derived(data.profile.id);
   const slug = $derived(data.profile.slug);
   const owner = $derived(data.profile.role === "owner");
@@ -141,7 +143,7 @@
     <div class={[width, "relative flex h-16 items-center gap-1 lg:gap-3"]}>
       <a
         href={viewHref(slug, "overview")}
-        class="shrink-0 rounded-sm py-1 xl:mr-2"
+        class="shrink-0 rounded-sm py-1 lg:mr-5"
         aria-label="Cinkbot, na přehled"
       >
         <span class="max-[25rem]:hidden"><Brand /></span>
@@ -150,16 +152,13 @@
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
-        <div class="mr-2 hidden lg:block noscript:hidden">
-          <ThemeSwitcher />
-        </div>
         <QuickSearch {profileId} {slug} {view} {owner} testTransactions={data.testTransactions} />
         {#if mounted}
           <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
         {/if}
         <Separator
           orientation="vertical"
-          class="mx-2 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
+          class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
         />
 
         {#key profileId}
@@ -214,13 +213,28 @@
                       </a>
                     {/snippet}
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    class="max-md:min-h-11"
-                    onSelect={() => logoutForm.requestSubmit()}
-                  >
-                    <LogOut />Odhlásit se
-                  </DropdownMenu.Item>
                 </DropdownMenu.Group>
+                <DropdownMenu.Separator />
+                <DropdownMenu.RadioGroup value={theme.value}>
+                  <DropdownMenu.GroupHeading>Vzhled</DropdownMenu.GroupHeading>
+                  {#each themeChoices as choice (choice.value)}
+                    <DropdownMenu.RadioItem
+                      value={choice.value}
+                      class="max-lg:min-h-11"
+                      closeOnSelect
+                      onSelect={() => theme.select(choice.value)}
+                    >
+                      <choice.icon aria-hidden="true" />{choice.label}
+                    </DropdownMenu.RadioItem>
+                  {/each}
+                </DropdownMenu.RadioGroup>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item
+                  class="max-md:min-h-11"
+                  onSelect={() => logoutForm.requestSubmit()}
+                >
+                  <LogOut />Odhlásit se
+                </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           {:else}
@@ -321,7 +335,7 @@
         <Brand compact width={15} alt="" />Cinkbot.cz · Fakturace pro OSVČ a malé firmy
       </span>
       {#if mounted}
-        <div class="flex gap-5">
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
           <button
             type="button"
             class="min-h-9 hover:text-foreground hover:underline"
@@ -338,6 +352,9 @@
           >
             Klávesové zkratky <Kbd class="border">?</Kbd>
           </button>
+          <div class="hidden lg:block">
+            <ThemeSwitcher />
+          </div>
         </div>
       {/if}
     </div>

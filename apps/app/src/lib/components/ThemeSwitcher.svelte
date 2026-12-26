@@ -1,20 +1,24 @@
-<script lang="ts">
+<script module lang="ts">
   import { Monitor, Moon, Sun } from "@lucide/svelte";
-  import { getTheme } from "../theme.svelte.ts";
 
-  const name = $props.id();
-  const theme = getTheme();
-  const choices = [
+  export const themeChoices = [
     { value: "system", label: "Podle systému", icon: Monitor },
     { value: "light", label: "Světlý režim", icon: Sun },
     { value: "dark", label: "Tmavý režim", icon: Moon },
   ] as const;
 </script>
 
+<script lang="ts">
+  import { getTheme } from "../theme.svelte.ts";
+
+  const name = $props.id();
+  const theme = getTheme();
+</script>
+
 <fieldset class="shrink-0 noscript:hidden">
   <legend class="sr-only">Barevný režim</legend>
   <div class="flex w-fit gap-0.5 rounded-full border bg-background p-1">
-    {#each choices as choice (choice.value)}
+    {#each themeChoices as choice (choice.value)}
       <label class="relative" title={choice.label}>
         <input
           type="radio"
