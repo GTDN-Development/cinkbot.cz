@@ -21,7 +21,10 @@ export function directorySearch(
     eq(table.archived, archived),
     search ? sql`strpos(${table.searchText}, ${foldDirectory(search)}) > 0` : undefined
   );
-  return { profile, matches, where: and(profile, matches), order: [table.searchText, table.id] };
+  // Keep the folded search key for matching. Czech Č and Ch each have their own place.
+  const sortKey =
+    table === customer ? sql`${customer.name} collate pg_catalog."cs-x-icu"` : table.searchText;
+  return { profile, matches, where: and(profile, matches), order: [sortKey, table.id] };
 }
 
 export function invoiceSearch({

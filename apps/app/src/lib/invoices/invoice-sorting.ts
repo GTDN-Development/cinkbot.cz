@@ -6,6 +6,8 @@ export type InvoiceOrder = {
   direction: NonNullable<InvoiceListInput["direction"]>;
 } | null;
 
+export const newestIssued = { sort: "issueDate", direction: "desc" } as const;
+
 export const columnLabels = {
   number: "Číslo",
   symbol: "Variabilní symbol",

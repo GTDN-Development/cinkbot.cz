@@ -28,6 +28,7 @@
   import InvoiceColumns, { defaultColumns } from "./InvoiceColumns.svelte";
   import {
     addOrder,
+    newestIssued,
     readOrder,
     sortColumns,
     columnLabels,
@@ -85,8 +86,12 @@
   // Refreshing a contact or its billing year does not change the invoice query.
   const organizationId = $derived(profile.id);
   const customerId = $derived(customer?.id);
-  const sort = $derived(order?.sort);
-  const direction = $derived(order?.direction);
+  // Keep the URL for explicit sorting only. Search prioritizes exact invoice numbers.
+  const defaultOrder = $derived<InvoiceOrder>(
+    search ? null : status === "draft" ? { sort: "saved", direction: "desc" } : newestIssued
+  );
+  const sort = $derived(order?.sort ?? defaultOrder?.sort);
+  const direction = $derived(order?.direction ?? defaultOrder?.direction);
   const labels = $derived(getInvoiceTags({ organizationId }));
   const listing = $derived(
     getInvoices({
@@ -351,6 +356,7 @@
       {columns}
       hasTags={tagColumn}
       {order}
+      {defaultOrder}
       {sortHref}
       customerName={customer?.name}
       drafts={status === "draft"}
@@ -561,6 +567,7 @@
       </InputGroup.Root>
       <InvoiceSortMenu
         {order}
+        {defaultOrder}
         fields={sortFields.filter((field) => field !== "tags" || tagColumn)}
         href={sortHref}
       />

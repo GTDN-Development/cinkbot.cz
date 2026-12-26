@@ -110,7 +110,9 @@
     <Table.Root class="table-fixed" aria-label={label}>
       <Table.Header>
         <Table.Row class="hover:bg-transparent">
-          <Table.Head scope="col" class="pl-4">{customers ? "Kontakt" : "Položka"}</Table.Head>
+          <Table.Head scope="col" aria-sort={customers ? "ascending" : undefined} class="pl-4">
+            {customers ? "Kontakt" : "Položka"}
+          </Table.Head>
           {#if customers}
             <Table.Head scope="col" class="w-[30%]">Kontaktní údaje</Table.Head>
             <Table.Head scope="col" class="hidden w-[26%] md:table-cell">Adresa</Table.Head>

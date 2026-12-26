@@ -24,7 +24,7 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   const status = main.getByRole("button", { name: "Stav faktur" });
   await expect(status).toHaveText("Vše (2)");
   await expect(main.getByRole("button", { name: "Filtrovat podle štítku" })).toBeVisible();
-  const columns = main.getByRole("button", { name: "Sloupce" });
+  const columns = main.getByRole("button", { name: "Sloupce", exact: true });
   const table = main.getByRole("table", { name: "Faktury" });
   const tagColumn = table.getByRole("columnheader", { name: "Štítky" });
   const due = table.getByRole("columnheader", { name: "Splatnost" });
@@ -218,10 +218,11 @@ test("invoice ordering survives filters, history and mobile, and resets to the f
 }) => {
   const { id, invoice, path } = await prepareInvoiceProfile(page);
   const documents = [];
-  for (const [key, priceHalere] of [
-    [id, 40000],
-    [randomUUID(), 10000],
-    [randomUUID(), 20000],
+  // The last entry has the oldest issue date.
+  for (const [key, priceHalere, issueDate] of [
+    [id, 40000, "2024-06-02"],
+    [randomUUID(), 10000, "2024-06-03"],
+    [randomUUID(), 20000, "2024-06-01"],
   ] as const) {
     documents.push(
       invoiceRecord.parse(
@@ -229,7 +230,12 @@ test("invoice ordering survives filters, history and mobile, and resets to the f
           id: key,
           version: 0,
           requestId: randomUUID(),
-          invoice: { ...invoice, items: [{ ...invoice.items[0], priceHalere }] },
+          invoice: {
+            ...invoice,
+            issueDate,
+            dueDate: "2024-06-15",
+            items: [{ ...invoice.items[0], priceHalere }],
+          },
         })
       )
     );
@@ -241,22 +247,26 @@ test("invoice ordering survives filters, history and mobile, and resets to the f
   const table = page.getByRole("table", { name: "Faktury" });
   const first = table.locator("tbody tr").first();
   const amount = table.getByRole("columnheader", { name: "Částka" });
+  const issued = table.getByRole("columnheader", { name: "Vystaveno" });
   const link = amount.getByRole("link");
   await expect(table.getByRole("button", { name: "Zobrazit další štítky" })).toBeVisible();
   await table.getByRole("button", { name: "Zobrazit další štítky" }).press("Enter");
   await expect(table.getByText("C", { exact: true })).toBeVisible();
   await table.getByRole("button", { name: "Sbalit štítky" }).click();
-  await expect(first).toContainText(documents[2].number!);
+  await expect(issued).toHaveAttribute("aria-sort", "descending");
+  await expect(first).toContainText(documents[1].number!);
   await link.click();
   await expect(page).toHaveURL(path + "/faktury?sort=amount&direction=asc");
   await expect(first).toContainText(documents[1].number!);
   await expect(amount).toHaveAttribute("aria-sort", "ascending");
+  await expect(issued).toHaveAttribute("aria-sort", "none");
   await link.press("Enter");
   await expect(first).toContainText(documents[0].number!);
   await expect(amount).toHaveAttribute("aria-sort", "descending");
   await link.click();
   await expect(page).toHaveURL(path + "/faktury");
-  await expect(first).toContainText(documents[2].number!);
+  await expect(issued).toHaveAttribute("aria-sort", "descending");
+  await expect(first).toContainText(documents[1].number!);
   await page.goBack();
   await expect(amount).toHaveAttribute("aria-sort", "descending");
   await page.reload();
@@ -278,7 +288,7 @@ test("invoice ordering survives filters, history and mobile, and resets to the f
   await page.setViewportSize({ width: 1024, height: 740 });
   await page.goto(path + "/faktury?status=issued&sort=amount&direction=bad&offset=1");
   await expect(amount).toHaveAttribute("aria-sort", "none");
-  await expect(first).toContainText(documents[1].number!);
+  await expect(first).toContainText(documents[0].number!);
   await link.click();
   await expect(page).toHaveURL(path + "/faktury?status=issued&sort=amount&direction=asc");
   await expect(table.locator("tbody tr")).toHaveCount(3);
@@ -303,7 +313,7 @@ test.describe("tag filter recovery", () => {
     await expect(page.getByText("Štítky se nepodařilo načíst.", { exact: false })).toBeVisible();
     const header = page.getByRole("columnheader", { name: "Štítky" });
     await expect(header).toBeVisible();
-    await page.getByRole("button", { name: "Sloupce" }).click();
+    await page.getByRole("button", { name: "Sloupce", exact: true }).click();
     await page.getByRole("menuitemcheckbox", { name: "Štítky" }).click();
     await expect(header).toBeHidden();
   });

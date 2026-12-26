@@ -2,23 +2,31 @@
   import { ArrowUp, ArrowDown, ArrowUpDown, RotateCcw } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
-  import { columnLabels, type SortColumn, type InvoiceOrder } from "./invoice-sorting.ts";
+  import {
+    columnLabels,
+    newestIssued,
+    type SortColumn,
+    type InvoiceOrder,
+  } from "./invoice-sorting.ts";
 
   let {
     order,
+    defaultOrder = newestIssued,
     fields,
     href,
   }: {
     order: InvoiceOrder;
+    defaultOrder?: InvoiceOrder;
     fields: SortColumn[];
     href: (order: InvoiceOrder) => string;
   } = $props();
 
+  const displayedOrder = $derived(order ?? defaultOrder);
   const label = $derived(
-    order
+    displayedOrder
       ? "Řazení faktur podle sloupce " +
-          columnLabels[order.sort] +
-          (order.direction === "asc" ? " vzestupně" : " sestupně")
+          columnLabels[displayedOrder.sort] +
+          (displayedOrder.direction === "asc" ? " vzestupně" : " sestupně")
       : "Řazení faktur"
   );
 </script>
@@ -42,8 +50,8 @@
     <DropdownMenu.Group>
       <DropdownMenu.GroupHeading>Řadit podle</DropdownMenu.GroupHeading>
       {#each fields as sort (sort)}
-        {@const active = order?.sort === sort}
-        {@const direction = active && order?.direction === "asc" ? "desc" : "asc"}
+        {@const active = displayedOrder?.sort === sort}
+        {@const direction = active && displayedOrder?.direction === "asc" ? "desc" : "asc"}
         <DropdownMenu.Item class="min-h-10">
           {#snippet child({ props })}
             <a
@@ -55,9 +63,9 @@
             >
               {columnLabels[sort]}
               {#if active}
-                {#if order?.direction === "asc"}<ArrowUp class="ml-auto" />{:else}<ArrowDown
+                {#if displayedOrder?.direction === "asc"}<ArrowUp
                     class="ml-auto"
-                  />{/if}
+                  />{:else}<ArrowDown class="ml-auto" />{/if}
               {/if}
             </a>
           {/snippet}

@@ -203,6 +203,23 @@ it("sorts before pagination using visible historical values, with blanks last in
   }
 });
 
+it("keeps issue order across pages despite corrections and late historical imports", async () => {
+  const { add, list, draft } = await setup();
+  const first = await add("F1");
+  const second = await add("F2");
+  const historical = await add("F0", { issueDate: "2021-12-01" });
+  await db
+    .update(invoice)
+    .set({ issuedAt: new Date("2022-01-01"), updatedAt: new Date("2099-01-01") })
+    .where(eq(invoice.id, first.id));
+  const query = { sort: "issueDate", direction: "desc", limit: 2 } as const;
+  expect((await list(query)).items.map((row) => row.id)).toEqual([second.id, first.id]);
+  expect((await list({ ...query, offset: 2 })).items.map((row) => row.id)).toEqual([
+    historical.id,
+    draft.id,
+  ]);
+});
+
 it("orders by payment badges including overdue partials, return balances and cancellations", async () => {
   const { actor, organizationId, add, list, draft } = await setup();
   const paid = await add("P1");

@@ -256,7 +256,8 @@ function invoiceListOrder(
     symbol: [sql`substring(${invoice.variableSymbol} from '^[0-9]+$')::numeric`],
     customer: [sortText(sql`nullif(${invoice.customer} #>> '{fields,name}', '')`)],
     description: [sortText(sql`nullif(${invoice.items} #>> '{0,name}', '')`)],
-    issueDate: [sql`case when ${issued} then ${invoice.issueDate} end`],
+    // Same-day corrections must not promote an older invoice above a later issue.
+    issueDate: [sql`case when ${issued} then ${invoice.issueDate} end`, invoice.issuedAt],
     dueDate: [
       sql`case when ${issued} and ${invoice.creditOfId} is null then ${invoice.dueDate} end`,
     ],

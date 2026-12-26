@@ -79,7 +79,7 @@ async function filterPage(
 export const listCustomers = defineOperation({
   name: "list_customers",
   description:
-    "Search customers by name, IČO or email. Set archived to true to search the archive.",
+    "Search customers by name, IČO or email. Results follow Czech alphabetical order by name. Set archived to true to search the archive.",
   permission: "directory:read",
   kind: "read",
   input: directoryQuery,

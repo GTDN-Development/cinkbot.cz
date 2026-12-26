@@ -32,6 +32,7 @@
   import { amount as formatTotal } from "../dashboard/format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
   import {
+    newestIssued,
     nextOrder,
     columnLabels,
     type SortColumn,
@@ -48,6 +49,7 @@
   let {
     rows,
     order,
+    defaultOrder = newestIssued,
     sortHref,
     profile,
     drafts,
@@ -60,6 +62,7 @@
   }: {
     rows: Row[];
     order: InvoiceOrder;
+    defaultOrder?: InvoiceOrder;
     sortHref: (by: InvoiceOrder) => string;
     profile: WorkspaceData["profile"];
     drafts: boolean;
@@ -71,6 +74,7 @@
     management?: ManagementActions;
   } = $props();
 
+  const displayedOrder = $derived(order ?? defaultOrder);
   const showTags = $derived(columns.tags && (hasTags || rows.some((row) => row.tags.length)));
   const editable = $derived(profile.role !== "accountant");
   const canLock = $derived(profile.role !== "clerk");
@@ -278,7 +282,7 @@
 {/snippet}
 
 {#snippet heading(key: SortColumn, width = "")}
-  {@const current = order?.sort === key ? order.direction : null}
+  {@const current = displayedOrder?.sort === key ? displayedOrder.direction : null}
   {@const next = nextOrder(key, order)}
   {@const action = !next
     ? "Zrušit řazení"
@@ -295,7 +299,7 @@
     <Button
       variant="ghost"
       size="sm"
-      class={["-mx-1.5 gap-1 px-1.5 max-xl:text-[13px]", current && "bg-muted"]}
+      class={["-mx-1.5 gap-1 px-1.5 max-xl:text-[13px]", current && order && "bg-muted"]}
       title={columnLabels[key] + " · " + action}
       aria-label={columnLabels[key] + " · " + action}
       href={sortHref(next)}

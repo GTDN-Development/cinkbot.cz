@@ -110,6 +110,33 @@ it("reserves each nonempty IČO in one profile, including archived customers", a
   });
 });
 
+it("orders active and archived contacts by Czech name before pagination", async () => {
+  const { actor, organizationId } = await fixture();
+  for (const name of ["Iglú", "Chalupa", "Hora", "Čajovna", "cukr"]) {
+    const { id, version } = await execute(db, actor, createCustomer, { organizationId, name });
+    if (name === "Chalupa" || name === "Hora") {
+      await execute(db, actor, setCustomerArchived, {
+        organizationId,
+        id,
+        version,
+        archived: true,
+      });
+    }
+  }
+  const names = async (archived: boolean, offset = 0) => {
+    const page = await execute(db, actor, listCustomers, {
+      organizationId,
+      archived,
+      offset,
+      limit: 2,
+    });
+    return page.items.map((row) => row.name);
+  };
+  expect(await names(false)).toEqual(["cukr", "Čajovna"]);
+  expect(await names(false, 2)).toEqual(["Iglú"]);
+  expect(await names(true)).toEqual(["Hora", "Chalupa"]);
+});
+
 it("searches literal text, paginates equal names and updates the search index on edit", async () => {
   const { actor, organizationId } = await fixture();
   const first = await execute(db, actor, createCustomer, {
@@ -306,4 +333,40 @@ it("checks a grant against current roles and the original membership on every ca
   await expect(execute(db, delegate, listCustomers, { organizationId })).rejects.toMatchObject(
     denied
   );
+});
+
+it("reports only phase timings and fixed labels for slow audited transactions", async () => {
+  const { actor, organizationId } = await fixture();
+  const input = { organizationId, name: "Private customer" };
+  let elapsed = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const slow = {
+      ...createCustomer,
+      run: async (...args: Parameters<typeof createCustomer.run>) => {
+        elapsed += 501;
+        return createCustomer.run(...args);
+      },
+    };
+    await db.transaction((tx) => execute(tx, actor, slow, input));
+    await execute(db, actor, createCustomer, input);
+    expect(warn).not.toHaveBeenCalled();
+    await execute(db, actor, slow, input);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(warn.mock.calls[0][0])).toEqual({
+      message: "Slow audited transaction",
+      surface: "ui",
+      operation: "create_customer",
+      totalMs: 501,
+      poolAndBeginMs: 0,
+      authorizationMs: 0,
+      operationMs: 501,
+      auditMs: 0,
+      commitAndReleaseMs: 0,
+    });
+  } finally {
+    warn.mockRestore();
+    clock.mockRestore();
+  }
 });
