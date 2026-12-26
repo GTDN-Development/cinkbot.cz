@@ -10,5 +10,6 @@
     list={data.list}
     search={data.search}
     offset={data.offset}
+    limit={data.limit}
   />
 {/key}

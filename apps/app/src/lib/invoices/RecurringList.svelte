@@ -12,6 +12,7 @@
   import * as Empty from "@cinkbot/ui/empty";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import * as Table from "@cinkbot/ui/table";
+  import { defaultPageSize } from "../pagination.ts";
   import { count } from "../dashboard/format.ts";
   import { labels, recurringHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
@@ -25,11 +26,13 @@
     list,
     search,
     offset,
+    limit,
   }: {
     profile: WorkspaceData["profile"];
     list: Results;
     search: string;
     offset: number;
+    limit: number;
   } = $props();
 
   const path = $derived(viewHref(profile.slug, "recurring"));
@@ -47,7 +50,7 @@
   watchRecurring(() => loading);
 
   async function find(term: string) {
-    await goto(recurringUrl(path, term.trim()), { replace: true, reset: false });
+    await goto(recurringUrl(path, term.trim(), limit), { replace: true, reset: false });
     // Keep characters typed while the previous server search was in flight.
     if (draft === term && term === term.trim()) draft = undefined;
   }
@@ -103,6 +106,7 @@
       void find(draft ?? search);
     }}
   >
+    {#if limit !== defaultPageSize}<input type="hidden" name="limit" value={limit} />{/if}
     <InputGroup.Root class="max-md:h-11">
       <InputGroup.Input
         type="search"
@@ -194,6 +198,8 @@
     {path}
     {search}
     {offset}
+    {limit}
+    busy={loading}
     total={list.total}
     anchor="sablony"
     label="Stránky pravidelných faktur"
@@ -221,7 +227,7 @@
       {#if search}
         <Empty.Content>
           <Button
-            href={path}
+            href={recurringUrl(path, "", limit)}
             onclick={() => (draft = undefined)}
             variant="outline"
             class="max-md:h-11"

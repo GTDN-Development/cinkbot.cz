@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { error, redirect } from "@sveltejs/kit";
 import { z } from "zod";
+import { readPagination } from "../pagination.ts";
 import { readOrder, sortColumns } from "../invoices/invoice-sorting.ts";
 import { getInvoiceDefaults, getInvoices } from "../invoices.remote.ts";
 import { recurringHref, viewHref } from "../navigation.ts";
@@ -15,13 +16,6 @@ type Page = {
   depends: (key: string) => void;
 };
 
-function offsetOf(url: URL) {
-  const offset = Number(url.searchParams.get("offset"));
-  return Number.isInteger(offset) && offset > 0 && offset <= 2147483647 && offset % 25 === 0
-    ? offset
-    : 0;
-}
-
 function read(organizationId: string, id?: string) {
   if (!id || !z.uuid().safeParse(id).success) error(404, "Šablona nebyla nalezena.");
   return getRecurring({ organizationId, id });
@@ -34,9 +28,9 @@ export async function recurringListPage({ parent, url, depends }: Page) {
     .trim()
     .replace(/[\0\r\n]/g, " ")
     .slice(0, 200);
-  const offset = offsetOf(url);
-  const list = await getRecurringList({ organizationId: profile.id, search, offset, limit: 25 });
-  return { list, search, offset };
+  const { offset, limit } = readPagination(url.searchParams);
+  const list = await getRecurringList({ organizationId: profile.id, search, offset, limit });
+  return { list, search, offset, limit };
 }
 
 export async function recurringDetailPage({ parent, params, url, depends }: Page) {
@@ -44,18 +38,18 @@ export async function recurringDetailPage({ parent, params, url, depends }: Page
   depends("app:invoice");
   const { profile } = await parent();
   const template = await read(profile.id, params.id);
-  const offset = offsetOf(url);
+  const { offset, limit } = readPagination(url.searchParams);
   const order = readOrder(url.searchParams, sortColumns(false, true));
   const invoices = await getInvoices({
     ...order,
     organizationId: profile.id,
     recurringId: template.id,
     offset,
-    limit: 25,
+    limit,
     status: "issued",
     search: "",
   });
-  return { template, invoices, offset, order };
+  return { template, invoices, offset, limit, order };
 }
 
 export function recurringEditor(mode: "new" | "edit" | "copy") {

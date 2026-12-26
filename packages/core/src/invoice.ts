@@ -233,6 +233,7 @@ export const originalVariableSymbol = z
   .regex(/^[0-9]{1,10}$/)
   .nullable();
 
+export const renumberLimit = 50;
 export const renumberSelection = z.strictObject({
   organizationId,
   changes: z
@@ -252,7 +253,7 @@ export const renumberSelection = z.strictObject({
         .refine((change) => change.number !== undefined || change.variableSymbol !== undefined)
     )
     .min(1)
-    .max(50)
+    .max(renumberLimit)
     .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length),
 });
 const renumberApproval = z
@@ -421,6 +422,7 @@ export const invoiceSort = z.enum([
 ]);
 export const invoiceSortDirection = z.enum(["asc", "desc"]);
 
+export const invoicePageLimit = 100;
 export const invoiceListInput = z
   .strictObject({
     organizationId,
@@ -440,7 +442,7 @@ export const invoiceListInput = z
       ),
     direction: invoiceSortDirection.optional().describe("Required when sort is set."),
     offset: z.int().min(0).max(2147483647).default(0),
-    limit: z.int().min(1).max(100).default(25),
+    limit: z.int().min(1).max(invoicePageLimit).default(25),
   })
   .superRefine(({ sort, direction }, ctx) => {
     if ((sort === undefined) !== (direction === undefined)) {

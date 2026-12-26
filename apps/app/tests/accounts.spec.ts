@@ -142,8 +142,8 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(page).toHaveURL(first.path + "/kontakty?search=A%26B&archived=true");
   await expect(page.getByRole("searchbox")).toHaveValue("A&B");
   expect(await currentProfile(page)).toEqual(first);
-  await signInFrom("/?business=" + second.id + "&view=customers&archived=true");
-  await expect(page).toHaveURL(second.path + "/kontakty?archived=true");
+  await signInFrom("/?business=" + second.id + "&view=customers&archived=true&limit=50");
+  await expect(page).toHaveURL(second.path + "/kontakty?archived=true&limit=50");
   expect(await currentProfile(page)).toEqual(second);
 
   // With scripting enabled, the server-rendered settings should already look

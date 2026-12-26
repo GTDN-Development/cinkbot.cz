@@ -8,7 +8,7 @@ export function invitationPath(value: unknown) {
   return typeof value === "string" && /^[\w-]{16,128}$/.test(value) ? "/pozvanka/" + value : "/";
 }
 
-const filterKeys = ["search", "archived", "offset", "record"];
+const filterKeys = ["search", "archived", "limit", "offset", "record"];
 
 function pick(query: URLSearchParams, keys: string[]) {
   const result = new URLSearchParams();

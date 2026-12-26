@@ -1,13 +1,21 @@
 import { addOrder, type InvoiceOrder } from "./invoice-sorting.ts";
 import { onMount } from "svelte";
 import { invalidate } from "$app/navigation";
+import { addPagination } from "../pagination.ts";
+import { onResume } from "../refresh.svelte.ts";
 import { getWorkspace } from "../workspace.ts";
 
-export function recurringUrl(path: string, search: string, offset = 0, order: InvoiceOrder = null) {
+export function recurringUrl(
+  path: string,
+  search: string,
+  limit: number,
+  offset = 0,
+  order: InvoiceOrder = null
+) {
   const params = new URLSearchParams();
   if (search) params.set("q", search);
   addOrder(params, order);
-  if (offset > 0) params.set("offset", String(offset));
+  addPagination(params, offset, limit);
   return params.size ? path + "?" + params : path;
 }
 
@@ -15,17 +23,14 @@ export function recurringUrl(path: string, search: string, offset = 0, order: In
 export function watchRecurring(busy?: () => boolean) {
   const workspace = getWorkspace();
   const refresh = () => invalidate("app:recurring", true);
+  const resume = () => {
+    if (!busy?.()) void refresh();
+  };
+  onResume(resume);
   onMount(() => {
-    const resume = () => {
-      if (!busy?.()) void refresh();
-    };
     workspace.refresh = resume;
-    window.addEventListener("focus", resume);
-    window.addEventListener("online", resume);
     return () => {
-      delete workspace.refresh;
-      window.removeEventListener("focus", resume);
-      window.removeEventListener("online", resume);
+      if (workspace.refresh === resume) delete workspace.refresh;
     };
   });
   return refresh;

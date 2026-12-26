@@ -133,6 +133,25 @@ async function example() {
   return { ...profile, invoice, customer, item, settings, base };
 }
 
+it("accepts a full page of 100 distinct draft deletions or locks, but no more", () => {
+  const organizationId = randomUUID();
+  const items = Array.from({ length: 100 }, () => ({ id: randomUUID(), version: 1 }));
+  const locks = items.map((item) => ({ ...item, lockVersion: 0, requestId: randomUUID() }));
+  const extra = { id: randomUUID(), version: 1 };
+  expect(deleteInvoiceDrafts.input.safeParse({ organizationId, items }).success).toBe(true);
+  expect(
+    deleteInvoiceDrafts.input.safeParse({ organizationId, items: [...items, extra] }).success
+  ).toBe(false);
+  const input = { organizationId, locked: true, items: locks };
+  expect(setInvoiceLocks.input.safeParse(input).success).toBe(true);
+  expect(
+    setInvoiceLocks.input.safeParse({
+      ...input,
+      items: [...locks, { ...extra, lockVersion: 0, requestId: randomUUID() }],
+    }).success
+  ).toBe(false);
+});
+
 it("applies selections atomically, including draft, revision and lock checks", async () => {
   const { actor, invoice, organizationId } = await example();
   const a = await execute(db, actor, saveInvoiceDraft, write(invoice));
@@ -795,6 +814,9 @@ it("allocates a single number per successful issue and resets the series by invo
       grossHalere: "1260000",
       paidHalere: "0",
       outstandingHalere: "1260000",
+      unpaidCount: 1,
+      overdueCount: 1,
+      overdueHalere: "1260000",
     },
     overdueCount: 1,
     draftCount: 1,

@@ -13,6 +13,7 @@
   import ThemeSwitcher, { themeChoices } from "./ThemeSwitcher.svelte";
   import { getTheme } from "../theme.svelte.ts";
   import { isSettingsView, labels, viewHref, type View } from "../navigation.ts";
+  import { preferredViewHref } from "../page-size.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
   import QuickSearch from "./QuickSearch.svelte";
@@ -79,6 +80,10 @@
     return () => desktop.removeEventListener("change", resize);
   });
 
+  function navHref(target: View) {
+    return mounted ? preferredViewHref(data, target) : viewHref(slug, target);
+  }
+
   function showHelp(onlyShortcuts: boolean) {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     shortcuts = onlyShortcuts;
@@ -112,7 +117,11 @@
   <nav aria-label="Hlavní navigace" class={mobile ? "grid gap-1" : "hidden gap-1 lg:flex"}>
     {#each navigation as item (item.target)}
       <a
-        href={viewHref(slug, item.target)}
+        href={navHref(item.target)}
+        data-sveltekit-preload-code="hover"
+        data-sveltekit-preload-data={item.target === "customers" || item.target === "invoices"
+          ? "hover"
+          : "tap"}
         aria-current={item.current ? "page" : undefined}
         onclick={() => (menu = false)}
         class={[
@@ -300,7 +309,7 @@
       >
         {#each invoicePages as link}
           <a
-            href={viewHref(slug, link)}
+            href={navHref(link)}
             aria-current={link === view ? "page" : undefined}
             class="focus-visible:outline-ring flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current aria-[current=page]:text-foreground"
           >

@@ -45,6 +45,10 @@ const paths = {
   integrations: "/nastaveni/propojene-aplikace",
 } satisfies Record<View, string>;
 
+export function viewRouteId(view: View) {
+  return "/p/[slug]" + paths[view];
+}
+
 export function viewHref(slug: string, view: View) {
   return "/p/" + encodeURIComponent(slug) + paths[view];
 }
@@ -78,7 +82,7 @@ export function routeView(routeId: string | null) {
   if (routeId === "/p/[slug]/kontakty/[id]") return "customers";
   if (routeId?.startsWith("/p/[slug]/faktury/") && routeId !== "/p/[slug]/faktury/pravidelne")
     return "invoices";
-  return (Object.keys(paths) as View[]).find((view) => routeId === "/p/[slug]" + paths[view]);
+  return (Object.keys(paths) as View[]).find((view) => routeId === viewRouteId(view));
 }
 
 export function resolveView(value: string | null, owner: boolean): View {

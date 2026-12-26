@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { businessInput, defineOperation } from "./operations.ts";
+import { invoicePageLimit } from "./invoice.ts";
 import { deleteInvoiceDraft } from "./invoice-operations.ts";
 import { setInvoiceLock } from "./invoice-review-operations.ts";
 
@@ -20,7 +21,7 @@ export const deleteInvoiceDrafts = defineOperation({
     items: z
       .array(deleteInvoiceDraft.input.omit({ organizationId: true }))
       .min(1)
-      .max(25)
+      .max(invoicePageLimit)
       .refine(distinct),
   }),
   output,
@@ -41,7 +42,7 @@ export const setInvoiceLocks = defineOperation({
     items: z
       .array(setInvoiceLock.input.omit({ organizationId: true, locked: true }))
       .min(1)
-      .max(25)
+      .max(invoicePageLimit)
       .refine(distinct),
   }),
   output,

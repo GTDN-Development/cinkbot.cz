@@ -27,16 +27,18 @@
     invoices,
     order,
     offset,
+    limit,
   }: {
     profile: WorkspaceData["profile"];
     template: RecurringInvoice;
     invoices: InvoiceList;
     order: InvoiceOrder;
     offset: number;
+    limit: number;
   } = $props();
 
   function sortHref(by: InvoiceOrder) {
-    return recurringUrl(recurringHref(profile.slug, template.id), "", 0, by) + "#faktury";
+    return recurringUrl(recurringHref(profile.slug, template.id), "", limit, 0, by) + "#faktury";
   }
   const list = $derived(viewHref(profile.slug, "recurring"));
   const customer = $derived(template.customer.fields);
@@ -330,6 +332,7 @@
   <RecurringPages
     path={recurringHref(profile.slug, template.id)}
     {offset}
+    {limit}
     {order}
     total={invoices.total}
     anchor="faktury"

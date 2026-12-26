@@ -11,5 +11,6 @@
     invoices={data.invoices}
     order={data.order}
     offset={data.offset}
+    limit={data.limit}
   />
 {/key}

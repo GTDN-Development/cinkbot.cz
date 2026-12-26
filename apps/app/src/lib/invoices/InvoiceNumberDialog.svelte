@@ -20,6 +20,7 @@
   import {
     originalInvoiceNumber,
     originalVariableSymbol,
+    renumberLimit,
     renumberSelection,
     type RenumberPreview,
   } from "@cinkbot/core/invoice";
@@ -220,6 +221,9 @@
         {:else}
           Číslo faktury a variabilní symbol (VS) můžete měnit nezávisle. Pokud VS vymažete, faktura
           zůstane bez něj.
+          {#if rows.length > renumberLimit}
+            Najednou můžete opravit až {renumberLimit} faktur.
+          {/if}
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -383,6 +387,8 @@
         <p class="text-[13px] text-muted-foreground">
           Nejdřív vyplňte pole z tabulky nebo vložený text vymažte.
         </p>
+      {:else if changes.length > renumberLimit}
+        <Field.Error role="alert">Upravte nejvýše {renumberLimit} faktur najednou.</Field.Error>
       {:else if changes.length && !selection}
         <Field.Error role="alert">Zkontrolujte zvýrazněná pole.</Field.Error>
       {/if}
