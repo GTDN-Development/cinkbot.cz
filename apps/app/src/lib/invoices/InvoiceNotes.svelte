@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import { LoaderCircle, Pencil, Plus } from "@lucide/svelte";
   import type { Invoice } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import { Textarea } from "@cinkbot/ui/textarea";
   import UnsavedChanges from "../components/UnsavedChanges.svelte";
+  import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import { getInvoiceNotes, saveNote } from "../invoices.remote.ts";
 
   let { invoice }: { invoice: Invoice } = $props();
-  const key = $derived({ organizationId: invoice.organizationId, id: invoice.id });
+  const { organizationId, id } = $derived(invoice);
+  const key = $derived({ organizationId, id });
   const notes = $derived(getInvoiceNotes(key));
   const time = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
@@ -31,13 +33,9 @@
     });
   }
 
-  onMount(() => {
-    if (notes.ready) void reload();
-    const refresh = () => {
-      if (!pending && !notes.loading) void reload();
-    };
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+  refreshOnReuse(() => notes);
+  onResume(() => {
+    if (!pending && !notes.loading) void reload();
   });
 
   async function start(button: HTMLElement, note?: Entry) {

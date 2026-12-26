@@ -7,6 +7,7 @@
   import DeleteDraft from "#lib/invoices/DeleteDraft.svelte";
   import { showPdf } from "#lib/invoices/print.ts";
   import { viewHref } from "#lib/navigation.ts";
+  import { onResume } from "#lib/refresh.svelte.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import type { PageProps } from "./$types";
   let { data }: PageProps = $props();
@@ -29,31 +30,26 @@
       printing = false;
     }
   }
+  // An agent or another tab can change this document while we're away.
+  // Let open forms finish against their original version.
+  onResume(async () => {
+    if (
+      printing ||
+      deleting ||
+      document.querySelector('[role="dialog"], [role="alertdialog"], #internal-note')
+    )
+      return;
+    try {
+      await invalidate("app:invoice", true);
+      refreshFailed = false;
+    } catch {
+      refreshFailed = true;
+    }
+  });
   onMount(() => {
-    workspace.refresh = () => void refreshAll();
-    // An agent or another tab can change this document while we're away.
-    // Let open forms finish against their original version.
-    const resume = async () => {
-      if (
-        !navigator.onLine ||
-        printing ||
-        deleting ||
-        document.querySelector('[role="dialog"], [role="alertdialog"], #internal-note')
-      )
-        return;
-      try {
-        await invalidate("app:invoice", true);
-        refreshFailed = false;
-      } catch {
-        refreshFailed = true;
-      }
-    };
-    window.addEventListener("focus", resume);
-    window.addEventListener("online", resume);
+    workspace.refresh = refreshAll;
     return () => {
-      delete workspace.refresh;
-      window.removeEventListener("focus", resume);
-      window.removeEventListener("online", resume);
+      if (workspace.refresh === refreshAll) delete workspace.refresh;
     };
   });
 </script>

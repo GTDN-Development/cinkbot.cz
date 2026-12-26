@@ -2,7 +2,8 @@ import { getRequestEvent } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { execute, OperationError } from "@cinkbot/core";
 import type { z } from "zod";
-import { identity, services } from "./services.ts";
+import { measureRead, readIdentity } from "./read-request.ts";
+import { services } from "./services.ts";
 
 type Action<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = Parameters<
   typeof execute<I, O>
@@ -12,9 +13,12 @@ async function run<I extends z.ZodType<{ organizationId: string }>, O extends z.
   operation: Action<I, O>,
   input: z.input<I>
 ) {
-  const current = await identity(getRequestEvent().request.headers);
+  const { request } = getRequestEvent();
+  const current = await readIdentity(request);
   if (!current) error(401, "Přihlaste se prosím znovu.");
-  return execute(services().db, current.actor, operation, input);
+  return measureRead(request, operation.name, () =>
+    execute(services().db, current.actor, operation, input)
+  );
 }
 
 export async function read<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(

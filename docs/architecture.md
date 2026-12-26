@@ -2,7 +2,7 @@
 
 Cinkbot uses a modular monolith. One SvelteKit server handles the app, HTTP API and agent connections. A separate worker runs background jobs using the same TypeScript business logic and PostgreSQL database.
 
-The [app](../apps/app) uses Better Auth for accounts and organization membership. The page loader reads the current [invoicing profile](../apps/app/src/lib/business.remote.ts). Login, onboarding and membership changes use SvelteKit form actions. Supplier settings use a [remote query and command](../apps/app/src/lib/supplier.remote.ts). The native form fallback calls the same operations. The [roadmap](roadmap.md) tracks the remaining features.
+The [app](../apps/app) uses Better Auth for accounts and organization membership. The [profile loader](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) resolves the current profile and role from the signed-in user’s memberships. Login, onboarding and membership changes use SvelteKit form actions. Supplier settings use a [remote query and command](../apps/app/src/lib/supplier.remote.ts). The native form fallback calls the same operations. The [roadmap](roadmap.md) tracks the remaining features.
 
 ## Workspace and deployment
 

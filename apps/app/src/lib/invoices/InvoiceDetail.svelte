@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invalidate } from "$app/navigation";
-  import { untrack } from "svelte";
+  import { refreshOnReuse } from "../refresh.svelte.ts";
   import {
     ArrowLeft,
     Copy,
@@ -117,10 +117,7 @@
     }
   }
 
-  $effect(() => {
-    const request = emails;
-    if (request && untrack(() => request.ready)) untrack(() => void refreshEmails());
-  });
+  refreshOnReuse(() => emails);
 
   $effect(() => {
     if (!emails || emails.loading || !deliveries.some(isPending)) return;

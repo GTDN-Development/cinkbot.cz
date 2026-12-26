@@ -569,10 +569,18 @@ test("membership is limited to the invited business and ends on the next request
     await teammate.getByRole("button", { name: "Uložit" }).click();
     await expect(owner.getByRole("status")).toContainText("Role byla změněna");
     await expect(teammate.getByRole("combobox")).toHaveValue("clerk");
-    await member.reload();
-    await expect(member.getByText("Fakturant", { exact: true }).first()).toBeVisible();
+    // A role change in a different session must reach the shell on SPA navigation.
+    await member.getByRole("button", { name: "Otevřít nabídku" }).click();
+    await member
+      .getByRole("navigation", { name: "Hlavní navigace" })
+      .getByRole("link", { name: "Kontakty" })
+      .click();
+    await expect(member.getByRole("button", { name: "Nový kontakt" })).toBeVisible();
     await expectTools(member, true);
     expect(await member.evaluate(() => window.testTools.has("set_invoice_lock"))).toBe(false);
+    await member.goto(company.path + "/nastaveni/tym");
+    await expect(member.getByText("Fakturant", { exact: true }).first()).toBeVisible();
+    await expectTools(member, true);
     expect(await invoke(member, "create_customer", { name: "Kontakt fakturanta" })).toMatchObject({
       version: 1,
     });

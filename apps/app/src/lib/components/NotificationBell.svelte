@@ -5,6 +5,7 @@
   import { Button } from "@cinkbot/ui/button";
   import { getUnreadCount } from "../notifications.remote.ts";
   import { viewHref } from "../navigation.ts";
+  import { onResume } from "../refresh.svelte.ts";
   import { getWorkspace } from "../workspace.ts";
 
   let { organizationId, slug, active }: { organizationId: string; slug: string; active: boolean } =
@@ -14,29 +15,21 @@
   const count = $derived(request.error ? undefined : request.current);
   const title = $derived(count ? "Upozornění · Nepřečteno " + count : "Upozornění");
 
-  function refresh() {
-    if (!document.hidden && !request.loading) void request.refresh().catch(() => {});
+  function sync(includeList = true) {
+    if (document.hidden || !navigator.onLine) return;
+    if (includeList && active && workspace.refresh) workspace.refresh();
+    else if (!request.loading) void request.refresh().catch(() => {});
   }
 
-  afterNavigate(({ from }) => {
-    if (from) refresh();
+  // Pagination, sorting and filters stay on the same page. Entering the
+  // notification page itself already loaded the list, so only check the badge.
+  afterNavigate(({ from, to }) => {
+    if (from && to && from.url.pathname !== to.url.pathname) sync(false);
   });
+  onResume(sync);
   onMount(() => {
-    function sync() {
-      if (document.hidden || !navigator.onLine) return;
-      if (active && workspace.refresh) workspace.refresh();
-      else refresh();
-    }
     const timer = setInterval(sync, 60_000);
-    document.addEventListener("visibilitychange", sync);
-    window.addEventListener("online", sync);
-    window.addEventListener("focus", sync);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", sync);
-      window.removeEventListener("online", sync);
-      window.removeEventListener("focus", sync);
-    };
+    return () => clearInterval(timer);
   });
 </script>
 

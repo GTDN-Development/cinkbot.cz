@@ -14,6 +14,7 @@
   let { data, children }: LayoutProps = $props();
   const userId = $derived(data.user.id);
   const profileId = $derived(data.profile.id);
+  const profileRole = $derived(data.profile.role);
   const form: Feedback | null = $derived(page.form);
   let pending = $state.raw<{
     form: HTMLFormElement;
@@ -65,12 +66,14 @@
       return !!pending?.departing;
     },
   });
-  $effect(() =>
-    connectWebMcp(userId, profileId, (name) => {
+  $effect(() => {
+    // Replace the registered tools if another session changed our role.
+    void profileRole;
+    return connectWebMcp(userId, profileId, (name) => {
       workspace.refresh?.();
       if (name === "update_billing_profile") void invalidate("app:profiles", true);
-    })
-  );
+    });
+  });
 </script>
 
 <svelte:head>

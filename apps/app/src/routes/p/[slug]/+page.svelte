@@ -12,6 +12,7 @@
   import Trend from "#lib/dashboard/Trend.svelte";
   import { today } from "#lib/invoices/format.ts";
   import { invoiceHref, viewHref } from "#lib/navigation.ts";
+  import { onResume } from "#lib/refresh.svelte.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import type { PageProps } from "./$types";
 
@@ -39,30 +40,25 @@
     }
   }
 
+  // Use the browser clock only to notice midnight. The server decides which invoices are overdue.
+  let seenDay = today();
+  let waking = false;
+  async function wake() {
+    if (waking || document.hidden || !navigator.onLine) return;
+    waking = true;
+    seenDay = today();
+    await refresh();
+    waking = false;
+  }
+  onResume(wake);
   onMount(() => {
-    // Use the browser clock only to notice midnight. The server decides which invoices are overdue.
-    let seenDay = today();
-    let waking = false;
-    async function wake() {
-      if (waking || document.hidden || !navigator.onLine) return;
-      waking = true;
-      seenDay = today();
-      await refresh();
-      waking = false;
-    }
     const timer = setInterval(() => {
       if (today() !== seenDay) void wake();
     }, 60_000);
     workspace.refresh = refresh;
-    document.addEventListener("visibilitychange", wake);
-    window.addEventListener("focus", wake);
-    window.addEventListener("online", wake);
     return () => {
       clearInterval(timer);
       if (workspace.refresh === refresh) delete workspace.refresh;
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("focus", wake);
-      window.removeEventListener("online", wake);
     };
   });
 </script>

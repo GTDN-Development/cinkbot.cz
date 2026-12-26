@@ -11,7 +11,14 @@ export * from "./invoices.ts";
 export function createDatabase(databaseUrl: string) {
   if (!databaseUrl.trim()) throw new Error("DATABASE_URL is required");
 
-  const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    connectionTimeoutMillis: 5000,
+    // Keep established connections across short pauses between page views.
+    idleTimeoutMillis: 60_000,
+    keepAlive: true,
+    allowExitOnIdle: true,
+  });
   pool.on("connect", (client) => {
     client.on("error", (error: NodeJS.ErrnoException) => {
       console.error("A PostgreSQL connection failed", error.code);
