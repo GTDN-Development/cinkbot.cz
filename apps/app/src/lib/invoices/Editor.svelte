@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { goto } from "$app/navigation";
   import { ArrowLeft, CircleAlert, Ellipsis, FileText, RefreshCw, Trash2 } from "@lucide/svelte";
   import {
     invoiceBankAccount,
@@ -12,7 +12,7 @@
   } from "@cinkbot/core/invoice";
   import { missingSupplierFields } from "@cinkbot/core/supplier";
   import * as Alert from "@cinkbot/ui/alert";
-  import * as AlertDialog from "@cinkbot/ui/alert-dialog";
+  import UnsavedChanges from "../components/UnsavedChanges.svelte";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
@@ -97,8 +97,7 @@
   let message = $state("");
   let checking = $state(false);
   let errorArea: HTMLDivElement;
-  let leaving = false;
-  let decide = $state<((discard: boolean) => void) | null>(null);
+  let leaving = $state(false);
   let retry: { key: string; requestId: string } | undefined;
 
   function report(text: string, kind: typeof problemKind = null) {
@@ -176,7 +175,7 @@
   }
 
   async function save(issuing = false) {
-    if (pending || (!issuing && version && !dirty)) return;
+    if (pending || workspace.departing || (!issuing && version && !dirty)) return;
     const invoice = validate(issuing || !!issued);
     if (!invoice) return;
     const current = signature;
@@ -223,44 +222,24 @@
       savedAt = result.record.updatedAt;
       baseline = invoice;
       saved = current;
-      leaving = issuing || !!issued;
+      leaving = firstSave || issuing || !!issued;
     } catch {
       report("Výsledek se nepodařilo ověřit. Zkontrolujte připojení a zopakujte stejnou akci.");
       return;
     } finally {
-      // Keep the action disabled until the detail replaces the editor.
       if (!leaving) pending = null;
     }
-    if (leaving) {
-      await goto(detail, { replace: true, refreshAll: true });
-    } else if (firstSave) {
-      await goto(invoiceHref(profile.slug, id, "edit"), { replace: true, reset: false });
+    // A first save replaces the new-document editor. Do not accept changes
+    // while the saved draft or issued detail is still loading.
+    if (!leaving) return;
+    try {
+      if (issuing || issued) await goto(detail, { replace: true, refreshAll: true });
+      else await goto(invoiceHref(profile.slug, id, "edit"), { replace: true, reset: false });
+    } finally {
+      leaving = false;
+      pending = null;
     }
   }
-
-  async function canLeave() {
-    if (leaving) return true;
-    if (pending && pending !== "preview") return false;
-    if (!dirty) return true;
-    if (decide) return false;
-    return new Promise<boolean>((resolve) => {
-      decide = (discard) => {
-        decide = null;
-        leaving = discard;
-        resolve(discard);
-      };
-    });
-  }
-
-  beforeNavigate((navigation) => {
-    if (leaving || (!dirty && (!pending || pending === "preview"))) return;
-    navigation.cancel();
-    const url = navigation.to?.url;
-    if (!url || navigation.willUnload) return;
-    void canLeave().then((proceed) => {
-      if (proceed) void goto(url);
-    });
-  });
 
   function shortcut(event: KeyboardEvent) {
     if (
@@ -276,13 +255,11 @@
 
   onMount(() => {
     const stopWatching = watchSupplierChanges(organizationId, () => void checkSources());
-    workspace.canLeave = canLeave;
     workspace.refresh = () => {
       void checkSources();
     };
     return () => {
       stopWatching();
-      delete workspace.canLeave;
       delete workspace.refresh;
     };
   });
@@ -366,6 +343,7 @@
 
 <div
   data-invoice-editor
+  inert={workspace.departing}
   class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 xl:gap-10 noscript:hidden"
 >
   <Summary
@@ -476,24 +454,8 @@
     }}
   />
 {/if}
-<AlertDialog.Root
-  open={!!decide}
-  onOpenChange={(open) => {
-    if (!open) decide?.(false);
-  }}
->
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Odejít bez uložení?</AlertDialog.Title>
-      <AlertDialog.Description>
-        Na faktuře máte neuložené změny. Pokud odejdete, přijdete o ně.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel class="max-md:h-11">Zůstat</AlertDialog.Cancel>
-      <Button class="max-md:h-11" variant="destructive" onclick={() => decide?.(true)}>
-        Zahodit změny
-      </Button>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+<UnsavedChanges
+  dirty={!leaving && !workspace.departing && dirty}
+  busy={!leaving && !!pending && pending !== "preview"}
+  description="Na faktuře máte neuložené změny. Pokud odejdete, přijdete o ně."
+/>

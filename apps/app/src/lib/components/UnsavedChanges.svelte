@@ -8,11 +8,15 @@
   let {
     dirty,
     pending,
+    busy = false,
+    description = "Máte neuložené změny. Pokud odejdete, přijdete o ně.",
     ondiscard,
   }: {
     dirty: boolean;
     pending?: Promise<unknown> | null;
-    ondiscard: () => void;
+    busy?: boolean;
+    description?: string;
+    ondiscard?: () => void;
   } = $props();
   const workspace = getWorkspace();
   onMount(() => {
@@ -23,28 +27,37 @@
     };
   });
   let confirmLeave = $state<((discard: boolean) => void) | null>(null);
+  let destination: URL | undefined;
 
   // The same guard protects link navigation and form-based profile switches or sign-out.
   async function canLeave() {
+    if (busy) return false;
     if (pending) await pending;
     if (!dirty) return true;
     if (confirmLeave) return false;
     return new Promise<boolean>((resolve) => {
       confirmLeave = (discard) => {
         confirmLeave = null;
-        if (discard) ondiscard();
+        if (discard) ondiscard?.();
         resolve(discard);
       };
     });
   }
 
   beforeNavigate((navigation) => {
-    if (!dirty && !pending) return;
+    if (!dirty && !pending && !busy) return;
+    if (destination && navigation.to?.url.href === destination.href) return;
     navigation.cancel();
     const url = navigation.to?.url;
     if (navigation.willUnload || !url) return;
-    void canLeave().then((proceed) => {
-      if (proceed) void goto(url);
+    void canLeave().then(async (proceed) => {
+      if (!proceed) return;
+      destination = url;
+      try {
+        await goto(url);
+      } finally {
+        destination = undefined;
+      }
     });
   });
 </script>
@@ -58,9 +71,7 @@
   <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
     <AlertDialog.Header>
       <AlertDialog.Title>Odejít bez uložení?</AlertDialog.Title>
-      <AlertDialog.Description>
-        Máte neuložené změny. Pokud odejdete, přijdete o ně.
-      </AlertDialog.Description>
+      <AlertDialog.Description>{description}</AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel class="max-md:h-11">Zůstat</AlertDialog.Cancel>

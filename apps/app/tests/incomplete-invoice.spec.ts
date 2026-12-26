@@ -5,6 +5,62 @@ import { currentProfile } from "./profile.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.10" } });
 
+test("a failed sign-out keeps the invoice guard and a first save freezes edits until the draft loads", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.212" });
+  await page.goto("/registrace");
+  await register(page, "Rozpracovaná faktura", `leaving-${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(page.getByLabel("Obec")).toBeVisible();
+  const { path } = await currentProfile(page);
+  const list = path + "/faktury";
+  await page.goto(list + "/nova");
+  const note = page.getByLabel("Poznámka");
+  const confirm = page.getByRole("alertdialog");
+  await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
+  await note.fill("Rozpracováno");
+  await page.route(
+    (url) => url.searchParams.has("/signOut"),
+    (route) => route.abort(),
+    { times: 1 }
+  );
+  await page.getByRole("button", { name: "Účet a odhlášení" }).click();
+  await page.getByRole("menuitem", { name: "Odhlásit se" }).click();
+  await confirm.getByRole("button", { name: "Zahodit změny" }).click();
+  await expect(page.getByText(/Odhlášení se nepodařilo potvrdit/)).toBeVisible();
+  await expect(note).toHaveValue("Rozpracováno");
+  await note.fill("Aktualizováno");
+  const back = page.getByRole("main").getByRole("link", { name: "Faktury", exact: true });
+  await back.click();
+  await confirm.getByRole("button", { name: "Zůstat" }).click();
+
+  const release = Promise.withResolvers<void>();
+  const loading = page.waitForRequest(/\/upravit\/__data\.json/);
+  await page.route(
+    /\/upravit\/__data\.json/,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await page.getByRole("button", { name: "Uložit koncept" }).click();
+    await loading;
+    await expect(note).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
+  await expect(page).toHaveURL(/\/upravit$/);
+  await expect(note).toBeEditable();
+  await expect(note).toHaveValue("Aktualizováno");
+  await note.fill("Zahodit");
+  await back.click();
+  await confirm.getByRole("button", { name: "Zahodit změny" }).click();
+  await expect(page).toHaveURL(list);
+});
+
 test("a new owner can save a draft before completing supplier details and open settings without losing edits", async ({
   page,
 }) => {

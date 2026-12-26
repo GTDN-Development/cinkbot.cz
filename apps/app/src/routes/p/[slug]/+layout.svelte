@@ -18,6 +18,7 @@
     form: HTMLFormElement;
     signingOut: boolean;
     switchingTo: string;
+    departing?: boolean;
   } | null>(null);
   const submit: SubmitFunction = async ({ action, formData, formElement, cancel }) => {
     if (pending?.form.isConnected) return cancel();
@@ -30,6 +31,10 @@
       if (pending?.form === formElement) pending = null;
       return cancel();
     }
+    // Discard approval lasts only for this submission. A failed sign-out or
+    // profile switch leaves the mounted editor and its navigation guard intact.
+    if (signingOut || switchingTo)
+      pending = { form: formElement, signingOut, switchingTo, departing: true };
     return async ({ result, update }) => {
       try {
         if (!formElement.isConnected) return;
@@ -53,7 +58,12 @@
       }
     };
   };
-  const workspace = setWorkspace({ submit });
+  const workspace = setWorkspace({
+    submit,
+    get departing() {
+      return !!pending?.departing;
+    },
+  });
   $effect(() => connectWebMcp(userId, profileId, () => workspace.refresh?.()));
 </script>
 

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { tick, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { ArrowLeft, CalendarDays, ChevronDown, CircleAlert, Repeat2 } from "@lucide/svelte";
   import { calculateDraftTotals, totalsByVatRate, type InvoiceInput } from "@cinkbot/core/invoice";
   import {
@@ -15,7 +15,7 @@
     type Interval,
   } from "@cinkbot/core/recurring";
   import * as Alert from "@cinkbot/ui/alert";
-  import * as AlertDialog from "@cinkbot/ui/alert-dialog";
+  import UnsavedChanges from "../components/UnsavedChanges.svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as Field from "@cinkbot/ui/field";
@@ -174,8 +174,7 @@
   let pending = $state(false);
   let submitted = $state(false);
   let problem = $state("");
-  let leaving = false;
-  let decide = $state<((discard: boolean) => void) | null>(null);
+  let leaving = $state(false);
 
   async function focus(selector: string) {
     await tick();
@@ -190,7 +189,7 @@
   }
 
   async function save() {
-    if (pending) return;
+    if (pending || workspace.departing) return;
     submitted = true;
     problem = "";
     if (!fields.validate(true) || nameError || dateError || periodError || endError || dueError) {
@@ -239,37 +238,6 @@
     }
     await goto(detail, { replace: true, refreshAll: true });
   }
-
-  async function canLeave() {
-    if (leaving) return true;
-    if (pending || decide) return false;
-    if (!dirty) return true;
-    return new Promise<boolean>((resolve) => {
-      decide = (discard) => {
-        decide = null;
-        leaving = discard;
-        resolve(discard);
-      };
-    });
-  }
-
-  beforeNavigate((navigation) => {
-    if (leaving || (!dirty && !pending)) return;
-    navigation.cancel();
-    const url = navigation.to?.url;
-    if (!url || navigation.willUnload) return;
-    void canLeave().then((proceed) => {
-      if (proceed) void goto(url);
-    });
-  });
-
-  onMount(() => {
-    workspace.canLeave = canLeave;
-    return () => {
-      if (workspace.canLeave === canLeave) delete workspace.canLeave;
-      decide?.(false);
-    };
-  });
 </script>
 
 <svelte:head><title>{title} · {profile.name} · Cinkbot</title></svelte:head>
@@ -482,6 +450,7 @@
 
 <div
   data-invoice-editor
+  inert={workspace.departing}
   bind:this={root}
   class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 xl:gap-10 noscript:hidden"
 >
@@ -613,24 +582,8 @@
   </aside>
 </div>
 
-<AlertDialog.Root
-  open={!!decide}
-  onOpenChange={(open) => {
-    if (!open) decide?.(false);
-  }}
->
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Odejít bez uložení?</AlertDialog.Title>
-      <AlertDialog.Description>
-        V šabloně máte neuložené změny. Pokud odejdete, přijdete o ně.
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel class="max-md:h-11">Zůstat</AlertDialog.Cancel>
-      <Button class="max-md:h-11" variant="destructive" onclick={() => decide?.(true)}>
-        Zahodit změny
-      </Button>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+<UnsavedChanges
+  dirty={!leaving && !workspace.departing && dirty}
+  busy={!leaving && pending}
+  description="V šabloně máte neuložené změny. Pokud odejdete, přijdete o ně."
+/>
