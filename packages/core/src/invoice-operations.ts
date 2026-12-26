@@ -349,6 +349,7 @@ export const listInvoices = defineOperation({
         return {
           ...toRecord(row),
           tags,
+          lockVersion: row.lockVersion,
           ...(row.lockedAt ? { lockedAt: row.lockedAt.toISOString() } : {}),
           settlement: row.number ? settlement(row.grossHalere, totals) : null,
           ...(summary ?? { reminderCount: 0, lastReminderAt: null }),

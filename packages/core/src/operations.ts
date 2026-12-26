@@ -103,6 +103,8 @@ type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodT
   kind: "read" | "write";
   input: I;
   output: O;
+  // Atomic selection commands need one audit reference per affected document.
+  auditRecordIds?(input: z.output<I>): string[];
   run(context: Context, input: z.output<I>): Promise<z.input<O>>;
 };
 
@@ -275,16 +277,19 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
         operation.permission === "integration:manage"
           ? (record.data?.id ?? z.object({ grantId: id }).safeParse(input.data).data?.grantId)
           : undefined;
-      await tx.insert(operationEvent).values({
-        id: randomUUID(),
-        userId: actor.userId,
-        organizationId: business.id,
-        surface,
-        clientId: grant?.clientId,
-        grantId: grant?.grantId ?? connection,
-        operation: operation.name,
-        recordId: record.data?.id ?? connection,
-      });
+      const records = operation.auditRecordIds?.(input.data) ?? [record.data?.id ?? connection];
+      await tx.insert(operationEvent).values(
+        records.map((recordId) => ({
+          id: randomUUID(),
+          userId: actor.userId,
+          organizationId: business.id,
+          surface,
+          clientId: grant?.clientId,
+          grantId: grant?.grantId ?? connection,
+          operation: operation.name,
+          recordId,
+        }))
+      );
     }
     return result;
   });

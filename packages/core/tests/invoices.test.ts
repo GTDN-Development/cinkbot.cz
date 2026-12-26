@@ -5,6 +5,7 @@ import {
   invoice as invoices,
   invoiceChange,
   invoiceDelivery,
+  operationEvent,
   member,
   supplierSettings,
 } from "@cinkbot/db";
@@ -47,6 +48,7 @@ import {
   type InvoiceWrite,
 } from "../src/invoice.ts";
 import { setInvoiceLock } from "../src/invoice-review-operations.ts";
+import { deleteInvoiceDrafts, setInvoiceLocks } from "../src/invoice-batch.ts";
 import { prepareInvoiceCopy } from "../src/invoice-copy.ts";
 import { listInvoicePayments, recordInvoicePayment } from "../src/invoice-payment-operations.ts";
 import { previewInvoiceRenumbering, applyInvoiceRenumbering } from "../src/renumber-operations.ts";
@@ -60,7 +62,7 @@ const conflict = { code: "conflict" };
 const invalid = { code: "invalid_input" };
 const missing = { code: "not_found" };
 const denied = { code: "access_denied" };
-const noReminders = { tags: [], reminderCount: 0, lastReminderAt: null };
+const noReminders = { tags: [], lockVersion: 0, reminderCount: 0, lastReminderAt: null };
 const unpaidRow = { ...noReminders, settlement: expect.objectContaining({ status: "unpaid" }) };
 
 function write(invoice: InvoiceInput, id: string = randomUUID(), version = 0) {
@@ -130,6 +132,47 @@ async function example() {
   };
   return { ...profile, invoice, customer, item, settings, base };
 }
+
+it("applies selections atomically, including draft, revision and lock checks", async () => {
+  const { actor, invoice, organizationId } = await example();
+  const a = await execute(db, actor, saveInvoiceDraft, write(invoice));
+  const b = await execute(db, actor, saveInvoiceDraft, write(invoice));
+  const c = await execute(db, actor, issueInvoice, write(invoice));
+  const d = await execute(db, actor, issueInvoice, write(invoice));
+  const draft = ({ id, version }: typeof a) => ({ id, version });
+  const remove = (...items: ReturnType<typeof draft>[]) =>
+    execute(db, actor, deleteInvoiceDrafts, { organizationId, items });
+  await expect(remove(draft(a), { ...draft(a), id: a.id.toUpperCase() })).rejects.toMatchObject(
+    invalid
+  );
+  await expect(remove(draft(a), draft(c))).rejects.toMatchObject(conflict);
+  await expect(remove(draft(a), { ...draft(b), version: b.version + 1 })).rejects.toMatchObject(
+    conflict
+  );
+  await expect(remove(draft(a), draft(b))).resolves.toEqual({ count: 2 });
+  const events = await db
+    .select({ recordId: operationEvent.recordId })
+    .from(operationEvent)
+    .where(
+      and(
+        eq(operationEvent.organizationId, organizationId),
+        eq(operationEvent.operation, deleteInvoiceDrafts.name)
+      )
+    );
+  expect(events.map((event) => event.recordId).sort()).toEqual([a.id, b.id].sort());
+  const items = [c, d].map((row) => ({ ...draft(row), lockVersion: 0, requestId: randomUUID() }));
+  const lock = (rows: typeof items) =>
+    execute(db, actor, setInvoiceLocks, { organizationId, items: rows, locked: true });
+  await expect(lock([items[0], { ...items[1], lockVersion: 1 }])).rejects.toMatchObject(conflict);
+  const versions = async () =>
+    (await execute(db, actor, listInvoices, { organizationId })).items.map(
+      (row) => row.lockVersion
+    );
+  expect(await versions()).toEqual([0, 0]);
+  await expect(lock(items)).resolves.toEqual({ count: 2 });
+  await expect(lock(items)).resolves.toEqual({ count: 2 });
+  expect(await versions()).toEqual([1, 1]);
+});
 
 it("copies agreed prices with fresh references and live defaults, without creating a draft", async () => {
   const profile = await example();

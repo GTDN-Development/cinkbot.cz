@@ -7,6 +7,7 @@ export { previewCustomerCorrections, applyCustomerCorrections } from "./customer
 export * from "./directory-operations.ts";
 export { searchWorkspace } from "./workspace-search.ts";
 export * from "./invoice-operations.ts";
+export { deleteInvoiceDrafts, setInvoiceLocks } from "./invoice-batch.ts";
 export { prepareInvoiceCopy } from "./invoice-copy.ts";
 export { previewInvoiceRenumbering, applyInvoiceRenumbering } from "./renumber-operations.ts";
 export * from "./invoice-review-operations.ts";

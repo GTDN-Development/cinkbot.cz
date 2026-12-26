@@ -8,6 +8,8 @@ import {
   previewAccountingExport,
   listInvoiceBankAccounts,
   deleteInvoiceDraft,
+  deleteInvoiceDrafts,
+  setInvoiceLocks,
   correctInvoice,
   issueInvoice,
   issueCreditNote as createCredit,
@@ -81,3 +83,7 @@ export const getInvoiceNotes = query(listInvoiceNotes.input, (input) =>
 );
 export const saveNote = command(saveInvoiceNote.input, (input) => write(saveInvoiceNote, input));
 export const setLock = command(setInvoiceLock.input, (input) => write(setInvoiceLock, input));
+export const setLocks = command(setInvoiceLocks.input, (input) => write(setInvoiceLocks, input));
+export const deleteDrafts = command(deleteInvoiceDrafts.input, (input) =>
+  write(deleteInvoiceDrafts, input)
+);

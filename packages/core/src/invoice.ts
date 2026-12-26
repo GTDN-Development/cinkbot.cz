@@ -463,6 +463,7 @@ export const invoiceList = z.strictObject({
   items: z.array(
     invoiceRecord.extend({
       tags: assignedTags,
+      lockVersion: version,
       lockedAt: z.iso.datetime().optional(),
       settlement: invoiceSettlement.nullable(),
       reminderCount: z.int().nonnegative(),
