@@ -25,11 +25,13 @@
   let {
     profile,
     search,
+    tag,
     status,
     disabled,
   }: {
     profile: WorkspaceData["profile"];
     search: string;
+    tag?: string;
     status: NonNullable<InvoiceListInput["status"]>;
     disabled: boolean;
   } = $props();
@@ -46,6 +48,7 @@
   let dateBy = $state<"issue" | "tax">("issue");
   let invoiceStatus = $state<keyof typeof states>("issued");
   let term = $state("");
+  let label = $state<string>();
   let selectedFormat = $state<ExportFormat>();
   let request = $state.raw<AbortController>();
   const pending = $derived(!!request);
@@ -54,7 +57,7 @@
   const validFrom = $derived(invoiceExportInput.shape.from.safeParse(range.from).success);
   const validTo = $derived(invoiceExportInput.shape.to.safeParse(range.to).success);
   const backwards = $derived(validFrom && validTo && range.from > range.to);
-  const selection = $derived({ ...range, dateBy, status: invoiceStatus, search: term });
+  const selection = $derived({ ...range, dateBy, status: invoiceStatus, search: term, tag: label });
   let problem = $state("");
   const preview = $derived(
     open && validFrom && validTo && !backwards
@@ -86,6 +89,7 @@
       selectedFormat = undefined;
       invoiceStatus = status === "all" || status === "draft" ? "issued" : status;
       term = search;
+      label = tag;
       changePeriod(period);
     }
     open = value;
@@ -197,6 +201,7 @@
         onclick={() => {
           invoiceStatus = "issued";
           term = "";
+          label = undefined;
           changePeriod("previousMonth");
           problem = "";
         }}
@@ -303,6 +308,24 @@
             <NativeSelect.Option value={key}>{label}</NativeSelect.Option>
           {/each}
         </NativeSelect.Root>
+        {#if label}
+          <div class="flex items-center justify-between gap-2 text-[13px]">
+            <span class="wrap-anywhere">Štítek „{label}“</span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="max-md:size-11"
+              aria-label="Zrušit filtr štítku"
+              disabled={pending}
+              onclick={() => {
+                label = undefined;
+                problem = "";
+              }}
+            >
+              <X />
+            </Button>
+          </div>
+        {/if}
         {#if term}
           <div class="flex items-center justify-between gap-2 text-[13px]">
             <span class="wrap-anywhere">Hledaný výraz „{term}“</span>

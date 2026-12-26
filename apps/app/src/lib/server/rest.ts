@@ -61,6 +61,11 @@ export async function resolveRequest(
         (operation === listInvoices || operation === readCustomerBilling)
       )
         input.customerId = value;
+      else if (
+        operation === listInvoices &&
+        (key === "tag" || key === "source" || key === "externalId")
+      )
+        input[key] = value;
       else if (operation === listInvoices && key === "recurringId") input.recurringId = value;
       else if (operation === readCustomerBilling && key === "year" && /^\d{4}$/.test(value))
         input.year = Number(value);

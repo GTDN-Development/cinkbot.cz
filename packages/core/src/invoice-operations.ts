@@ -58,7 +58,15 @@ import {
   type Actor,
   type Transaction,
 } from "./operations.ts";
+import { groupVatMarker } from "./directory.ts";
+import { billingCorrection, invoiceImport } from "./invoice-import.ts";
 import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
+import {
+  assignedInvoiceTags,
+  changeInvoiceTags,
+  invoiceTagFilter,
+  removeUnusedInvoiceTags,
+} from "./invoice-tag-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
 import { defaultAppearance, formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
@@ -83,7 +91,9 @@ export function toRecord(row: typeof invoice.$inferSelect) {
     recurringDate: _recurringDate,
     currency: _currency,
     seriesYear: _seriesYear,
-    sequence: _sequence,
+    sequence,
+    importSource,
+    importId,
     searchText: _search,
     creditOfId: _original,
     creditVersion: _creditVersion,
@@ -99,6 +109,15 @@ export function toRecord(row: typeof invoice.$inferSelect) {
   return invoiceRecord.parse({
     ...fields,
     ...(credit ? { credit } : {}),
+    ...(importSource && importId
+      ? {
+          importedFrom: {
+            source: importSource,
+            externalId: importId,
+            numbering: sequence === null ? "original" : "automatic",
+          },
+        }
+      : {}),
     // Older issued documents keep their original, unversioned rendering.
     appearance: row.appearance ?? undefined,
     status: row.number === null ? "draft" : "issued",
@@ -189,6 +208,9 @@ async function mailSummaries(tx: Transaction, organizationId: string, ids: strin
 function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
   const matches = and(
     eq(invoice.organizationId, input.organizationId),
+    invoiceTagFilter(tx, input.organizationId, input.tag),
+    input.source ? eq(invoice.importSource, input.source) : undefined,
+    input.externalId ? eq(invoice.importId, input.externalId) : undefined,
     input.customerId ? eq(invoice.customerId, input.customerId) : undefined,
     input.recurringId ? eq(invoice.recurringId, input.recurringId) : undefined,
     input.search ? sql`strpos(${invoice.searchText}, ${fold(input.search)}) > 0` : undefined
@@ -210,7 +232,8 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
 
 export const listInvoices = defineOperation({
   name: "list_invoices",
-  description: "Search and filter invoices and drafts in one billing profile.",
+  description:
+    "Search invoices and drafts, optionally by tag. Use source and externalId to find a prior import before retrying.",
   permission: "invoice:read",
   kind: "read",
   input: invoiceListInput,
@@ -231,7 +254,7 @@ export const listInvoices = defineOperation({
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(matches);
     const rows = await tx
-      .select({ row: invoice, totals })
+      .select({ row: invoice, totals, tags: assignedInvoiceTags })
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(and(matches, filter))
@@ -248,10 +271,11 @@ export const listInvoices = defineOperation({
     );
     return {
       ...counts,
-      items: rows.map(({ row, totals }) => {
+      items: rows.map(({ row, totals, tags }) => {
         const summary = mail.get(row.id);
         return {
           ...toRecord(row),
+          tags,
           ...(row.lockedAt ? { lockedAt: row.lockedAt.toISOString() } : {}),
           settlement: row.number ? settlement(row.grossHalere, totals) : null,
           ...(summary ?? { reminderCount: 0, lastReminderAt: null }),
@@ -290,13 +314,13 @@ export const exportInvoices = defineOperation({
     const where = and(matches, filter, inPeriod);
 
     // Keep the summary constant in size even for a long period. Each matching id
-    // occurs once, and both corrections and payment reversals change its checksum.
+    // occurs once. Corrections, payment reversals and tag changes affect its checksum.
     const [summary] = await tx
       .select({
         total: count(),
         grossHalere: sql<string>`coalesce(sum(${invoice.grossHalere}), 0)::text`,
         revisions: sql<string | null>`bit_xor(hashtextextended(
-          concat_ws(':', ${invoice.id}, ${invoice.version}, ${totals.paymentVersion}), 0
+          concat_ws(':', ${invoice.id}, ${invoice.version}, ${totals.paymentVersion}, ${assignedInvoiceTags}), 0
         ))::text`,
       })
       .from(invoice)
@@ -310,7 +334,12 @@ export const exportInvoices = defineOperation({
     // execute() holds the profile's shared lock across both queries. Only the
     // requested page needs to load line items and saved billing details.
     const rows = await tx
-      .select({ row: invoice, totals, taxDate: sql<string | null>`${taxDate}::text` })
+      .select({
+        row: invoice,
+        totals,
+        tags: assignedInvoiceTags,
+        taxDate: sql<string | null>`${taxDate}::text`,
+      })
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(where)
@@ -321,8 +350,9 @@ export const exportInvoices = defineOperation({
       snapshot,
       total: summary.total,
       grossHalere: summary.grossHalere,
-      items: rows.map(({ row, totals, taxDate }) => ({
+      items: rows.map(({ row, totals, tags, taxDate }) => ({
         ...toRecord({ ...row, taxDate }),
+        tags,
         settlement: settlement(row.grossHalere, totals),
       })),
     };
@@ -376,7 +406,7 @@ export async function getIssuedRevision(
 async function invoiceWithBalance(tx: Transaction, input: Key) {
   const { source, fields: totals } = paymentTotals(tx, input.organizationId, input.id);
   const [result] = await tx
-    .select({ row: invoice, totals })
+    .select({ row: invoice, totals, tags: assignedInvoiceTags })
     .from(invoice)
     .leftJoin(source, eq(invoice.id, source.invoiceId))
     .where(key(input));
@@ -399,7 +429,7 @@ export const readInvoice = defineOperation({
   input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
-    const { row, totals } = await invoiceWithBalance(tx, input);
+    const { row, totals, tags } = await invoiceWithBalance(tx, input);
     if (input.version !== undefined && (!row.number || input.version > row.version))
       throw new OperationError("not_found");
     const rows = await tx
@@ -487,6 +517,7 @@ export const readInvoice = defineOperation({
     const current = !!selected.number && selected.version === latest.version;
     return {
       invoice: selected,
+      tags,
       ...(source && row.recurringDate
         ? {
             recurring: {
@@ -645,7 +676,8 @@ async function validateSources(
   tx: Transaction,
   input: InvoiceInput,
   previous: Invoice | undefined,
-  latest: InvoiceInput["supplier"]
+  latest: InvoiceInput["supplier"],
+  policy: SnapshotPolicy
 ) {
   const { organizationId, supplier, customer: buyer } = input;
   if (
@@ -654,10 +686,31 @@ async function validateSources(
   ) {
     throw new OperationError("invalid_input");
   }
-  validateCopy(supplier, previous?.supplier, latest);
+  if (policy === "live") validateCopy(supplier, previous?.supplier, latest);
+  else if (supplier.sourceVersion > latest.sourceVersion) throw new OperationError("conflict");
+  if (
+    policy === "billing" &&
+    (!previous ||
+      supplier.sourceVersion < previous.supplier.sourceVersion ||
+      supplier.fields.bankAccount !== previous.supplier.fields.bankAccount ||
+      supplier.fields.vatStatus !== previous.supplier.fields.vatStatus ||
+      buyer?.sourceId !== previous.customer?.sourceId ||
+      buyer?.sourceVersion !== previous.customer?.sourceVersion)
+  )
+    throw new OperationError("conflict");
   const savedBuyer =
     buyer && previous?.customer?.sourceId === buyer.sourceId ? previous.customer : undefined;
-  const customerId = buyer && !isDeepStrictEqual(savedBuyer, buyer) ? buyer.sourceId : null;
+  if (policy === "historical" && buyer) {
+    // History may predate archiving, but its link must still belong to this profile.
+    const [linked] = await tx
+      .select({ version: customer.version })
+      .from(customer)
+      .where(and(eq(customer.organizationId, organizationId), eq(customer.id, buyer.sourceId)));
+    if (!linked) throw new OperationError("not_found");
+    if (buyer.sourceVersion > linked.version) throw new OperationError("conflict");
+  }
+  const customerId =
+    buyer && policy === "live" && !isDeepStrictEqual(savedBuyer, buyer) ? buyer.sourceId : null;
   // Existing lines are independent of later catalog edits and archiving. Newly
   // selected items must belong to this profile and match the version the caller saw.
   const before = new Map(previous?.items.map((item) => [item.id, item]));
@@ -684,13 +737,16 @@ async function validateSources(
     throw new OperationError("conflict");
 }
 
+type SnapshotPolicy = "live" | "historical" | "billing";
 type WriteMode = "save" | "issue" | "correct";
 type FormTarget = "draft" | "correction";
 
 async function checkForm(
   { tx, business }: Context,
   input: z.output<typeof invoicePreviewInput>,
-  target: FormTarget
+  target: FormTarget,
+  policy: SnapshotPolicy = "live",
+  allocateNumber = false
 ) {
   const { invoice: values, organizationId, version } = input;
   if (values.organizationId !== organizationId) throw new OperationError("invalid_input");
@@ -711,7 +767,20 @@ async function checkForm(
     if (deleted) throw new OperationError("conflict");
   }
   const year = Number((values.issueDate || pragueToday()).slice(0, 4));
-  const { supplier, nextNumber } = await supplierForYear(tx, business, year);
+  const { supplier, nextNumber } = await supplierForYear(tx, business, year, allocateNumber);
+  // Historical identity fields are independent, but a new payment destination
+  // (including the embedded account printed in the QR code) still needs owner approval.
+  const historicalAccount = values.supplier.fields.bankAccount;
+  if (
+    policy === "historical" &&
+    historicalAccount &&
+    historicalAccount !== supplier.bankAccount &&
+    !supplier.additionalBankAccounts.includes(historicalAccount)
+  ) {
+    throw new OperationError("invalid_input", [
+      { field: "invoice.supplier.fields.bankAccount", code: "account_not_in_profile" },
+    ]);
+  }
   // Removal from settings must not invalidate a previously saved choice.
   const account = values.bankAccountOverride;
   if (
@@ -722,7 +791,7 @@ async function checkForm(
   )
     throw new OperationError("conflict");
   const previous = stored ? toRecord(stored) : undefined;
-  await validateSources(tx, values, previous, copySupplier(organizationId, supplier));
+  await validateSources(tx, values, previous, copySupplier(organizationId, supplier), policy);
   // An issued document without appearance uses the legacy template until
   // the user explicitly selects a new design.
   const savedAppearance = previous ? previous.appearance : supplier.appearance;
@@ -792,7 +861,11 @@ async function persist(
   context: Context,
   input: z.output<typeof invoiceWrite>,
   mode: WriteMode,
-  recurringId?: string
+  {
+    recurringId,
+    billing,
+    imported,
+  }: { recurringId?: string; billing?: boolean; imported?: z.output<typeof invoiceImport> } = {}
 ) {
   const { tx, actor } = context;
   const { organizationId, id, version, invoice: values, requestId } = input;
@@ -820,7 +893,9 @@ async function persist(
   const { previous, supplier, nextNumber, year, appearance, intro, totals } = await checkForm(
     context,
     input,
-    mode === "correct" ? "correction" : "draft"
+    mode === "correct" ? "correction" : "draft",
+    imported ? "historical" : billing ? "billing" : "live",
+    mode === "issue" && imported?.numbering !== "original"
   );
   if (
     mode === "correct" &&
@@ -828,20 +903,30 @@ async function persist(
     !invoiceChanges(previous, { ...previous, ...values, appearance, intro, totals }).length
   )
     throw new OperationError("invalid_input");
-  if (mode === "issue" && nextNumber > 999999) throw new OperationError("conflict");
+  if (
+    imported?.expectedGrossHalere !== undefined &&
+    imported.expectedGrossHalere !== totals.grossHalere
+  )
+    throw new OperationError("invalid_input", [{ field: "expectedGrossHalere", code: "custom" }]);
+  const original = imported?.numbering === "original";
+  if (mode === "issue" && !original && nextNumber > 999999) throw new OperationError("conflict");
   const now = new Date();
   // A correction can move the issue date across years. Only an initial
   // issuance assigns the number, annual sequence and variable symbol.
   const issuance =
     mode === "issue"
       ? {
-          number: formatInvoiceNumber({ ...supplier, nextNumber }, year),
+          ...(imported ? { importSource: imported.source, importId: imported.externalId } : {}),
+          number: imported?.number ?? formatInvoiceNumber({ ...supplier, nextNumber }, year),
           issuedAt: now,
-          sequence: nextNumber,
-          seriesYear: year,
-          variableSymbol: supplier.variableSymbol
-            ? formatVariableSymbol({ ...supplier, nextNumber }, year)
-            : null,
+          sequence: original ? null : nextNumber,
+          seriesYear: original ? null : year,
+          variableSymbol:
+            imported?.variableSymbol !== undefined
+              ? imported.variableSymbol
+              : !original && supplier.variableSymbol
+                ? formatVariableSymbol({ ...supplier, nextNumber }, year)
+                : null,
         }
       : null;
   const changes = {
@@ -900,7 +985,8 @@ async function persist(
         })
         .onConflictDoNothing()
         .returning();
-  if (!saved) throw new OperationError("conflict");
+  if (!saved) throw new OperationError(imported ? "duplicate" : "conflict");
+  if (imported?.tags?.length) await changeInvoiceTags(tx, organizationId, [id], imported.tags);
   await tx.insert(invoiceChange).values({
     organizationId,
     requestId,
@@ -934,7 +1020,7 @@ export function issueScheduledInvoice(
       requestId: randomUUID(),
     },
     "issue",
-    recurringId
+    { recurringId }
   );
 }
 
@@ -958,6 +1044,54 @@ export const issueInvoice = defineOperation({
   input: invoiceWrite,
   output: invoiceRecord,
   run: (context, input) => persist(context, input, "issue"),
+});
+
+export const importInvoice = defineOperation({
+  name: "import_invoice",
+  description:
+    "Import a historical issued invoice without emailing. Check list_invoices by source and externalId before creating it. Preserve the original billing fields, number and variable symbol or choose automatic numbering. Supply stable source, externalId and UUIDs. Retry the identical request with the same requestId.",
+  permission: "invoice:write",
+  kind: "write",
+  input: invoiceImport,
+  output: invoiceRecord,
+  // Keep the entire parsed import in the receipt, including source, numbering, VS and tags.
+  run: (context, input) => persist(context, input, "issue", { imported: input }),
+});
+
+export const correctInvoiceBilling = defineOperation({
+  name: "correct_invoice_billing",
+  description:
+    "Correct only the specified supplier or customer billing fields on one issued invoice, retaining its number, variable symbol, bank account, VAT regime and previous versions. Does not edit the profile or directory.",
+  permission: "invoice:corrections:write",
+  kind: "write",
+  input: billingCorrection,
+  output: invoiceRecord,
+  async run(context, { organizationId, id, requestId, version, supplier, customer }) {
+    const saved = await getIssuedRevision(context.tx, { organizationId, id, version });
+    if (!saved.customer) throw new OperationError("conflict");
+    const result = invoiceInput.safeParse({
+      ...z.object(invoiceInput.shape).parse(saved),
+      supplier: { ...saved.supplier, fields: { ...saved.supplier.fields, ...supplier } },
+      customer: {
+        ...saved.customer,
+        fields: {
+          ...saved.customer.fields,
+          ...customer,
+          dic:
+            customer?.dic === groupVatMarker
+              ? saved.customer.fields.dic
+              : (customer?.dic ?? saved.customer.fields.dic),
+        },
+      },
+    });
+    if (!result.success) throw new OperationError("invalid_input");
+    return persist(
+      context,
+      { organizationId, id, requestId, version, invoice: result.data },
+      "correct",
+      { billing: true }
+    );
+  },
 });
 
 export const issueCreditNote = defineOperation({
@@ -1075,6 +1209,11 @@ export const issueCreditNote = defineOperation({
   },
 });
 
+// Only used for reviewed supplier changes. Other invoice edits retain live source checks.
+export function correctSupplierSnapshot(context: Context, write: z.output<typeof invoiceWrite>) {
+  return persist(context, write, "correct", { billing: true });
+}
+
 export const correctInvoice = defineOperation({
   name: "correct_invoice",
   description:
@@ -1098,7 +1237,10 @@ export const deleteInvoiceDraft = defineOperation({
       .delete(invoice)
       .where(and(key(input), eq(invoice.version, input.version), isNull(invoice.number)))
       .returning({ id: invoice.id });
-    if (removed) return removed;
+    if (removed) {
+      await removeUnusedInvoiceTags(tx, input.organizationId);
+      return removed;
+    }
     const [found] = await tx.select({ id: invoice.id }).from(invoice).where(key(input));
     throw new OperationError(found ? "conflict" : "not_found");
   },

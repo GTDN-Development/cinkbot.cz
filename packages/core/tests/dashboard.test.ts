@@ -9,6 +9,7 @@ import {
 import type { Customer } from "../src/directory.ts";
 import {
   correctInvoice,
+  importInvoice,
   issueCreditNote,
   issueInvoice,
   prepareInvoice,
@@ -398,4 +399,25 @@ it("isolates both sides of payment joins when the same invoice ID exists in two 
   expect(await read()).toEqual(before);
   expect(before.months[2]).toMatchObject({ invoicedHalere: "500", receivedHalere: "100" });
   expect(before.due[0].outstandingHalere).toBe(400);
+});
+
+it("keeps historical imports in issue date order behind recent live invoices", async () => {
+  const { actor, organizationId, form, issue, read } = await example();
+  const recent = await issue(form("2040-07-01", 300));
+  for (const year of [2021, 2025]) {
+    await execute(db, actor, importInvoice, {
+      organizationId,
+      id: randomUUID(),
+      requestId: randomUUID(),
+      source: "archivace",
+      externalId: String(year),
+      number: year + "0021",
+      invoice: form(year + "-11-18", 100),
+    });
+  }
+  expect((await read()).recent.map((item) => item.number)).toEqual([
+    recent.number,
+    "20250021",
+    "20210021",
+  ]);
 });

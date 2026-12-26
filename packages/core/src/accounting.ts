@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { invoiceListInput } from "./invoice.ts";
 import { supplierSettings } from "./supplier.ts";
 
 export const exportFormat = z.enum(["bundle", "pdf", "isdoc", "excel", "csv"]);
@@ -25,37 +26,61 @@ export type AccountingPreferences = z.output<typeof accountingPreferences>;
 
 // Only billing details can be refreshed in bulk. Changing a VAT regime or
 // payment destination requires reviewing the whole invoice in the editor.
-export const billingField = z.enum([
-  "name",
-  "subtitle",
-  "ico",
-  "dic",
-  "street",
-  "postalCode",
-  "city",
-  "registry",
-  "email",
-  "phone",
-]);
+const supplier = supplierSettings.shape;
+export const billingDetails = z.strictObject({
+  name: supplier.name,
+  subtitle: supplier.subtitle,
+  ico: supplier.ico.min(1),
+  dic: supplier.dic,
+  street: supplier.street.min(1),
+  postalCode: supplier.postalCode.min(1),
+  city: supplier.city.min(1),
+  registry: supplier.registry,
+  email: supplier.email,
+  phone: supplier.phone,
+});
+export const billingField = billingDetails.keyof();
 export type BillingField = z.output<typeof billingField>;
 
 export const bulkPageSize = 50;
-export const bulkSelection = z.strictObject({
-  organizationId: supplierSettings.shape.organizationId,
-  from: z.iso.date().regex(/^[1-9]/),
-  fields: z
-    .array(billingField)
-    .min(1)
-    .max(billingField.options.length)
-    .refine((fields) => new Set(fields).size === fields.length),
-});
+const date = z.iso.date().regex(/^[1-9]/);
+export const bulkSelection = z
+  .strictObject({
+    organizationId: supplier.organizationId,
+    from: date.nullable(),
+    to: date.optional(),
+    number: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^\0\r\n]*$/)
+      .optional(),
+    tag: invoiceListInput.shape.tag,
+    fields: z
+      .array(billingField)
+      .min(1)
+      .max(billingField.options.length)
+      .refine((fields) => new Set(fields).size === fields.length),
+    // An absent override takes the selected fields from the saved profile.
+    // Manual changes must supply exactly the reviewed fields, including any explicit clears.
+    overrides: billingDetails.partial().optional(),
+  })
+  .refine(({ from, to }) => !from || !to || from <= to, { path: ["to"] })
+  .refine(
+    ({ fields, overrides }) =>
+      !overrides ||
+      (Object.keys(overrides).length === fields.length &&
+        fields.every((field) => overrides[field] !== undefined)),
+    { path: ["overrides"] }
+  );
 const reviewed = z.strictObject({
   // Match PostgreSQL's UUID representation for both duplicate checks and lookups.
   id: z.uuid().toLowerCase(),
   version: z.int().positive(),
   lockVersion: z.int().nonnegative(),
 });
-export const bulkApproval = bulkSelection.extend({
+export const bulkApproval = bulkSelection.safeExtend({
   supplierVersion: z.int().nonnegative(),
   selected: z
     .array(reviewed)

@@ -1,10 +1,12 @@
 import { createMcpHandler, McpServer, type Tool } from "@modelcontextprotocol/server";
 import { OperationError, type OAuthActor } from "@cinkbot/core";
+import { missingImportReads } from "../../lib/import-access.ts";
 import { withBearer } from "../../lib/server/oauth.ts";
 import { failure, listTools, useTool } from "../../lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
 
 function transport(actor: OAuthActor) {
+  const missing = missingImportReads(actor.oauth.scopes);
   return createMcpHandler(
     () => {
       const server = new McpServer(
@@ -14,23 +16,37 @@ function transport(actor: OAuthActor) {
           instructions:
             "Calls use the invoicing profile chosen at authorization. Omit organizationId. " +
             "Use only the tools listed for this connection. Amounts in haléře are integers (100 = 1 CZK). " +
-            "On a version conflict, read the current record before retrying.",
+            "Use import_invoice, not issue_invoice, to migrate historical invoices. " +
+            "On a version conflict, read the current record before retrying." +
+            (missing.length
+              ? " For import verification, reconnect with these missing read permissions: " +
+                missing.join(", ") +
+                "."
+              : ""),
         }
       );
-      server.server.setRequestHandler("tools/list", async () => ({
-        tools: (await listTools(actor, actor.oauth.organizationId)).map((item): Tool => ({
-          name: item.name,
-          description: item.description,
-          inputSchema: item.inputSchema as Tool["inputSchema"],
-          outputSchema: item.outputSchema as Tool["outputSchema"],
-          annotations: {
-            readOnlyHint: item.readOnly,
-            destructiveHint: item.destructive,
-            idempotentHint: item.readOnly,
-            openWorldHint: item.openWorld,
-          },
-        })),
-      }));
+      server.server.setRequestHandler("tools/list", async () => {
+        const tools = await listTools(actor, actor.oauth.organizationId);
+        // Diagnose disappearing capabilities without logging tokens, identifiers or documents.
+        console.info(
+          "MCP tools/list",
+          JSON.stringify({ count: tools.length, missingImportReads: missing })
+        );
+        return {
+          tools: tools.map((item): Tool => ({
+            name: item.name,
+            description: item.description,
+            inputSchema: item.inputSchema as Tool["inputSchema"],
+            outputSchema: item.outputSchema as Tool["outputSchema"],
+            annotations: {
+              readOnlyHint: item.readOnly,
+              destructiveHint: item.destructive,
+              idempotentHint: item.readOnly,
+              openWorldHint: item.openWorld,
+            },
+          })),
+        };
+      });
       server.server.setRequestHandler("tools/call", async ({ params }) => {
         try {
           const args = params.arguments ?? {};

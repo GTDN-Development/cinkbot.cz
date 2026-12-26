@@ -85,6 +85,8 @@ export const invoice = pgTable(
     // Immutable scheduling key, independent of corrections to issueDate.
     recurringId: uuid("recurring_id"),
     recurringDate: date("recurring_date"),
+    importSource: text("import_source"),
+    importId: text("import_id"),
     issuedAt: timestamp("issued_at", { withTimezone: true }),
     // Independent of the issued revision. Each lock or unlock advances this counter.
     lockedAt: timestamp("locked_at", { withTimezone: true }),
@@ -138,6 +140,12 @@ export const invoice = pgTable(
       (${table.recurringId} is not null and ${table.recurringDate} is not null and ${table.number} is not null and ${table.creditOfId} is null)`
     ),
     uniqueIndex("invoice_number_uidx").on(table.organizationId, table.number),
+    uniqueIndex("invoice_import_uidx").on(table.organizationId, table.importSource, table.importId),
+    check(
+      "invoice_import",
+      sql`(${table.importSource} is null and ${table.importId} is null) or
+        (${table.importSource} is not null and ${table.importId} is not null and ${table.number} is not null)`
+    ),
     uniqueIndex("invoice_sequence_uidx").on(table.organizationId, table.seriesYear, table.sequence),
     index("invoice_updated_idx").on(table.organizationId, table.updatedAt, table.id),
     index("invoice_credit_idx")
@@ -179,12 +187,51 @@ export const invoice = pgTable(
     and ${table.seriesYear} is null and ${table.variableSymbol} is null
   ) or (
     ${table.number} is not null and ${table.issuedAt} is not null
-    and ${table.sequence} is not null and ${table.sequence} between 1 and 999999
+    and ((${table.sequence} is not null and ${table.sequence} between 1 and 999999
+          and ${table.seriesYear} is not null and ${table.seriesYear} between 1000 and 9999)
+      or (${table.importSource} is not null and ${table.sequence} is null and ${table.seriesYear} is null))
     and ${table.issueDate} is not null and ${table.dueDate} >= ${table.issueDate} and ${table.dueDate} is not null
-    and ${table.seriesYear} is not null and ${table.seriesYear} between 1000 and 9999
     and ${table.customerId} is not null
   )`
     ),
+  ]
+);
+
+// Labels are organizational metadata, independent of financial revisions.
+export const invoiceTag = pgTable(
+  "invoice_tag",
+  {
+    organizationId: profile(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    color: text("color").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.key] }),
+    check("invoice_tag_color", sql`${table.color} ~ '^#[0-9a-fA-F]{6}$'`),
+  ]
+);
+
+export const invoiceTagLink = pgTable(
+  "invoice_tag_link",
+  {
+    organizationId: text("organization_id").notNull(),
+    invoiceId: uuid("invoice_id").notNull(),
+    tagKey: text("tag_key").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.invoiceId, table.tagKey] }),
+    index("invoice_tag_lookup_idx").on(table.organizationId, table.tagKey, table.invoiceId),
+    foreignKey({
+      name: "invoice_tag_link_invoice_fk",
+      columns: [table.organizationId, table.invoiceId],
+      foreignColumns: [invoice.organizationId, invoice.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "invoice_tag_link_tag_fk",
+      columns: [table.organizationId, table.tagKey],
+      foreignColumns: [invoiceTag.organizationId, invoiceTag.key],
+    }).onDelete("cascade"),
   ]
 );
 

@@ -287,6 +287,18 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(preview.responses["200"].content["application/pdf"]).toBeDefined();
   expect(preview.responses["200"].content["application/json"]).toBeDefined();
   expect(api.paths["/invoices/{id}/preview"].post["x-required-scope"]).toBe("invoice:write");
+  expect(api.paths["/invoices/{id}/import"].post).toMatchObject({
+    operationId: "import_invoice",
+    "x-required-scope": "invoice:write",
+  });
+  expect(api.paths["/invoices/{id}/billing"].post).toMatchObject({
+    operationId: "correct_invoice_billing",
+    "x-required-scope": "invoice:corrections:write",
+  });
+  expect(api.paths["/invoice-tags"]).toMatchObject({
+    get: { operationId: "list_invoice_tags", "x-required-scope": "invoice:read" },
+    patch: { operationId: "update_invoice_tags", "x-required-scope": "invoice:write" },
+  });
   const read = api.paths["/invoices/{id}"].get;
   expect(read.parameters).toContainEqual(
     expect.objectContaining({ name: "version", in: "query", required: false })

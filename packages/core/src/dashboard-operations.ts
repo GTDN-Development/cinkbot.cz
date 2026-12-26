@@ -135,7 +135,12 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
     .limit(4);
   const recent = await documents()
     .where(and(profile, issued))
-    .orderBy(desc(invoice.issuedAt), desc(invoice.id))
+    // Import time belongs in the audit trail, not above today's new documents.
+    .orderBy(
+      desc(sql`case when ${invoice.importSource} is null then ${invoice.issuedAt}
+      else ${invoice.issueDate}::timestamp at time zone 'Europe/Prague' end`),
+      desc(invoice.id)
+    )
     .limit(5);
   const { overpayments, ...balances } = summary;
   if (!overpayments.count) return { ...balances, due, recent };

@@ -6,6 +6,7 @@ import {
   createCustomer,
   correctInvoice,
   execute,
+  importInvoice,
   issueInvoice,
   issueCreditNote,
   prepareInvoice,
@@ -26,7 +27,11 @@ import { captureSmtp } from "../../../packages/core/tests/smtp-fixture.ts";
 import { deliverInvoice, recoverInterrupted, type Transport } from "../src/delivery.ts";
 import { mailTransport, smtpFailure, smtpSettings } from "../src/smtp.ts";
 
-async function queued(kind: "invoice" | "reminder" = "invoice", paidHalere = 0) {
+async function queued(
+  kind: "invoice" | "reminder" = "invoice",
+  paidHalere = 0,
+  originalNumber?: string
+) {
   const { actor, organizationId } = await fixture();
   const replyTo = "supplier@example.test";
   await execute(db, actor, updateSupplierSettings, {
@@ -60,13 +65,17 @@ async function queued(kind: "invoice" | "reminder" = "invoice", paidHalere = 0) 
     ],
   };
   const id = randomUUID();
-  await execute(db, actor, issueInvoice, {
-    id,
-    organizationId,
-    version: 0,
-    invoice,
-    requestId: randomUUID(),
-  });
+  const write = { id, organizationId, version: 0, invoice, requestId: randomUUID() };
+  if (originalNumber)
+    await execute(db, actor, importInvoice, {
+      ...write,
+      source: "archivace",
+      externalId: "private-import-id",
+      number: originalNumber,
+      variableSymbol: "0000123",
+      tags: [{ name: "private-tag" }],
+    });
+  else await execute(db, actor, issueInvoice, write);
   const payment = {
     organizationId,
     id,
@@ -142,6 +151,27 @@ it.each(["invoice", "reminder"] as const)(
     expect(headers).toMatch(/^Reply-To: .*<supplier@example\.test>/m);
     expect(message).not.toContain("notifications@example.test");
     expect(message).not.toContain("support@example.test");
+  }
+);
+
+it.each(["invoice", "reminder"] as const)(
+  "keeps import metadata out of the %s transport and uses a safe attachment name",
+  async (kind) => {
+    const { message } = await captureSmtp(async () => {
+      const { delivery, render } = await queued(kind, 0, "FB2002/001");
+      const transport = mailTransport(process.env);
+      const send = vi.fn(transport.send);
+      await deliverInvoice(db, delivery.id, { ...transport, send, render }, false);
+      expect(send.mock.calls[0][1]).toMatchObject({
+        number: "FB2002/001",
+        variableSymbol: "0000123",
+      });
+      expect(JSON.stringify([render.mock.calls, send.mock.calls])).not.toMatch(
+        /importedFrom|private-import-id|private-tag/
+      );
+    });
+    if (kind === "invoice") expect(message).toContain("faktura-FB2002-001.pdf");
+    else expect(message).not.toContain("application/pdf");
   }
 );
 

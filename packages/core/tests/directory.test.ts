@@ -154,6 +154,32 @@ it("searches literal text, paginates equal names and updates the search index on
   ).rejects.toMatchObject({ code: "invalid_input" });
 });
 
+it("accepts the group VAT placeholder without storing it or overwriting a known DIČ", async () => {
+  const { actor, organizationId } = await fixture();
+  const marker = "SKUPINOVE_DPH";
+  const created = await execute(db, actor, createCustomer, {
+    organizationId,
+    name: "Skupina",
+    dic: marker,
+  });
+  expect(created.dic).toBe("");
+  const { archived, ...edit } = created;
+  const update = (version: number, dic: string) =>
+    execute(db, actor, updateCustomer, { ...edit, version, dic, name: "Skupina " + version });
+  const known = await update(created.version, "cz12345678");
+  expect(known.dic).toBe("CZ12345678");
+  const retained = await update(known.version, marker);
+  expect(retained).toMatchObject({ name: "Skupina 2", dic: known.dic });
+  const cleared = await update(retained.version, "");
+  expect(cleared.dic).toBe("");
+  await expect(update(cleared.version, "SKUPINOVE_DPH_2")).rejects.toMatchObject({
+    code: "invalid_input",
+  });
+  await expect(
+    execute(db, actor, createCustomer, { organizationId, name: "Invalid", dic: "CZ12" })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+});
+
 it("never reads or overwrites customers and catalog entries through another profile", async () => {
   const { actor, organizationId, other } = await fixture();
   const customer = await execute(db, actor, createCustomer, { organizationId, name: "Klient" });

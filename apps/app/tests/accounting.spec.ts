@@ -84,6 +84,85 @@ test("owner hands off a period, reviews a billing change and sees the new revisi
   await expect(page).toHaveURL(/search=sici&status=unpaid/);
 });
 
+test("owner corrects one historical supplier by number and tag on a phone without changing the saved profile", async ({
+  page,
+}) => {
+  const { path, id, invoice } = await prepareInvoiceProfile(page);
+  const issued = invoiceRecord.parse(
+    await invoke(page, "issue_invoice", { id, version: 0, requestId: randomUUID(), invoice })
+  );
+  const second = invoiceRecord.parse(
+    await invoke(page, "issue_invoice", {
+      id: randomUUID(),
+      version: 0,
+      requestId: randomUUID(),
+      invoice,
+    })
+  );
+  await invoke(page, "update_invoice_tags", {
+    ids: [id, second.id],
+    add: [{ name: "Archivace", color: "#f97316" }],
+  });
+  await page.goto(path + "/nastaveni/fakturacni-udaje");
+  await expectTools(page, true);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  await button("Hromadná oprava faktur").click();
+  await dialog.getByLabel("Číslo faktury").fill(issued.number!);
+  await dialog.getByLabel("Štítek").selectOption("Archivace");
+  await dialog.getByRole("radio", { name: "Vlastní údaje" }).click();
+  await dialog.getByRole("checkbox", { name: "IČO" }).check();
+  const ico = dialog.getByRole("textbox", { name: "IČO" });
+  await ico.fill("123");
+  await expect(button("Náhled změn")).toBeDisabled();
+  await expect(dialog).toContainText("IČO musí mít 8 číslic.");
+  await ico.fill("01234567");
+  await dialog.getByRole("checkbox", { name: "Název" }).check();
+  await dialog.getByRole("textbox", { name: "Název" }).fill("Jan Novák");
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await button("Náhled změn").click();
+  const choice = dialog.getByRole("checkbox", { name: "Opravit fakturu " + issued.number });
+  await expect(choice).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: /Opravit fakturu/ })).toHaveCount(1);
+  await expect(dialog).toContainText("01234567");
+  await expect(dialog).toContainText("Jan Novák");
+  await button("Zpět").click();
+  await expect(ico).toHaveValue("01234567");
+  await button("Náhled změn").click();
+  await choice.check();
+  await button("Potvrdit opravy (1)").click();
+  await expect(dialog).toContainText("Opravené faktury (1)");
+  await button("Hotovo").click();
+  await page.reload();
+  await expectTools(page, true);
+  await expect(page.getByLabel("IČO", { exact: true })).toHaveValue("12345678");
+  expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+    invoice: {
+      version: 2,
+      number: issued.number,
+      supplier: { fields: { ico: "01234567", name: "Jan Novák" } },
+    },
+  });
+  expect(await invoke(page, "read_invoice", { id: second.id })).toMatchObject({ invoice: second });
+
+  // The invoice action starts with the saved historical details, not the current company.
+  await page.goto(path + "/faktury/" + id);
+  await page.getByRole("link", { name: "Opravit údaje dodavatele" }).click();
+  await expect(dialog).toContainText("Faktura " + issued.number);
+  await expect(dialog.getByLabel("Číslo faktury")).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: "IČO" }).check();
+  await expect(ico).toHaveValue("01234567");
+  await ico.fill("01234568");
+  await button("Náhled změn").click();
+  await expect(dialog).toContainText("01234567");
+  await expect(dialog).toContainText("01234568");
+  await button("Potvrdit opravu").click();
+  await dialog.getByRole("link", { name: "Zpět na fakturu" }).click();
+  await expect(page).toHaveURL(path + "/faktury/" + id);
+  await expect(page.getByText("01234568", { exact: false }).first()).toBeVisible();
+});
+
 test("native accounting form preserves the saved choices and clears a band when switching methods", async ({
   page,
   browser,

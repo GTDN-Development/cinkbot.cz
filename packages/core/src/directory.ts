@@ -9,6 +9,21 @@ const record = {
 };
 
 const billing = supplierSettings.shape;
+// Some registries return a group VAT marker instead of the member's tax ID.
+// Accept it on import only. Stored records and all responses stay strictly typed.
+export const groupVatMarker = "SKUPINOVE_DPH";
+export const externalDic = z.union([
+  billing.dic,
+  z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^SKUPINOVE_DPH$/),
+]);
+export const importedDic = externalDic
+  .transform((value) => (value === groupVatMarker ? "" : value))
+  .describe("Czech DIČ or empty. The SKUPINOVE_DPH placeholder is treated as unknown.");
+
 export const customerRecord = z.strictObject({
   ...record,
   name: billing.name,

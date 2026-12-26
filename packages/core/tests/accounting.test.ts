@@ -13,6 +13,7 @@ import { applyBulkCorrections, previewBulkCorrections } from "../src/bulk-correc
 import { createCustomer } from "../src/directory-operations.ts";
 import {
   correctInvoice,
+  importInvoice,
   issueCreditNote,
   issueInvoice,
   prepareInvoice,
@@ -20,6 +21,7 @@ import {
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { setInvoiceLock } from "../src/invoice-review-operations.ts";
+import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { readSupplierSettings, updateSupplierSettings } from "../src/supplier-operations.ts";
@@ -268,6 +270,124 @@ it("rejects a stale batch atomically, including after unlocking, and checks memb
     execute(db, actor, previewBulkCorrections, { ...selection, offset: 0 })
   ).rejects.toMatchObject(denied);
   await expect(execute(db, actor, applyBulkCorrections, latest)).rejects.toMatchObject(denied);
+});
+
+it("applies historical names and company IDs only to selected tagged invoices without modifying the profile", async () => {
+  const { actor, organizationId, issue, write, move, period } = await example();
+  const before = await issue("2026-02-28");
+  const original = write(period.from);
+  const { customer } = original.invoice;
+  const first = await execute(db, actor, importInvoice, {
+    ...original,
+    invoice: {
+      ...original.invoice,
+      customer: { ...customer, fields: { ...customer.fields, name: "Historická pekárna" } },
+    },
+    source: "archivace",
+    externalId: "215",
+    number: "FB20260021",
+    variableSymbol: "000042",
+    tags: [{ name: "Archivace" }],
+  });
+  expect(first.customer?.fields.name).toBe("Historická pekárna");
+  const second = await issue(period.to);
+  const after = await issue("2026-04-01");
+  const untagged = await issue();
+  const profile = await move();
+  const ids = [before, second, after].map((row) => row.id);
+  await execute(db, actor, updateInvoiceTags, {
+    organizationId,
+    ids,
+    add: [{ name: "Archivace" }],
+  });
+  const overrides = { name: "Jan Novák", ico: "00123456" };
+  const selection = { ...period, tag: "archivace", fields: ["name", "ico"], overrides };
+  const preview = await execute(db, actor, previewBulkCorrections, { ...selection, offset: 0 });
+  expect(preview.invoices).toBe(2);
+  expect(preview.items.map((row) => row.number)).toEqual([first.number, second.number]);
+  expect(preview.items[0].changes).toEqual([
+    { field: "name", before: "Původní firma", after: overrides.name },
+    { field: "ico", before: "01234567", after: overrides.ico },
+  ]);
+  const selected = preview.items.map(({ id, version, lockVersion }) => ({
+    id,
+    version,
+    lockVersion,
+  }));
+  const approval = { ...selection, selected, supplierVersion: preview.supplierVersion };
+  const read = async (id: string, version?: number) =>
+    (await execute(db, actor, readInvoice, { organizationId, id, version })).invoice;
+  await expect(
+    execute(db, actor, applyBulkCorrections, { ...approval, to: "2026-03-30" })
+  ).rejects.toMatchObject(conflict);
+  await execute(db, actor, updateInvoiceTags, {
+    organizationId,
+    ids: [second.id],
+    remove: ["Archivace"],
+  });
+  await expect(execute(db, actor, applyBulkCorrections, approval)).rejects.toMatchObject(conflict);
+  expect(await read(first.id)).toEqual(first);
+  await execute(db, actor, updateInvoiceTags, {
+    organizationId,
+    ids: [second.id],
+    add: [{ name: "Archivace" }],
+  });
+  expect(await execute(db, actor, applyBulkCorrections, approval)).toEqual({ updated: 2 });
+  expect(await execute(db, actor, readSupplierSettings, { organizationId })).toEqual(profile);
+  for (const row of [first, second]) {
+    expect(await read(row.id, 1)).toEqual(row);
+    expect(await read(row.id)).toEqual({
+      ...row,
+      version: 2,
+      updatedAt: expect.any(String),
+      supplier: {
+        ...row.supplier,
+        sourceVersion: profile.version,
+        fields: { ...row.supplier.fields, ...overrides },
+      },
+    });
+  }
+  for (const row of [before, after, untagged]) expect(await read(row.id)).toEqual(row);
+  const single = await execute(db, actor, previewBulkCorrections, {
+    ...selection,
+    from: null,
+    to: undefined,
+    number: first.number,
+    offset: 0,
+  });
+  expect(single.items).toMatchObject([{ id: first.id, excluded: "unchanged" }]);
+  await expect(execute(db, actor, applyBulkCorrections, approval)).rejects.toMatchObject(conflict);
+});
+
+it("rejects unreviewed fields, unsupported manual corrections and backwards ranges", async () => {
+  const { actor, issue, period, memberId } = await example();
+  await issue();
+  const selection = { ...period, fields: ["ico"], overrides: { ico: "12345678" } };
+  const preview = await execute(db, actor, previewBulkCorrections, { ...selection, offset: 0 });
+  const row = preview.items[0];
+  const approval = {
+    ...selection,
+    supplierVersion: preview.supplierVersion,
+    selected: [{ id: row.id, version: row.version, lockVersion: row.lockVersion }],
+  };
+  for (const changes of [
+    { to: "2026-02-28" },
+    { overrides: {} },
+    { overrides: { ico: "123" } },
+    { overrides: { ico: "" } },
+    { overrides: { ...selection.overrides, name: "Other" } },
+    { overrides: { ...selection.overrides, bankAccount: "1111/0100" } },
+    { overrides: { ...selection.overrides, vatStatus: "payer" } },
+  ]) {
+    await expect(
+      execute(db, actor, previewBulkCorrections, { ...selection, ...changes, offset: 0 })
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      execute(db, actor, applyBulkCorrections, { ...approval, ...changes })
+    ).rejects.toMatchObject(invalid);
+  }
+  await db.update(member).set({ role: "clerk" }).where(eq(member.id, memberId));
+  await expect(execute(db, actor, applyBulkCorrections, approval)).rejects.toMatchObject(denied);
 });
 
 it("compares revisions, additions and date moves only against a complete successful export for this period", async () => {

@@ -73,7 +73,7 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "dashboard:read":
     "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
   "invoice:read":
-    "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Uvidí také součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Může exportovat vystavené faktury.",
+    "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Uvidí také součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Uvidí také štítky a může exportovat vystavené faktury.",
   "invoice:emails:read":
     "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání včetně dlužných částek v upomínkách.",
   "invoice:payments:read":
@@ -86,7 +86,8 @@ export const descriptions: Partial<Record<Scope, string>> = {
     "Aplikace uvidí texty interních poznámek členů týmu včetně autorů a času zápisu.",
   "invoice:notes:write":
     "Aplikace může vaším jménem psát poznámky pro tým a měnit i vaše dřívější poznámky.",
-  "invoice:write": "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení.",
+  "invoice:write":
+    "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení, importovat historické faktury s původními údaji a spravovat štítky.",
   "invoice:corrections:write":
     "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
   "invoice:recurring:write":

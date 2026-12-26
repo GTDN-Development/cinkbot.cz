@@ -90,6 +90,16 @@ it("handles an unnamed street and missing optional fields", async () => {
   });
 });
 
+it("keeps the business details when ARES reports a group VAT marker instead of a DIČ", async () => {
+  request.mockResolvedValueOnce(Response.json({ ...subject, dic: "SKUPINOVE_DPH" }));
+  await expect(lookup.run(context, input)).resolves.toMatchObject({
+    status: "found",
+    name: "Zkušební dílna",
+    ico: input.ico,
+    dic: "",
+  });
+});
+
 it("separates missing records from failed requests and invalid responses", async () => {
   request.mockResolvedValueOnce(new Response(null, { status: 404 }));
   await expect(lookup.run(context, input)).resolves.toEqual({ status: "not_found" });

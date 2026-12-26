@@ -18,7 +18,9 @@ import {
 } from "../src/directory-operations.ts";
 import {
   correctInvoice,
+  correctInvoiceBilling,
   deleteInvoiceDraft,
+  importInvoice,
   issueInvoice,
   listInvoiceBankAccounts,
   listInvoices,
@@ -41,6 +43,8 @@ import {
   previewRefresh,
   type InvoiceInput,
 } from "../src/invoice.ts";
+import { setInvoiceLock } from "../src/invoice-review-operations.ts";
+import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { execute } from "../src/operations.ts";
 import { defaultAppearance, defaultSupplierSettings } from "../src/supplier.ts";
 import { readSupplierSettings, updateSupplierSettings } from "../src/supplier-operations.ts";
@@ -50,7 +54,7 @@ const conflict = { code: "conflict" };
 const invalid = { code: "invalid_input" };
 const missing = { code: "not_found" };
 const denied = { code: "access_denied" };
-const noReminders = { reminderCount: 0, lastReminderAt: null };
+const noReminders = { tags: [], reminderCount: 0, lastReminderAt: null };
 const unpaidRow = { ...noReminders, settlement: expect.objectContaining({ status: "unpaid" }) };
 
 function write(invoice: InvoiceInput, id: string = randomUUID(), version = 0) {
@@ -468,6 +472,61 @@ it("preserves an unissued draft when its formatted number collides with an earli
   expect((await execute(db, actor, readInvoice, { organizationId, id: draft.id })).invoice).toEqual(
     draft
   );
+});
+
+it("continues after exact historical numbers without consuming holes or mixing series", async () => {
+  const { actor, organizationId, invoice, settings } = await example();
+  const year = invoice.issueDate.slice(0, 4);
+  await execute(db, actor, issueInvoice, write(invoice));
+  const prefix = "F.Č_";
+  const numbers = [
+    year + "-008",
+    year + "-021",
+    year + "-0220", // wrong padding
+    year + "-999x",
+    year + "-1234567",
+    Number(year) + 1 + "-999",
+    prefix + year + "0024",
+    prefix + year + "999",
+    "F.ČX" + year + "9001",
+  ];
+  for (const number of numbers) {
+    await execute(db, actor, importInvoice, {
+      ...write(invoice),
+      source: "archivace",
+      externalId: randomUUID(),
+      number,
+    });
+  }
+  const current = await execute(db, actor, readSupplierSettings, { organizationId });
+  expect(current.nextNumber).toBe(22);
+  expect((await execute(db, actor, issueInvoice, write(invoice))).number).toBe(year + "-022");
+  const custom = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    numberFormat: "custom",
+    numberPrefix: prefix,
+    numberSeparator: "",
+    numberDigits: 4,
+    nextNumber: 23,
+  });
+  expect(custom.nextNumber).toBe(25);
+  const form = { ...invoice, supplier: copySupplier(organizationId, custom) };
+  const next = await execute(db, actor, issueInvoice, write(form));
+  expect(next.number).toBe(prefix + year + "0025");
+  expect(next.variableSymbol).toBe(year + "0025");
+  await execute(db, actor, importInvoice, {
+    ...write(form),
+    source: "archivace",
+    externalId: randomUUID(),
+    number: prefix + year + "10000",
+  });
+  const continued = await execute(db, actor, importInvoice, {
+    ...write(form),
+    source: "migrace",
+    externalId: randomUUID(),
+    numbering: "automatic",
+  });
+  expect(continued.number).toBe(prefix + year + "10001");
 });
 
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {
@@ -1079,4 +1138,197 @@ it("keeps the legacy template and archived sources when reordering same-name lin
   const old = await execute(db, actor, readInvoice, { organizationId, id, version: 1 });
   expect(old.invoice.appearance).toBeUndefined();
   expect(old.invoice.items).toEqual([first, second]);
+});
+
+it("imports originals independently of live identities and corrects one archived snapshot without changing the parties", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice, customer, settings } = profile;
+  const writer = await delegateGrant(profile, ["invoice:write"]);
+  const editor = await delegateGrant(profile, ["invoice:corrections:write"]);
+  const historic = {
+    ...invoice,
+    issueDate: "2021-06-02",
+    dueDate: "2021-06-16",
+    supplier: {
+      ...invoice.supplier,
+      fields: { ...invoice.supplier.fields, name: "Podnikatel", ico: "11223344" },
+    },
+    customer: {
+      ...invoice.customer,
+      fields: {
+        ...invoice.customer.fields,
+        name: "Dřívější pekařství",
+        street: "Jiná 6",
+        dic: "CZ12345678",
+      },
+    },
+  };
+  const draft = write(historic);
+  const request = {
+    ...draft,
+    source: "Archivace",
+    externalId: "A01",
+    number: "20210021",
+    variableSymbol: "0000000021",
+    tags: [{ name: "archivace", color: "#008811" }],
+    expectedGrossHalere: 1_260_000,
+  };
+  const key = { organizationId, id: request.id };
+  await expect(execute(db, writer, issueInvoice, draft)).rejects.toMatchObject(conflict);
+  await expect(execute(db, editor, importInvoice, request)).rejects.toMatchObject(denied);
+  await execute(db, actor, setCustomerArchived, {
+    organizationId,
+    id: customer.id,
+    version: customer.version,
+    archived: true,
+  });
+  const imported = await execute(db, writer, importInvoice, request);
+  expect(imported).toMatchObject({
+    number: request.number,
+    variableSymbol: request.variableSymbol,
+    importedFrom: { source: "archivace", externalId: "A01", numbering: "original" },
+    supplier: historic.supplier,
+    customer: historic.customer,
+  });
+  expect(await execute(db, writer, importInvoice, request)).toEqual(imported);
+  await expect(
+    execute(db, writer, importInvoice, { ...request, variableSymbol: null })
+  ).rejects.toMatchObject(conflict);
+  await execute(db, writer, updateInvoiceTags, {
+    organizationId,
+    ids: [key.id],
+    remove: ["ARCHIVACE"],
+  });
+  await execute(db, writer, importInvoice, request);
+  expect((await execute(db, actor, readInvoice, key)).tags).toEqual([]);
+  const correction = {
+    ...key,
+    version: 1,
+    requestId: randomUUID(),
+    supplier: { ico: "98765432" },
+    customer: { city: "Ostrava", dic: "SKUPINOVE_DPH" },
+  };
+  await expect(execute(db, writer, correctInvoiceBilling, correction)).rejects.toMatchObject(
+    denied
+  );
+  await expect(
+    execute(db, editor, correctInvoiceBilling, {
+      ...correction,
+      supplier: { bankAccount: "456/0100" },
+    })
+  ).rejects.toMatchObject(invalid);
+  const corrected = await execute(db, editor, correctInvoiceBilling, correction);
+  expect(await execute(db, editor, correctInvoiceBilling, correction)).toEqual(corrected);
+  expect(corrected).toMatchObject({
+    version: 2,
+    supplier: { fields: { ico: "98765432", name: "Podnikatel" } },
+    customer: { fields: { city: "Ostrava", dic: "CZ12345678" } },
+    number: request.number,
+    variableSymbol: request.variableSymbol,
+    importedFrom: imported.importedFrom,
+    issuedAt: imported.issuedAt,
+  });
+  expect((await execute(db, actor, readInvoice, { ...key, version: 1 })).invoice).toEqual(imported);
+  expect((await execute(db, actor, readSupplierSettings, { organizationId })).ico).toEqual(
+    settings.ico
+  );
+  expect(await execute(db, actor, listCustomers, { organizationId, archived: true })).toMatchObject(
+    { items: [{ name: customer.name, city: customer.city }] }
+  );
+  await execute(db, actor, setInvoiceLock, {
+    ...key,
+    version: 2,
+    lockVersion: 0,
+    locked: true,
+    requestId: randomUUID(),
+  });
+  await expect(
+    execute(db, editor, correctInvoiceBilling, {
+      ...correction,
+      requestId: randomUUID(),
+      version: 2,
+      supplier: { name: "Další" },
+    })
+  ).rejects.toMatchObject(conflict);
+});
+
+it("checks import totals, links and saved accounts, preserving VS defaults and blocking duplicates even during concurrent writes", async () => {
+  const { actor, organizationId, invoice, other } = await example();
+  const foreign = await execute(db, actor, createCustomer, { organizationId: other, name: "Jiný" });
+  const request = {
+    ...write(invoice),
+    number: "FB20250001",
+    externalId: "0001",
+    source: "archivace",
+  };
+  for (const fields of [
+    { number: undefined },
+    { number: "=12" },
+    { numbering: "automatic" },
+    { variableSymbol: "FB2025" },
+    { variableSymbol: "01234567890" },
+    { expectedGrossHalere: 100 },
+    { version: 1 },
+    { tags: [{ name: "A" }, { name: "a" }] },
+    {
+      invoice: {
+        ...invoice,
+        supplier: {
+          ...invoice.supplier,
+          fields: { ...invoice.supplier.fields, bankAccount: "999999/0100" },
+        },
+      },
+    },
+  ]) {
+    await expect(
+      execute(db, actor, importInvoice, { ...request, ...fields })
+    ).rejects.toMatchObject(invalid);
+  }
+  await expect(
+    execute(db, actor, importInvoice, {
+      ...request,
+      invoice: { ...invoice, customer: { ...invoice.customer, sourceId: foreign.id } },
+    })
+  ).rejects.toMatchObject(missing);
+  await expect(
+    execute(db, actor, importInvoice, {
+      ...request,
+      invoice: { ...invoice, customer: { ...invoice.customer, sourceVersion: 1000 } },
+    })
+  ).rejects.toMatchObject(conflict);
+  expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(0);
+  const saved = await execute(db, actor, importInvoice, request);
+  expect(saved.variableSymbol).toBeNull();
+  for (const fields of [{ number: "FB20250004" }, { externalId: "0002" }]) {
+    await expect(
+      execute(db, actor, importInvoice, { ...request, ...write(invoice), ...fields })
+    ).rejects.toMatchObject({ code: "duplicate" });
+  }
+  const results = await Promise.allSettled(
+    ["0003", "0004"].map((externalId) =>
+      execute(db, actor, importInvoice, {
+        ...request,
+        ...write(invoice),
+        externalId,
+        number: "FB20250008",
+      })
+    )
+  );
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+  expect(results.find((result) => result.status === "rejected")).toMatchObject({
+    reason: { code: "duplicate" },
+  });
+  const auto = await execute(db, actor, importInvoice, {
+    ...write(invoice),
+    source: "migrace",
+    externalId: request.externalId,
+    numbering: "automatic",
+    variableSymbol: "00009",
+  });
+  expect(auto).toMatchObject({
+    number: invoice.issueDate.slice(0, 4) + "-007",
+    variableSymbol: "00009",
+    importedFrom: { numbering: "automatic" },
+  });
+  expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(3);
 });

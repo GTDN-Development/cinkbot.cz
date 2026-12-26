@@ -55,6 +55,12 @@ async function claim(db: Database | Transaction, id: string) {
   return claimed;
 }
 
+// Import tracking is internal to the profile. Neither the PDF renderer nor
+// the mail transport needs the source account or its external record ID.
+function deliveryInvoice({ importedFrom: _, ...invoice }: Invoice) {
+  return invoice;
+}
+
 async function claimReminder(db: Database, { id, organizationId }: Delivery) {
   return db.transaction(async (tx) => {
     // Take the same profile lock as execute(). Check the balance after acquiring
@@ -74,16 +80,17 @@ async function claimReminder(db: Database, { id, organizationId }: Delivery) {
 
     // The original PDF and QR code can ask for more than the remaining balance.
     const delivery = await claim(tx, id);
-    if (delivery) return { delivery, invoice, pdf: null };
+    if (delivery) return { delivery, invoice: deliveryInvoice(invoice), pdf: null };
   });
 }
 
 async function claimInvoice(db: Database, queued: Delivery, transport: Transport) {
-  const invoice = await getIssuedRevision(db, {
+  const revision = await getIssuedRevision(db, {
     organizationId: queued.organizationId,
     id: queued.invoiceId,
     version: queued.version,
   });
+  const invoice = deliveryInvoice(revision);
   const pdf = await transport.render(invoice);
   const delivery = await claim(db, queued.id);
   if (delivery) return { delivery, invoice, pdf };

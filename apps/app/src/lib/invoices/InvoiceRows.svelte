@@ -10,11 +10,14 @@
     MailWarning,
     Pencil,
     Send,
+    Tags,
+    X,
     Wallet,
     Undo2,
   } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
+  import { Checkbox } from "@cinkbot/ui/checkbox";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import * as Item from "@cinkbot/ui/item";
@@ -23,6 +26,8 @@
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
+  import InvoiceTags from "./InvoiceTags.svelte";
+  import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
   import type { QuickAction } from "./InvoiceQuickActions.svelte";
 
@@ -34,15 +39,22 @@
     drafts,
     customerName,
     onaction,
+    refreshTags,
   }: {
     rows: Row[];
     profile: WorkspaceData["profile"];
     drafts: boolean;
     customerName?: string;
     onaction: (action: QuickAction, invoice: Row) => void;
+    refreshTags?: () => Promise<void>;
   } = $props();
 
   const editable = $derived(profile.role !== "accountant");
+  const canTag = $derived(editable && !!refreshTags);
+  let checked = $state.raw<string[]>([]);
+  const selected = $derived(rows.filter((item) => checked.includes(item.id)));
+  const all = $derived(selected.length === rows.length);
+  let targets = $state.raw<Row[]>([]);
   const compact = new MediaQuery("(width < 48rem)", true);
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
@@ -86,6 +98,11 @@
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
           {/snippet}
         </DropdownMenu.Item>
+        {#if canTag}
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => (targets = [invoice])}>
+            <Tags />Štítky
+          </DropdownMenu.Item>
+        {/if}
         {#if !invoice.lockedAt && !invoice.credit && !invoice.settlement?.creditedHalere}
           <DropdownMenu.Item class="max-md:min-h-11">
             {#snippet child({ props })}
@@ -161,6 +178,11 @@
       {invoice.items[0].name}
     </p>
   {/if}
+  {#if invoice.tags.length}
+    <div class="mt-1">
+      <InvoiceTags tags={invoice.tags} compact />
+    </div>
+  {/if}
   {#if invoice.lockedAt}
     <p class="flex items-center gap-1 text-[13px] text-muted-foreground">
       <LockKeyhole class="size-3.5 shrink-0" />Zamčeno
@@ -220,6 +242,65 @@
   {/if}
 {/snippet}
 
+{#snippet choose(row: Row)}
+  <Checkbox
+    aria-label={"Vybrat fakturu " + (row.number || customer(row))}
+    checked={checked.includes(row.id)}
+    class="max-md:size-5"
+    onCheckedChange={(active) =>
+      (checked = active ? [...checked, row.id] : checked.filter((id) => id !== row.id))}
+  />
+{/snippet}
+
+{#if canTag && selected.length}
+  <div
+    class="sticky top-[var(--header-height)] z-6 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-1 shadow-sm"
+    role="group"
+    aria-label="Vybrané faktury"
+  >
+    <span class="text-sm font-medium tabular-nums" aria-live="polite">
+      <span class="max-md:sr-only">Vybráno </span>{selected.length} z {rows.length}
+    </span>
+    {#if compact.current && !all}
+      <Button
+        variant="link"
+        size="sm"
+        class="h-11 px-0 text-[13px]"
+        onclick={() => (checked = rows.map(({ id }) => id))}
+      >
+        Vybrat stránku
+      </Button>
+    {/if}
+    <div class="ml-auto flex items-center gap-1">
+      <Button size="sm" class="max-md:h-11" onclick={() => (targets = selected)}>
+        <Tags />Štítky
+      </Button>
+      <Button
+        size="icon-sm"
+        class="max-md:size-11"
+        variant="ghost"
+        aria-label="Zrušit výběr"
+        onclick={() => (checked = [])}
+      >
+        <X />
+      </Button>
+    </div>
+  </div>
+{/if}
+
+{#if editable && refreshTags && targets.length}
+  {@const refresh = refreshTags}
+  <InvoiceTagDialog
+    organizationId={profile.id}
+    {targets}
+    refresh={async () => {
+      await refresh();
+      checked = [];
+    }}
+    onclose={() => (targets = [])}
+  />
+{/if}
+
 {#if compact.current}
   <Item.Group aria-label="Faktury" class="gap-0 divide-y overflow-hidden rounded-xl border">
     {#each rows as row (row.id)}
@@ -227,6 +308,9 @@
         role="listitem"
         class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 py-3"
       >
+        {#if canTag}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
+            {@render choose(row)}
+          </div>{/if}
         <Item.Content class="min-w-0 pt-1 text-[15px] [&_a]:after:absolute [&_a]:after:inset-0">
           {@render title(row, true)}
         </Item.Content>
@@ -262,8 +346,20 @@
     <Table.Root aria-label="Faktury" class="table-fixed">
       <Table.Header>
         <Table.Row class="hover:bg-transparent">
-          {#if !drafts}<Table.Head scope="col" class="w-[15%] pl-4">Číslo</Table.Head>{/if}
-          <Table.Head scope="col" class={drafts ? "pl-4" : ""}>
+          {#if canTag}
+            <Table.Head scope="col" class="w-10 pl-4 noscript:hidden">
+              <Checkbox
+                aria-label="Vybrat všechny faktury na stránce"
+                checked={all}
+                indeterminate={selected.length > 0 && !all}
+                onCheckedChange={(active) => (checked = active ? rows.map(({ id }) => id) : [])}
+              />
+            </Table.Head>
+          {/if}
+          {#if !drafts}<Table.Head scope="col" class={["w-[15%]", !canTag && "pl-4"]}>
+              Číslo
+            </Table.Head>{/if}
+          <Table.Head scope="col" class={drafts && !canTag ? "pl-4" : ""}>
             {customerName ? "První položka" : "Odběratel"}
           </Table.Head>
           {#if drafts}
@@ -286,8 +382,11 @@
       <Table.Body>
         {#each rows as row (row.id)}
           <Table.Row>
+            {#if canTag}
+              <Table.Cell class="pl-4 noscript:hidden">{@render choose(row)}</Table.Cell>
+            {/if}
             {#if !drafts}
-              <Table.Cell class="pl-4 wrap-anywhere whitespace-normal">
+              <Table.Cell class={["wrap-anywhere whitespace-normal", !canTag && "pl-4"]}>
                 {#if row.number}
                   <a class="font-semibold hover:underline" href={destination(row)}>{row.number}</a>
                 {:else}
@@ -295,7 +394,7 @@
                 {/if}
               </Table.Cell>
             {/if}
-            <Table.Cell class={["py-3 whitespace-normal", drafts && "pl-4"]}>
+            <Table.Cell class={["py-3 whitespace-normal", drafts && !canTag && "pl-4"]}>
               {@render title(row)}
             </Table.Cell>
             {#if drafts}

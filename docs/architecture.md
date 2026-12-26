@@ -71,33 +71,41 @@ In **Nastavení → Moje propojení**, copy the MCP address into a client that s
 
 The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](../apps/app/src/lib/invoices.remote.ts) use the same [invoice operations](../packages/core/src/invoice-operations.ts) as the API and tools. The invoice permissions are independent of directory access. An application with only directory permissions cannot see drafts or issue invoices.
 
-| Action                                     | REST path under `/api/v1`                                                                  | Required scope              |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------- |
-| Search by number, party, amount or line    | `GET /invoices` with `customerId`, `recurringId`, `search`, `status`, `limit` and `offset` | `invoice:read`              |
-| Read a contact’s billing summary           | `GET /invoices/customer-billing` with `customerId` and optional `year`                     | `invoice:read`              |
-| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                                               | `invoice:read`              |
-| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                                               | `invoice:read`              |
-| Lock or unlock a reviewed document         | `PUT /invoices/{id}/lock`                                                                  | `invoice:locks:write`       |
-| Read internal team notes                   | `GET /invoices/{id}/notes`                                                                 | `invoice:notes:read`        |
-| Add a note or update your own              | `PUT /invoices/{id}/notes`                                                                 | `invoice:notes:write`       |
-| List templates and forecast                | `GET /recurring-invoices` with `search`, `offset` and `limit`                              | `invoice:read`              |
-| Read one template                          | `GET /recurring-invoices/{id}`                                                             | `invoice:read`              |
-| Create or edit a template                  | `PUT /recurring-invoices/{id}`                                                             | `invoice:recurring:write`   |
-| Pause, resume or delete a template         | `PATCH /recurring-invoices/{id}` with `version` and `action`                               | `invoice:recurring:write`   |
-| List saved bank accounts                   | `GET /invoices/bank-accounts`                                                              | `invoice:write`             |
-| Start with supplier details and dates      | `GET /invoices/prepare`                                                                    | `invoice:write`             |
-| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`                                | `directory:read`            |
-| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                                              | `invoice:write`             |
-| Save a draft                               | `PUT /invoices/{id}`                                                                       | `invoice:write`             |
-| Delete a draft                             | `DELETE /invoices/{id}` with `version`                                                     | `invoice:write`             |
-| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                                                | `invoice:write`             |
-| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                                                  | `invoice:corrections:write` |
-| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                                                          | `invoice:corrections:write` |
-| Issue a linked credit or cancellation      | `POST /invoices/{id}/credits`                                                              | `invoice:credits:write`     |
+| Action                                     | REST path under `/api/v1`                                                                                                 | Required scope              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Search by number, party, amount or line    | `GET /invoices` with `customerId`, `recurringId`, `search`, `status`, `tag`, `source`, `externalId`, `limit` and `offset` | `invoice:read`              |
+| Read a contact’s billing summary           | `GET /invoices/customer-billing` with `customerId` and optional `year`                                                    | `invoice:read`              |
+| Export issued invoices for a period        | `POST /invoices/export` with `from` and `to`                                                                              | `invoice:read`              |
+| Read an invoice and its events             | `GET /invoices/{id}` with optional `version`                                                                              | `invoice:read`              |
+| Lock or unlock a reviewed document         | `PUT /invoices/{id}/lock`                                                                                                 | `invoice:locks:write`       |
+| Read internal team notes                   | `GET /invoices/{id}/notes`                                                                                                | `invoice:notes:read`        |
+| Add a note or update your own              | `PUT /invoices/{id}/notes`                                                                                                | `invoice:notes:write`       |
+| List templates and forecast                | `GET /recurring-invoices` with `search`, `offset` and `limit`                                                             | `invoice:read`              |
+| Read one template                          | `GET /recurring-invoices/{id}`                                                                                            | `invoice:read`              |
+| Create or edit a template                  | `PUT /recurring-invoices/{id}`                                                                                            | `invoice:recurring:write`   |
+| Pause, resume or delete a template         | `PATCH /recurring-invoices/{id}` with `version` and `action`                                                              | `invoice:recurring:write`   |
+| List saved bank accounts                   | `GET /invoices/bank-accounts`                                                                                             | `invoice:write`             |
+| Start with supplier details and dates      | `GET /invoices/prepare`                                                                                                   | `invoice:write`             |
+| Read current billing fields for comparison | `POST /invoices/sources` with `customerId` and `catalogIds`                                                               | `directory:read`            |
+| Preview a new invoice or draft             | `POST /invoices/{id}/preview`                                                                                             | `invoice:write`             |
+| Save a draft                               | `PUT /invoices/{id}`                                                                                                      | `invoice:write`             |
+| Delete a draft                             | `DELETE /invoices/{id}` with `version`                                                                                    | `invoice:write`             |
+| Issue a new or existing invoice            | `POST /invoices/{id}/issue`                                                                                               | `invoice:write`             |
+| Import a historical invoice                | `POST /invoices/{id}/import`                                                                                              | `invoice:write`             |
+| Correct billing details                    | `POST /invoices/{id}/billing`                                                                                             | `invoice:corrections:write` |
+| List invoice tags                          | `GET /invoice-tags`                                                                                                       | `invoice:read`              |
+| Add or remove invoice tags                 | `PATCH /invoice-tags`                                                                                                     | `invoice:write`             |
+| Preview an edit to an issued invoice       | `POST /invoices/{id}/corrections/preview`                                                                                 | `invoice:corrections:write` |
+| Correct an issued invoice                  | `POST /invoices/{id}/corrections`                                                                                         | `invoice:corrections:write` |
+| Issue a linked credit or cancellation      | `POST /invoices/{id}/credits`                                                                                             | `invoice:credits:write`     |
 
 The contact page at `/p/[slug]/kontakty/[id]` combines the directory record with `list_invoices` and [`read_customer_billing`](../packages/core/src/customer-billing-operations.ts). Both invoice operations match the profile and contact IDs. Renaming or archiving a contact preserves its history and the billing details on each invoice. A grant with only `invoice:read` can read the figures without access to directory notes.
 
 The selected issue year applies to the monthly and annual totals. Balances and payment timing cover all years. The average uses the first day cumulative payments covered each invoice’s current positive total, relative to its due date. Drafts and reversed payments do not contribute to the summary.
+
+See the [Czech migration guide](invoice-import.md) for a step-by-step import of historical invoices over MCP. `import_invoice` accepts historical supplier and customer billing fields on a new document while checking the profile, linked customer, bank account and catalog. The profile lock serializes numbering and tag assignment. The request receipt covers original numbers, optional expected gross total, source identifiers and tags. A unique profile/source/external ID constraint guards against a second import with a different request ID. Exact-format historical numbers reserve the sequence through the highest match. The dashboard orders imported invoices by the historical issue date and retains the actual import timestamp for audit.
+
+`correct_invoice_billing` applies a partial supplier or customer patch at a specific version. It shares the lock, history and credit checks with other corrections. Tags are independent of revisions. Filter `list_invoices` and `export_invoices` by exact case-insensitive `tag`, or look up a previous import with `list_invoices` by `source` and `externalId`. JSON results include current tags. PDF, mail, CSV and ISDOC omit internal import identifiers and tags.
 
 Choose a UUID for a new invoice and use version zero. For previews, saves, issuance and corrections, pass the editable `invoice` object and the expected `version`. The invoice includes its profile ID. REST binds the outer profile ID to the grant and the document ID to the path. For each save, issuance or correction, generate a fresh UUID as `requestId`. Reuse it only to retry the same input after a lost response. If another edit has advanced the version, read the current document before retrying.
 
@@ -117,7 +125,7 @@ The [QR Platba payload](../packages/core/src/payment-qr.ts) uses the selected in
 
 `list_invoice_notes` reads team notes on an issued document. Call `save_invoice_note` with `text`, a caller-generated UUID `noteId` and version zero to create an entry. Use its current version to edit it as the original author. Reuse an ID and payload for a retry. The [review operations](../packages/core/src/invoice-review-operations.ts) store notes outside invoice revisions, delivery payloads and exports. Each delegated action requires its own scope. Existing invoice grants alone do not include access to notes or permission to change locks.
 
-[Bulk corrections](../packages/core/src/bulk-corrections.ts) require an owner session. The preview uses the saved supplier version and returns each affected document's revision and lock version. Confirmation rechecks these values for up to 50 selected invoices, reconstructs the supplier fields from stored values and calls the usual correction operation in a single transaction. A conflict aborts the entire batch.
+[Bulk corrections](../packages/core/src/bulk-corrections.ts) require an owner session. Owners select billing fields from the profile or enter historical values for exactly those fields. Neither option changes profile settings, the VAT regime or payment details. The preview returns the supplier version and each document's revision and lock version. Confirmation checks the versions, date range, optional invoice number and tag again under the profile lock. It reconstructs the changes from the stored invoices and reviewed fields, then saves up to 50 revisions in a single transaction. A conflict aborts the entire batch.
 
 ### Recurring invoices
 
@@ -204,7 +212,7 @@ Owners manage the default and additional CZK accounts in bank settings. A new in
 
 The supplier and bank forms validate edits locally. Only an explicit submission writes settings. Edits made while a save is in progress stay in the form until the next submission. Leaving the page or switching profiles prompts the user to keep editing or discard unsaved changes.
 
-The supplier and customer forms use a [public ARES lookup](../packages/core/src/ares.ts) by registration number. Clicking **Načíst z ARESu** fills the form immediately. The VAT choice, fields missing from the response and edits made while waiting stay intact. Saving remains a separate action. Invoice numbers shown in settings are examples. Issuance allocates them within the profile and year.
+The supplier and customer forms use a [public ARES lookup](../packages/core/src/ares.ts) by registration number. Clicking **Načíst z ARESu** fills the form immediately. The group VAT placeholder `SKUPINOVE_DPH` maps to an empty DIČ on lookup and customer creation. Supplying the marker in a customer update preserves an existing DIČ. An explicit empty string clears it. The VAT choice, fields missing from the response and edits made while waiting stay intact. Saving remains a separate action. Invoice numbers shown in settings are examples. Issuance allocates them within the profile and year.
 
 The last-number helper recognizes a prefix, the current four-digit year, an optional separator and one to six sequence digits. Number and variable-symbol previews share the issuance formatter. New manual lines use the profile unit. Catalog lines carry their own unit. The public introductory text (`intro`) is part of each invoice and recurring template. Send an empty string to clear it.
 

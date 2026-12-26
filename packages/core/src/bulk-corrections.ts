@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { invoice } from "@cinkbot/db";
 import {
@@ -11,8 +11,9 @@ import {
   type BulkPreview,
 } from "./accounting.ts";
 import { invoiceInput, invoiceIssues } from "./invoice.ts";
-import { correctInvoice, toRecord } from "./invoice-operations.ts";
-import { defineOperation, OperationError } from "./operations.ts";
+import { correctSupplierSnapshot, toRecord } from "./invoice-operations.ts";
+import { invoiceTagFilter } from "./invoice-tag-operations.ts";
+import { defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { readSupplierSettings } from "./supplier-operations.ts";
 import type { SupplierSettings } from "./supplier.ts";
 
@@ -21,7 +22,7 @@ const editable = z.object(invoiceInput.shape);
 function candidate(
   row: Row,
   supplier: Pick<SupplierSettings, BillingField | "version">,
-  fields: BillingField[]
+  { fields, overrides }: z.output<typeof bulkSelection>
 ) {
   const saved = toRecord(row);
   const review: BulkPreview["items"][number] = {
@@ -43,7 +44,7 @@ function candidate(
   const refreshed = { ...saved.supplier.fields };
   for (const field of fields) {
     const before = refreshed[field];
-    const after = supplier[field];
+    const after = overrides?.[field] ?? supplier[field];
     if (before === after) continue;
     review.changes.push({ field, before, after });
     refreshed[field] = after;
@@ -63,25 +64,28 @@ function candidate(
   return { review, values: input.data };
 }
 
-function scope(input: z.output<typeof bulkSelection>) {
+function scope(tx: Transaction, input: z.output<typeof bulkSelection>) {
   return and(
     eq(invoice.organizationId, input.organizationId),
     isNotNull(invoice.number),
-    gte(invoice.issueDate, input.from)
+    input.from ? gte(invoice.issueDate, input.from) : undefined,
+    input.to ? lte(invoice.issueDate, input.to) : undefined,
+    input.number ? eq(invoice.number, input.number) : undefined,
+    invoiceTagFilter(tx, input.organizationId, input.tag)
   );
 }
 
 export const previewBulkCorrections = defineOperation({
   name: "preview_bulk_supplier_corrections",
-  description: "Review billing changes and excluded documents from an inclusive issue date.",
+  description: "Review supplier changes by issue dates, tag and exact invoice number.",
   permission: "supplier:manage",
   kind: "read",
-  input: bulkSelection.extend({ offset: z.int().min(0).max(2147483647) }),
+  input: bulkSelection.safeExtend({ offset: z.int().min(0).max(2147483647) }),
   output: bulkPreview,
   async run(context, input) {
     const { tx } = context;
     const supplier = await readSupplierSettings.run(context, input);
-    const where = scope(input);
+    const where = scope(tx, input);
     const payer = sql`${invoice.supplier}->'fields'->>'vatStatus' = 'payer'`;
     const [counts] = await tx
       .select({
@@ -107,7 +111,7 @@ export const previewBulkCorrections = defineOperation({
     return {
       ...counts,
       supplierVersion: supplier.version,
-      items: rows.map((row) => candidate(row, supplier, input.fields).review),
+      items: rows.map((row) => candidate(row, supplier, input).review),
     };
   },
 });
@@ -127,7 +131,7 @@ export const applyBulkCorrections = defineOperation({
     const rows = await tx
       .select()
       .from(invoice)
-      .where(and(scope(input), inArray(invoice.id, [...approved.keys()])));
+      .where(and(scope(tx, input), inArray(invoice.id, [...approved.keys()])));
     if (rows.length !== approved.size) throw new OperationError("conflict");
 
     // Rebuild every proposed change from saved data under the profile write lock.
@@ -136,7 +140,7 @@ export const applyBulkCorrections = defineOperation({
       const expected = approved.get(row.id)!;
       if (expected.version !== row.version || expected.lockVersion !== row.lockVersion)
         throw new OperationError("conflict");
-      const { values } = candidate(row, supplier, input.fields);
+      const { values } = candidate(row, supplier, input);
       if (!values) throw new OperationError("conflict");
       return {
         id: row.id,
@@ -146,7 +150,7 @@ export const applyBulkCorrections = defineOperation({
         invoice: values,
       };
     });
-    for (const write of writes) await correctInvoice.run(context, write);
+    for (const write of writes) await correctSupplierSnapshot(context, write);
     return { updated: writes.length };
   },
 });

@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
@@ -48,15 +50,95 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       "http://127.0.0.1:33418/",
     ],
   ];
-  await page.goto("/registrace");
-  await register(page, "Integrace", randomUUID() + "@example.test");
-  await page.getByRole("button", { name: "Pokračovat" }).click();
-  await expect(page.getByLabel("Obec")).toBeVisible();
-  const business = await currentProfile(page);
+  test.setTimeout(60_000);
+  const business = await prepareInvoiceProfile(page);
+  const original = {
+    id: business.id,
+    requestId: randomUUID(),
+    externalId: "12345",
+    source: "archivace",
+    number: "FB20250001",
+    variableSymbol: "0000000123",
+    tags: [{ name: "archivace", color: "#cc00aa" }],
+    invoice: {
+      ...business.invoice,
+      issueDate: "2025-01-02",
+      dueDate: "2025-01-16",
+      supplier: {
+        ...business.invoice.supplier,
+        fields: { ...business.invoice.supplier.fields, name: "Původní jméno" },
+      },
+      customer: {
+        ...business.invoice.customer,
+        fields: { ...business.invoice.customer!.fields, city: "Praha", dic: "SKUPINOVE_DPH" },
+      },
+    },
+  };
+  async function checkMigration(access: string, initial: boolean) {
+    const client = new Client({ name: "migration", version: "1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(resource), {
+          authProvider: { token: async () => access },
+        })
+      );
+      const names = (await client.listTools()).tools.map((t) => t.name).sort();
+      const call = async (name: string, args: Record<string, unknown> = {}) => {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError, name + " failed").toBeFalsy();
+        return result.structuredContent;
+      };
+      // Replay the identical import across refresh. It must not recreate or retag the invoice.
+      expect(await call("import_invoice", original)).toMatchObject({
+        number: original.number,
+        variableSymbol: original.variableSymbol,
+        version: 1,
+      });
+      for (const [name, args] of Object.entries({
+        read_dashboard: {},
+        list_invoices: { tag: "archivace", source: "archivace", externalId: "12345" },
+        read_invoice: { id: business.id },
+        export_invoices: { from: "2025-01-01", to: "2025-12-31", tag: "archivace" },
+        list_invoice_payments: { id: business.id },
+      })) {
+        expect(names).toContain(name);
+        const result = await call(name, args);
+        if (name === "read_invoice")
+          expect(result).toMatchObject({
+            invoice: {
+              supplier: { fields: { name: "Původní jméno" } },
+              customer: { fields: { city: "Praha", dic: "" } },
+            },
+            tags: [{ name: "archivace" }],
+          });
+        if (name === "list_invoices" || name === "export_invoices")
+          expect(result).toMatchObject({ total: 1, items: [{ id: business.id }] });
+      }
+      if (!initial) {
+        expect(
+          await call("correct_invoice_billing", {
+            id: business.id,
+            version: 1,
+            requestId: randomUUID(),
+            supplier: { name: "Opravené jméno" },
+          })
+        ).toMatchObject({ version: 2, number: original.number });
+        expect(
+          await call("update_invoice_tags", { ids: [business.id], add: [{ name: "archiv" }] })
+        ).toMatchObject({ updated: 1 });
+        expect(await call("list_invoice_tags")).toMatchObject({
+          tags: expect.arrayContaining([expect.objectContaining({ name: "archiv" })]),
+        });
+      }
+      return names;
+    } finally {
+      await client.close();
+    }
+  }
   const clients = new Map<string, string>();
   for (const [name, redirect_uri, token_endpoint_auth_method, ...otherRedirects] of callbacks) {
     const scope =
-      name === "Codex"
+      name === "Codex" || name === "Grok Bot / Cursor"
         ? scopes.join(" ")
         : "directory:read directory:write invoice:send offline_access";
     const registration = await request.post(metadata.registration_endpoint, {
@@ -117,6 +199,25 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       expect(await submittedScopes(page)).toEqual([...readScopes].sort());
       await background.click();
     }
+    if (name === "Grok Bot / Cursor") {
+      await page.getByRole("checkbox", { name: "Zápis" }).click();
+      const missing = page.getByText(
+        /Pro kontrolu importu chybí čtení faktur a exportů, úhrad, přehledu/
+      );
+      await expect(missing).toBeVisible();
+      await page.getByRole("button", { name: "Doplnit čtení pro import" }).click();
+      await expect(missing).toHaveCount(0);
+      expect(await submittedScopes(page)).toEqual(
+        [
+          ...scopes.filter((s) => s.endsWith(":write")),
+          "directory:read",
+          "invoice:read",
+          "invoice:payments:read",
+          "dashboard:read",
+        ].sort()
+      );
+      await page.getByRole("button", { name: "Zapnout vše" }).click();
+    }
     if (name === "Claude") await page.getByRole("checkbox", { name: "Zápis" }).click();
     // Submit the real form but stop at the redirect. Never send test codes to external sites.
     const form = await page.getByRole("button", { name: "Povolit přístup" }).evaluate((button) => {
@@ -156,6 +257,17 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     });
     expect(token.status()).toBe(200);
     const body = await token.json();
+    if (name === "Grok Bot / Cursor") {
+      const before = await checkMigration(body.access_token, true);
+      expect(before).toHaveLength(47);
+      const renewed = await refresh(client_id, body.refresh_token);
+      expect(renewed.status()).toBe(200);
+      const rotated = await renewed.json();
+      expect(rotated.scope).toBe(body.scope);
+      expect(await checkMigration(rotated.access_token, false)).toEqual(before);
+      clients.set(name, rotated.access_token);
+      continue;
+    }
     if (name === "Codex") {
       expect(body.scope.split(" ")).toEqual([...readScopes, "offline_access"]);
       const renewed = await refresh(client_id, body.refresh_token);
@@ -183,6 +295,9 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       },
       data: { jsonrpc: "2.0", method: "tools/list", id: 1 },
     });
+  await page.goto(business.path + "/faktury/" + business.id);
+  await expect(page.getByText(/Import z archivace · ID 12345/)).toBeVisible();
+  await expect(page.getByText("Faktura importována")).toBeVisible();
   await page.goto(business.path + "/nastaveni/propojene-aplikace");
   const grants = page.getByRole("listitem").filter({ hasText: "MCP" });
   await expect(grants).toHaveCount(callbacks.length);
@@ -200,8 +315,10 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     if (res.status() === 200) {
       const body = await res.text();
       expect(body).toContain('"name":"list_customers"');
-      expect(body.includes('"name":"create_customer"')).toBe(name === "Claude");
-      expect(body).not.toContain('"name":"send_invoice_email"');
+      expect(body.includes('"name":"create_customer"')).toBe(
+        name === "Claude" || name === "Grok Bot / Cursor"
+      );
+      expect(body.includes('"name":"send_invoice_email"')).toBe(name === "Grok Bot / Cursor");
     }
   }
 });

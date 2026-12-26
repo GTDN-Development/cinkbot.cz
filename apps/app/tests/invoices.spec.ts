@@ -1098,13 +1098,14 @@ test("an overdue reminder requires an up-to-date balance and records only the re
   const other = await page.context().newPage();
   await installToolManager(other);
   await other.goto(list.replace("/faktury", "/nastaveni/fakturacni-udaje"));
+  await expectTools(other, true);
   await expect(other.getByLabel("E-mail na faktuře")).toHaveValue(
     /^invoices-[\da-f-]+@example\.test$/
   );
   await other.getByLabel("E-mail na faktuře").fill("billing@example.test");
+  await expect(other.getByRole("status")).toContainText("Neuložené změny");
   await other.getByRole("button", { name: "Uložit fakturační profil" }).click();
   await expect(other.getByRole("status")).toContainText("Uloženo v");
-  await expectTools(other, true);
   const pay = (paymentVersion: number, amountHalere: number) =>
     invoke(other, "record_invoice_payment", {
       id,

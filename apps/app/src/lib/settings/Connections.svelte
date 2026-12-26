@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { missingImportReads, importReadNames } from "../import-access.ts";
   import { page } from "$app/state";
   import { onMount } from "svelte";
   import { LoaderCircle, Plug, Unplug } from "@lucide/svelte";
@@ -81,6 +82,7 @@
     <ul class="grid gap-3">
       {#each connections.current.grants as grant (grant.id)}
         {@const scopes = grant.activeScopes}
+        {@const missing = missingImportReads(scopes)}
         {@const blocked = scopes.length !== grant.scopes.length}
         {@const read = scopes.includes("directory:read")}
         {@const write = scopes.includes("directory:write")}
@@ -97,14 +99,14 @@
         {@const remind = scopes.includes("invoice:remind")}
         {@const billingPermissions = [
           dashboard && "Čtení přehledu fakturace",
-          invoices && "Čtení faktur a konceptů, export vystavených faktur",
+          invoices && "Čtení faktur, konceptů a štítků, export vystavených faktur",
           emails && "Čtení historie e-mailů s fakturami a upomínkami",
           payments && "Čtení jednotlivých úhrad faktur",
           recordPayments && "Zápis a rušení úhrad faktur",
           scopes.includes("invoice:locks:write") && "Zamykání a odemykání dokladů",
           scopes.includes("invoice:notes:read") && "Čtení interních poznámek u dokladů",
           scopes.includes("invoice:notes:write") && "Psaní a úpravy vlastních interních poznámek",
-          issue && "Správa konceptů a vystavování faktur",
+          issue && "Správa konceptů, vystavování faktur, import a štítky",
           correct && "Opravy vystavených faktur",
           recurring && "Správa pravidelných faktur",
           credits && "Vystavování dobropisů a storno faktur",
@@ -138,6 +140,12 @@
                   {scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
                 {:else}
                   Aktuálně bez přístupu
+                {/if}
+                {#if missing.length}
+                  <br />Pro kontrolu importu chybí čtení {missing
+                    .map((scope) => importReadNames[scope])
+                    .join(", ")}. Pokud ho potřebujete, připojte aplikaci znovu a doplňte čtení pro
+                  import.
                 {/if}
                 {#if blocked}
                   <br />Vaše současná role některá udělená oprávnění omezuje.

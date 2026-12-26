@@ -11,13 +11,19 @@
     Search,
     SearchX,
   } from "@lucide/svelte";
-  import type { InvoiceList as Results, InvoiceListInput } from "@cinkbot/core/invoice";
+  import {
+    invoiceTagName,
+    type InvoiceList as Results,
+    type InvoiceListInput,
+  } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Empty from "@cinkbot/ui/empty";
   import * as InputGroup from "@cinkbot/ui/input-group";
+  import * as NativeSelect from "@cinkbot/ui/native-select";
   import * as Tabs from "@cinkbot/ui/tabs";
   import TabCount from "../components/TabCount.svelte";
   import ListLoading from "../components/ListLoading.svelte";
+  import { getInvoiceTags } from "../invoice-tags.remote.ts";
   import { getInvoices } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
@@ -56,11 +62,15 @@
   const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
   const search = $derived((url.searchParams.get("search") ?? "").slice(0, 200).trim());
   let text = $derived(search);
+  const tag = $derived(invoiceTagName.safeParse(url.searchParams.get("tag")).data);
+  const labels = $derived(getInvoiceTags({ organizationId: profile.id }));
+  const tags = $derived(labels.error ? [] : (labels.current?.tags ?? []));
   const listing = $derived(
     getInvoices({
       organizationId: profile.id,
       customerId: customer?.id,
       status,
+      tag,
       search,
       offset,
       limit,
@@ -79,17 +89,18 @@
     }
   );
 
-  function href(tab: Group, term: string, start = 0) {
+  function href(tab: Group, term: string, start = 0, filter = tag) {
     const params = new URLSearchParams();
     if (customer && year) params.set("year", year);
     if (tab !== "all") params.set("status", tab);
+    if (filter) params.set("tag", filter);
     if (term.trim()) params.set("search", term.trim());
     if (start > 0) params.set("offset", String(start));
     return params.size ? url.pathname + "?" + params : url.pathname;
   }
 
-  function show(tab: Group, term: string, start = 0, replace = false) {
-    const target = href(tab, term, start);
+  function show(tab: Group, term: string, start = 0, replace = false, filter = tag) {
+    const target = href(tab, term, start, filter);
     if (target !== url.pathname + url.search) {
       void goto(target, { shallow: true, replace, state: page.state });
     }
@@ -122,6 +133,7 @@
     // A write can finish while an older list request is still in flight.
     const changed = () => {
       refresh();
+      void labels.refresh().catch(() => {});
       onrefresh?.();
     };
     workspace.refresh = changed;
@@ -147,13 +159,16 @@
 
 {#snippet rows(data: Results)}
   {#if data.items.length}
-    <InvoiceRows
-      rows={data.items}
-      {profile}
-      customerName={customer?.name}
-      drafts={status === "draft"}
-      onaction={(action, invoice) => quickActions?.show(action, invoice)}
-    />
+    {#key url.href}
+      <InvoiceRows
+        rows={data.items}
+        {profile}
+        customerName={customer?.name}
+        drafts={status === "draft"}
+        refreshTags={refreshAfterAction}
+        onaction={(action, invoice) => quickActions?.show(action, invoice)}
+      />
+    {/key}
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
       <p class="text-[13px] text-muted-foreground" aria-live="polite">
         {offset + 1}–{offset + data.items.length} z {data.total}
@@ -185,10 +200,10 @@
     <Empty.Root class="min-h-72 border">
       <Empty.Header>
         <Empty.Media variant="icon">
-          {#if search}<SearchX />{:else}<FileText />{/if}
+          {#if search || tag}<SearchX />{:else}<FileText />{/if}
         </Empty.Media>
         <Empty.Title>
-          {#if search}Nic jsme nenašli
+          {#if search || tag}Nic jsme nenašli
           {:else if status === "unpaid"}Žádné neuhrazené faktury
           {:else if status === "overdue"}Žádné faktury po splatnosti
           {:else if status === "paid"}Zatím tu nejsou žádné uhrazené faktury
@@ -196,9 +211,10 @@
           {:else if status === "issued"}Zatím tu nejsou žádné vystavené faktury
           {:else}Zatím tu nejsou žádné faktury{/if}
         </Empty.Title>
-        {#if search || status === "all" || status === "draft"}
-          <Empty.Description>
-            {#if search}Zkuste jiný výraz nebo vymažte hledání.
+        {#if search || tag || status === "all" || status === "draft"}
+          <Empty.Description class="wrap-anywhere">
+            {#if tag}V tomto výběru nejsou žádné faktury se štítkem „{tag}“.
+            {:else if search}Zkuste jiný výraz nebo vymažte hledání.
             {:else if customer?.archived}Kontakt je v archivu.
             {:else if !editable}Faktury může vystavovat vlastník nebo fakturant. Vystavené doklady
               můžete zamknout, odemknout nebo doplnit interní poznámkou.
@@ -210,10 +226,14 @@
           </Empty.Description>
         {/if}
       </Empty.Header>
-      {#if search || status !== "all" || offset}
+      {#if tag || search || status !== "all" || offset}
         <Empty.Content>
-          <Button href={href(search ? status : "all", "")} variant="outline" class="max-md:h-11">
-            {search ? "Vymazat hledání" : "Všechny faktury"}
+          <Button
+            href={tag ? href(status, search, 0, "") : href(search ? status : "all", "")}
+            variant="outline"
+            class="max-md:h-11"
+          >
+            {tag ? "Zrušit filtr štítku" : search ? "Vymazat hledání" : "Všechny faktury"}
           </Button>
         </Empty.Content>
       {/if}
@@ -236,7 +256,7 @@
       </p>
     </div>
     {#if status !== "draft"}
-      <InvoiceExportDialog {profile} {search} {status} disabled={loading} />
+      <InvoiceExportDialog {profile} {search} {status} {tag} disabled={loading} />
     {/if}
     {#if editable}
       <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
@@ -263,6 +283,7 @@
   <form method="get" class="mb-3 flex gap-2">
     {#if customer && year}<input type="hidden" name="year" value={year} />{/if}
     <input type="hidden" name="status" value={status} />
+    {#if tag}<input type="hidden" name="tag" value={tag} />{/if}
     <InputGroup.Root>
       <InputGroup.Input
         type="search"
@@ -283,7 +304,7 @@
   onValueChange={(tab) => show(tab as Group, text)}
   class="min-w-0 gap-3 noscript:hidden"
 >
-  <div class="flex min-w-0 flex-col justify-between gap-3 lg:flex-row lg:items-center">
+  <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
     <Tabs.List
       aria-label="Stav faktur"
       class="min-w-0 max-lg:w-full max-md:grid max-md:h-auto! max-md:grid-cols-2 min-[30rem]:max-md:grid-cols-3"
@@ -296,26 +317,49 @@
           {groups[tab]}
           <TabCount
             value={counts?.[tab]}
-            scope={profile.id + ":" + (customer?.id ?? "") + ":" + search}
+            scope={JSON.stringify([profile.id, customer?.id, tag, search])}
             failed={!!listing.error}
           />
         </Tabs.Trigger>
       {/each}
     </Tabs.List>
-    <InputGroup.Root class="min-w-0 max-md:h-11 lg:w-64 lg:shrink-0 xl:w-72">
-      <InputGroup.Input
-        type="search"
-        bind:value={text}
-        maxlength={200}
-        autocomplete="off"
-        placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
-        aria-label="Hledat fakturu"
-      />
-      <InputGroup.Addon>
-        {#if loading}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Search
-          />{/if}
-      </InputGroup.Addon>
-    </InputGroup.Root>
+    <div
+      class="flex min-w-0 flex-1 items-center justify-end gap-2 max-lg:basis-full"
+      class:basis-96={!!tag || !!tags.length}
+      class:basis-64={!tag && !tags.length}
+    >
+      {#if tags.length || tag}
+        <NativeSelect.Root
+          aria-label="Filtrovat podle štítku"
+          class="w-36 max-w-[46%] shrink-0 max-md:[&_select]:h-11"
+          value={tag ?? ""}
+          onchange={(e) => show(status, text, 0, false, e.currentTarget.value)}
+        >
+          <NativeSelect.Option value="">Všechny štítky</NativeSelect.Option>
+          {#if tag && !tags.some(({ name }) => name === tag)}
+            <NativeSelect.Option value={tag}>{tag}</NativeSelect.Option>
+          {/if}
+          {#each tags as item (item.name)}
+            <NativeSelect.Option value={item.name}>{item.name}</NativeSelect.Option>
+          {/each}
+        </NativeSelect.Root>
+      {/if}
+      <InputGroup.Root class="min-w-0 max-md:h-11 lg:max-w-80">
+        <InputGroup.Input
+          type="search"
+          bind:value={text}
+          maxlength={200}
+          autocomplete="off"
+          placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
+          aria-label="Hledat fakturu"
+        />
+        <InputGroup.Addon>
+          {#if loading}<LoaderCircle
+              class="animate-spin motion-reduce:animate-none"
+            />{:else}<Search />{/if}
+        </InputGroup.Addon>
+      </InputGroup.Root>
+    </div>
   </div>
   {#each tabs as tab}
     <Tabs.Content value={tab} class="min-w-0" aria-busy={loading}>

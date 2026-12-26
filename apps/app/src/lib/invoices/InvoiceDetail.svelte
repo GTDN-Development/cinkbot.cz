@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invalidate } from "$app/navigation";
   import { untrack } from "svelte";
   import {
     ArrowLeft,
@@ -10,6 +11,7 @@
     LoaderCircle,
     Mail,
     Pencil,
+    Tags,
     Trash2,
   } from "@lucide/svelte";
   import {
@@ -27,6 +29,8 @@
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import CreditDialog from "./CreditDialog.svelte";
+  import InvoiceTags from "./InvoiceTags.svelte";
+  import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
   import InvoiceHistory from "./InvoiceHistory.svelte";
   import InvoiceLock from "./InvoiceLock.svelte";
   import InvoiceNotes from "./InvoiceNotes.svelte";
@@ -61,6 +65,7 @@
   const draft = $derived(invoice.status === "draft");
   const supplier = $derived(invoice.supplier.fields);
   const customer = $derived(invoice.customer);
+  let tagging = $state<string>();
   const editable = $derived(profile.role !== "accountant");
   const editHref = $derived(
     editable && !detail.lockedAt && !credit && !detail.settlement?.creditedHalere
@@ -173,7 +178,10 @@
       <p class="mt-1 wrap-anywhere text-muted-foreground">
         {#if customer}{customer.fields.name} ·
         {/if}
-        {#if invoice.issuedAt}
+        {#if invoice.importedFrom}
+          vystaveno <time datetime={invoice.issueDate}>{date(invoice.issueDate)}</time>
+          · Import z {invoice.importedFrom.source} · ID {invoice.importedFrom.externalId}
+        {:else if invoice.issuedAt}
           vystaveno <time datetime={invoice.issuedAt}>
             {timestamp.format(new Date(invoice.issuedAt))}
           </time>
@@ -197,6 +205,32 @@
             </a>
           {/if}
         </p>
+      {/if}
+      {#if detail.tags.length || editable}
+        <div class="mt-1 flex flex-wrap items-center gap-1.5">
+          <InvoiceTags tags={detail.tags} />
+          {#if editable}
+            <Button
+              variant="ghost"
+              size="sm"
+              class={[
+                "text-muted-foreground max-md:h-11 noscript:hidden",
+                !detail.tags.length && "-ml-2",
+              ]}
+              onclick={() => (tagging = invoice.id)}
+            >
+              <Tags />{detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
+            </Button>
+            {#if tagging === invoice.id}
+              <InvoiceTagDialog
+                organizationId={invoice.organizationId}
+                targets={[{ id: invoice.id, number: invoice.number, tags: detail.tags }]}
+                refresh={() => invalidate("app:invoice", true)}
+                onclose={() => (tagging = undefined)}
+              />
+            {/if}
+          {/if}
+        </div>
       {/if}
     </div>
     <div
@@ -557,6 +591,14 @@
         {#if supplier.registry}<p class="text-[13px] whitespace-pre-line text-muted-foreground">
             {supplier.registry}
           </p>{/if}
+        {#if profile.role === "owner" && invoice.number && editHref}
+          <a
+            href={viewHref(profile.slug, "supplier") + "#opravit=" + invoice.id}
+            class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:min-h-11 noscript:hidden"
+          >
+            <Pencil class="size-3.5" />Opravit údaje dodavatele
+          </a>
+        {/if}
       </Card.Content>
     </Card.Root>
     {#if detail.events.length}

@@ -8,6 +8,9 @@ import {
   customerFields,
   customerRecord,
   directoryQuery,
+  externalDic,
+  groupVatMarker,
+  importedDic,
   type CatalogFields,
   type CustomerFields,
 } from "./directory.ts";
@@ -148,7 +151,7 @@ export const createCustomer = defineOperation({
     "Create a customer in this invoicing profile. An IČO must be unique within the profile, including archived customers.",
   permission: "directory:write",
   kind: "write",
-  input: customerFields.extend(businessInput.shape),
+  input: customerFields.extend({ ...businessInput.shape, dic: importedDic.default("") }),
   output: customerRecord,
   async run({ tx }, input) {
     const [saved] = await tx
@@ -167,14 +170,21 @@ export const updateCustomer = defineOperation({
     "Replace all customer fields at the given version. Send an empty string to clear an optional field.",
   permission: "directory:write",
   kind: "write",
-  input: customerRecord.omit({ archived: true }),
+  input: customerRecord.omit({ archived: true }).extend({
+    dic: externalDic.describe("Czech DIČ. Empty clears it. SKUPINOVE_DPH keeps the saved value."),
+  }),
   output: customerRecord,
   async run({ tx }, input) {
     const { id, organizationId, version, ...fields } = input;
     try {
       const [saved] = await tx
         .update(customer)
-        .set({ ...fields, version: version + 1, searchText: customerSearch(fields) })
+        .set({
+          ...fields,
+          dic: fields.dic === groupVatMarker ? undefined : fields.dic,
+          version: version + 1,
+          searchText: customerSearch(fields),
+        })
         .where(revision(customer, input))
         .returning(customerColumns);
       return saved ?? failedEdit(tx, customer, input);

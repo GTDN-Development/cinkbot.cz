@@ -9,7 +9,7 @@ import {
   type InvoiceLine,
 } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings } from "@cinkbot/core/supplier";
-import { invoiceIsdoc, InvoiceIsdocError } from "../src/index.ts";
+import { invoiceCsv, invoiceIsdoc, InvoiceIsdocError, renderInvoiceHtml } from "../src/index.ts";
 
 // The optional schema check uses the exact XML covered by these assertions.
 function sample(name: string, invoice: Invoice) {
@@ -107,6 +107,43 @@ it("exports the original CZK amount and the chosen bank account, independent of 
   expect(xml).toContain("<PaidDepositsAmount>0.00</PaidDepositsAmount>");
   const partial = { ...invoice, settlement: { paidHalere: 10000, outstandingHalere: 8376 } };
   expect(invoiceIsdoc(partial)).toBe(xml);
+});
+
+it("keeps original numbers and leading zeroes but no import metadata in files", async () => {
+  const invoice = {
+    ...issued(),
+    importedFrom: {
+      source: "archivace",
+      externalId: "private-import-id",
+      numbering: "original" as const,
+    },
+    tags: [{ name: "private-tag", color: "#345678" }],
+    number: "FB2026/001",
+    variableSymbol: "0000123",
+    settlement: {
+      paymentVersion: 0,
+      paidHalere: 0,
+      outstandingHalere: 18376,
+      overpaidHalere: 0,
+      status: "unpaid" as const,
+    },
+  };
+  const html = await renderInvoiceHtml({
+    invoice,
+    number: invoice.number,
+    symbol: invoice.variableSymbol,
+    totals: invoice.totals,
+  });
+  for (const body of [
+    html,
+    invoiceIsdoc(invoice),
+    invoiceCsv([invoice], "csv"),
+    invoiceCsv([invoice], "excel"),
+  ]) {
+    expect(body).toContain(invoice.number);
+    expect(body).toContain(invoice.variableSymbol);
+    expect(body).not.toMatch(/archivace|private-import-id|private-tag/);
+  }
 });
 
 it("keeps the domestic account if the IBAN is unavailable and omits an unused symbol", () => {

@@ -62,9 +62,11 @@
           </span>
           <div class="min-w-0 flex-1 wrap-anywhere">
             <p class="font-medium">
-              {detail.invoice.credit && event.type === "issued"
-                ? "Doklad vystaven"
-                : labels[event.type]}
+              {detail.invoice.importedFrom && event.type === "issued"
+                ? "Faktura importována"
+                : detail.invoice.credit && event.type === "issued"
+                  ? "Doklad vystaven"
+                  : labels[event.type]}
             </p>
             <p class="text-[13px] text-muted-foreground">
               {event.actor} · <time datetime={event.at}>{time.format(new Date(event.at))}</time>

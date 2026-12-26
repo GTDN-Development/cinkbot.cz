@@ -92,6 +92,7 @@
 {#if view === "supplier"}
   <BulkCorrections
     settings={editor.draft}
+    slug={data.profile.slug}
     disabled={editor.dirty || !!editor.pending || !!editor.problem}
   />
 {/if}

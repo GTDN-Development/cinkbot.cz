@@ -2,15 +2,20 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { member } from "@cinkbot/db";
+import { previewAccountingExport, recordAccountingExport } from "../src/accounting-operations.ts";
 import { createCustomer, updateCustomer } from "../src/directory-operations.ts";
 import {
   correctInvoice,
+  deleteInvoiceDraft,
   exportInvoices,
   issueInvoice,
+  listInvoices,
   prepareInvoice,
+  readInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
+import { listInvoiceTags, updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { copyCustomer, invoiceExportInput, type InvoiceInput } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
@@ -65,6 +70,114 @@ async function example() {
   const issue = (patch?: Partial<InvoiceInput>) => execute(db, actor, issueInvoice, write(patch));
   return { ...profile, period, settings, customer, line, write, issue };
 }
+
+it("filters by tag without multiplying totals or revising historical documents", async () => {
+  const profile = await example();
+  const { actor, organizationId, period, write, issue } = profile;
+  const writer = await delegateGrant(profile, ["invoice:write"]);
+  const reader = await delegateGrant(profile, ["invoice:read"]);
+  const first = await issue();
+  await issue();
+  const draft = await execute(db, actor, saveInvoiceDraft, write());
+  const origin = { name: "Archivace", color: "#1178aa" };
+  const history = { name: "Přehled", color: "#226622" };
+  const ids = [first.id.toUpperCase(), draft.id];
+  const batch = { organizationId, ids, add: [origin] };
+  await expect(execute(db, reader, updateInvoiceTags, batch)).rejects.toMatchObject(denied);
+  const writes = await Promise.all([
+    execute(db, writer, updateInvoiceTags, batch),
+    execute(db, writer, updateInvoiceTags, batch),
+  ]);
+  expect(writes.map((row) => row.updated).sort()).toEqual([0, 2]);
+  const filtered = { ...period, tag: "  archivace " };
+  const before = await execute(db, reader, exportInvoices, filtered);
+  expect(before).toMatchObject({
+    total: 1,
+    grossHalere: "10001",
+    items: [{ id: first.id, tags: [origin] }],
+  });
+  await execute(db, actor, updateInvoiceTags, {
+    organizationId,
+    ids: [first.id],
+    add: [{ name: "archivace", color: "#aa1122" }, history],
+  });
+  const key = { organizationId, id: first.id };
+  const detail = await execute(db, reader, readInvoice, key);
+  expect(detail.invoice).toEqual(first);
+  expect(detail.tags).toEqual([origin, history]);
+  expect((await execute(db, reader, listInvoiceTags, { organizationId })).tags).toEqual(
+    detail.tags
+  );
+  const list = await execute(db, reader, listInvoices, { organizationId, tag: "ARCHIVACE" });
+  expect(list).toMatchObject({ total: 2, issuedCount: 1, draftCount: 1 });
+  const normalized = await execute(db, reader, listInvoices, {
+    organizationId,
+    tag: "PŘEHLED".normalize("NFD"),
+    search: "pekarna",
+  });
+  expect(normalized).toMatchObject({ total: 1, items: [{ id: first.id, tags: detail.tags }] });
+  await expect(
+    execute(db, actor, exportInvoices, { ...filtered, snapshot: before.snapshot })
+  ).rejects.toMatchObject(conflict);
+  const preview = await execute(db, actor, previewAccountingExport, filtered);
+  expect(preview).toMatchObject({ total: 1, grossHalere: "10001", comparison: null });
+  await expect(
+    execute(db, actor, recordAccountingExport, { ...filtered, snapshot: preview.snapshot })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+
+  const change = {
+    organizationId,
+    ids: [first.id],
+    add: [{ name: "Migrace" }],
+    remove: ["Archivace", "přehled"],
+  };
+  expect(await execute(db, writer, updateInvoiceTags, change)).toEqual({ updated: 1 });
+  expect(await execute(db, writer, updateInvoiceTags, change)).toEqual({ updated: 0 });
+  expect((await execute(db, reader, listInvoiceTags, { organizationId })).tags).toHaveLength(2);
+  await execute(db, actor, deleteInvoiceDraft, {
+    organizationId,
+    id: draft.id,
+    version: draft.version,
+  });
+  expect((await execute(db, reader, listInvoiceTags, { organizationId })).tags).toEqual([
+    { name: "Migrace", color: "#64748b" },
+  ]);
+  expect((await execute(db, reader, exportInvoices, filtered)).total).toBe(0);
+});
+
+it("validates the entire tag change and keeps assignments within one profile", async () => {
+  const { actor, organizationId, other, issue } = await example();
+  const first = await issue();
+  const next = await issue();
+  const ids = [first.id];
+  const run = (input: unknown) => execute(db, actor, updateInvoiceTags, input);
+  for (const payload of [
+    { add: [] },
+    { add: [{ name: " " }] },
+    { add: [{ name: "a", color: "red" }] },
+    { add: [{ name: "a" }, { name: "A" }] },
+    { add: [{ name: "a" }], remove: [" A "] },
+    { ids: [first.id, first.id.toUpperCase()], remove: ["X"] },
+  ])
+    await expect(run({ organizationId, ids, ...payload })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+  const tag = { name: "Test" };
+  await expect(run({ organizationId: other, ids, add: [tag] })).rejects.toMatchObject({
+    code: "not_found",
+  });
+  await expect(
+    run({ organizationId, ids: [first.id, randomUUID()], add: [tag] })
+  ).rejects.toMatchObject({ code: "not_found" });
+  const add = Array.from({ length: 20 }, (_, i) => ({ name: "Test " + i }));
+  await run({ organizationId, ids, add });
+  await expect(run({ organizationId, ids: [first.id, next.id], add: [tag] })).rejects.toMatchObject(
+    { code: "invalid_input" }
+  );
+  expect((await execute(db, actor, readInvoice, { organizationId, id: next.id })).tags).toEqual([]);
+  expect((await execute(db, actor, listInvoiceTags, { organizationId })).tags).toHaveLength(20);
+  expect((await execute(db, actor, listInvoiceTags, { organizationId: other })).tags).toEqual([]);
+});
 
 it("exports issued invoices only and selects inclusive calendar dates from each saved revision", async () => {
   const { actor, organizationId, period, write, issue, customer, settings } = await example();

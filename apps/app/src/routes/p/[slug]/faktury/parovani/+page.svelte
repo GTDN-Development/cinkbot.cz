@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { goto, invalidate } from "$app/navigation";
   import { CircleCheck, FlaskConical, Landmark, Plus } from "@lucide/svelte";
   import { bankPageSize, type BankEntry } from "@cinkbot/core/bank";
@@ -20,6 +21,11 @@
     ["ignored", "Vyřazené"],
     ["reversed", "Zrušené"],
   ] as const;
+  // Server-rendered buttons cannot open a dialog until hydration has finished.
+  let ready = $state(false);
+  onMount(() => {
+    ready = true;
+  });
   let dialog = $state.raw<{ row?: BankEntry }>();
   let result = $state.raw<BankEntry>();
   let refreshError = $state(false);
@@ -56,7 +62,11 @@
     <p class="mt-1 wrap-anywhere text-muted-foreground">{profile.name}</p>
   </div>
   {#if list.accounts.length}
-    <Button class="max-md:h-11 max-sm:w-full" onclick={(event) => show(event.currentTarget)}>
+    <Button
+      disabled={!ready}
+      class="max-md:h-11 max-sm:w-full"
+      onclick={(event) => show(event.currentTarget)}
+    >
       <Plus /> Přidat testovací platbu
     </Button>
   {:else}
@@ -159,7 +169,11 @@
         </div>
         <div class="min-w-0 text-right">
           {#if row.status === "pending"}
-            <Button variant="outline" onclick={(event) => show(event.currentTarget, row)}>
+            <Button
+              disabled={!ready}
+              variant="outline"
+              onclick={(event) => show(event.currentTarget, row)}
+            >
               Zkontrolovat
             </Button>
           {:else if row.invoiceId}

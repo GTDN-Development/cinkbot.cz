@@ -55,7 +55,7 @@ Owners, clerks and accountants can add **Interní poznámky** to the invoice and
 
 ### Bulk corrections to supplier details
 
-After saving the profile, an owner can open **Fakturační profil → Hromadná oprava faktur**, choose supplier fields and an inclusive start date, then review and select invoices in batches of up to 50. The preview counts invoices, credits and cancellations and explains exclusions. It skips unchanged invoices, manually locked documents, credit notes, credited originals and invalid changes.
+On an issued invoice, **Dodavatel → Opravit údaje dodavatele** opens the saved supplier details for review. In **Fakturační profil → Hromadná oprava faktur**, owners can select fields from the saved profile or enter historical billing details via **Vlastní údaje**. An inclusive date range, invoice number and tag narrow the preview. Owners can select one invoice or a batch of up to 50. The preview counts invoices, credits and cancellations and explains exclusions. It skips unchanged invoices, manually locked documents, credit notes, credited originals and invalid changes.
 
 **Verify** that an intervening edit or lock rejects the entire selected batch. Each correction keeps the invoice number and earlier PDFs. The application sends no automatic email.
 

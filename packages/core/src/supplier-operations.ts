@@ -1,13 +1,15 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { storeLogo } from "./logos.ts";
 import { updateBusinessProfile } from "./profile-slugs.ts";
 import {
   defaultSupplierSettings,
+  formatInvoiceNumber,
   supplierSettings,
   supplierWrite,
   invoiceImageChanges,
+  type SupplierSettings,
 } from "./supplier.ts";
 
 export function pragueToday() {
@@ -25,31 +27,58 @@ function currentYear() {
 
 // The operation's organization lock serializes issuance and changes to the starting number.
 // Reading a preview reserves nothing, and a new year starts with its own sequence.
-async function nextSequence(tx: Transaction, organizationId: string, year: number) {
-  const [last] = await tx
+async function nextSequence(tx: Transaction, supplier: SupplierSettings, year: number) {
+  const { organizationId, numberDigits } = supplier;
+  const automatic = tx
     .select({ sequence: invoice.sequence })
     .from(invoice)
     .where(and(eq(invoice.organizationId, organizationId), eq(invoice.seriesYear, year)))
     .orderBy(desc(invoice.sequence))
     .limit(1);
-  return (last?.sequence ?? 0) + 1;
+  // Original numbers have no sequence. Reserve only numbers we could emit
+  // exactly, including padding. Treat a custom prefix as literal text.
+  const prefix = formatInvoiceNumber({ ...supplier, nextNumber: 1 }, year).slice(0, -numberDigits);
+  const pattern = `^([0-9]{${numberDigits}}|[1-9][0-9]{${numberDigits - 1},5})$`;
+  const [last] = await tx
+    .select({
+      automatic: sql<number | null>`(${automatic})`,
+      imported: sql<number | null>`max(substring(
+        substr(${invoice.number}, char_length(${prefix}) + 1) from ${pattern}
+      )::int)`,
+    })
+    .from(invoice)
+    .where(
+      and(
+        eq(invoice.organizationId, organizationId),
+        isNull(invoice.seriesYear),
+        isNotNull(invoice.importSource),
+        sql`starts_with(${invoice.number}, ${prefix})`
+      )
+    );
+  return Math.max(last.automatic ?? 0, last.imported ?? 0) + 1;
 }
 
 export async function supplierForYear(
   tx: Transaction,
   business: { id: string; name: string },
-  year: number
+  year: number,
+  includeSequence = true
 ) {
   const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
   const start = row?.seriesYear === year ? row.nextNumber : 1;
-  const nextNumber = Math.max(start, await nextSequence(tx, business.id, year));
   const { seriesYear: _, ...stored } = row ?? {};
   const supplier = supplierSettings.parse({
     ...(row ? stored : defaultSupplierSettings(business.id, business.name)),
     name: business.name,
-    nextNumber: Math.min(nextNumber, 999999),
+    nextNumber: start,
     organizationId: business.id,
   });
+  // Historical imports and corrections do not allocate a number. Avoid scanning
+  // a growing history for each row in those batches.
+  const nextNumber = includeSequence
+    ? Math.max(start, await nextSequence(tx, supplier, year))
+    : start;
+  supplier.nextNumber = Math.min(nextNumber, 999999);
   return { supplier, nextNumber };
 }
 
@@ -114,7 +143,15 @@ export const updateSupplierSettings = defineOperation({
       await tx.update(organization).set({ name }).where(eq(organization.id, organizationId));
     }
     const { seriesYear: _, ...record } = saved;
-    return supplierSettings.parse({ ...record, name });
+    const updated = supplierSettings.parse({ ...record, name });
+    // Changing the active series may bring historical numbers into scope.
+    if (formatInvoiceNumber(updated, year) !== formatInvoiceNumber(supplier, year)) {
+      updated.nextNumber = Math.min(
+        999999,
+        Math.max(updated.nextNumber, await nextSequence(tx, updated, year))
+      );
+    }
+    return updated;
   },
 });
 

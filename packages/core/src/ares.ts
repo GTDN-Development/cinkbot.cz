@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { importedDic } from "./directory.ts";
 import { businessInput, defineOperation } from "./operations.ts";
 import { supplierSettings } from "./supplier.ts";
 
@@ -34,7 +35,7 @@ const subject = z.object({
   ico,
   obchodniJmeno: z.string(),
   sidlo: addressSchema.nullish(),
-  dic: z.string().trim().nullish(),
+  dic: importedDic.nullish(),
 });
 
 function street(address: z.output<typeof addressSchema>) {

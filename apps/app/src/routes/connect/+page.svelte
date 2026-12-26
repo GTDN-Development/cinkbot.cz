@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { missingImportReads, importReadNames } from "../../lib/import-access.ts";
   import { onMount } from "svelte";
   import * as Card from "@cinkbot/ui/card";
   import * as Field from "@cinkbot/ui/field";
@@ -39,6 +40,8 @@
   const canRead = $derived(available.some((scope) => summary[scope][0] === "read"));
   const sends = $derived(available.some((scope) => summary[scope][0] === "send" && enabled[scope]));
   const issues = $derived(available.includes("invoice:write") && enabled["invoice:write"]);
+  const missing = $derived(missingImportReads(available.filter((scope) => enabled[scope])));
+  const requestedReads = $derived(missing.filter((scope) => available.includes(scope)));
   function toggle(scopes: Scope[], active: boolean) {
     for (const scope of scopes) enabled[scope] = active;
   }
@@ -194,6 +197,30 @@
             </div>
           {/each}
         </div>
+        {#if mounted && profile && missing.length}
+          <div class="rounded-lg border bg-muted/40 p-3 text-sm">
+            <p>
+              Pro kontrolu importu chybí čtení {missing
+                .map((scope) => importReadNames[scope])
+                .join(", ")}.
+            </p>
+            {#if requestedReads.length}
+              <Button
+                type="button"
+                class="mt-2"
+                size="sm"
+                variant="outline"
+                onclick={() => toggle(requestedReads, true)}
+              >
+                Doplnit čtení pro import
+              </Button>
+            {:else}
+              <p class="text-muted-foreground">
+                Aplikace musí o tato oprávnění požádat při připojení.
+              </p>
+            {/if}
+          </div>
+        {/if}
         {#if mounted && (issues || sends)}
           <p role="status" class="text-sm font-medium">
             Aplikace může vaším jménem bez dalšího potvrzení {issues && sends
