@@ -164,6 +164,30 @@ it("keeps all haléře of mixed-rate VAT across repeated discounts and exports b
     lines: [{ id, netHalere: 1 }],
   });
   expect(first.totals).toEqual({ netHalere: -1, vatHalere: -1, grossHalere: -2 });
+  const amounts = async (status = "issued", search = "") =>
+    (await execute(db, actor, listInvoices, { organizationId, status, search })).issuedSummary;
+  expect(await amounts()).toEqual({
+    count: 2,
+    paymentCount: 0,
+    refundCount: 0,
+    grossHalere: "11202",
+    paidHalere: "0",
+    outstandingHalere: "11202",
+  });
+  expect(await amounts("issued", first.number!)).toEqual({
+    count: 1,
+    paymentCount: 0,
+    refundCount: 0,
+    grossHalere: "-2",
+    paidHalere: "0",
+    outstandingHalere: "0",
+  });
+  // An original's balance still reflects credits outside the active filter.
+  expect(await amounts("unpaid")).toMatchObject({
+    count: 1,
+    grossHalere: "11204",
+    outstandingHalere: "11202",
+  });
   const detail = await execute(db, actor, readInvoice, key);
   expect(detail.creditable?.[1]).toEqual({ id, netHalere: 2, vatHalere: 0, grossHalere: 2 });
   expect((await execute(db, actor, prepareInvoiceReminder, key)).outstandingHalere).toBe(11202);
@@ -251,6 +275,16 @@ it("requires a fresh balance and distinguishes crediting a paid invoice from act
   await execute(db, actor, recordInvoicePayment, payment);
   await expect(execute(db, actor, issueCreditNote, input)).rejects.toMatchObject(conflict);
   const note = await execute(db, actor, issueCreditNote, { ...input, paymentVersion: 1 });
+  const summary = async () =>
+    (await execute(db, actor, listInvoices, { organizationId: key.organizationId })).issuedSummary;
+  expect(await summary()).toEqual({
+    count: 2,
+    paymentCount: 1,
+    refundCount: 0,
+    grossHalere: "0",
+    paidHalere: "8000",
+    outstandingHalere: "0",
+  });
   expect((await execute(db, actor, readInvoice, key)).settlement).toMatchObject({
     paidHalere: 8000,
     overpaidHalere: 8000,
@@ -268,6 +302,14 @@ it("requires a fresh balance and distinguishes crediting a paid invoice from act
     execute(db, actor, recordInvoicePayment, { ...refund, id: note.id, paymentVersion: 0 })
   ).rejects.toMatchObject({ code: "invalid_input" });
   await execute(db, actor, recordInvoicePayment, refund);
+  expect(await summary()).toEqual({
+    count: 2,
+    paymentCount: 1,
+    refundCount: 1,
+    grossHalere: "0",
+    paidHalere: "0",
+    outstandingHalere: "0",
+  });
   expect((await execute(db, actor, readInvoice, key)).settlement).toMatchObject({
     paidHalere: 0,
     overpaidHalere: 0,

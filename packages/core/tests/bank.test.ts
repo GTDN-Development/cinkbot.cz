@@ -21,6 +21,7 @@ import {
 } from "../src/invoice-payment-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
+import { applyInvoiceRenumbering, previewInvoiceRenumbering } from "../src/renumber-operations.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
@@ -137,6 +138,57 @@ it("posts an exact transfer once and keeps its reversal on replay", async () => 
   expect(items).toHaveLength(2);
   expect(items).toContainEqual(replay);
   expect((await payments()).settlement).toMatchObject({ paymentVersion: 2, paidHalere: 0 });
+});
+
+it("keeps payments for old PDF symbols pending after a symbol swap or later reassignment", async () => {
+  const { actor, organizationId, issue, issued, receive, payments } = await example();
+  const second = await issue();
+  const changes = [
+    { id: issued.id, variableSymbol: second.variableSymbol },
+    { id: second.id, variableSymbol: issued.variableSymbol },
+  ];
+  const preview = await execute(db, actor, previewInvoiceRenumbering, { organizationId, changes });
+  await execute(db, actor, applyInvoiceRenumbering, {
+    organizationId,
+    changes,
+    approval: preview.approval,
+  });
+  // The payer can have the earlier revision. Both invoices have the same amount and account.
+  expect(await receive()).toMatchObject({
+    status: "pending",
+    reason: "ambiguous",
+    paymentId: null,
+  });
+  expect(await receive({ variableSymbol: second.variableSymbol! })).toMatchObject({
+    status: "pending",
+    reason: "ambiguous",
+    paymentId: null,
+  });
+  expect(preview.items.map((row) => row.duplicateSymbol)).toEqual([true, true]);
+  expect((await payments()).items).toHaveLength(0);
+  const release = {
+    organizationId,
+    changes: [{ id: second.id, variableSymbol: "0000123" }],
+  };
+  const reviewed = await execute(db, actor, previewInvoiceRenumbering, release);
+  await execute(db, actor, applyInvoiceRenumbering, { ...release, approval: reviewed.approval });
+  const later = await issue();
+  const reassign = {
+    organizationId,
+    changes: [{ id: later.id, variableSymbol: issued.variableSymbol }],
+  };
+  const reused = await execute(db, actor, previewInvoiceRenumbering, reassign);
+  expect(reused.items[0].duplicateSymbol).toBe(true);
+
+  // The same invoice keeping its own symbol across revisions is unambiguous.
+  const rename = { organizationId, changes: [{ id: second.id, number: "FB2025001" }] };
+  const renamed = await execute(db, actor, previewInvoiceRenumbering, rename);
+  expect(renamed.items[0].duplicateSymbol).toBe(false);
+  await execute(db, actor, applyInvoiceRenumbering, { ...rename, approval: renamed.approval });
+  expect(await receive({ variableSymbol: "0000123" })).toMatchObject({
+    status: "matched",
+    invoiceId: second.id,
+  });
 });
 
 it("keeps uncertain transfers pending and permits explicit dismissal or assignment", async () => {

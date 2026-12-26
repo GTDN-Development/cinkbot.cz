@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto, invalidate } from "$app/navigation";
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import {
     BellRing,
     Bell,
@@ -22,11 +22,13 @@
   import { Checkbox } from "@cinkbot/ui/checkbox";
   import { invoiceHref, recurringHref, viewHref } from "#lib/navigation.ts";
   import { getUnreadCount, openAlert, saveDigest } from "#lib/notifications.remote.ts";
+  import { getWorkspace } from "#lib/workspace.ts";
   import { date, money } from "#lib/invoices/format.ts";
   import BankDialog from "#lib/invoices/BankDialog.svelte";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
+  const workspace = getWorkspace();
   const profile = $derived(data.profile);
   const list = $derived(data.list);
   const filters = [
@@ -50,6 +52,7 @@
 
   let pending = $state("");
   let problem = $state("");
+  let stale = $state(false);
   let message = $state("");
   let digestOpen = $state(false);
   let digestError = $state("");
@@ -85,10 +88,29 @@
   async function refresh() {
     try {
       await invalidate("app:notifications", true);
+      stale = false;
     } catch {
-      problem = "Přehled se nepodařilo obnovit. Načtěte stránku znovu.";
+      stale = true;
     }
   }
+
+  onMount(() => {
+    // The bell polls the count. A resolved item can disappear even if it was already read.
+    let refreshing = false;
+    async function sync() {
+      if (refreshing) return;
+      const badge = getUnreadCount({ organizationId: profile.id });
+      if (!badge.loading) void badge.refresh().catch(() => {});
+      if (pending || digestOpen || transfer) return;
+      refreshing = true;
+      await refresh();
+      refreshing = false;
+    }
+    workspace.refresh = sync;
+    return () => {
+      if (workspace.refresh === sync) delete workspace.refresh;
+    };
+  });
 
   async function openItem(button: HTMLElement, id: string) {
     if (pending) return;
@@ -228,6 +250,12 @@
 
 {#if problem}<p role="alert" class="text-destructive mb-4 text-sm">{problem}</p>{/if}
 {#if message}<p role="status" class="mb-4 text-sm">{message}</p>{/if}
+{#if stale}
+  <div role="alert" class="mb-4 flex flex-wrap items-center gap-2 text-sm">
+    Upozornění se nepodařilo obnovit.
+    <Button variant="outline" onclick={refresh}>Zkusit znovu</Button>
+  </div>
+{/if}
 
 {#if list.items.length}
   <ul class="divide-y rounded-xl border">
@@ -246,7 +274,7 @@
         >
           <Icon class="size-4" aria-hidden="true" />
         </div>
-        <div class="grid min-w-0 gap-1 wrap-anywhere">
+        <div id={"notification-" + row.id} class="grid min-w-0 gap-1 wrap-anywhere">
           <h2 class={row.openedAt ? "font-medium" : "font-semibold"}>
             {#if !row.openedAt}
               <span class="bg-primary mr-1 inline-block size-2 rounded-full align-middle">
@@ -268,6 +296,7 @@
         <Button
           class="max-sm:col-start-2 max-sm:h-11 max-sm:w-fit"
           variant="outline"
+          aria-describedby={"notification-" + row.id}
           disabled={!!pending}
           onclick={(event) => openItem(event.currentTarget, row.id)}
         >

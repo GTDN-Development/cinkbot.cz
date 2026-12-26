@@ -10,6 +10,7 @@
   import GettingStarted from "#lib/dashboard/GettingStarted.svelte";
   import OverviewCards from "#lib/dashboard/OverviewCards.svelte";
   import Trend from "#lib/dashboard/Trend.svelte";
+  import { today } from "#lib/invoices/format.ts";
   import { invoiceHref, viewHref } from "#lib/navigation.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import type { PageProps } from "./$types";
@@ -20,6 +21,7 @@
   const dashboard = $derived(data.dashboard);
   const invoices = $derived(viewHref(profile.slug, "invoices"));
   const incomplete = $derived(data.settings && missingSupplierFields(data.settings).length > 0);
+  let stale = $state(false);
   const day = new Intl.DateTimeFormat("cs-CZ", {
     weekday: "long",
     year: "numeric",
@@ -28,15 +30,39 @@
     timeZone: "Europe/Prague",
   });
 
+  async function refresh() {
+    try {
+      await invalidate("app:dashboard", true);
+      stale = false;
+    } catch {
+      stale = true;
+    }
+  }
+
   onMount(() => {
-    const refresh = () => void invalidate("app:dashboard", true);
+    // Use the browser clock only to notice midnight. The server decides which invoices are overdue.
+    let seenDay = today();
+    let waking = false;
+    async function wake() {
+      if (waking || document.hidden || !navigator.onLine) return;
+      waking = true;
+      seenDay = today();
+      await refresh();
+      waking = false;
+    }
+    const timer = setInterval(() => {
+      if (today() !== seenDay) void wake();
+    }, 60_000);
     workspace.refresh = refresh;
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
     return () => {
-      delete workspace.refresh;
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("online", refresh);
+      clearInterval(timer);
+      if (workspace.refresh === refresh) delete workspace.refresh;
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", wake);
     };
   });
 </script>
@@ -68,6 +94,12 @@
 </header>
 
 <div class="grid min-w-0 gap-4">
+  {#if stale}
+    <div role="alert" class="flex flex-wrap items-center gap-2 text-sm">
+      Přehled se nepodařilo obnovit.
+      <Button variant="outline" onclick={refresh}>Zkusit znovu</Button>
+    </div>
+  {/if}
   {#if incomplete || !dashboard.recent.length}
     <GettingStarted {profile} settings={data.settings} year={Number(dashboard.today.slice(0, 4))} />
   {/if}

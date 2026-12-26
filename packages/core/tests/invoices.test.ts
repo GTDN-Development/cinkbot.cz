@@ -582,6 +582,14 @@ it("allocates a single number per successful issue and resets the series by invo
   expect(overdue).toEqual({
     total: 1,
     issuedCount: 4,
+    issuedSummary: {
+      count: 1,
+      paymentCount: 0,
+      refundCount: 0,
+      grossHalere: "1260000",
+      paidHalere: "0",
+      outstandingHalere: "1260000",
+    },
     overdueCount: 1,
     draftCount: 1,
     unpaidCount: 4,

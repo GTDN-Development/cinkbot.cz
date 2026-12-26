@@ -5,9 +5,11 @@
   import { Button } from "@cinkbot/ui/button";
   import { getUnreadCount } from "../notifications.remote.ts";
   import { viewHref } from "../navigation.ts";
+  import { getWorkspace } from "../workspace.ts";
 
   let { organizationId, slug, active }: { organizationId: string; slug: string; active: boolean } =
     $props();
+  const workspace = getWorkspace();
   const request = $derived(getUnreadCount({ organizationId }));
   const count = $derived(request.error ? undefined : request.current);
   const title = $derived(count ? "Upozornění · Nepřečteno " + count : "Upozornění");
@@ -20,11 +22,20 @@
     if (from) refresh();
   });
   onMount(() => {
-    const timer = setInterval(refresh, 60_000);
-    document.addEventListener("visibilitychange", refresh);
+    function sync() {
+      if (document.hidden || !navigator.onLine) return;
+      if (active && workspace.refresh) workspace.refresh();
+      else refresh();
+    }
+    const timer = setInterval(sync, 60_000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    window.addEventListener("focus", sync);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("focus", sync);
     };
   });
 </script>

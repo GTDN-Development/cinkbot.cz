@@ -9,6 +9,7 @@ import {
   type RenumberPreview,
 } from "./invoice.ts";
 import { numberingReceipt, searchText, toRecord } from "./invoice-operations.ts";
+import { previousSymbolOwners } from "./invoice-payment-operations.ts";
 import { defineOperation, OperationError, type Transaction } from "./operations.ts";
 
 type Selection = z.output<typeof renumberSelection>;
@@ -51,8 +52,8 @@ async function review(tx: Transaction, { organizationId, changes }: Selection) {
     };
   });
 
-  // Compare the final state rather than each intermediate row: swaps and
-  // cycles are valid. A shared VS needs review, but is not a unique key.
+  // Compare final numbers so swaps and cycles are valid. For variable symbols
+  // consider both the proposed values and already-issued payment instructions.
   const outside = and(profile, notInArray(invoice.id, ids), isNotNull(invoice.number));
   const taken = await tx
     .select({ number: invoice.number })
@@ -67,6 +68,7 @@ async function review(tx: Transaction, { organizationId, changes }: Selection) {
       )
     );
   const symbols = items.flatMap((item) => (item.newVariableSymbol ? [item.newVariableSymbol] : []));
+  const previous = await previousSymbolOwners(tx, organizationId, symbols);
   const used = symbols.length
     ? await tx
         .selectDistinct({ symbol: invoice.variableSymbol })
@@ -83,8 +85,12 @@ async function review(tx: Transaction, { organizationId, changes }: Selection) {
     item.duplicateSymbol =
       !!item.newVariableSymbol &&
       (used.some((row) => row.symbol === item.newVariableSymbol) ||
+        previous.some((row) => row.id !== item.id && row.symbol === item.newVariableSymbol) ||
         items.some(
-          (other) => other.id !== item.id && other.newVariableSymbol === item.newVariableSymbol
+          (other) =>
+            other.id !== item.id &&
+            (other.newVariableSymbol === item.newVariableSymbol ||
+              other.variableSymbol === item.newVariableSymbol)
         ));
   }
 

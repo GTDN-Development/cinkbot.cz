@@ -4,7 +4,11 @@ import { z } from "zod";
 import { bankTransaction as bank, invoice, invoicePayment as payment } from "@cinkbot/db";
 import { bankEntry, bankPageSize, bankStatus, transferFields, type BankEntry } from "./bank.ts";
 import { listInvoiceBankAccounts } from "./invoice-operations.ts";
-import { currentPaymentState, recordPayment } from "./invoice-payment-operations.ts";
+import {
+  currentPaymentState,
+  previousSymbolOwners,
+  recordPayment,
+} from "./invoice-payment-operations.ts";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
@@ -155,6 +159,8 @@ async function classify(
   if (!matches.length) return { reason: "unknown_symbol" };
   if (matches.length > 1) return { reason: "ambiguous" };
   const [match] = matches;
+  const previous = await previousSymbolOwners(tx, organizationId, [variableSymbol]);
+  if (previous.some((row) => row.id !== match.id)) return { reason: "ambiguous" };
   if (match.method !== "bank") return { reason: "cash" };
   if (match.account !== account) return { reason: "account" };
   if (!match.issueDate || paidOn < match.issueDate) return { reason: "date" };

@@ -276,7 +276,7 @@ export const renumberPreview = z.strictObject({
       duplicateSymbol: z
         .boolean()
         .describe(
-          "A nonempty target symbol also appears on another invoice after this batch. Review before applying."
+          "Another invoice uses or previously used the target symbol. Review payment matching before applying."
         ),
     })
   ),
@@ -419,6 +419,12 @@ export const invoiceListInput = z.strictObject({
 });
 export type InvoiceListInput = z.input<typeof invoiceListInput>;
 
+const billingAmount = z
+  .string()
+  .regex(/^-?\d+$/)
+  .describe("Total in whole haléře as a decimal string.");
+const billed = z.strictObject({ count: z.int().nonnegative(), grossHalere: billingAmount });
+
 export const invoiceList = z.strictObject({
   items: z.array(
     invoiceRecord.extend({
@@ -439,17 +445,33 @@ export const invoiceList = z.strictObject({
   unpaidCount: z.int().nonnegative(),
   total: z.int().nonnegative(),
   issuedCount: z.int().nonnegative(),
+  issuedSummary: billed
+    .extend({
+      paymentCount: z
+        .int()
+        .nonnegative()
+        .describe("Posted incoming payments, excluding reversals and refunds."),
+      refundCount: z.int().nonnegative().describe("Posted refunds, excluding reversals."),
+      paidHalere: z
+        .string()
+        .regex(/^\d+$/)
+        .describe("Net payments after refunds and reversals on matching originals."),
+      outstandingHalere: z
+        .string()
+        .regex(/^\d+$/)
+        .describe(
+          "Sum of positive balances after credits and payments. Overpayments do not offset other invoices."
+        ),
+    })
+    .describe(
+      "Issued documents matching every filter including status, across all pages. Excludes drafts. Count includes matching credit notes and cancellations, whose gross amounts are negative. All amounts are exact strings in whole haléře."
+    ),
   draftCount: z.int().nonnegative(),
   overdueCount: z.int().nonnegative(),
 });
 export type InvoiceList = z.output<typeof invoiceList>;
 
 const billingYear = z.int().min(1000).max(9999);
-const billingAmount = z
-  .string()
-  .regex(/^-?\d+$/)
-  .describe("Total in whole haléře as a decimal string.");
-const billed = z.strictObject({ count: z.int().nonnegative(), grossHalere: billingAmount });
 const balance = z.strictObject({ count: z.int().nonnegative(), amountHalere: billingAmount });
 
 export const customerBillingInput = z.strictObject({

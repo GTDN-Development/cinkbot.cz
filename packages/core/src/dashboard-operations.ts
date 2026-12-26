@@ -154,7 +154,7 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
     .from(invoice)
     .leftJoin(source, eq(source.invoiceId, invoice.id))
     .where(and(profile, overpaid))
-    .orderBy(asc(invoice.issuedAt), asc(invoice.id))
+    .orderBy(asc(invoice.issueDate), asc(invoice.issuedAt), asc(invoice.id))
     .limit(4);
   return { ...balances, due, recent, overpayments: { ...overpayments, items } };
 }

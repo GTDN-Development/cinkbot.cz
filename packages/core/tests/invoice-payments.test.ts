@@ -5,6 +5,7 @@ import { member } from "@cinkbot/db";
 import { createCustomer } from "../src/directory-operations.ts";
 import {
   correctInvoice,
+  importInvoice,
   issueInvoice,
   listInvoices,
   prepareInvoice,
@@ -457,6 +458,14 @@ it("separates invoice summaries, payment details and writes, including retries a
   const list = await execute(db, invoices, listInvoices, { organizationId });
   expect(detail.settlement).toMatchObject({ paidHalere: command.amountHalere });
   expect(list.items[0].settlement).toEqual(detail.settlement);
+  expect(list.issuedSummary).toEqual({
+    count: 1,
+    paymentCount: 1,
+    refundCount: 0,
+    grossHalere: "10001",
+    paidHalere: "4000",
+    outstandingHalere: "6001",
+  });
   expect(JSON.stringify([list, detail])).not.toContain(command.note);
   const undo = reverse(payment.id, 1);
   await expect(execute(db, reader, reverseInvoicePayment, undo)).rejects.toMatchObject(denied);
@@ -514,12 +523,29 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
   expect(all).toMatchObject({
     total: 6,
     issuedCount: 5,
+    // The overpayment on the corrected invoice must not reduce the other balances.
+    issuedSummary: {
+      count: 5,
+      paymentCount: 3,
+      refundCount: 0,
+      grossHalere: "44003",
+      paidHalere: "18001",
+      outstandingHalere: "26003",
+    },
     draftCount: 1,
     unpaidCount: 3,
     paidCount: 2,
     overdueCount: 2,
   });
   expect(all.items.find((row) => row.id === draft.id)?.settlement).toBeNull();
+  expect((await list("draft")).issuedSummary).toEqual({
+    count: 0,
+    paymentCount: 0,
+    refundCount: 0,
+    grossHalere: "0",
+    paidHalere: "0",
+    outstandingHalere: "0",
+  });
   expect(all.items.find((row) => row.id === key.id)?.settlement).toMatchObject({
     status: "overpaid",
     paidHalere: 4_000,
@@ -539,6 +565,7 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
   expect(filtered).toMatchObject({
     total: 1,
     issuedCount: 2,
+    issuedSummary: { count: 1, grossHalere: "10001", paidHalere: "10001", outstandingHalere: "0" },
     draftCount: 0,
     paidCount: 1,
     unpaidCount: 1,
@@ -546,5 +573,70 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
   });
   expect(filtered.items[0].id).toBe(paid.id);
   await execute(db, actor, reverseInvoicePayment, { ...reverse(full.id, 1), id: paid.id });
-  expect(await list("overdue", "match")).toMatchObject({ total: 2, paidCount: 0, unpaidCount: 2 });
+  expect(await list("overdue", "match")).toMatchObject({
+    total: 2,
+    paidCount: 0,
+    unpaidCount: 2,
+    issuedSummary: {
+      count: 2,
+      paymentCount: 1,
+      refundCount: 0,
+      grossHalere: "20002",
+      paidHalere: "4000",
+      outstandingHalere: "16002",
+    },
+  });
+});
+
+it("reconciles an imported selection exactly across pages beyond Number precision", async () => {
+  const { actor, organizationId, issue, command } = await example();
+  const source = "archivace";
+  const imported = [];
+  for (const [index, amount] of [Number.MAX_SAFE_INTEGER, 2, 500].entries()) {
+    const item = { ...issue.invoice.items[0], priceHalere: 1, quantity: String(amount) };
+    const record = await execute(db, actor, importInvoice, {
+      ...issue,
+      source,
+      externalId: String(index),
+      number: "FB-" + index,
+      tags: [{ name: index === 2 ? "other" : "history" }],
+      id: randomUUID(),
+      requestId: randomUUID(),
+      invoice: { ...issue.invoice, items: [item] },
+    });
+    imported.push(record);
+  }
+  const selection = { organizationId, source, tag: "History", limit: 1 };
+  const list = (offset: number) => execute(db, actor, listInvoices, { ...selection, offset });
+  const exact = "9007199254740993";
+  const expected = {
+    count: 2,
+    paymentCount: 0,
+    refundCount: 0,
+    grossHalere: exact,
+    paidHalere: "0",
+    outstandingHalere: exact,
+  };
+  const first = await list(0);
+  expect(first.issuedSummary).toEqual(expected);
+  const second = await list(1);
+  expect(second.issuedSummary).toEqual(expected);
+  expect(second.items[0].id).not.toBe(first.items[0].id);
+  for (const row of imported) {
+    await execute(db, actor, recordInvoicePayment, {
+      ...command,
+      id: row.id,
+      requestId: randomUUID(),
+      amountHalere: row.totals.grossHalere,
+    });
+  }
+  expect(await list(2)).toMatchObject({
+    items: [],
+    issuedSummary: { ...expected, paymentCount: 2, paidHalere: exact, outstandingHalere: "0" },
+  });
+  expect(
+    await execute(db, actor, listInvoices, { organizationId, source, externalId: "2" })
+  ).toMatchObject({
+    issuedSummary: { count: 1, grossHalere: "500", paidHalere: "500", outstandingHalere: "0" },
+  });
 });

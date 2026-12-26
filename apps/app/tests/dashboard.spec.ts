@@ -3,10 +3,27 @@ import { customerRecord } from "@cinkbot/core/directory";
 import { copyCustomer, invoiceInput, invoiceRecord } from "@cinkbot/core/invoice";
 import { expect, test } from "@playwright/test";
 import { register } from "./auth.ts";
+import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.42" } });
+
+test("the dashboard refreshes at Prague midnight without a tab change", async ({ page }) => {
+  const { path, id, invoice, customer } = await prepareInvoiceProfile(page);
+  const dashboard = await page.context().newPage();
+  await dashboard.clock.install({ time: new Date("2040-05-01T21:59:01Z") });
+  await dashboard.goto(path);
+  await expect(dashboard.getByRole("link", { name: /^Upozornění/ })).toBeVisible();
+  const due = dashboard.getByRole("region", { name: "Splatnosti" });
+  expect(
+    await invoke(page, "issue_invoice", { id, version: 0, requestId: randomUUID(), invoice })
+  ).toMatchObject({ id });
+  await expect(due).toHaveCount(0);
+  await dashboard.clock.fastForward(61_000);
+  await expect(due).toContainText(customer.name);
+  await expect(dashboard.locator("header time")).toHaveAttribute("datetime", invoice.issueDate);
+});
 
 test("the dashboard refreshes after agent actions and separates invoice dates from payment dates", async ({
   page,

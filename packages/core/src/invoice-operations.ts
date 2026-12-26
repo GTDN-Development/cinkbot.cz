@@ -232,20 +232,24 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
   );
   const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
   const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
-  return { matches, source, totals, issued, draft, overdue, unpaid, paid, filter };
+  return { matches, source, totals, due, issued, draft, overdue, unpaid, paid, filter };
 }
 
 export const listInvoices = defineOperation({
   name: "list_invoices",
   description:
-    "Search invoices and drafts, optionally by tag. Use source and externalId to find a prior import before retrying.",
+    "Search invoices and drafts, optionally by tag. Use source and externalId to find a prior import before retrying. Reconcile all matching issued documents across pages with issuedSummary.",
   permission: "invoice:read",
   kind: "read",
   input: invoiceListInput,
   output: invoiceList,
   async run({ tx }, input) {
-    const { matches, source, totals, issued, draft, overdue, unpaid, paid, filter } =
+    const { matches, source, totals, due, issued, draft, overdue, unpaid, paid, filter } =
       invoiceSelection(tx, input);
+    // Unlike the status badges, reconciliation follows the active filter. A
+    // credit contributes its own negative gross, but only the original carries a balance.
+    const selected = and(issued, filter);
+    const originals = and(selected, isNull(invoice.creditOfId));
     const [counts] = await tx
       .select({
         total: sql`count(*) filter (where ${filter ?? sql`true`})`.mapWith(Number),
@@ -254,6 +258,20 @@ export const listInvoices = defineOperation({
         paidCount: sql`count(*) filter (where ${paid})`.mapWith(Number),
         unpaidCount: sql`count(*) filter (where ${unpaid})`.mapWith(Number),
         overdueCount: sql`count(*) filter (where ${overdue})`.mapWith(Number),
+        issuedSummary: {
+          count: sql`count(*) filter (where ${selected})`.mapWith(Number),
+          paymentCount:
+            sql`coalesce(sum(${source.paymentCount}) filter (where ${originals}), 0)`.mapWith(
+              Number
+            ),
+          refundCount:
+            sql`coalesce(sum(${source.refundCount}) filter (where ${originals}), 0)`.mapWith(
+              Number
+            ),
+          grossHalere: sql<string>`coalesce(sum(${invoice.grossHalere}) filter (where ${selected}), 0)::text`,
+          paidHalere: sql<string>`coalesce(sum(${totals.paidHalere}) filter (where ${originals}), 0)::text`,
+          outstandingHalere: sql<string>`coalesce(sum(greatest(0, ${due} - ${totals.paidHalere})) filter (where ${originals}), 0)::text`,
+        },
       })
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))

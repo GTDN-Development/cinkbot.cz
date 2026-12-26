@@ -43,9 +43,25 @@ test("opens one unmatched transfer, preserves it on read and opts into only the 
   await preference.click();
   await button("Uložit").click();
   await expect(page.getByText("Ranní souhrn je vypnutý.")).toBeVisible();
+  const second = await page.context().newPage();
+  const filtered = path + "/upozorneni?filter=payment";
+  await second.goto(filtered);
+  const secondBell = second.getByRole("link", { name: /^Upozornění/ });
+  const action = second.getByRole("button", { name: "Vyřešit" });
+  await expect(secondBell).toHaveAccessibleName("Upozornění");
+  await expect(action).toHaveAccessibleDescription(/Nespárovaná testovací platba.*12,50/);
   await button("Vyřešit").click();
   await button("Vyřadit").click();
   await button("Vyřadit platbu").click();
   await expect(page.getByText("Platba je vyřazená.")).toBeVisible();
   await expect(button("Vyřešit")).toHaveCount(0);
+
+  // The already opened payment disappeared without changing the unread count.
+  await second.bringToFront();
+  await second.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(action).toHaveCount(0);
+  await expect(second.getByText("V tomto výběru nejsou žádná upozornění")).toBeVisible();
+  await expect(secondBell).toHaveAccessibleName("Upozornění");
+  await expect(second).toHaveURL(filtered);
+  await second.close();
 });

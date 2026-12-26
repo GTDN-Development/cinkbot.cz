@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { invoice, invoicePayment as payment, user } from "@cinkbot/db";
+import { invoice, invoiceChange, invoicePayment as payment, user } from "@cinkbot/db";
 import {
   invoicePayment,
   invoiceSettlement,
@@ -37,6 +37,27 @@ const reverse = change.extend({
 });
 type Key = z.output<typeof key>;
 
+// A payer can still hold an older PDF. Reusing its exact symbol on another
+// invoice needs review even when the current account and amount both match.
+export async function previousSymbolOwners(
+  tx: Transaction,
+  organizationId: string,
+  symbols: string[]
+) {
+  if (!symbols.length) return [];
+  const symbol = sql<string>`${invoiceChange.previousInvoice}->>'variableSymbol'`;
+  return tx
+    .selectDistinct({ id: invoiceChange.invoiceId, symbol })
+    .from(invoiceChange)
+    .where(
+      and(
+        eq(invoiceChange.organizationId, organizationId),
+        eq(invoiceChange.type, "corrected"),
+        inArray(symbol, symbols)
+      )
+    );
+}
+
 // Amounts are stored as positive integers for both directions of cash flow.
 export const signedPayment = sql`case when ${payment.refund} then -${payment.amountHalere} else ${payment.amountHalere} end`;
 
@@ -45,6 +66,14 @@ export function paymentTotals(tx: Transaction, organizationId: string, id?: stri
   const source = tx
     .select({
       invoiceId: payment.invoiceId,
+      paymentCount:
+        sql`count(*) filter (where ${payment.reversedAt} is null and not ${payment.refund})`.as(
+          "payment_count"
+        ),
+      refundCount:
+        sql`count(*) filter (where ${payment.reversedAt} is null and ${payment.refund})`.as(
+          "refund_count"
+        ),
       paidHalere:
         sql`coalesce(sum(${signedPayment}) filter (where ${payment.reversedAt} is null), 0)`
           .mapWith(Number)

@@ -304,6 +304,16 @@ it("uses corrected totals without offsetting debts with overpayments or reorderi
   expect(result.outstanding).toEqual({ count: 3, amountHalere: "525" });
   expect(result.overdue).toEqual({ count: 2, amountHalere: "375", oldestDueDate: first.dueDate });
   expect(result.due.map((row) => row.id)).toEqual([first.id, partial.id, today.id]);
+
+  // An older document can be entered later during migration.
+  await execute(db, actor, correctInvoice, {
+    organizationId,
+    id: paid.id,
+    version: paid.version,
+    requestId: randomUUID(),
+    invoice: form("2039-10-01", 50),
+  });
+  expect((await read()).overpayments?.items.map((item) => item.id)).toEqual([paid.id, overpaid.id]);
 });
 
 it("ranks distinct customers numerically and uses the latest billed snapshot after directory changes", async () => {
