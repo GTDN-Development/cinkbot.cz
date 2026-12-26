@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { localApp } from "./local-app.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
@@ -53,10 +54,17 @@ test("installation targets the dashboard and uses the Cinkbot icons", async ({ p
   await expect(link).toHaveCount(0);
 });
 
-test("offline document navigation hides profile data and retry checks the session again", async ({
-  page,
-  context,
-}) => {
+// An offline browser context can still let the service worker reach the
+// server in Firefox. Stop only this test's server to exercise a real outage.
+const standalone = test.extend<{ app: Awaited<ReturnType<typeof localApp>> }>({
+  app: async ({}, use) => {
+    await using server = await localApp();
+    await use(server);
+  },
+  baseURL: async ({ app }, use) => use(app.origin),
+});
+
+standalone("offline retry rechecks the session", async ({ page, context, app }) => {
   await page.goto("/registrace");
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -81,6 +89,7 @@ test("offline document navigation hides profile data and retry checks the sessio
   const target = path + "/faktury?search=soukrome";
   await page.goto(target);
   await context.clearCookies();
+  await app.stop();
   await context.setOffline(true);
   const response = await page.reload();
   expect(response?.fromServiceWorker()).toBe(true);
@@ -91,6 +100,7 @@ test("offline document navigation hides profile data and retry checks the sessio
   for (const value of [email, path, "soukrome", "Test instalace"])
     expect(html).not.toContain(value);
 
+  await app.start();
   await context.setOffline(false);
   await page.getByRole("link", { name: "Zkusit znovu" }).click();
   await expect(page.getByRole("heading", { name: "Přihlášení" })).toBeVisible();

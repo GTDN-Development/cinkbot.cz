@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.10" } });
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.10" } });
 
 test("a failed sign-out keeps the invoice guard and a first save freezes edits until the draft loads", async ({
   page,

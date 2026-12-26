@@ -1,59 +1,21 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { createServer } from "node:net";
+import { host, localApp } from "./local-app.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { verifyEmail } from "./auth.ts";
 import { messagesFor } from "./mailpit.ts";
-
-const host = "127.0.0.1";
-
-async function localPort() {
-  await using listener = createServer();
-  listener.listen(0, host);
-  await once(listener, "listening");
-  const address = listener.address();
-  if (!address || typeof address === "string") throw new Error("Missing test server address");
-  return address.port;
-}
 
 test.use({
   extraHTTPHeaders: { "x-test-client": "127.0.0.135" },
   serviceWorkers: "block",
   baseURL: async ({}, use) => {
-    if (
-      process.env.CINKBOT_TEST_DB !== "1" ||
-      process.env.SMTP_HOST !== host ||
-      new URL(process.env.TEST_MAILPIT_URL!).hostname !== host
-    ) {
-      throw new Error("Registration tests require the disposable database and local Mailpit");
-    }
-    const port = await localPort();
-    const origin = `http://${host}:${port}`;
-    const server = spawn(
-      process.execPath,
-      ["--import", "./tests/turnstile.ts", "scripts/server.mjs"],
-      {
-        stdio: "inherit",
-        env: {
-          ...process.env,
-          HOST: host,
-          PORT: String(port),
-          ORIGIN: origin,
-          BETTER_AUTH_URL: origin,
-          ADDRESS_HEADER: "x-test-client",
-          PUBLIC_TURNSTILE_SITE_KEY: "test-local-public",
-          TURNSTILE_SECRET_KEY: "test-local-secret",
-        },
-      }
-    );
-    try {
-      const healthy = async () => (await fetch(origin + "/healthz").catch(() => null))?.ok;
-      await expect.poll(healthy, { timeout: 10_000 }).toBe(true);
-      await use(origin);
-    } finally {
-      if (server.kill()) await once(server, "exit");
-    }
+    await using server = await localApp({
+      preload: "./tests/turnstile.ts",
+      env: {
+        PUBLIC_TURNSTILE_SITE_KEY: "test-local-public",
+        TURNSTILE_SECRET_KEY: "test-local-secret",
+      },
+    });
+    await use(server.origin);
   },
 });
 

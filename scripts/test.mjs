@@ -121,7 +121,11 @@ try {
     ]);
   }
   const task = browser
-    ? ["@cinkbot/app", "test:browser"]
+    ? [
+        "@cinkbot/app",
+        "test:browser",
+        ...process.argv.slice(2).filter((arg) => arg !== "--browser"),
+      ]
     : ["@cinkbot/core", "--filter", "@cinkbot/documents", "--filter", "@cinkbot/worker", "test"];
   execFileSync(process.execPath, ["packages/db/scripts/migrate.ts"], { env, stdio: "inherit" });
   if (browser) {
