@@ -1,5 +1,4 @@
 import type { oauthScopes } from "@cinkbot/core";
-import { missingImportReads } from "./import-access.ts";
 
 export type Scope = (typeof oauthScopes)[number];
 
@@ -113,17 +112,22 @@ export const descriptions: Partial<Record<Scope, string>> = {
 // Consent and connection details must describe the same capabilities. Show
 // only effective permissions in the overview, keeping role restrictions separate.
 const knownScopes = Object.keys(summary) as Scope[];
-export function connectionAccess({
-  scopes,
-  activeScopes,
-  disabled,
-}: {
-  disabled: boolean;
-  scopes: string[];
-  activeScopes: string[];
-}) {
-  const restricted = knownScopes.filter(
-    (scope) => scopes.includes(scope) && !activeScopes.includes(scope)
+export function connectionAccess(
+  {
+    scopes,
+    activeScopes,
+    disabled,
+  }: {
+    disabled: boolean;
+    scopes: string[];
+    activeScopes: string[];
+  },
+  allowedScopes: string[]
+) {
+  const granted = knownScopes.filter((scope) => scopes.includes(scope));
+  const restricted = granted.filter((scope) => disabled || !allowedScopes.includes(scope));
+  const editable = granted.filter(
+    (scope) => scope !== "offline_access" && !restricted.includes(scope)
   );
   // Refresh with the original permissions can fail after a role change.
   const needsReconnect = !disabled && restricted.length > 0 && scopes.includes("offline_access");
@@ -143,6 +147,6 @@ export function connectionAccess({
     disabled,
     needsReconnect,
     restricted,
-    missing: missingImportReads(activeScopes),
+    editable,
   };
 }

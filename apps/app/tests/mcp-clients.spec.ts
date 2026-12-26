@@ -13,18 +13,25 @@ import { currentProfile } from "./profile.ts";
 const headers = { "x-test-client": "127.0.0.88" };
 test.use({ extraHTTPHeaders: headers });
 
-test("a reduced role shows only effective access and warns about reconnecting", () => {
+test("connection summaries distinguish role restrictions from permissions switched off", () => {
   const scopes = ["invoice:read", "supplier:read", "supplier:write", "offline_access"];
-  const reduced = connectionAccess({
-    scopes,
-    activeScopes: ["invoice:read", "offline_access"],
-    disabled: false,
-  });
+  const activeScopes = ["invoice:read", "offline_access"];
+  const grant = { scopes, activeScopes, disabled: false };
+  const reduced = connectionAccess(grant, activeScopes);
   expect(reduced.sections).toEqual([{ id: "read", title: "Čtení", scopes: ["invoice:read"] }]);
   expect(reduced.needsReconnect).toBe(true);
   expect(new Set(reduced.restricted)).toEqual(new Set(["supplier:read", "supplier:write"]));
-  const blocked = connectionAccess({ scopes, activeScopes: [], disabled: true });
+  expect(reduced.editable).toEqual(["invoice:read"]);
+  const edited = connectionAccess(grant, scopes);
+  expect(edited.sections.map((section) => section.id)).toEqual(["read", "background"]);
+  expect(edited.needsReconnect).toBe(false);
+  expect(edited.restricted).toEqual([]);
+  expect(new Set(edited.editable)).toEqual(
+    new Set(["invoice:read", "supplier:read", "supplier:write"])
+  );
+  const blocked = connectionAccess({ scopes, activeScopes: [], disabled: true }, scopes);
   expect(blocked.sections).toEqual([]);
+  expect(blocked.editable).toEqual([]);
   expect(blocked.needsReconnect).toBe(false);
 });
 
@@ -89,6 +96,7 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       form: { grant_type: "refresh_token", client_id, refresh_token, resource },
     });
   let codexRefresh: [string, string] | undefined;
+  let grokRefresh: [string, string] | undefined;
   const callbacks = [
     ["Codex", "http://127.0.0.1:51312/callback", "none"],
     ["Claude", "https://claude.ai/api/mcp/auth_callback", "none"],
@@ -164,15 +172,17 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       },
     },
   };
+  const transport = (access: string) =>
+    new StreamableHTTPClientTransport(new URL(resource), {
+      authProvider: { token: async () => access },
+    });
+  const toolNames = async (client: Client) =>
+    (await client.listTools()).tools.map((t) => t.name).sort();
   async function checkCatalog(access: string, migration?: "start" | "resume") {
     const client = new Client({ name: "migration", version: "1.0" });
     try {
-      await client.connect(
-        new StreamableHTTPClientTransport(new URL(resource), {
-          authProvider: { token: async () => access },
-        })
-      );
-      const names = (await client.listTools()).tools.map((t) => t.name).sort();
+      await client.connect(transport(access));
+      const names = await toolNames(client);
       if (!migration) return names;
       const call = async (name: string, args: Record<string, unknown> = {}) => {
         const result = await client.callTool({ name, arguments: args });
@@ -450,6 +460,16 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       expect(await submittedScopes(page)).toEqual([]);
       await background.click();
       await expect(page.getByRole("button", { name: "Povolit přístup" })).toBeDisabled();
+      await page.getByRole("button", { name: "Import dat" }).click();
+      expect(await submittedScopes(page)).toEqual([
+        "dashboard:read",
+        "directory:read",
+        "directory:write",
+        "invoice:payments:read",
+        "invoice:payments:write",
+        "invoice:read",
+        "invoice:write",
+      ]);
       await page.getByRole("button", { name: "Zapnout vše" }).click();
       await page.getByRole("button", { name: "Jen čtení" }).click();
       expect(await submittedScopes(page)).toEqual([...readScopes].sort());
@@ -511,6 +531,7 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       const rotated = await renewed.json();
       expect(rotated.scope).toBe(body.scope);
       expect(await checkCatalog(rotated.access_token, "resume")).toEqual(before);
+      grokRefresh = [client_id, rotated.refresh_token];
       clients.set(name, rotated.access_token);
       continue;
     }
@@ -558,8 +579,10 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   for (const name of ["Čtení", "Zápis", "Odesílání", "Na pozadí"])
     await expect(full.getByText(name, { exact: true })).toBeVisible();
   await expect(codex).not.toContainText("Zápis");
+  await expect(codex).toContainText("Připojeno");
+  await expect(full).toContainText("Poslední použití");
   await expect(full).not.toContainText("Měnit údaje dodavatele");
-  const info = full.getByRole("button", { name: /Zobrazit oprávnění.*#[A-Z0-9]{6}/ });
+  const info = full.getByRole("button", { name: /Upravit oprávnění.*#[A-Z0-9]{6}/ });
   await page.setViewportSize({ width: 320, height: 550 });
   await info.click();
   const dialog = page.getByRole("dialog");
@@ -574,9 +597,16 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   ).toBeTruthy();
   await page.keyboard.press("Escape");
   await expect(info).toBeFocused();
-  await codex.getByRole("button", { name: /Zobrazit oprávnění/ }).click();
+  await codex.getByRole("button", { name: /Upravit oprávnění/ }).click();
   await expect(dialog).toContainText("Číst fakturační profil");
   await expect(dialog).not.toContainText("Měnit údaje dodavatele");
+  const save = dialog.getByRole("button", { name: "Uložit změny" });
+  await expect(dialog.getByRole("checkbox", { name: "Zápis" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Import dat" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Vypnout vše" }).click();
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("button", { name: "Zapnout vše" }).click();
+  await expect(save).toBeDisabled();
   await dialog.getByRole("button", { name: "Zavřít" }).click();
   await expect(dialog).toBeHidden();
   const readOnly = await (await requestCatalog(request, resource, clients.get("Codex")!)).text();
@@ -584,6 +614,50 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   expect(readOnly).toContain('"name":"preview_bulk_supplier_corrections"');
   expect(readOnly).not.toContain('"name":"update_billing_profile"');
   expect(readOnly).not.toContain('"name":"apply_bulk_supplier_corrections"');
+
+  // Keep the same MCP session and bearer open across both changes. A client
+  // with a cached tool definition must also lose access to the actual call.
+  if (!grokRefresh) throw new Error("Missing Grok refresh token");
+  const live = new Client({ name: "connected", version: "1.0" });
+  try {
+    await live.connect(transport(clients.get("Grok Bot / Cursor")!));
+    expect(await toolNames(live)).toEqual(fullCatalog);
+    await page.setViewportSize({ width: 1280, height: 840 });
+    await info.click();
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("button", { name: "Jen čtení" }).click();
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(/obnovte seznam nástrojů/)).toBeVisible();
+    await expect(full).not.toContainText("Zápis");
+    await expect(full).not.toContainText("Omezeno rolí");
+    await expect(full.getByText("Na pozadí", { exact: true })).toBeVisible();
+    expect(await toolNames(live)).toEqual(namesFor(readScopes));
+    expect(
+      await live.callTool({
+        name: "delete_invoice_draft",
+        arguments: { id: randomUUID(), version: 1 },
+      })
+    ).toMatchObject({ isError: true, structuredContent: { error: { code: "access_denied" } } });
+    expect(await checkCatalog(clients.get("Claude")!)).toEqual(
+      namesFor(["directory:read", "directory:write"])
+    );
+
+    const refreshed = await refresh(...grokRefresh);
+    expect(refreshed.status()).toBe(200);
+    const { access_token } = await refreshed.json();
+    expect(await checkCatalog(access_token)).toEqual(namesFor(readScopes));
+    await info.click();
+    await expect(dialog.getByRole("checkbox", { name: "Zápis" })).not.toBeChecked();
+    await dialog.getByRole("button", { name: "Zapnout vše" }).click();
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(full.getByText("Zápis", { exact: true })).toBeVisible();
+    expect(await toolNames(live)).toEqual(fullCatalog);
+    expect(await checkCatalog(access_token)).toEqual(fullCatalog);
+  } finally {
+    await live.close();
+  }
   await grants
     .filter({ hasText: "Codex" })
     .getByRole("button", { name: "Odebrat přístup" })
@@ -721,8 +795,9 @@ test("accountant consent and refresh respect a change of role", async ({
   for (const name of ["Zápis", "Na pozadí"]) {
     await expect(grant.getByText(name, { exact: true })).toHaveCount(0);
   }
-  await grant.getByRole("button", { name: /Zobrazit oprávnění/ }).click();
+  await grant.getByRole("button", { name: /Upravit oprávnění/ }).click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { name: "Zápis" })).toHaveCount(0);
   await expect(dialog).toContainText("Omezeno vaší rolí");
   await expect(dialog).toContainText("Zamykat a odemykat vystavené doklady");
   await expect(dialog).toContainText("připojte ji znovu");

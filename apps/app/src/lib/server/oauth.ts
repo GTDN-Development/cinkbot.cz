@@ -8,6 +8,7 @@ import {
   oauthScopes,
   OperationError,
   type OAuthActor,
+  type Permission,
 } from "@cinkbot/core";
 import { services } from "./services.ts";
 
@@ -86,7 +87,7 @@ const claims = z.object({
 export async function withBearer(
   request: Request,
   surface: "rest" | "mcp",
-  run: (actor: OAuthActor) => Promise<Response>
+  run: (actor: OAuthActor, permissions: readonly Permission[]) => Promise<Response>
 ): Promise<Response> {
   const { auth, db, origin } = services();
   const caller = request.headers.get("origin");
@@ -122,13 +123,14 @@ export async function withBearer(
           expiresAt: exp,
         },
       };
+      let permissions;
       try {
-        await listPermissions(db, actor, cinkbot_profile);
+        permissions = await listPermissions(db, actor, cinkbot_profile);
       } catch (cause) {
         if (cause instanceof OperationError) return invalid();
         throw cause;
       }
-      return run(actor);
+      return run(actor, permissions);
     },
     { resource: origin + path }
   )(request);

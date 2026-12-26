@@ -3,8 +3,8 @@
 ## Před první dávkou
 
 1. V klientovi připoj `https://app.cinkbot.cz/mcp` a vyber správný fakturační profil. Zkontroluj IČO. Pokud chceš oddělené přehledy pro více dodavatelů, použij pro každého vlastní profil. Změna údajů na dokladu ho do jiného profilu nepřesune.
-2. Pro založení dokladů povol vystavování faktur a čtení kontaktů. Pro zakládání odběratelů nebo zápis úhrad povol i příslušné zápisy. **Doplnit čtení pro import** přidá chybějící čtení faktur, úhrad a přehledu. K opravě už vystavené faktury je třeba oprávnění **Opravovat vystavené faktury**. Pro delší dávky lze povolit **Přístup na pozadí**. Odesílání e-mailů může zůstat vypnuté.
-3. Po změně oprávnění obnov v klientovi seznam nástrojů. Pokud chybí `list_invoices`, `read_invoice`, `export_invoices`, `list_invoice_payments` nebo `read_dashboard`, zkontroluj dané připojení v **Nastavení → Moje propojení** přes ikonu **Zobrazit oprávnění**. Podle potřeby připoj aplikaci znovu s potřebnými právy. Samotný zápis čtení nezahrnuje.
+2. Předvolba **Import dat** zapne čtení a zápis kontaktů, faktur a úhrad a čtení přehledu. Vypne odesílání a opravy. Pokud si práva vybíráš jednotlivě, pro založení dokladů povol vystavování faktur a čtení kontaktů. Pro zakládání odběratelů nebo zápis úhrad povol i příslušné zápisy. **Doplnit čtení pro import** přidá chybějící čtení faktur, úhrad a přehledu. K opravě už vystavené faktury je třeba oprávnění **Opravovat vystavené faktury**. Pro delší dávky lze povolit **Přístup na pozadí**. Odesílání e-mailů může zůstat vypnuté.
+3. U existujícího propojení otevři **Nastavení → Moje propojení → Oprávnění**. Podle krátkého ID a posledního použití ověř, že upravuješ správné propojení. Dříve schválené činnosti můžeš vypnout a znovu zapnout. Potom v klientovi obnov seznam nástrojů (`tools/list`). Pokud potřebné čtení nebylo součástí původního souhlasu nebo chceš změnit přístup na pozadí, připoj aplikaci znovu. Samotný zápis čtení nezahrnuje.
 4. Nejdřív porovnej dosavadní faktury s původním exportem. Doklady dříve založené přes `issue_invoice` nemají zdrojové ID. Zkontroluj je podle odběratele, data, částky a VS, i když se číslo změnilo. Už přenesené doklady znovu nezakládej.
 
 ## Postup pro agenta
@@ -48,7 +48,7 @@ U `list_invoices` použij `status: "issued"` a filtr `tag` společný všem dáv
 - `paidHalere` je součet úhrad po odečtení vratek. Zrušené záznamy se nezapočítají.
 - `outstandingHalere` počítá zbývající dluh po zohlednění úhrad i dobropisů. Přeplatek na jedné faktuře nesnižuje dluh na druhé.
 
-Částky jsou přesné řetězce v haléřích. Ve webovém přehledu rozbal **Součty** pod seznamem. Při nesrovnalosti zkontroluj jednotlivé platby na dané faktuře přes `list_invoice_payments`. Při opakování importu vždy použij stejné identifikátory a stejné hodnoty.
+Částky jsou přesné řetězce v haléřích. Ve webovém přehledu porovnej čtyři karty nad seznamem faktur. Zahrnují všechny stránky podle aktivních filtrů. Pro kontrolu celé migrace nejprve zruš filtry. Při nesrovnalosti zkontroluj jednotlivé platby na dané faktuře přes `list_invoice_payments`. Při opakování importu vždy použij stejné identifikátory a stejné hodnoty.
 
 ## Profil pro nové faktury
 

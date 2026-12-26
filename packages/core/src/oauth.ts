@@ -5,7 +5,14 @@ import type { OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import { APIError } from "better-auth/api";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { integrationGrant, member, oauthClient, oauthConsent, type Database } from "@cinkbot/db";
+import {
+  integrationGrant,
+  member,
+  oauthClient,
+  oauthConsent,
+  operationEvent,
+  type Database,
+} from "@cinkbot/db";
 import { isLocalOrigin, mcpRegistrationEnabled } from "./mcp-registration.ts";
 import {
   activeGrant,
@@ -17,6 +24,7 @@ import {
   OperationError,
   role,
   type Actor,
+  type Transaction,
 } from "./operations.ts";
 
 export const accessTokenMinutes = 15;
@@ -159,6 +167,37 @@ export async function approveIntegration(
   }
 }
 
+function ownGrants(tx: Transaction, userId: string, organizationId: string, grantId?: string) {
+  return tx
+    .select({
+      id: integrationGrant.id,
+      version: integrationGrant.version,
+      enabledScopes: integrationGrant.enabledScopes,
+      clientId: oauthClient.clientId,
+      name: oauthClient.name,
+      disabled: oauthClient.disabled,
+      scopes: oauthConsent.scopes,
+      resources: oauthConsent.resources,
+      createdAt: oauthConsent.createdAt,
+      // Only a completed client operation counts, not a settings edit or a token refresh.
+      lastUsedAt: sql`(select max(${operationEvent.createdAt}) from ${operationEvent}
+        where ${operationEvent.grantId} = ${integrationGrant.id}
+        and ${operationEvent.clientId} is not null)`.mapWith(operationEvent.createdAt),
+    })
+    .from(integrationGrant)
+    .innerJoin(member, eq(integrationGrant.memberId, member.id))
+    .innerJoin(oauthConsent, eq(oauthConsent.referenceId, integrationGrant.id))
+    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .where(
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        eq(oauthConsent.userId, userId),
+        grantId ? eq(integrationGrant.id, grantId) : undefined
+      )
+    );
+}
+
 export const listGrants = defineOperation({
   name: "list_integrations",
   description: "List the current member's connections for this profile.",
@@ -167,54 +206,85 @@ export const listGrants = defineOperation({
   input: businessInput,
   output: z.object({
     canWrite: z.boolean(),
+    allowedScopes: z.array(z.string()),
     grants: z.array(
       z.object({
         id,
+        version: z.int().positive(),
         name: z.string(),
         scopes: z.array(z.string()),
         disabled: z.boolean(),
         activeScopes: z.array(z.string()),
         createdAt: z.string(),
+        lastUsedAt: z.string().nullable(),
         resource: z.string(),
       })
     ),
   }),
   async run({ tx, actor, business }) {
-    const rows = await tx
-      .select({
-        id: integrationGrant.id,
-        clientId: oauthClient.clientId,
-        name: oauthClient.name,
-        disabled: oauthClient.disabled,
-        scopes: oauthConsent.scopes,
-        resources: oauthConsent.resources,
-        createdAt: oauthConsent.createdAt,
-      })
-      .from(integrationGrant)
-      .innerJoin(member, eq(integrationGrant.memberId, member.id))
-      .innerJoin(oauthConsent, eq(oauthConsent.referenceId, integrationGrant.id))
-      .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
-      .where(
-        and(
-          eq(member.userId, actor.userId),
-          eq(member.organizationId, business.id),
-          eq(oauthConsent.userId, actor.userId)
-        )
-      )
-      .orderBy(desc(oauthConsent.createdAt));
+    const rows = await ownGrants(tx, actor.userId, business.id).orderBy(
+      desc(oauthConsent.createdAt)
+    );
     const allowed = new Set<string>([...delegatedPermissions(business.role), "offline_access"]);
     return {
       canWrite: allowed.has("directory:write"),
+      allowedScopes: [...allowed],
       grants: rows.map((row) => ({
         id: row.id,
+        version: row.version,
         name: row.name || row.clientId,
         scopes: row.scopes,
         disabled: row.disabled === true,
-        activeScopes: row.disabled ? [] : row.scopes.filter((scope) => allowed.has(scope)),
+        activeScopes: row.disabled
+          ? []
+          : row.scopes.filter(
+              (scope) => allowed.has(scope) && (row.enabledScopes?.includes(scope) ?? true)
+            ),
         createdAt: row.createdAt.toISOString(),
+        lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
         resource: row.resources?.[0] ?? "",
       })),
     };
+  },
+});
+
+export const updateGrant = defineOperation({
+  name: "update_integration_permissions",
+  description: "Restrict or restore operations within the original OAuth consent.",
+  permission: "integration:manage",
+  kind: "write",
+  input: businessInput.extend({
+    grantId: id,
+    version: z.int().positive(),
+    scopes: z.array(z.string().min(1).max(64)).min(1).max(oauthScopes.length),
+  }),
+  output: z.object({ id, version: z.int().positive() }),
+  async run({ tx, actor, business }, { grantId, version, scopes }) {
+    const [grant] = await ownGrants(tx, actor.userId, business.id, grantId).for("share");
+    if (!grant) throw new OperationError("not_found");
+    if (grant.disabled) throw new OperationError("access_denied");
+    if (grant.version !== version) throw new OperationError("conflict");
+    const editable = new Set<string>(delegatedPermissions(business.role));
+    if (!scopes.every((scope) => editable.has(scope) && grant.scopes.includes(scope)))
+      throw new OperationError("access_denied");
+    if (
+      new Set(scopes).size !== scopes.length ||
+      (scopes.includes("supplier:write") && !scopes.includes("supplier:read"))
+    )
+      throw new OperationError("invalid_input");
+
+    // Keep offline_access and settings currently unavailable to this role.
+    // The provider must still see the original consent during token rotation.
+    const enabledScopes = grant.scopes.filter((scope) =>
+      editable.has(scope) ? scopes.includes(scope) : (grant.enabledScopes?.includes(scope) ?? true)
+    );
+    const [updated] = await tx
+      .update(integrationGrant)
+      .set({ enabledScopes, version: version + 1 })
+      .where(and(eq(integrationGrant.id, grantId), eq(integrationGrant.version, version)))
+      .returning({ id: integrationGrant.id, version: integrationGrant.version });
+    if (!updated) throw new OperationError("conflict");
+    return updated;
   },
 });
 

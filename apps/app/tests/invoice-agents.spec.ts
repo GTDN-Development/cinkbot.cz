@@ -25,7 +25,7 @@ async function checkConnections(page: Page, name: string, count: number, ...perm
   const grants = page.getByRole("listitem").filter({ hasText: "Invoice " + name });
   await expect(grants).toHaveCount(count);
   for (const grant of await grants.all()) {
-    await grant.getByRole("button", { name: /Zobrazit oprávnění/ }).click();
+    await grant.getByRole("button", { name: /Upravit oprávnění/ }).click();
     const dialog = page.getByRole("dialog", { name: "Oprávnění aplikace Invoice " + name });
     await expect(dialog).toBeVisible();
     for (const text of permissions) await expect(dialog).toContainText(text);
@@ -1583,35 +1583,55 @@ test.describe("import verification", () => {
     await using callback = createServer((_request, response) => response.end("OK"));
     const connect = await invoiceConsent(page, request, callback, headers);
     const mcp = new URL("/mcp", baseURL);
-    const token = await connect(mcp.href, "writeOnly");
-    const writer = new Client({ name: "importer", version: "0.1.0" });
+    const writeOnly = await connect(mcp.href, "writeOnly");
+    const issuer = await connect(mcp.href, "issue");
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(path + "/nastaveni/propojene-aplikace");
+    const edit = page.getByRole("button", { name: /Upravit oprávnění Invoice issue/ });
+    const permissions = page.getByRole("dialog", { name: /Invoice issue/ });
+    await edit.click();
+    await permissions.getByRole("checkbox", { name: "Čtení" }).click();
+    await permissions.getByRole("button", { name: "Uložit změny" }).click();
+    await expect(permissions).toBeHidden();
+
+    // The second token still contains invoice:read. MCP instructions must use
+    // the same live permission set as tools/list, not just the signed claims.
     const missing = [
       "preview_invoice_import",
       "list_invoices",
       "list_invoice_payments",
       "read_dashboard",
     ];
-    try {
-      await writer.connect(
-        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
-      );
-      const tools = (await writer.listTools()).tools.map((tool) => tool.name);
-      expect(tools).toContain("import_invoice");
-      for (const name of missing) {
-        expect(tools).not.toContain(name);
-        expect(writer.getInstructions()).toContain(name);
+    for (const token of [writeOnly, issuer]) {
+      const writer = new Client({ name: "importer", version: "0.1.0" });
+      try {
+        await writer.connect(
+          new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+        );
+        const tools = (await writer.listTools()).tools.map((tool) => tool.name);
+        expect(tools).toContain("import_invoice");
+        for (const name of missing) {
+          expect(tools).not.toContain(name);
+          expect(writer.getInstructions()).toContain(name);
+        }
+        expect(writer.getInstructions()).toContain("Moje propojení");
+        expect(writer.getInstructions()).not.toContain("supplier:read");
+      } finally {
+        await writer.close();
       }
-      expect(writer.getInstructions()).not.toContain("supplier:read");
-    } finally {
-      await writer.close();
     }
 
-    await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto(path + "/nastaveni/propojene-aplikace");
-    await page.getByRole("button", { name: /Zobrazit oprávnění Invoice writeOnly/ }).click();
+    await edit.click();
+    await permissions.getByRole("button", { name: "Doplnit čtení pro import" }).click();
+    await expect(permissions).toContainText("Pro kontrolu importu chybí čtení úhrad, přehledu.");
+    await permissions.getByRole("button", { name: "Uložit změny" }).click();
+    await expect(permissions).toBeHidden();
+    await page.getByRole("button", { name: /Upravit oprávnění Invoice writeOnly/ }).click();
     const dialog = page.getByRole("dialog", { name: /Invoice writeOnly/ });
     await expect(dialog).toContainText("ke stejnému profilu");
-    const details = dialog.locator("details");
+    await expect(dialog.getByRole("button", { name: "Doplnit čtení pro import" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Jen čtení" })).toHaveCount(0);
+    const details = dialog.locator("details").filter({ hasText: "list_invoices" });
     await expect(details.getByText(/list_invoices/)).toBeHidden();
     await details.locator("summary").press("Enter");
     for (const name of [...missing, "read_billing_profile"])

@@ -151,6 +151,7 @@ export async function activeGrant(
     .select({
       organizationId: member.organizationId,
       scopes: oauthConsent.scopes,
+      enabledScopes: integrationGrant.enabledScopes,
       role: member.role,
     })
     .from(integrationGrant)
@@ -209,7 +210,14 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
       oauth.expiresAt <= Date.now() / 1000
     )
       throw new OperationError("access_denied");
-    permissions = permissions.filter((p) => grant.scopes.includes(p) && oauth.scopes.includes(p));
+    // A connection can restrict the original consent without mutating OAuth
+    // scopes or interrupting refresh. A narrower token stays narrow as well.
+    permissions = permissions.filter(
+      (p) =>
+        grant.scopes.includes(p) &&
+        oauth.scopes.includes(p) &&
+        (grant.enabledScopes === null || grant.enabledScopes.includes(p))
+    );
     if (!permissions.length) throw new OperationError("access_denied");
   } else if (actor.surface !== "webmcp") {
     permissions.push("business:read", "integration:manage");

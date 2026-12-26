@@ -3,7 +3,7 @@
   import { Badge } from "@cinkbot/ui/badge";
   import ConnectionPermissions from "./ConnectionPermissions.svelte";
   import { page } from "$app/state";
-  import { onMount } from "svelte";
+  import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import { LoaderCircle, Plug, Unplug } from "@lucide/svelte";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import * as Empty from "@cinkbot/ui/empty";
@@ -26,17 +26,24 @@
   });
 
   // Consent often happens in a different tab or an external OAuth client.
-  onMount(() => {
-    const refresh = () => {
-      if (!revoking && !connections.loading)
-        void connections.refresh().catch(() => {
-          // The query exposes the error and the reload action below.
-        });
-    };
-    if (connections.ready) refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+  refreshOnReuse(() => connections);
+  onResume(() => {
+    if (!revoking && !connections.loading) void connections.refresh().catch(() => undefined);
   });
+
+  async function permissionsSaved(name: string, mcp: boolean) {
+    problem = "";
+    notice =
+      "Oprávnění pro " +
+      name +
+      " jsou uložená." +
+      (mcp ? " V aplikaci obnovte seznam nástrojů." : "");
+    try {
+      await connections.refresh();
+    } catch {
+      problem = "Aktuální oprávnění se nepodařilo načíst. Obnovte stránku.";
+    }
+  }
 
   async function revoke(grantId: string, name: string) {
     problem = "";
@@ -83,7 +90,7 @@
   {:else if connections.current}
     <ul class="grid gap-3">
       {#each connections.current.grants as grant (grant.id)}
-        {@const access = connectionAccess(grant)}
+        {@const access = connectionAccess(grant, connections.current.allowedScopes)}
         {@const channel = grant.resource.endsWith("/mcp") ? "MCP" : "REST API"}
         {@const detail =
           channel +
@@ -101,7 +108,11 @@
             </Item.Media>
             <Item.Content class="min-w-0">
               <Item.Title class="line-clamp-none max-w-full">{grant.name}</Item.Title>
-              <Item.Description class="line-clamp-none text-[13px]">{detail}</Item.Description>
+              <Item.Description class="line-clamp-none text-[13px]">
+                {channel} · #{grant.id.slice(0, 6).toUpperCase()} · {grant.lastUsedAt
+                  ? "Poslední použití " + date.format(new Date(grant.lastUsedAt))
+                  : "Připojeno " + date.format(new Date(grant.createdAt))}
+              </Item.Description>
             </Item.Content>
             <div
               class="col-span-full flex flex-wrap gap-1.5 @min-[32rem]/grant:col-span-1 @min-[32rem]/grant:col-start-2"
@@ -123,11 +134,12 @@
               class="col-start-2 row-start-1 gap-1 @min-[32rem]/grant:col-start-3 @min-[32rem]/grant:row-span-2 @min-[32rem]/grant:row-start-1"
             >
               <ConnectionPermissions
-                name={grant.name}
+                {grant}
+                {organizationId}
                 {detail}
                 {access}
                 mcp={channel === "MCP"}
-                profileRead={grant.activeScopes.includes("supplier:read")}
+                onsaved={permissionsSaved}
               />
               <AlertDialog.Root>
                 <AlertDialog.Trigger
@@ -178,7 +190,7 @@
               <Empty.Media variant="icon"><Plug /></Empty.Media>
               <Empty.Title>Žádné propojené aplikace</Empty.Title>
               <Empty.Description>
-                U každé připojené aplikace tu můžete zkontrolovat oprávnění nebo jí odebrat přístup.
+                U každé připojené aplikace tu můžete upravit oprávnění nebo jí odebrat přístup.
               </Empty.Description>
             </Empty.Header>
           </Empty.Root>

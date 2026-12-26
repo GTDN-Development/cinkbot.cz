@@ -1,34 +1,97 @@
 <script lang="ts">
-  import { Info, X } from "@lucide/svelte";
-  import { buttonVariants } from "@cinkbot/ui/button";
+  import { SlidersHorizontal, X } from "@lucide/svelte";
+  import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
-  import { labels, type connectionAccess } from "../integration-permissions.ts";
-  import ImportReadHint from "../components/ImportReadHint.svelte";
+  import { labels, type Scope, type connectionAccess } from "../integration-permissions.ts";
+  import { updateConnection } from "../integrations.remote.ts";
+  import PermissionPicker from "../components/PermissionPicker.svelte";
 
   let {
-    name,
+    grant,
+    organizationId,
     detail,
     access,
     mcp,
-    profileRead,
+    onsaved,
   }: {
-    name: string;
+    grant: { id: string; version: number; name: string; activeScopes: string[] };
+    organizationId: string;
     detail: string;
     access: ReturnType<typeof connectionAccess>;
     mcp: boolean;
-    profileRead: boolean;
+    onsaved: (name: string, mcp: boolean) => Promise<void>;
   } = $props();
+
   let trigger = $state<HTMLButtonElement | null>(null);
+  let open = $state(false);
+  let saving = $state(false);
+  let problem = $state("");
+  let enabled = $state<Partial<Record<Scope, boolean>>>({});
+  let version = $state(0);
+  let originalOptions = $state("");
+  const editable = $derived(access.editable);
+  const title = $derived(editable.length ? "Upravit oprávnění" : "Zobrazit oprávnění");
+  const stale = $derived(grant.version !== version || editable.join() !== originalOptions);
+  const selected = $derived(editable.filter((scope) => enabled[scope]));
+  const changed = $derived(
+    editable.some((scope) => !!enabled[scope] !== grant.activeScopes.includes(scope))
+  );
+  const invalid = $derived(
+    !selected.length || (selected.includes("supplier:write") && !selected.includes("supplier:read"))
+  );
+
+  function toggle(next: boolean) {
+    if (saving) return;
+    if (next) {
+      // A refetch on focus must never silently replace the reviewed version.
+      version = grant.version;
+      originalOptions = editable.join();
+      enabled = Object.fromEntries(grant.activeScopes.map((scope) => [scope, true]));
+      problem = "";
+    }
+    open = next;
+  }
+
+  async function save() {
+    if (saving || stale || !changed || invalid) return;
+    saving = true;
+    problem = "";
+    try {
+      const result = await updateConnection({
+        organizationId,
+        grantId: grant.id,
+        version,
+        scopes: selected,
+      });
+      if (result.ok) {
+        open = false;
+        await onsaved(grant.name, mcp);
+      } else {
+        problem =
+          result.reason === "conflict" || result.reason === "not_found"
+            ? "Propojení se mezitím změnilo. Obnovte stránku a zkontrolujte výběr."
+            : "Tato oprávnění nelze uložit. Zkontrolujte svůj výběr a roli.";
+      }
+    } catch {
+      problem = "Uložení se nepodařilo ověřit. Obnovte stránku.";
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
-<Dialog.Root>
+<Dialog.Root bind:open={() => open, toggle}>
   <Dialog.Trigger
     bind:ref={trigger}
-    class={buttonVariants({ variant: "ghost", size: "icon-sm", class: "max-md:size-11" })}
-    aria-label={"Zobrazit oprávnění " + name + " · " + detail}
-    title="Zobrazit oprávnění"
+    class={buttonVariants({
+      variant: "ghost",
+      size: "sm",
+      class: "max-md:h-11 @max-[40rem]/grant:size-11 @max-[40rem]/grant:px-0",
+    })}
+    aria-label={title + " " + grant.name + " · " + detail}
+    {title}
   >
-    <Info />
+    <SlidersHorizontal /><span class="@max-[40rem]/grant:sr-only">Oprávnění</span>
   </Dialog.Trigger>
   <Dialog.Content
     showCloseButton={false}
@@ -36,13 +99,14 @@
       event.preventDefault();
       trigger?.focus({ preventScroll: true });
     }}
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-4 p-0 wrap-anywhere sm:max-w-lg"
+    class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 wrap-anywhere sm:max-w-xl"
   >
-    <Dialog.Header class="gap-1 px-5 pt-5 pr-16 text-left">
-      <Dialog.Title>Oprávnění aplikace {name}</Dialog.Title>
+    <Dialog.Header class="gap-1 border-b px-4 py-4 pr-14 text-left sm:pl-5">
+      <Dialog.Title>Oprávnění aplikace {grant.name}</Dialog.Title>
       <Dialog.Description>{detail}</Dialog.Description>
     </Dialog.Header>
     <Dialog.Close
+      disabled={saving}
       class={buttonVariants({
         variant: "ghost",
         size: "icon-sm",
@@ -51,7 +115,7 @@
     >
       <X /><span class="sr-only">Zavřít</span>
     </Dialog.Close>
-    <div class="grid min-w-0 content-start gap-5 overflow-y-auto overscroll-contain border-t p-5">
+    <div class="grid min-w-0 content-start gap-4 overflow-y-auto overscroll-contain p-4 sm:p-5">
       {#if access.restricted.length}
         <div class="grid gap-1">
           <h3 class="font-semibold">
@@ -73,28 +137,56 @@
           </ul>
         </div>
       {/if}
-      {#if access.missing.length}
-        <div class="rounded-lg bg-muted p-3">
-          <ImportReadHint missing={access.missing} {mcp} {profileRead} />
-          <p class="mt-2 text-muted-foreground">
-            V aplikaci znovu připojte Cinkbot ke stejnému profilu. V části Zápis povolte import
-            faktur, zvolte „Doplnit čtení pro import“ a potvrďte přístup. Pokud volba chybí,
-            aplikace musí o čtení požádat.
+      {#if editable.length}
+        <PermissionPicker
+          scopes={editable}
+          available={editable}
+          bind:enabled
+          disabled={saving || stale}
+          {mcp}
+        />
+        <div class="grid gap-1 text-[13px] text-muted-foreground">
+          {#if grant.activeScopes.includes("offline_access") && !access.needsReconnect}
+            <p>
+              <span class="font-medium text-foreground">Přístup na pozadí</span> · {labels.offline_access}
+            </p>
+          {/if}
+          <p>
+            Schválené činnosti můžete kdykoli vypnout a zapnout. Pro další oprávnění nebo změnu
+            přístupu na pozadí je potřeba nový souhlas při připojení.
           </p>
         </div>
       {/if}
-      {#each access.sections as group (group.id)}
-        <section>
-          <h3 class="mb-1.5 font-semibold">{group.title}</h3>
-          <ul class="list-disc space-y-1.5 pl-4 marker:text-muted-foreground">
-            {#each group.scopes as scope (scope)}
-              <li>{labels[scope]}</li>
-            {/each}
-          </ul>
-        </section>
-      {:else}
-        <p>Aktuálně bez přístupu</p>
-      {/each}
     </div>
+    {#if editable.length}
+      <div class="grid gap-2 border-t px-4 py-3 sm:px-5">
+        {#if stale && !saving}
+          <p role="alert" class="text-destructive">
+            Oprávnění se změnila. Zavřete dialog a znovu ho otevřete.
+          </p>
+        {:else if problem}
+          <p role="alert" class="text-destructive">{problem}</p>
+        {:else if !selected.length}
+          <p role="status">
+            Vyberte alespoň jednu činnost. Celé propojení můžete zrušit volbou Odebrat přístup.
+          </p>
+        {/if}
+        <div class="flex flex-wrap justify-end gap-2">
+          <Dialog.Close
+            disabled={saving}
+            class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
+          >
+            Zrušit
+          </Dialog.Close>
+          <Button
+            class="max-md:h-11"
+            disabled={saving || stale || invalid || !changed}
+            onclick={save}
+          >
+            {saving ? "Ukládám…" : "Uložit změny"}
+          </Button>
+        </div>
+      </div>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

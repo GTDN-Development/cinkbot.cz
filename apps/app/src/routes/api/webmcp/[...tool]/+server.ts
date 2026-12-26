@@ -1,5 +1,5 @@
 import { json } from "@sveltejs/kit";
-import { OperationError } from "@cinkbot/core";
+import { listPermissions, OperationError } from "@cinkbot/core";
 import { identity, services } from "../../../../lib/server/services.ts";
 import { failure, jsonFields, listTools, useTool } from "../../../../lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
@@ -14,7 +14,8 @@ const handle: RequestHandler = async ({ request, url, params }) => {
       throw new OperationError("access_denied");
     const actor = { ...current.actor, surface: "webmcp" as const };
     if (request.method === "GET" && !params.tool) {
-      return json({ tools: await listTools(actor, organizationId) });
+      const permissions = await listPermissions(services().db, actor, organizationId);
+      return json({ tools: listTools("webmcp", organizationId, permissions) });
     }
     if (!params.tool || request.method !== "POST") throw new OperationError("not_found");
     if (request.headers.get("origin") !== services().origin)

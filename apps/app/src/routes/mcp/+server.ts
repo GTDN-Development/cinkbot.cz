@@ -1,12 +1,12 @@
 import { createMcpHandler, McpServer, type Tool } from "@modelcontextprotocol/server";
-import { OperationError, type OAuthActor } from "@cinkbot/core";
+import { OperationError, type OAuthActor, type Permission } from "@cinkbot/core";
 import { importReads, missingImportReads } from "../../lib/import-access.ts";
 import { withBearer } from "../../lib/server/oauth.ts";
 import { failure, listTools, useTool } from "../../lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
 
-function transport(actor: OAuthActor) {
-  const missing = missingImportReads(actor.oauth.scopes);
+function transport(actor: OAuthActor, permissions: readonly Permission[]) {
+  const missing = missingImportReads(permissions);
   return createMcpHandler(
     () => {
       const server = new McpServer(
@@ -20,14 +20,16 @@ function transport(actor: OAuthActor) {
             "Use previews before saving templates, issuing credits or changing historical invoices. " +
             "Previews reserve nothing. On a conflict, read the current record and review the new preview before retrying." +
             (missing.length
-              ? " For import verification, ask the user to reconnect the same profile with only the missing reads they need: " +
+              ? " For import verification, ask the user to enable needed reads in Nastavení → Moje propojení. " +
+                "Refresh tools/list after changes. If a scope was never granted, reauthorize the same profile. " +
+                "Missing permissions include " +
                 missing.map((scope) => scope + " (" + importReads[scope].tools + ")").join(", ") +
                 "."
               : ""),
         }
       );
       server.server.setRequestHandler("tools/list", async () => {
-        const tools = await listTools(actor, actor.oauth.organizationId);
+        const tools = listTools("mcp", actor.oauth.organizationId, permissions);
         // Diagnose disappearing capabilities without logging tokens, identifiers or documents.
         console.info(
           "MCP tools/list",
@@ -75,7 +77,7 @@ function transport(actor: OAuthActor) {
 }
 
 const handle: RequestHandler = async ({ request }) =>
-  withBearer(request, "mcp", (actor) => transport(actor).fetch(request));
+  withBearer(request, "mcp", (actor, permissions) => transport(actor, permissions).fetch(request));
 export const POST = handle;
 export const GET = handle;
 export const DELETE = handle;

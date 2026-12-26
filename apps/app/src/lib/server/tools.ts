@@ -60,7 +60,6 @@ import {
   getCatalogItem,
   listCustomers,
   listCatalogItems,
-  listPermissions,
   lookupCustomerInAres,
   lookupSupplierInAres,
   OperationError,
@@ -69,6 +68,7 @@ import {
   updateCustomer,
   updateCatalogItem,
   type Actor,
+  type Permission,
 } from "@cinkbot/core";
 import { services } from "./services.ts";
 
@@ -163,8 +163,13 @@ export function schema(shape: z.ZodType, io: keyof typeof contracts) {
   return contract;
 }
 
-export async function listTools(actor: Actor, organizationId: string) {
-  const permissions = await listPermissions(services().db, actor, organizationId);
+// Both adapters supply live permissions for this request. Tool execution
+// independently rechecks authorization inside its transaction.
+export function listTools(
+  surface: "mcp" | "webmcp",
+  organizationId: string,
+  permissions: readonly Permission[]
+) {
   return operations
     .filter((op) => canExecute(permissions, op))
     .map((op) => {
@@ -185,7 +190,7 @@ export async function listTools(actor: Actor, organizationId: string) {
         inputSchema: {
           ...inputSchema,
           required:
-            actor.surface === "mcp"
+            surface === "mcp"
               ? inputSchema.required?.filter((key) => key !== "organizationId")
               : inputSchema.required,
           properties: {

@@ -380,6 +380,9 @@ export const integrationGrant = pgTable(
     memberId: text("member_id")
       .notNull()
       .references(() => member.id, { onDelete: "cascade" }),
+    // Null leaves the original OAuth consent intact for new and existing grants.
+    enabledScopes: text("enabled_scopes").array(),
+    version: integer("version").notNull().default(1),
   },
   (table) => [index("integration_grant_member_idx").on(table.memberId)]
 );
@@ -503,7 +506,12 @@ export const operationEvent = pgTable(
     recordId: text("record_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("operation_event_profile_time_idx").on(table.organizationId, table.createdAt)]
+  (table) => [
+    index("operation_event_profile_time_idx").on(table.organizationId, table.createdAt),
+    index("operation_event_grant_time_idx")
+      .on(table.grantId, table.createdAt)
+      .where(sql`${table.clientId} is not null`),
+  ]
 );
 
 // The membership binds personal preferences and receipts to one profile. Removing
