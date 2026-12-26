@@ -381,7 +381,19 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   });
   expect(api.paths["/invoice-tags"]).toMatchObject({
     get: { operationId: "list_invoice_tags", "x-required-scope": "invoice:read" },
+    post: {
+      operationId: "save_invoice_tag",
+      "x-required-scopes": ["invoice:write", "invoice:read"],
+    },
     patch: { operationId: "update_invoice_tags", "x-required-scope": "invoice:write" },
+  });
+  const tagSchema = api.paths["/invoice-tags"].post.requestBody.content["application/json"].schema;
+  expect(tagSchema.required).toEqual(["tag"]);
+  expect(tagSchema.properties.previous.required).toEqual(["name", "color"]);
+  expect(tagSchema.properties).not.toHaveProperty("organizationId");
+  expect(api.paths["/invoice-tags/delete"].post).toMatchObject({
+    operationId: "delete_invoice_tag",
+    "x-required-scopes": ["invoice:write", "invoice:read"],
   });
   const read = api.paths["/invoices/{id}"].get;
   expect(read.parameters).toContainEqual(

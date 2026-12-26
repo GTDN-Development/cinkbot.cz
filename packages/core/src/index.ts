@@ -10,7 +10,13 @@ export * from "./invoice-operations.ts";
 export { prepareInvoiceCopy } from "./invoice-copy.ts";
 export { previewInvoiceRenumbering, applyInvoiceRenumbering } from "./renumber-operations.ts";
 export * from "./invoice-review-operations.ts";
-export { listInvoiceTags, updateInvoiceTags } from "./invoice-tag-operations.ts";
+export {
+  listInvoiceTags,
+  assignInvoiceTag,
+  saveInvoiceTag,
+  deleteInvoiceTag,
+  updateInvoiceTags,
+} from "./invoice-tag-operations.ts";
 export * from "./bank-operations.ts";
 export * from "./notification-operations.ts";
 export { scheduleNotificationDigests, deliverNotificationDigest } from "./notification-digest.ts";

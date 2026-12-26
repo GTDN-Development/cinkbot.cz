@@ -73,7 +73,6 @@ import {
   assignedInvoiceTags,
   changeInvoiceTags,
   invoiceTagFilter,
-  removeUnusedInvoiceTags,
 } from "./invoice-tag-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
 import { formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
@@ -1544,10 +1543,7 @@ export const deleteInvoiceDraft = defineOperation({
       .delete(invoice)
       .where(and(key(input), eq(invoice.version, input.version), isNull(invoice.number)))
       .returning({ id: invoice.id });
-    if (removed) {
-      await removeUnusedInvoiceTags(tx, input.organizationId);
-      return removed;
-    }
+    if (removed) return removed;
     const [found] = await tx.select({ id: invoice.id }).from(invoice).where(key(input));
     throw new OperationError(found ? "conflict" : "not_found");
   },

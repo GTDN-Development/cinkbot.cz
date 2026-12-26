@@ -289,12 +289,21 @@ test("MCP clients use independent grants and only the checked permissions", asyn
             supplier: { name: "Opravené jméno" },
           })
         ).toMatchObject({ version: 2, number: original.number });
+        const previous = { name: "import", color: "#ac6543" };
+        const tag = { name: "archiv", color: "#135790" };
+        expect(await call("save_invoice_tag", { tag: previous })).toEqual(previous);
         expect(
-          await call("update_invoice_tags", { ids: [business.id], add: [{ name: "archiv" }] })
+          await call("update_invoice_tags", { ids: [business.id], add: [{ name: previous.name }] })
         ).toMatchObject({ updated: 1 });
+        expect(await call("save_invoice_tag", { previous, tag })).toEqual(tag);
+        const used = await client.callTool({ name: "delete_invoice_tag", arguments: { tag } });
+        expect(used.isError).toBe(true);
+        expect(await call("save_invoice_tag", { tag: previous })).toEqual(previous);
         expect(await call("list_invoice_tags")).toMatchObject({
-          tags: expect.arrayContaining([expect.objectContaining({ name: "archiv" })]),
+          tags: expect.arrayContaining([tag, previous]),
+          unused: [previous.name],
         });
+        expect(await call("delete_invoice_tag", { tag: previous })).toEqual({ deleted: true });
         const changes = [{ id: business.id, number: "FB20250010", variableSymbol: "0000000010" }];
         const numbers = renumberPreview.parse(
           await call("preview_invoice_renumbering", { changes })

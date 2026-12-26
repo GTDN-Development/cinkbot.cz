@@ -141,6 +141,7 @@ async function invoiceConsent(
     await expect(payments).toHaveAccessibleDescription(/poznámek a zrušených záznamů/);
     await expect(record).toHaveAccessibleDescription(/Peníze se tím nepřevádějí/);
     await expect(issue).not.toBeChecked();
+    await expect(issue).toHaveAccessibleDescription(/Se čtením faktur.*štítků v celém profilu/);
     await expect(correct).not.toBeChecked();
     await expect(credit).not.toBeChecked();
     await expect(credit).toHaveAccessibleDescription(/Sníží tím zůstatek faktury/);
@@ -611,6 +612,59 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   await checkConnections(page, "send", 2, "Odesílat faktury e-mailem");
   await checkConnections(page, "history", 1, "Číst historii e-mailů s fakturami a upomínkami");
   await checkConnections(page, "issue", 1, "Pro kontrolu importu chybí čtení úhrad, přehledu.");
+});
+
+test.describe("profile tags", () => {
+  const client = { "x-test-client": "127.0.0.178" };
+  test.use({ extraHTTPHeaders: client });
+  test("REST and WebMCP manage reusable tags only with invoice read and write access", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id, invoice } = await prepareInvoiceProfile(page);
+    await invoke(page, "save_invoice_draft", { id, version: 0, invoice, requestId: randomUUID() });
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, client);
+    const api = baseURL + "/api/v1";
+    const url = api + "/invoice-tags";
+    const previous = { name: "Historie", color: "#cc1122" };
+    const tag = { name: "Archiv", color: "#2288cc" };
+    const data = { tag: previous };
+    for (const grant of ["read", "writeOnly"] as const) {
+      const headers = { authorization: "Bearer " + (await connect(api, grant)) };
+      for (const endpoint of [url, url + "/delete"]) {
+        expect((await request.post(endpoint, { headers, data })).status()).toBe(403);
+      }
+    }
+    const headers = { authorization: "Bearer " + (await connect(api, "issue")) };
+    const created = await request.post(url, { headers, data });
+    expect(created.status()).toBe(201);
+    expect(await created.json()).toEqual(previous);
+    expect(await invoke(page, "list_invoice_tags")).toEqual({
+      tags: [previous],
+      unused: [previous.name],
+    });
+    expect(await invoke(page, "update_invoice_tags", { ids: [id], add: [previous] })).toEqual({
+      updated: 1,
+    });
+    expect(await invoke(page, "save_invoice_tag", { previous, tag })).toEqual(tag);
+    const stale = await request.post(url, { headers, data: { previous, tag } });
+    expect(stale.status()).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "conflict" } });
+    const assigned = await request.get(api + "/invoices/" + id, { headers });
+    expect(await assigned.json()).toMatchObject({ invoice: { version: 1 }, tags: [tag] });
+    const remove = () => request.post(url + "/delete", { headers, data: { tag } });
+    expect((await remove()).status()).toBe(409);
+    const detached = await request.patch(url, { headers, data: { ids: [id], remove: [tag.name] } });
+    expect(await detached.json()).toEqual({ updated: 1 });
+    expect(await (await request.get(url, { headers })).json()).toEqual({
+      tags: [tag],
+      unused: [tag.name],
+    });
+    expect(await (await remove()).json()).toEqual({ deleted: true });
+    expect(await invoke(page, "list_invoice_tags")).toEqual({ tags: [], unused: [] });
+  });
 });
 
 test.describe("customer billing", () => {

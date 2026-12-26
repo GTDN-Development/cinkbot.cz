@@ -97,7 +97,7 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "invoice:notes:write":
     "Aplikace může vaším jménem psát poznámky pro tým a měnit i vaše dřívější poznámky.",
   "invoice:write":
-    "Aplikace uvidí aktuální údaje dodavatele a uložené účty. Může vaším jménem bez dalšího potvrzení vystavovat faktury, spravovat štítky a importovat historické doklady i s účtem mimo profil.",
+    "Aplikace uvidí aktuální údaje dodavatele a uložené účty. Může vaším jménem bez dalšího potvrzení vystavovat faktury, přidávat a odebírat štítky na dokladech a importovat historické doklady i s účtem mimo profil. Se čtením faktur může také měnit názvy a barvy štítků v celém profilu a mazat nepoužité štítky.",
   "invoice:corrections:write":
     "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Při povoleném čtení může také hromadně opravit čísla, variabilní symboly a údaje odběratele. Se čtením faktur a fakturačního profilu může hromadně opravit i dodavatele na dokladech. Původní verze zůstanou v historii.",
   "invoice:recurring:write":

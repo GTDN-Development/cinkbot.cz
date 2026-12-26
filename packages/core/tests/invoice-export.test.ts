@@ -15,7 +15,13 @@ import {
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
-import { listInvoiceTags, updateInvoiceTags } from "../src/invoice-tag-operations.ts";
+import {
+  assignInvoiceTag,
+  deleteInvoiceTag,
+  listInvoiceTags,
+  saveInvoiceTag,
+  updateInvoiceTags,
+} from "../src/invoice-tag-operations.ts";
 import { copyCustomer, invoiceExportInput, type InvoiceInput } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
@@ -133,16 +139,167 @@ it("filters by tag without multiplying totals or revising historical documents",
   };
   expect(await execute(db, writer, updateInvoiceTags, change)).toEqual({ updated: 1 });
   expect(await execute(db, writer, updateInvoiceTags, change)).toEqual({ updated: 0 });
-  expect((await execute(db, reader, listInvoiceTags, { organizationId })).tags).toHaveLength(2);
+  expect((await execute(db, reader, listInvoiceTags, { organizationId })).unused).toEqual([
+    history.name,
+  ]);
   await execute(db, actor, deleteInvoiceDraft, {
     organizationId,
     id: draft.id,
     version: draft.version,
   });
-  expect((await execute(db, reader, listInvoiceTags, { organizationId })).tags).toEqual([
-    { name: "Migrace", color: "#64748b" },
-  ]);
+  expect(await execute(db, reader, listInvoiceTags, { organizationId })).toEqual({
+    tags: [origin, { name: "Migrace", color: "#64748b" }, history],
+    unused: [origin.name, history.name],
+  });
   expect((await execute(db, reader, exportInvoices, filtered)).total).toBe(0);
+});
+
+it("creates reusable tags and only deletes unused tags matching the reviewed profile values", async () => {
+  const profile = await fixture();
+  const { actor, organizationId, other } = profile;
+  const reader = await delegateGrant(profile, ["invoice:read"]);
+  const writer = await delegateGrant(profile, ["invoice:write"]);
+  const editor = await delegateGrant(profile, ["invoice:read", "invoice:write"]);
+  const tag = { name: "Přehled", color: "#AABBcc" };
+  const input = { organizationId, tag };
+  const list = () => execute(db, reader, listInvoiceTags, { organizationId });
+  for (const limited of [reader, writer]) {
+    await expect(execute(db, limited, saveInvoiceTag, input)).rejects.toMatchObject(denied);
+    await expect(execute(db, limited, deleteInvoiceTag, input)).rejects.toMatchObject(denied);
+  }
+  await expect(
+    execute(db, actor, saveInvoiceTag, {
+      organizationId,
+      tag: { name: "X", color: "red" },
+    })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+  expect(
+    await execute(db, editor, saveInvoiceTag, {
+      organizationId,
+      tag: { ...tag, name: "  Přehled ".normalize("NFD") },
+    })
+  ).toEqual(tag);
+  expect(await list()).toEqual({ tags: [tag], unused: [tag.name] });
+  const renamed = { ...tag, name: "PŘEHLED" };
+  await expect(
+    execute(db, actor, saveInvoiceTag, { organizationId, tag: renamed })
+  ).rejects.toMatchObject({ code: "duplicate" });
+  await execute(db, actor, saveInvoiceTag, { organizationId: other, tag });
+  await execute(db, editor, saveInvoiceTag, { organizationId, tag: renamed, previous: tag });
+  await expect(execute(db, editor, deleteInvoiceTag, input)).rejects.toMatchObject(conflict);
+  expect(await list()).toEqual({ tags: [renamed], unused: [renamed.name] });
+  expect(await execute(db, editor, deleteInvoiceTag, { organizationId, tag: renamed })).toEqual({
+    deleted: true,
+  });
+  expect(await list()).toEqual({ tags: [], unused: [] });
+  expect(await execute(db, actor, listInvoiceTags, { organizationId: other })).toEqual({
+    tags: [tag],
+    unused: [tag.name],
+  });
+});
+
+it("applies only the exact tag picked and rolls back a failed create with its assignments", async () => {
+  const profile = await example();
+  const { actor, organizationId, issue, write } = profile;
+  const issued = await issue();
+  const draft = await execute(db, actor, saveInvoiceDraft, write());
+  const ids = [issued.id.toUpperCase(), draft.id];
+  const tag = { name: "Dílna", color: "#112233" };
+  const input = { organizationId, ids, tag, action: "create" };
+  const list = () => execute(db, actor, listInvoiceTags, { organizationId });
+  const assign = (action: "create" | "add" | "remove", selected = tag) =>
+    execute(db, actor, assignInvoiceTag, { ...input, action, tag: selected });
+  for (const scope of ["invoice:read", "invoice:write"]) {
+    const limited = await delegateGrant(profile, [scope]);
+    await expect(execute(db, limited, assignInvoiceTag, input)).rejects.toMatchObject(denied);
+  }
+  await expect(
+    execute(db, actor, assignInvoiceTag, { ...input, ids: [...ids, randomUUID()] })
+  ).rejects.toMatchObject({ code: "not_found" });
+  expect(await list()).toEqual({ tags: [], unused: [] });
+  await expect(assign("add")).rejects.toMatchObject(conflict);
+  const race = await Promise.allSettled([assign("create"), assign("create")]);
+  expect(race.find((result) => result.status === "fulfilled")?.value).toEqual({ updated: 2 });
+  expect(race.find((result) => result.status === "rejected")?.reason).toMatchObject({
+    code: "duplicate",
+  });
+  expect(await assign("add")).toEqual({ updated: 0 });
+  await expect(assign("create", { ...tag, name: "DÍLNA" })).rejects.toMatchObject({
+    code: "duplicate",
+  });
+  let current = tag;
+  for (const next of [
+    { ...tag, color: "#334455" },
+    { name: "DÍLNA", color: "#334455" },
+    { name: "Sklad", color: "#334455" },
+  ]) {
+    await execute(db, actor, saveInvoiceTag, { organizationId, tag: next, previous: current });
+    for (const action of ["add", "remove"] as const)
+      await expect(assign(action, current)).rejects.toMatchObject(conflict);
+    expect(await list()).toEqual({ tags: [next], unused: [] });
+    current = next;
+  }
+  expect(await assign("remove", current)).toEqual({ updated: 2 });
+  expect(await assign("add", current)).toEqual({ updated: 2 });
+  expect(await assign("remove", current)).toEqual({ updated: 2 });
+  await execute(db, actor, deleteInvoiceTag, { organizationId, tag: current });
+  await expect(assign("add", current)).rejects.toMatchObject(conflict);
+  expect(await list()).toEqual({ tags: [], unused: [] });
+});
+
+it("moves every link atomically without merging tags, revising invoices or overwriting concurrent edits", async () => {
+  const { actor, organizationId, issue, write, period } = await example();
+  const original = await issue();
+  const draft = await execute(db, actor, saveInvoiceDraft, write());
+  const tag = { name: "Původní", color: "#64748b" };
+  const another = { name: "Jiný", color: "#112233" };
+  const ids = [original.id, draft.id];
+  await execute(db, actor, updateInvoiceTags, { organizationId, ids, add: [tag, another] });
+  const before = await execute(db, actor, exportInvoices, period);
+  const save = (next: typeof tag, previous = tag) =>
+    execute(db, actor, saveInvoiceTag, { organizationId, tag: next, previous });
+  await expect(execute(db, actor, deleteInvoiceTag, { organizationId, tag })).rejects.toMatchObject(
+    conflict
+  );
+  await expect(save({ ...tag, name: " JINÝ " })).rejects.toMatchObject({ code: "duplicate" });
+  expect(await execute(db, actor, listInvoices, { organizationId, tag: tag.name })).toMatchObject({
+    total: 2,
+  });
+  const results = await Promise.allSettled([
+    save({ ...tag, color: "#111111" }),
+    save({ ...tag, color: "#222222" }),
+  ]);
+  const changed = results.find((result) => result.status === "fulfilled");
+  expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject(conflict);
+  expect(changed).toBeDefined();
+  const renamed = { name: "Nový", color: "#445566" };
+  await expect(save(renamed)).rejects.toMatchObject(conflict);
+  await save(renamed, changed!.value);
+  await expect(save(tag)).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, listInvoiceTags, { organizationId })).toEqual({
+    tags: [another, renamed],
+    unused: [],
+  });
+  for (const invoice of [original, draft]) {
+    const detail = await execute(db, actor, readInvoice, { organizationId, id: invoice.id });
+    expect(detail.tags).toEqual([another, renamed]);
+    expect(detail.invoice).toEqual(invoice);
+  }
+  expect(await execute(db, actor, listInvoices, { organizationId, tag: tag.name })).toMatchObject({
+    total: 0,
+  });
+  expect(
+    await execute(db, actor, listInvoices, { organizationId, tag: renamed.name })
+  ).toMatchObject({ total: 2, issuedCount: 1, draftCount: 1 });
+  await expect(
+    execute(db, actor, exportInvoices, { ...period, snapshot: before.snapshot })
+  ).rejects.toMatchObject(conflict);
+  await execute(db, actor, updateInvoiceTags, { organizationId, ids, remove: [renamed.name] });
+  await execute(db, actor, deleteInvoiceTag, { organizationId, tag: renamed });
+  expect(await execute(db, actor, listInvoiceTags, { organizationId })).toEqual({
+    tags: [another],
+    unused: [],
+  });
 });
 
 it("validates the entire tag change and keeps assignments within one profile", async () => {

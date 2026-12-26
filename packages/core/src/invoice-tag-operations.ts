@@ -32,37 +32,124 @@ export const assignedInvoiceTags = sql<InvoiceTag[]>`(
   where ${link.organizationId} = ${invoice.organizationId} and ${link.invoiceId} = ${invoice.id}
 )`;
 
+function unusedTag(tx: Transaction, organizationId: string) {
+  return notExists(
+    tx
+      .select({ key: link.tagKey })
+      .from(link)
+      .where(and(eq(link.organizationId, organizationId), eq(link.tagKey, tag.key)))
+  );
+}
+
 export const listInvoiceTags = defineOperation({
   name: "list_invoice_tags",
   description:
-    "List invoice tag names and colors for this billing profile. Filter list_invoices or export_invoices by tag name.",
+    "List all tag names and colors for this profile, including unused tags. Filter list_invoices or export_invoices by tag name.",
   permission: "invoice:read",
   kind: "read",
   input: businessInput,
-  output: z.strictObject({ tags: z.array(invoiceTag) }),
+  output: z.strictObject({
+    tags: z.array(invoiceTag),
+    unused: z
+      .array(invoiceTagName)
+      .describe("Names of tags assigned to no drafts or issued documents."),
+  }),
   async run({ tx }, { organizationId }) {
-    const tags = await tx
-      .select({ name: tag.name, color: tag.color })
+    const rows = await tx
+      .select({ name: tag.name, color: tag.color, unused: unusedTag(tx, organizationId) })
       .from(tag)
       .where(eq(tag.organizationId, organizationId))
       .orderBy(tag.key);
-    return { tags };
+    return {
+      tags: rows.map(({ name, color }) => ({ name, color })),
+      unused: rows.filter((row) => row.unused).map((row) => row.name),
+    };
   },
 });
 
-export function removeUnusedInvoiceTags(tx: Transaction, organizationId: string) {
-  return tx.delete(tag).where(
-    and(
-      eq(tag.organizationId, organizationId),
-      notExists(
-        tx
-          .select({ key: link.tagKey })
-          .from(link)
-          .where(and(eq(link.organizationId, organizationId), eq(link.tagKey, tag.key)))
-      )
-    )
+// The executor serializes profile writes. Check the exact values last shown to
+// the caller as well as the normalized key, including case-only name changes.
+function reviewedTag(organizationId: string, previous: InvoiceTag) {
+  return and(
+    eq(tag.organizationId, organizationId),
+    eq(tag.key, invoiceTagKey(previous.name)),
+    eq(tag.name, previous.name),
+    eq(tag.color, previous.color)
   );
 }
+
+async function reviewedKey(tx: Transaction, organizationId: string, previous: InvoiceTag) {
+  const [current] = await tx
+    .select({ key: tag.key })
+    .from(tag)
+    .where(reviewedTag(organizationId, previous));
+  if (!current) throw new OperationError("conflict");
+  return current.key;
+}
+
+export const saveInvoiceTag = defineOperation({
+  name: "save_invoice_tag",
+  description:
+    "Create a reusable profile tag without assigning it, or rename/recolor it on every invoice and draft by supplying previous from list_invoice_tags. Names must be unique ignoring case. Never merges tags or changes invoice revisions.",
+  permission: "invoice:write",
+  additionalPermissions: ["invoice:read"],
+  kind: "write",
+  input: businessInput.extend({
+    tag: invoiceTag,
+    previous: invoiceTag
+      .optional()
+      .describe("Exact previous name and color. Omit only when creating."),
+  }),
+  output: invoiceTag,
+  async run({ tx }, { organizationId, tag: next, previous }) {
+    const key = invoiceTagKey(next.name);
+    if (previous && (await reviewedKey(tx, organizationId, previous)) === key) {
+      await tx.update(tag).set(next).where(reviewedTag(organizationId, previous));
+      return next;
+    }
+
+    // The link FK cascades on delete, not on update. Create the destination
+    // first, move the links and only then retire the old key in this transaction.
+    const [created] = await tx
+      .insert(tag)
+      .values({ organizationId, key, ...next })
+      .onConflictDoNothing()
+      .returning({ key: tag.key });
+    if (!created) throw new OperationError("duplicate");
+    if (previous) {
+      await tx
+        .update(link)
+        .set({ tagKey: key })
+        .where(
+          and(
+            eq(link.organizationId, organizationId),
+            eq(link.tagKey, invoiceTagKey(previous.name))
+          )
+        );
+      await tx.delete(tag).where(reviewedTag(organizationId, previous));
+    }
+    return next;
+  },
+});
+
+export const deleteInvoiceTag = defineOperation({
+  name: "delete_invoice_tag",
+  description:
+    "Remove one unused tag from this profile. Use the exact name and color from list_invoice_tags. Fails if the tag changed or is still assigned to any invoice or draft.",
+  permission: "invoice:write",
+  additionalPermissions: ["invoice:read"],
+  kind: "write",
+  input: businessInput.extend({ tag: invoiceTag }),
+  output: z.strictObject({ deleted: z.literal(true) }),
+  async run({ tx }, { organizationId, tag: previous }) {
+    const [removed] = await tx
+      .delete(tag)
+      .where(and(reviewedTag(organizationId, previous), unusedTag(tx, organizationId)))
+      .returning({ key: tag.key });
+    if (!removed) throw new OperationError("conflict");
+    return { deleted: true as const };
+  },
+});
 
 // Call inside a profile write transaction. Only deltas are applied, so a retry
 // cannot duplicate a label or overwrite unrelated concurrent changes.
@@ -92,7 +179,6 @@ export async function changeInvoiceTags(
       )
       .returning({ id: link.invoiceId });
     for (const { id } of removed) changed.add(id);
-    if (removed.length) await removeUnusedInvoiceTags(tx, organizationId);
   }
   if (add.length) {
     const labels = add.map(({ name, color }) => ({
@@ -133,7 +219,7 @@ export async function changeInvoiceTags(
 export const updateInvoiceTags = defineOperation({
   name: "update_invoice_tags",
   description:
-    "Add or remove tags on up to 100 drafts or issued documents together. Reuses existing tags by name. Maximum 20 tags per invoice. Does not change the document revision or send email.",
+    "Add or remove tags on up to 100 drafts or issued documents together. Reuses existing tags by name. Unassigned tags remain available in the profile. Maximum 20 tags per invoice. Does not change the document revision or send email.",
   permission: "invoice:write",
   kind: "write",
   input: businessInput
@@ -153,5 +239,34 @@ export const updateInvoiceTags = defineOperation({
   output: z.strictObject({ updated: z.int().nonnegative() }),
   async run({ tx }, { organizationId, ids, add, remove }) {
     return { updated: await changeInvoiceTags(tx, organizationId, ids, add, remove) };
+  },
+});
+
+// The UI distinguishes an explicit create from picking an existing label.
+// Check under the same profile lock so an old picker never recreates a renamed
+// tag or assigns a different color. Agent imports still upsert by name.
+export const assignInvoiceTag = defineOperation({
+  name: "assign_invoice_tag",
+  description: "Assign, remove or create the exact tag selected in the invoice picker.",
+  permission: "invoice:write",
+  additionalPermissions: ["invoice:read"],
+  kind: "write",
+  input: businessInput.extend({
+    ids: updateInvoiceTags.input.shape.ids,
+    tag: invoiceTag,
+    action: z.enum(["add", "remove", "create"]),
+  }),
+  output: updateInvoiceTags.output,
+  async run(context, { organizationId, ids, tag, action }) {
+    if (action === "create") await saveInvoiceTag.run(context, { organizationId, tag });
+    else await reviewedKey(context.tx, organizationId, tag);
+    const updated = await changeInvoiceTags(
+      context.tx,
+      organizationId,
+      ids,
+      action === "remove" ? [] : [tag],
+      action === "remove" ? [tag.name] : []
+    );
+    return { updated };
   },
 });
