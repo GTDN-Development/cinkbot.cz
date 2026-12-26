@@ -2,7 +2,7 @@ export * from "./ares.ts";
 export * from "./auth.ts";
 export * from "./business.ts";
 export { readDashboard } from "./dashboard-operations.ts";
-export { readCustomerBilling } from "./customer-billing-operations.ts";
+export { readCustomerBilling, readCustomerRankings } from "./customer-billing-operations.ts";
 export { previewCustomerCorrections, applyCustomerCorrections } from "./customer-corrections.ts";
 export * from "./directory-operations.ts";
 export { searchWorkspace } from "./workspace-search.ts";

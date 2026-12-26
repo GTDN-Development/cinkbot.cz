@@ -406,6 +406,14 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(api.paths["/invoices"].get.parameters).toContainEqual(
     expect.objectContaining({ name: "customerId", in: "query", required: false })
   );
+  expect(api.paths["/invoices/customer-rankings"].get).toMatchObject({
+    operationId: "read_customer_rankings",
+    "x-required-scopes": ["directory:read", "invoice:read"],
+    parameters: [
+      { name: "search", in: "query", required: false, schema: { type: "string" } },
+      { name: "archived", in: "query", required: false, schema: { type: "boolean" } },
+    ],
+  });
   const billing = api.paths["/invoices/customer-billing"].get;
   expect(billing).toMatchObject({
     operationId: "read_customer_billing",

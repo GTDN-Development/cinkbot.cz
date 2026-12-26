@@ -9,6 +9,7 @@ import {
   listCatalogItems,
   listCustomers,
   lookupCustomerInAres,
+  readCustomerRankings,
   searchWorkspace,
   setCatalogItemArchived,
   setCustomerArchived,
@@ -18,6 +19,9 @@ import {
 import { read, write } from "./server/run.ts";
 
 export const findCustomers = query(listCustomers.input, (input) => read(listCustomers, input));
+export const getCustomerRankings = query(readCustomerRankings.input, (input) =>
+  read(readCustomerRankings, input)
+);
 export const checkCustomerIco = query(findCustomerByIco.input, (input) =>
   read(findCustomerByIco, input)
 );

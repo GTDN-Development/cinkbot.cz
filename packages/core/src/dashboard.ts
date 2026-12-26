@@ -11,6 +11,13 @@ const signedAmount = z
   .describe("Net total in whole haléře as a signed decimal string.");
 const balance = z.strictObject({ count, amountHalere: amount });
 const customer = z.strictObject({ id: z.uuid(), name: z.string() });
+const ranking = z.array(customer.extend({ count, amountHalere: signedAmount })).max(5);
+
+export const customerRankings = z.strictObject({
+  invoiced: ranking.describe("Issued documents including credit notes, by net billed amount."),
+  outstanding: ranking.describe("Open invoices by total remaining balance, including overdue."),
+});
+export type CustomerRankings = z.output<typeof customerRankings>;
 
 export const dashboardPeriod = z.strictObject({
   period: z.string().regex(/^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/),
@@ -49,7 +56,7 @@ export const dashboard = z.strictObject({
   customerCount: count.describe(
     "Distinct customers invoiced this calendar year, including archived customers."
   ),
-  topCustomers: z.array(customer.extend({ count, amountHalere: signedAmount })).max(5),
+  topCustomers: ranking,
   due: z.array(dashboardInvoice).max(4),
   overpayments: balance
     .extend({

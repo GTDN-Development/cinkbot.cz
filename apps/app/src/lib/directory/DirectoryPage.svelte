@@ -4,8 +4,6 @@
   import { goto } from "$app/navigation";
   import {
     Archive,
-    ChevronLeft,
-    ChevronRight,
     ContactRound,
     LoaderCircle,
     Plus,
@@ -22,10 +20,15 @@
   import * as Tabs from "@cinkbot/ui/tabs";
   import TabCount from "../components/TabCount.svelte";
   import ListLoading from "../components/ListLoading.svelte";
+  import ListPagination from "../components/ListPagination.svelte";
+  import { rememberPageSize } from "../page-size.ts";
+  import { readPagination } from "../pagination.ts";
+  import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import {
     findCatalogItems,
     findCustomers,
+    getCustomerRankings,
     archiveCatalogItem,
     archiveCustomer,
     openCatalogItem,
@@ -37,6 +40,7 @@
   import DirectoryFallback from "./DirectoryFallback.svelte";
   import DirectoryList from "./DirectoryList.svelte";
   import CustomerEditor from "./CustomerEditor.svelte";
+  import CustomerRankings from "./CustomerRankings.svelte";
   import CatalogEditor from "./CatalogEditor.svelte";
 
   type Row = Customer | CatalogItem;
@@ -47,7 +51,7 @@
   const editable = $derived(profile.role !== "accountant");
   const customers = $derived(view === "customers");
   const createLabel = $derived(customers ? "Nový kontakt" : "Přidat položku");
-  const limit = 25;
+  const resize = rememberPageSize();
   // SvelteKit keeps page.url at the loaded route during shallow history changes.
   const url = $derived(page.shallow?.url ?? page.url);
   const term = $derived((url.searchParams.get("search") ?? "").slice(0, 200));
@@ -55,24 +59,44 @@
   const search = $derived(term.trim());
   const archived = $derived(url.searchParams.get("archived") === "true");
   const tab = $derived(archived ? "archived" : "active");
-  const start = $derived(Number(url.searchParams.get("offset")));
-  const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
+  const { offset, limit } = $derived(readPagination(url.searchParams));
   let pending = $state(false);
   let problem = $state("");
   let notice = $state.raw<{ row: Row; change: "archived" | "restored" | "saved" } | null>(null);
   let selected = $state.raw<Row | null | undefined>();
   let heading: HTMLElement;
   let returnTo: HTMLElement | null = null;
-  const params = $derived({ organizationId, search, archived, offset, limit });
+  const filters = $derived({ organizationId, search, archived });
+  const params = $derived({ ...filters, offset, limit });
   const listing = $derived(customers ? findCustomers(params) : findCatalogItems(params));
-  const result = $derived(listing.error ? undefined : listing.current);
-  const searching = $derived(search !== text.trim() || listing.loading);
+  let chartsFor = $state.raw<typeof filters>();
+  const rankings = $derived(chartsFor === filters ? getCustomerRankings(filters) : undefined);
+  // Render the first page with the document. On the client, keep the query
+  // reactive and leave search, filters and retry available during requests.
+  const serverPage = $derived(
+    typeof window === "undefined" ? await listing.catch(() => undefined) : undefined
+  );
+  const result = $derived(listing.error ? undefined : (serverPage ?? listing.current));
+  const searching = $derived(!serverPage && (search !== text.trim() || listing.loading));
 
   let cancelLink = $state<(() => void) | undefined>();
 
+  // Only rank a directory once the user approaches its charts. Pagination doesn't change the set.
+  function loadCharts(node: HTMLElement) {
+    const current = filters;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) chartsFor = current;
+      },
+      { rootMargin: "320px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
+
   function showList(changes: Partial<DirectoryFilters>, replace = false) {
     cancelLink?.();
-    const href = directoryHref(url.pathname, { search, archived, offset, ...changes });
+    const href = directoryHref(url.pathname, { search, archived, offset, limit, ...changes });
     if (href === url.pathname + url.search) return;
     return goto(href, { shallow: true, replace, state: page.state });
   }
@@ -108,25 +132,18 @@
     };
   });
 
-  // SvelteKit may retain an earlier tab or search result after a write to another page.
-  $effect(() => {
-    const request = listing;
-    if (untrack(() => request.ready)) untrack(() => void refresh());
-  });
+  refreshOnReuse(() => listing);
+  refreshOnReuse(() => rankings);
 
   // Another tab, a colleague or an integration may have changed the list. An
   // open editor retains its original copy and version until the user closes it.
+  onResume(() => {
+    if (!pending && !searching) void refresh();
+  });
   onMount(() => {
-    workspace.refresh = () => void refresh();
-    const resume = () => {
-      if (!pending && !listing.loading) void refresh();
-    };
-    window.addEventListener("focus", resume);
-    window.addEventListener("online", resume);
+    workspace.refresh = refresh;
     return () => {
-      delete workspace.refresh;
-      window.removeEventListener("focus", resume);
-      window.removeEventListener("online", resume);
+      if (workspace.refresh === refresh) delete workspace.refresh;
     };
   });
 
@@ -173,11 +190,9 @@
   }
 
   async function refresh() {
-    try {
-      await listing.refresh();
-    } catch {
-      // The query exposes its error next to the retry action until a refresh succeeds.
-    }
+    // Chart refreshes must not block editing or paging through the directory.
+    void rankings?.refresh().catch(() => undefined);
+    await listing.refresh().catch(() => undefined);
   }
 
   async function saved(row: Row) {
@@ -213,9 +228,9 @@
     }
   }
 
-  async function navigatePage(step: number) {
+  async function navigatePage(offset: number) {
     notice = null;
-    await showList({ offset: Math.max(0, offset + step * limit) });
+    await showList({ offset });
     await tick();
     heading.focus();
     heading.scrollIntoView({ block: "start" });
@@ -265,7 +280,7 @@
 </header>
 
 <noscript>
-  <DirectoryFallback {params} result={await listing.catch(() => undefined)} />
+  <DirectoryFallback {params} {result} />
 </noscript>
 
 <Tabs.Root value={tab} onValueChange={selectTab} class="min-w-0 gap-3 noscript:hidden">
@@ -391,33 +406,15 @@
             {open}
             {archive}
           />
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p class="text-[13px] text-muted-foreground" aria-live="polite">
-              {offset + 1}–{offset + result.items.length} z {result.total} · seřazeno podle názvu
-            </p>
-            {#if result.total > limit || offset > 0}
-              <div class="flex gap-2">
-                <Button
-                  size="sm"
-                  class="max-md:h-11"
-                  variant="outline"
-                  disabled={!offset || searching}
-                  onclick={() => navigatePage(-1)}
-                >
-                  <ChevronLeft />Předchozí
-                </Button>
-                <Button
-                  size="sm"
-                  class="max-md:h-11"
-                  variant="outline"
-                  disabled={offset + limit >= result.total || searching}
-                  onclick={() => navigatePage(1)}
-                >
-                  Další<ChevronRight />
-                </Button>
-              </div>
-            {/if}
-          </div>
+          <ListPagination
+            label={customers ? "Stránky kontaktů" : "Stránky ceníku"}
+            {offset}
+            {limit}
+            total={result.total}
+            busy={searching}
+            onpage={navigatePage}
+            onresize={resize}
+          />
         {:else if result && text.trim() === search && (!offset || result.total > offset)}
           <Empty.Root class="min-h-72 border">
             <Empty.Header>
@@ -464,6 +461,27 @@
     </Tabs.Content>
   {/each}
 </Tabs.Root>
+
+{#if customers && result?.items.length && text.trim() === search}
+  {#if !rankings}
+    <div {@attach loadCharts}></div>
+  {:else if rankings.error}
+    <div role="alert" class="mt-6 flex flex-wrap items-center gap-2 text-muted-foreground">
+      Grafy kontaktů se nepodařilo načíst.
+      <Button
+        variant="outline"
+        size="sm"
+        class="max-md:h-11"
+        disabled={rankings.loading}
+        onclick={() => rankings?.refresh().catch(() => undefined)}
+      >
+        Obnovit grafy
+      </Button>
+    </div>
+  {:else if rankings.current}
+    <CustomerRankings data={rankings.current} slug={profile.slug} />
+  {/if}
+{/if}
 
 {#if selected !== undefined}
   {#if !editable && selected}

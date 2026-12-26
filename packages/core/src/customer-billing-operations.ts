@@ -1,8 +1,11 @@
-import { and, between, count, eq, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
-import { invoice, invoicePayment as payment } from "@cinkbot/db";
-import { signedPayment } from "./invoice-payment-operations.ts";
+import { and, between, count, desc, eq, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { customer, invoice, invoicePayment as payment } from "@cinkbot/db";
+import { customerRankings } from "./dashboard.ts";
+import { directoryQuery } from "./directory.ts";
+import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { customerBilling, customerBillingInput } from "./invoice.ts";
 import { defineOperation, type Transaction } from "./operations.ts";
+import { directorySearch } from "./search-queries.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
 async function annualTotals(tx: Transaction, issued: SQL, year: number) {
@@ -118,5 +121,55 @@ export const readCustomerBilling = defineOperation({
       years: [...years].sort((a, b) => a - b),
       ...(await annualTotals(tx, issued, year)),
     };
+  },
+});
+
+export const readCustomerRankings = defineOperation({
+  name: "read_customer_rankings",
+  description:
+    "Rank up to five contacts each by all-time billed amount after credits and by outstanding balance. Applies list_customers search and archive filters across all pages. Excludes drafts and non-positive totals.",
+  permission: "directory:read",
+  additionalPermissions: ["invoice:read"],
+  kind: "read",
+  input: directoryQuery.omit({ offset: true, limit: true }),
+  output: customerRankings,
+  async run({ tx }, input) {
+    const { where } = directorySearch(customer, input);
+    const issued = and(where, isNotNull(invoice.number));
+    const { source, fields } = paymentTotals(tx, input.organizationId);
+    const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
+    const billed = sql`sum(${invoice.grossHalere})`;
+    const due = sql`sum(${remaining})`;
+    // Keep the numeric ORDER BY independent of the exact string sent to the client.
+    const contacts = (total: SQL) =>
+      tx
+        .select({
+          id: customer.id,
+          name: customer.name,
+          count: count(),
+          amountHalere: sql<string>`${total}::text`,
+        })
+        .from(customer)
+        .innerJoin(
+          invoice,
+          and(
+            eq(invoice.organizationId, customer.organizationId),
+            eq(invoice.customerId, customer.id)
+          )
+        );
+    const invoiced = await contacts(billed)
+      .where(issued)
+      .groupBy(customer.id, customer.name)
+      .having(sql`${billed} > 0`)
+      .orderBy(desc(billed), customer.id)
+      .limit(5);
+    // Filter per invoice first so an overpayment cannot mask another open invoice.
+    const outstanding = await contacts(due)
+      .leftJoin(source, eq(source.invoiceId, invoice.id))
+      .where(and(issued, sql`${remaining} > 0`))
+      .groupBy(customer.id, customer.name)
+      .orderBy(desc(due), customer.id)
+      .limit(5);
+    return { invoiced, outstanding };
   },
 });

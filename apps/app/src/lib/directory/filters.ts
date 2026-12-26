@@ -1,9 +1,11 @@
-export type DirectoryFilters = { search: string; archived: boolean; offset: number };
+import { addPagination } from "../pagination.ts";
 
-export function directoryHref(path: string, { search, archived, offset }: DirectoryFilters) {
+export type DirectoryFilters = { search: string; archived: boolean; offset: number; limit: number };
+
+export function directoryHref(path: string, { search, archived, offset, limit }: DirectoryFilters) {
   const query = new URLSearchParams();
   if (search.trim()) query.set("search", search);
   if (archived) query.set("archived", "true");
-  if (offset > 0) query.set("offset", String(offset));
+  addPagination(query, offset, limit);
   return query.size ? path + "?" + query : path;
 }

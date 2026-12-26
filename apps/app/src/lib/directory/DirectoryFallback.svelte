@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { defaultPageSize } from "../pagination.ts";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import { Button } from "@cinkbot/ui/button";
   import { Input } from "@cinkbot/ui/input";
@@ -11,12 +12,12 @@
     params,
     result,
   }: {
-    params: DirectoryFilters & { limit: number };
+    params: DirectoryFilters;
     result?: { items: (Customer | CatalogItem)[]; total: number };
   } = $props();
 
   function href(offset: number, archived = params.archived) {
-    return directoryHref(page.url.pathname, { search: params.search, archived, offset });
+    return directoryHref(page.url.pathname, { ...params, archived, offset });
   }
 </script>
 
@@ -27,6 +28,11 @@
     <Button href={href(0, true)} variant={params.archived ? "default" : "outline"}>Archiv</Button>
   </div>
   <form method="get" class="flex gap-2">
+    {#if params.limit !== defaultPageSize}<input
+        type="hidden"
+        name="limit"
+        value={params.limit}
+      />{/if}
     {#if params.archived}<input type="hidden" name="archived" value="true" />{/if}
     <Input
       type="search"

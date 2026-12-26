@@ -37,7 +37,12 @@
   {@const titleClass =
     "focus-visible:ring-ring/50 flex w-full items-center rounded-sm text-left font-semibold hover:underline focus-visible:ring-[3px] focus-visible:outline-none max-sm:min-h-11 max-sm:text-[15px]"}
   {#if customers}
-    <a class={titleClass} href={customerHref(slug, row.id)}>
+    <a
+      class={titleClass}
+      data-sveltekit-preload-code="hover"
+      data-sveltekit-preload-data="tap"
+      href={customerHref(slug, row.id)}
+    >
       <span class="line-clamp-2 wrap-anywhere">{row.name}</span>
     </a>
   {:else}
