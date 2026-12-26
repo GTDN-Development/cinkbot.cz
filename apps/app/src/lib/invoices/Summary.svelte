@@ -15,6 +15,7 @@
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { money } from "./format.ts";
+  import { reserveFooter } from "./footer.ts";
 
   let {
     profile,
@@ -119,7 +120,9 @@
     </Card.Content>
     <Separator class="max-lg:hidden" />
     <Card.Content
-      class="grid gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:grid-cols-2 max-lg:items-center max-lg:gap-2 max-lg:border-t max-lg:bg-background max-lg:pt-3 max-lg:pb-[calc(env(safe-area-inset-bottom)+.75rem)]"
+      {@attach reserveFooter}
+      data-invoice-actions
+      class="grid gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:max-h-[42dvh] max-lg:grid-cols-2 max-lg:items-center max-lg:gap-2 max-lg:overflow-y-auto max-lg:border-t max-lg:bg-background max-lg:pt-3 max-lg:pb-[calc(env(safe-area-inset-bottom)+.75rem)]"
     >
       {#if totals && payer}
         <dl

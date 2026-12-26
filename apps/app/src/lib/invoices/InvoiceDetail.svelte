@@ -42,6 +42,8 @@
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
 
   let {
+    list,
+    fromCustomer,
     profile,
     detail,
     payments,
@@ -50,6 +52,8 @@
     printing,
     problem,
   }: {
+    list: string;
+    fromCustomer: boolean;
     profile: WorkspaceData["profile"];
     detail: Detail;
     payments: InvoicePayment[] | null;
@@ -146,12 +150,12 @@
 
 <header class="mb-5">
   <Button
-    href={viewHref(profile.slug, "invoices")}
+    href={list}
     class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
     size="sm"
     variant="ghost"
   >
-    <ArrowLeft />Faktury
+    <ArrowLeft />{fromCustomer ? "Faktury kontaktu" : "Faktury"}
   </Button>
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div class="min-w-0">
@@ -364,9 +368,7 @@
           <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />Načítám historii
           e-mailů…
         {:else}
-          <Mail class="size-3.5" />Z Cinkbotu zatím neodešel žádný e-mail s {credit
-            ? "tímto dokladem"
-            : "touto fakturou"}.
+          <Mail class="size-3.5" />E-mailem z Cinkbotu zatím neodesláno.
         {/if}
       </p>
     {/if}

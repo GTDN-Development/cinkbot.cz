@@ -39,6 +39,7 @@
   let name = $state("");
   let color = $state(palette[0][0]);
   let pending = $state(false);
+  let saved = $state(false);
   let open = $state(true);
   let problem = $state("");
   const choices = $derived(getInvoiceTags({ organizationId }));
@@ -76,6 +77,7 @@
   });
   const canSave = $derived(
     !pending &&
+      !saved &&
       !choices.error &&
       !!choices.current &&
       !duplicate &&
@@ -116,10 +118,13 @@
             : "Štítky se nepodařilo uložit. Zkontrolujte přístup k vybraným dokladům.";
         return;
       }
+      saved = true;
       await Promise.all([choices.refresh(), refresh()]);
       open = false;
     } catch {
-      problem = "Uložení se nepodařilo ověřit. Obnovte stránku a zkontrolujte štítky.";
+      problem = saved
+        ? "Štítky jsou uložené. Pro aktuální výpis obnovte stránku."
+        : "Uložení se nepodařilo ověřit. Obnovte stránku a zkontrolujte štítky.";
     } finally {
       pending = false;
     }
@@ -144,7 +149,7 @@
       if (pending) event.preventDefault();
     }}
     onInteractOutside={(event) => {
-      if (pending) event.preventDefault();
+      if (pending || changes.size || name.trim()) event.preventDefault();
     }}
   >
     <Dialog.Header class="text-left">
@@ -154,7 +159,12 @@
         · Štítky se na PDF netisknou.
       </Dialog.Description>
     </Dialog.Header>
-    {#if choices.error}
+    {#if saved && problem}
+      <p role="alert">{problem}</p>
+      <Dialog.Footer>
+        <Button variant="outline" class="max-md:h-11" onclick={() => (open = false)}>Zavřít</Button>
+      </Dialog.Footer>
+    {:else if choices.error}
       <div role="alert">
         Štítky se nepodařilo načíst.
         <Button variant="link" onclick={reload}>Zkusit znovu</Button>
@@ -200,7 +210,7 @@
             {/each}
           </div>
         {/if}
-        <Field.Field class="min-w-0 gap-2">
+        <Field.Field class="min-w-0 gap-2" data-invalid={duplicate || invalid}>
           <Field.Label for="new-tag">Nový štítek</Field.Label>
           <Input
             id="new-tag"
@@ -211,12 +221,15 @@
             disabled={pending}
             class="max-md:h-11"
             aria-invalid={duplicate || invalid}
+            aria-describedby={duplicate || invalid ? "new-tag-error" : undefined}
             oninput={() => (problem = "")}
           />
           {#if duplicate}
-            <Field.Error>Tento štítek už existuje. Vyberte ho nahoře.</Field.Error>
+            <Field.Error id="new-tag-error">
+              Tento štítek už existuje. Vyberte ho nahoře.
+            </Field.Error>
           {:else if invalid}
-            <Field.Error>Zkontrolujte název štítku.</Field.Error>
+            <Field.Error id="new-tag-error">Zkontrolujte název štítku.</Field.Error>
           {/if}
           {#if !tags.length || name.trim()}
             <fieldset disabled={pending} class="flex flex-wrap gap-1">

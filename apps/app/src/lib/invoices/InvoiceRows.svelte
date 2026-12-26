@@ -27,9 +27,9 @@
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
+  import { defaultColumns } from "./InvoiceColumns.svelte";
   import InvoiceTags from "./InvoiceTags.svelte";
-  import InvoiceNumberDialog, { canRenumber } from "./InvoiceNumberDialog.svelte";
-  import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
+  import { canRenumber } from "./InvoiceNumberDialog.svelte";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
   import type { QuickAction } from "./InvoiceQuickActions.svelte";
 
@@ -39,36 +39,33 @@
     rows,
     profile,
     drafts,
+    columns = defaultColumns,
     customerName,
     onaction,
-    refreshRows,
+    checked = $bindable([]),
+    onmanage,
   }: {
     rows: Row[];
     profile: WorkspaceData["profile"];
     drafts: boolean;
+    columns?: typeof defaultColumns;
     customerName?: string;
     onaction: (action: QuickAction, invoice: Row) => void;
-    refreshRows?: () => Promise<void>;
+    checked?: string[];
+    onmanage?: (kind: "tags" | "numbers", rows: Row[], trigger?: HTMLElement) => void;
   } = $props();
 
   const editable = $derived(profile.role !== "accountant");
-  const canSelect = $derived(editable && !!refreshRows);
-  let checked = $state.raw<string[]>([]);
+  const canSelect = $derived(editable && !!onmanage);
   const selected = $derived(rows.filter((item) => checked.includes(item.id)));
   const all = $derived(selected.length === rows.length);
-  let targets = $state.raw<Row[]>([]);
-  let renumbering = $state.raw<Row[]>([]);
-  const compact = new MediaQuery("(width < 48rem)", true);
+  // Leave room for prefixed numbers, a customer name and both dates.
+  const compact = new MediaQuery("(width < 54rem)", true);
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
     timeStyle: "short",
   });
-
-  async function refreshSelection() {
-    await refreshRows?.();
-    checked = [];
-  }
 
   function destination(invoice: Invoice) {
     return invoiceHref(
@@ -107,11 +104,14 @@
           {/snippet}
         </DropdownMenu.Item>
         {#if canSelect}
-          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => (targets = [invoice])}>
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onmanage?.("tags", [invoice])}>
             <Tags />Štítky
           </DropdownMenu.Item>
           {#if canRenumber(invoice)}
-            <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => (renumbering = [invoice])}>
+            <DropdownMenu.Item
+              class="max-md:min-h-11"
+              onSelect={() => onmanage?.("numbers", [invoice])}
+            >
               <Hash />Číslo a VS
             </DropdownMenu.Item>
           {/if}
@@ -186,12 +186,12 @@
     {#if customerName !== customer(invoice)}
       <p class="truncate text-[13px] text-muted-foreground">{customer(invoice)}</p>
     {/if}
-  {:else if invoice.items[0]?.name}
+  {:else if (mobile || columns.description) && invoice.items[0]?.name}
     <p class="truncate text-[13px] text-muted-foreground">
       {invoice.items[0].name}
     </p>
   {/if}
-  {#if invoice.tags.length}
+  {#if (mobile || columns.tags) && invoice.tags.length}
     <div class="mt-1">
       <InvoiceTags tags={invoice.tags} compact />
     </div>
@@ -292,12 +292,16 @@
           size="sm"
           variant="outline"
           class="max-md:h-11"
-          onclick={() => (renumbering = selected)}
+          onclick={(event) => onmanage?.("numbers", selected, event.currentTarget)}
         >
           <Hash class="max-[26rem]:hidden" />Číslo a VS
         </Button>
       {/if}
-      <Button size="sm" class="max-md:h-11" onclick={() => (targets = selected)}>
+      <Button
+        size="sm"
+        class="max-md:h-11"
+        onclick={(event) => onmanage?.("tags", selected, event.currentTarget)}
+      >
         <Tags class="max-[26rem]:hidden" />Štítky
       </Button>
       <Button
@@ -313,28 +317,14 @@
   </div>
 {/if}
 
-{#if canSelect && renumbering.length}
-  <InvoiceNumberDialog
-    organizationId={profile.id}
-    targets={renumbering}
-    refresh={refreshSelection}
-    onclose={() => (renumbering = [])}
-  />
-{:else if canSelect && targets.length}
-  <InvoiceTagDialog
-    organizationId={profile.id}
-    {targets}
-    refresh={refreshSelection}
-    onclose={() => (targets = [])}
-  />
-{/if}
-
 {#if compact.current}
-  <Item.Group aria-label="Faktury" class="gap-0 divide-y overflow-hidden rounded-xl border">
-    {#each rows as row (row.id)}
+  <Item.Group aria-label="Faktury" class="gap-0 overflow-hidden rounded-xl border">
+    {#each rows as row, index (row.id)}
+      {#if index > 0}<Item.Separator class="my-0 bg-foreground/15" />{/if}
       <Item.Root
         role="listitem"
-        class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 py-3"
+        data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}
+        class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 py-3 data-[state=selected]:bg-muted"
       >
         {#if canSelect}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
             {@render choose(row)}
@@ -344,27 +334,33 @@
         </Item.Content>
         <Item.Actions class="relative -mt-1 -mr-2">{@render actions(row)}</Item.Actions>
         <dl
-          class="grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-[13px] tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
+          class="mt-1 grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-[13px] tabular-nums min-[34rem]:grid-cols-[1fr_1fr_auto_1.25fr] [&_dt]:text-xs [&_dt]:text-muted-foreground"
         >
           {#if row.status === "draft"}
-            <dt>Uloženo</dt>
-            <dd><time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time></dd>
+            <div class="col-span-2 grid gap-0.5">
+              <dt>Uloženo</dt>
+              <dd><time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time></dd>
+            </div>
           {:else}
-            <dt>Vystaveno</dt>
-            <dd>{date(row.issueDate)}</dd>
+            <div class={["grid gap-0.5", row.credit && "col-span-2"]}>
+              <dt>Vystaveno</dt>
+              <dd><time datetime={row.issueDate}>{date(row.issueDate)}</time></dd>
+            </div>
             {#if !row.credit}
-              <dt>Splatnost</dt>
-              <dd>{@render due(row)}</dd>
+              <div class="grid gap-0.5 max-[34rem]:text-right">
+                <dt>Splatnost</dt>
+                <dd>{@render due(row)}</dd>
+              </div>
             {/if}
           {/if}
-          <dt class="sr-only">Stav</dt>
-          <dd class="col-start-1 row-start-3 mt-1.5 self-start justify-self-start">
-            <InvoiceStatus invoice={row} settlement={row.settlement} />
-          </dd>
-          <dt class="sr-only">Částka</dt>
-          <dd class="col-start-2 row-start-3 mt-1 text-right text-base font-semibold wrap-anywhere">
-            {@render amount(row)}
-          </dd>
+          <div class="grid gap-0.5">
+            <dt class="max-[34rem]:sr-only">Stav</dt>
+            <dd><InvoiceStatus invoice={row} settlement={row.settlement} /></dd>
+          </div>
+          <div class="grid gap-0.5 text-right">
+            <dt class="max-[34rem]:sr-only">Částka</dt>
+            <dd class="text-base font-semibold wrap-anywhere">{@render amount(row)}</dd>
+          </div>
         </dl>
       </Item.Root>
     {/each}
@@ -384,22 +380,41 @@
               />
             </Table.Head>
           {/if}
-          {#if !drafts}<Table.Head scope="col" class={["w-[15%]", !canSelect && "pl-4"]}>
+          {#if !drafts}
+            <Table.Head scope="col" class={["w-28 lg:w-[13%]", !canSelect && "pl-4"]}>
               Číslo
-            </Table.Head>{/if}
+            </Table.Head>
+            {#if columns.symbol}
+              <Table.Head scope="col" class="w-28 max-lg:hidden" title="Variabilní symbol">
+                VS
+              </Table.Head>
+            {/if}
+          {/if}
           <Table.Head scope="col" class={drafts && !canSelect ? "pl-4" : ""}>
             {customerName ? "První položka" : "Odběratel"}
           </Table.Head>
           {#if drafts}
-            <Table.Head scope="col" class="w-[12%] text-right">Položky</Table.Head>
-            <Table.Head scope="col" class="w-[23%]">Naposledy uloženo</Table.Head>
+            {#if columns.itemCount}<Table.Head scope="col" class="w-[12%] text-right">
+                Položky
+              </Table.Head>{/if}
+            {#if columns.saved}<Table.Head scope="col" class="w-[23%]">
+                Naposledy uloženo
+              </Table.Head>{/if}
           {:else}
-            <Table.Head scope="col" class="w-[13%]">Vystaveno</Table.Head>
-            <Table.Head scope="col" class="w-[13%]">Splatnost</Table.Head>
+            {#if columns.issueDate}<Table.Head scope="col" class="w-24 xl:w-[11%]">
+                Vystaveno
+              </Table.Head>{/if}
+            {#if columns.dueDate}<Table.Head scope="col" class="w-24 xl:w-[11%]">
+                Splatnost
+              </Table.Head>{/if}
           {/if}
-          <Table.Head scope="col" class="w-[15%] text-right">Částka</Table.Head>
-          {#if !drafts}<Table.Head scope="col" class="w-36 lg:w-40">Stav</Table.Head>
-          {:else if editable}<Table.Head scope="col" class="w-32">
+          {#if columns.amount}<Table.Head scope="col" class="w-[14%] text-right xl:w-[15%]">
+              Částka
+            </Table.Head>{/if}
+          {#if !drafts && columns.status}<Table.Head scope="col" class="w-36 xl:w-40">
+              Stav
+            </Table.Head>
+          {:else if drafts && editable}<Table.Head scope="col" class="w-32">
               <span class="sr-only">Úpravy</span>
             </Table.Head>{/if}
           <Table.Head scope="col" class="w-12 lg:w-14">
@@ -409,7 +424,7 @@
       </Table.Header>
       <Table.Body>
         {#each rows as row (row.id)}
-          <Table.Row>
+          <Table.Row data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}>
             {#if canSelect}
               <Table.Cell class="pl-4 noscript:hidden">{@render choose(row)}</Table.Cell>
             {/if}
@@ -420,30 +435,48 @@
                 {:else}
                   <span class="text-[13px] text-muted-foreground">Bez čísla</span>
                 {/if}
+                {#if columns.symbol && row.variableSymbol}
+                  <p class="text-xs text-muted-foreground lg:hidden">VS {row.variableSymbol}</p>
+                {/if}
               </Table.Cell>
+              {#if columns.symbol}
+                <Table.Cell class="wrap-anywhere whitespace-normal tabular-nums max-lg:hidden">
+                  {row.variableSymbol ?? "—"}
+                </Table.Cell>
+              {/if}
             {/if}
             <Table.Cell class={["py-3 whitespace-normal", drafts && !canSelect && "pl-4"]}>
               {@render title(row)}
             </Table.Cell>
             {#if drafts}
-              <Table.Cell class="text-right tabular-nums">{row.items.length}</Table.Cell>
-              <Table.Cell class="whitespace-normal">
-                <time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time>
-              </Table.Cell>
+              {#if columns.itemCount}<Table.Cell class="text-right tabular-nums">
+                  {row.items.length}
+                </Table.Cell>{/if}
+              {#if columns.saved}
+                <Table.Cell class="whitespace-normal">
+                  <time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time>
+                </Table.Cell>
+              {/if}
             {:else}
-              <Table.Cell class="whitespace-normal">
-                {row.status === "issued" ? date(row.issueDate) : "—"}
-              </Table.Cell>
-              <Table.Cell class="whitespace-normal">{@render due(row)}</Table.Cell>
+              {#if columns.issueDate}
+                <Table.Cell class="whitespace-normal">
+                  {row.status === "issued" ? date(row.issueDate) : "—"}
+                </Table.Cell>
+              {/if}
+              {#if columns.dueDate}<Table.Cell class="whitespace-normal">
+                  {@render due(row)}
+                </Table.Cell>{/if}
             {/if}
-            <Table.Cell
-              class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
-            >
-              {@render amount(row)}
-            </Table.Cell>
-            {#if !drafts}
+            {#if columns.amount}
+              <Table.Cell
+                class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
+              >
+                {@render amount(row)}
+              </Table.Cell>
+            {/if}
+            {#if !drafts && columns.status}
               <Table.Cell><InvoiceStatus invoice={row} settlement={row.settlement} /></Table.Cell>
-            {:else if editable}
+            {:else if drafts && editable}
               <Table.Cell class="text-right">
                 <Button size="sm" variant="outline" href={destination(row)}>
                   <Pencil />Pokračovat

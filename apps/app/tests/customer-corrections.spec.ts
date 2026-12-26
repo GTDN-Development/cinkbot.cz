@@ -37,6 +37,12 @@ test("review selected contact fields from an inclusive date and update only appr
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Aktualizovat faktury").click();
   const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("checkbox", { name: "Název", exact: true })
+  ).toHaveAccessibleDescription("Nová dílna");
+  await expect(
+    dialog.getByRole("checkbox", { name: "Obec", exact: true })
+  ).toHaveAccessibleDescription("Vymazat údaj");
   await dialog.getByRole("textbox", { name: "Vystaveno od (včetně)" }).fill("1. 3. 2025");
   await dialog.getByRole("checkbox", { name: "Název", exact: true }).check();
   await dialog.getByRole("textbox", { name: "Vystaveno do (včetně)" }).fill("28. 2. 2025");

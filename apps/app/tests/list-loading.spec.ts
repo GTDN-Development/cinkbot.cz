@@ -4,7 +4,7 @@ import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
 
 test("tab counters and controls stay in place during slow list requests", async ({ page }) => {
   await installToolManager(page);
@@ -41,12 +41,21 @@ test("tab counters and controls stay in place during slow list requests", async 
     }
     await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
     await expect(page).toHaveURL(list);
-    const tabs = page.getByRole("tablist");
-    const panel = page.getByRole("tabpanel");
-    await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
+    const invoices = section === "faktury";
+    const tabs = invoices
+      ? page.getByRole("combobox", { name: "Stav faktur" })
+      : page.getByRole("tablist");
+    const panel = invoices
+      ? page.getByRole("region", { name: "Výsledky faktur" })
+      : page.getByRole("tabpanel");
+    async function expectCounts() {
+      if (invoices) await expect(tabs.locator('option[value="all"]')).toHaveText("Vše (0)");
+      else await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
+    }
+    await expectCounts();
     await expect(panel).toHaveAttribute("aria-busy", "false");
     const bounds = () =>
-      tabs.getByRole("tab").evaluateAll((nodes) =>
+      (invoices ? tabs : tabs.getByRole("tab")).evaluateAll((nodes) =>
         nodes.map((node) => {
           const { x, width } = node.getBoundingClientRect();
           return [x, width];
@@ -66,7 +75,8 @@ test("tab counters and controls stay in place during slow list requests", async 
       { times: 1 }
     );
     try {
-      await tabs.getByRole("tab", { name: filter }).click();
+      if (invoices) await tabs.selectOption("draft");
+      else await tabs.getByRole("tab", { name: filter }).click();
       await pending.promise;
       await expect(panel).toHaveAttribute("aria-busy", "true");
       expect(await bounds()).toEqual(before);
@@ -112,7 +122,7 @@ test("tab counters and controls stay in place during slow list requests", async 
       const retry = page.getByRole("button", { name: "Obnovit seznam" });
       await expect(retry).toBeVisible();
       await retry.click();
-      await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
+      await expectCounts();
       await expect(retry).toHaveCount(0);
       await expect(page.getByText("Nic jsme nenašli", { exact: true })).toBeVisible();
     }

@@ -34,6 +34,7 @@
   import SupplierNotice from "./SupplierNotice.svelte";
   import { date, money } from "./format.ts";
   import { emptyLine, isBlankLine } from "./line.ts";
+  import { reserveFooter } from "./footer.ts";
 
   let {
     profile,
@@ -551,7 +552,9 @@
           </dl>
         {/if}
         <div
-          class="grid gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:gap-2 max-lg:border-t max-lg:bg-background max-lg:px-4 max-lg:pt-3 max-lg:pb-[calc(env(safe-area-inset-bottom)+.75rem)]"
+          {@attach reserveFooter}
+          data-invoice-actions
+          class="grid gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:max-h-[42dvh] max-lg:gap-2 max-lg:overflow-y-auto max-lg:border-t max-lg:bg-background max-lg:px-4 max-lg:pt-3 max-lg:pb-[calc(env(safe-area-inset-bottom)+.75rem)]"
         >
           <div
             class="min-w-0 wrap-anywhere max-lg:flex max-lg:items-baseline max-lg:justify-between max-lg:gap-2"

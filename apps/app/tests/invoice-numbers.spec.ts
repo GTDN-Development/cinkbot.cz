@@ -45,6 +45,7 @@ test("repair invoice numbers and symbols after a payment, with explicit conflict
   await dialog.getByRole("button", { name: "Zpět" }).click();
   await number.fill(first.number!);
   await symbol.fill("12345678901");
+  await expect(symbol).toHaveAccessibleDescription("VS může mít nejvýše 10 číslic.");
   await expect(check).toBeDisabled();
   await symbol.fill("0000042");
   await check.click();
@@ -68,13 +69,14 @@ test("repair invoice numbers and symbols after a payment, with explicit conflict
   await table.fill(first.number + ";20210021\nchybí;20210022");
   await fill.click();
   await expect(dialog.getByRole("alert")).toContainText("Řádek 2");
+  await expect(table).toHaveAccessibleDescription(/Řádek 2/);
   await expect(dialog.getByRole("textbox", { name: "Číslo faktury " + first.number })).toHaveValue(
     first.number!
   );
   await table.fill(first.number + "\t20210021\n" + second.number + "\tFB20250001\t0000042");
   await fill.click();
   await check.click();
-  await expect(dialog).toContainText("Stejný VS má i jiná faktura");
+  await expect(dialog).toContainText("Stejný VS má nebo měla i jiná faktura");
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(dialog).toBeHidden();

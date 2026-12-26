@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from "svelte";
-  import { goto } from "$app/navigation";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { goto, onNavigate } from "$app/navigation";
   import { navigating, page } from "$app/state";
   import {
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     FileText,
@@ -12,6 +13,7 @@
     SearchX,
   } from "@lucide/svelte";
   import {
+    invoiceTagKey,
     invoiceTagName,
     type InvoiceList as Results,
     type InvoiceListInput,
@@ -20,29 +22,38 @@
   import * as Empty from "@cinkbot/ui/empty";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import * as NativeSelect from "@cinkbot/ui/native-select";
-  import * as Tabs from "@cinkbot/ui/tabs";
-  import TabCount from "../components/TabCount.svelte";
   import ListLoading from "../components/ListLoading.svelte";
+  import { amount, count, documents, payments } from "../dashboard/format.ts";
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
   import { getInvoices } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import { trackInvoiceReturn } from "./list-context.ts";
+  import InvoiceColumns, { defaultColumns } from "./InvoiceColumns.svelte";
   import InvoiceRows from "./InvoiceRows.svelte";
+  import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
+  import InvoiceNumberDialog from "./InvoiceNumberDialog.svelte";
   import InvoiceQuickActions from "./InvoiceQuickActions.svelte";
   import InvoiceExportDialog from "./InvoiceExportDialog.svelte";
 
   let {
     profile,
+    userId,
     customer,
     customerActions,
     onrefresh,
   }: {
     profile: WorkspaceData["profile"];
+    userId: string;
     customer?: { id: string; name: string; archived: boolean };
     customerActions?: Snippet;
     onrefresh?: () => Promise<void>;
   } = $props();
   let quickActions = $state<InvoiceQuickActions>();
+  let columns = $state.raw(defaultColumns);
+  let showTotals = $state(false);
+  const totalsId = $props.id();
+  let statusSelect = $state<HTMLSelectElement | null>(null);
   const workspace = getWorkspace();
   const editable = $derived(profile.role !== "accountant");
   const groups = {
@@ -67,6 +78,10 @@
   const tag = $derived(invoiceTagName.safeParse(url.searchParams.get("tag")).data);
   const labels = $derived(getInvoiceTags({ organizationId: profile.id }));
   const tags = $derived(labels.error ? [] : (labels.current?.tags ?? []));
+  const activeTag = $derived(
+    tag ? (tags.find(({ name }) => invoiceTagKey(name) === invoiceTagKey(tag))?.name ?? tag) : ""
+  );
+  const hasTags = $derived(!!tag || !!tags.length);
   const listing = $derived(
     getInvoices({
       organizationId: profile.id,
@@ -90,6 +105,15 @@
       paid: result.paidCount,
     }
   );
+  // Changing status or page reuses these totals. A different search or
+  // tag has a different scope and must never display previous counts.
+  const scope = $derived(JSON.stringify([profile.id, customer?.id, tag, search]));
+  let previous = $state.raw<{ scope: string; counts: Record<Group, number> }>();
+  $effect(() => {
+    if (listing.error) previous = undefined;
+    else if (counts) previous = { scope, counts };
+  });
+  const totals = $derived(counts ?? (previous?.scope === scope ? previous.counts : undefined));
 
   function href(tab: Group, term: string, start = 0, filter = tag) {
     const params = new URLSearchParams();
@@ -99,6 +123,56 @@
     if (term.trim()) params.set("search", term.trim());
     if (start > 0) params.set("offset", String(start));
     return params.size ? url.pathname + "?" + params : url.pathname;
+  }
+
+  trackInvoiceReturn(() => ({
+    list: href(status, search, offset) + (customer ? "#faktury" : ""),
+    customer: !!customer,
+  }));
+
+  // Keep the dialog's original targets and edits even if the last visible row
+  // disappears during a refresh. Checkboxes still apply only to this page.
+  type Management = {
+    kind: "tags" | "numbers";
+    targets: Results["items"];
+    trigger: HTMLElement | null;
+  };
+  let management = $state.raw<Management>();
+  let checked = $state.raw<string[]>([]);
+  const listPage = $derived(url.pathname + url.search);
+  // Shallow history traversals can update the URL without calling onNavigate.
+  $effect(() => {
+    void listPage;
+    checked = [];
+  });
+  onNavigate(({ to }) => {
+    if (to?.url.pathname !== url.pathname) management = undefined;
+  });
+
+  function manage(kind: Management["kind"], targets: Results["items"], trigger?: HTMLElement) {
+    management = {
+      kind,
+      targets,
+      trigger:
+        trigger ??
+        document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]'),
+    };
+  }
+
+  function focusTarget() {
+    return statusSelect;
+  }
+
+  async function closeManagement() {
+    const trigger = management?.trigger;
+    management = undefined;
+    await tick();
+    (trigger?.isConnected ? trigger : focusTarget())?.focus({ preventScroll: true });
+  }
+
+  function refreshSelection() {
+    checked = checked.filter((id) => !management?.targets.some((row) => row.id === id));
+    return refreshAfterAction();
   }
 
   function show(tab: Group, term: string, start = 0, replace = false, filter = tag) {
@@ -139,16 +213,12 @@
       onrefresh?.();
     };
     workspace.refresh = changed;
-    const resume = () => {
-      if (!listing.loading) changed();
-      else onrefresh?.();
-    };
-    window.addEventListener("focus", resume);
-    window.addEventListener("online", resume);
+    window.addEventListener("focus", changed);
+    window.addEventListener("online", changed);
     return () => {
       delete workspace.refresh;
-      window.removeEventListener("focus", resume);
-      window.removeEventListener("online", resume);
+      window.removeEventListener("focus", changed);
+      window.removeEventListener("online", changed);
     };
   });
 
@@ -161,20 +231,34 @@
 
 {#snippet rows(data: Results)}
   {#if data.items.length}
-    {#key url.href}
-      <InvoiceRows
-        rows={data.items}
-        {profile}
-        customerName={customer?.name}
-        drafts={status === "draft"}
-        refreshRows={refreshAfterAction}
-        onaction={(action, invoice) => quickActions?.show(action, invoice)}
-      />
-    {/key}
+    <InvoiceRows
+      rows={data.items}
+      {profile}
+      {columns}
+      customerName={customer?.name}
+      drafts={status === "draft"}
+      bind:checked
+      onmanage={manage}
+      onaction={(action, invoice) => quickActions?.show(action, invoice)}
+    />
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-      <p class="text-[13px] text-muted-foreground" aria-live="polite">
-        {offset + 1}–{offset + data.items.length} z {data.total}
-      </p>
+      <div class="flex items-center gap-2">
+        <p class="text-[13px] text-muted-foreground" aria-live="polite">
+          {offset + 1}–{offset + data.items.length} z {data.total}
+        </p>
+        {#if data.issuedSummary.count}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="max-md:h-11 noscript:hidden"
+            aria-expanded={showTotals}
+            aria-controls={totalsId}
+            onclick={() => (showTotals = !showTotals)}
+          >
+            Součty <ChevronDown class={showTotals ? "rotate-180" : ""} />
+          </Button>
+        {/if}
+      </div>
       {#if data.total > limit || offset > 0}
         <nav class="flex gap-2" aria-label="Stránky faktur">
           <Button
@@ -198,6 +282,43 @@
         </nav>
       {/if}
     </div>
+    {#if data.issuedSummary.count}
+      {@const summary = data.issuedSummary}
+      <div id={totalsId} hidden={!showTotals}>
+        {#if showTotals && !loading}
+          <div class="mt-2 rounded-lg border bg-muted/30 p-4 text-sm">
+            <p class="mb-3 text-muted-foreground">
+              {documents(summary.count)} · {payments(summary.paymentCount)}
+              {#if summary.refundCount}
+                · {count(summary.refundCount, "vratka", "vratky", "vratek")}
+              {/if}
+              · Všechny stránky po filtrování, bez konceptů
+            </p>
+            <dl
+              aria-label="Součty vystavených dokladů"
+              class="grid gap-3 tabular-nums sm:grid-cols-3 [&_dd]:font-semibold [&_dd]:wrap-anywhere [&_dt]:text-muted-foreground [&>div]:grid [&>div]:gap-1 [&>div]:max-sm:flex [&>div]:max-sm:flex-wrap [&>div]:max-sm:justify-between"
+            >
+              <div>
+                <dt>Fakturováno</dt>
+                <dd>{amount(summary.grossHalere)}</dd>
+              </div>
+              <div>
+                <dt>Uhrazeno</dt>
+                <dd>{amount(summary.paidHalere)}</dd>
+              </div>
+              <div>
+                <dt>Zbývá uhradit</dt>
+                <dd>{amount(summary.outstandingHalere)}</dd>
+              </div>
+            </dl>
+            <p class="mt-3 text-xs text-muted-foreground">
+              Zbývající částka zohledňuje i dobropisy mimo filtr. Přeplatky na jiných fakturách ji
+              nesnižují.
+            </p>
+          </div>
+        {/if}
+      </div>
+    {/if}
   {:else}
     <Empty.Root class="min-h-72 border">
       <Empty.Header>
@@ -260,14 +381,16 @@
         Doklady profilu {profile.name}
       </p>
     </div>
-    {#if status !== "draft"}
-      <InvoiceExportDialog {profile} {search} {status} {tag} disabled={loading} />
-    {/if}
-    {#if editable}
-      <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
-        <Plus />Nová faktura
-      </Button>
-    {/if}
+    <div class="ml-auto flex items-center gap-2">
+      {#if status !== "draft"}
+        <InvoiceExportDialog {profile} {search} {status} {tag} disabled={loading} />
+      {/if}
+      {#if editable}
+        <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
+          <Plus />Nová faktura
+        </Button>
+      {/if}
+    </div>
   </header>
 {/if}
 
@@ -304,97 +427,113 @@
   {@render fallback(await listing.catch(() => undefined))}
 </noscript>
 
-<Tabs.Root
-  value={status}
-  onValueChange={(tab) => show(tab as Group, text)}
-  class="min-w-0 gap-3 noscript:hidden"
->
-  <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-    <Tabs.List
+<div class="grid min-w-0 gap-3 noscript:hidden">
+  <div
+    class={[
+      "grid min-w-0 items-center gap-2",
+      hasTags
+        ? "min-[22rem]:grid-cols-[1.15fr_1fr] md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
+        : "min-[30rem]:grid-cols-[12rem_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)_auto]",
+    ]}
+  >
+    <NativeSelect.Root
       aria-label="Stav faktur"
-      class="min-w-0 max-lg:w-full max-md:grid max-md:h-auto! max-md:grid-cols-2 min-[30rem]:max-md:grid-cols-3"
+      bind:ref={statusSelect}
+      class="w-full min-w-0 [&_select]:truncate [&_select]:tabular-nums max-md:[&_select]:h-11"
+      value={status}
+      onchange={(e) => show(e.currentTarget.value as Group, text)}
     >
       {#each tabs as tab}
-        <Tabs.Trigger
-          value={tab}
-          class="min-w-0 max-md:min-h-10 max-sm:gap-1 max-sm:px-1 max-sm:text-[13px] md:flex-auto xl:px-3"
-        >
-          {groups[tab]}
-          <TabCount
-            value={counts?.[tab]}
-            scope={JSON.stringify([profile.id, customer?.id, tag, search])}
-            failed={!!listing.error}
-          />
-        </Tabs.Trigger>
+        <NativeSelect.Option value={tab}>
+          {groups[tab]} ({listing.error ? "—" : (totals?.[tab] ?? "…")})
+        </NativeSelect.Option>
       {/each}
-    </Tabs.List>
-    <div
-      class="flex min-w-0 flex-1 items-center justify-end gap-2 max-lg:basis-full"
-      class:basis-96={!!tag || !!tags.length}
-      class:basis-64={!tag && !tags.length}
-    >
-      {#if tags.length || tag}
-        <NativeSelect.Root
-          aria-label="Filtrovat podle štítku"
-          class="w-36 max-w-[46%] shrink-0 max-md:[&_select]:h-11"
-          value={tag ?? ""}
-          onchange={(e) => show(status, text, 0, false, e.currentTarget.value)}
-        >
-          <NativeSelect.Option value="">Všechny štítky</NativeSelect.Option>
-          {#if tag && !tags.some(({ name }) => name === tag)}
-            <NativeSelect.Option value={tag}>{tag}</NativeSelect.Option>
-          {/if}
-          {#each tags as item (item.name)}
-            <NativeSelect.Option value={item.name}>{item.name}</NativeSelect.Option>
-          {/each}
-        </NativeSelect.Root>
-      {/if}
-      <InputGroup.Root class="min-w-0 max-md:h-11 lg:max-w-80">
-        <InputGroup.Input
-          type="search"
-          bind:value={text}
-          maxlength={200}
-          autocomplete="off"
-          placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
-          aria-label="Hledat fakturu"
-        />
-        <InputGroup.Addon>
-          {#if loading}<LoaderCircle
-              class="animate-spin motion-reduce:animate-none"
-            />{:else}<Search />{/if}
-        </InputGroup.Addon>
-      </InputGroup.Root>
-    </div>
-  </div>
-  {#each tabs as tab}
-    <Tabs.Content value={tab} class="min-w-0" aria-busy={loading}>
-      {#if status === tab}
-        {#if listing.error}
-          <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
-            Seznam faktur se nepodařilo načíst.
-            <Button
-              size="sm"
-              class="max-md:h-11"
-              variant="outline"
-              disabled={listing.loading}
-              onclick={refresh}
-            >
-              {listing.loading ? "Obnovuji…" : "Obnovit seznam"}
-            </Button>
-          </div>
-        {:else if result && (result.items.length || (text.trim() === search && !offset))}
-          {@render rows(result)}
-        {:else}
-          <ListLoading />
+    </NativeSelect.Root>
+    {#if hasTags}
+      <NativeSelect.Root
+        aria-label="Filtrovat podle štítku"
+        class="w-full min-w-0 [&_select]:truncate max-md:[&_select]:h-11"
+        value={activeTag}
+        onchange={(e) => show(status, text, 0, false, e.currentTarget.value)}
+      >
+        <NativeSelect.Option value="">Všechny štítky</NativeSelect.Option>
+        {#if tag && !tags.some(({ name }) => name === activeTag)}
+          <NativeSelect.Option value={tag}>{tag}</NativeSelect.Option>
         {/if}
-      {/if}
-    </Tabs.Content>
-  {/each}
-</Tabs.Root>
+        {#each tags as item (item.name)}
+          <NativeSelect.Option value={item.name}>{item.name}</NativeSelect.Option>
+        {/each}
+      </NativeSelect.Root>
+    {/if}
+    <InputGroup.Root class={["min-w-0 max-md:h-11 md:max-w-96", hasTags && "max-md:col-span-full"]}>
+      <InputGroup.Input
+        type="search"
+        bind:value={text}
+        maxlength={200}
+        autocomplete="off"
+        placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
+        aria-label="Hledat fakturu"
+      />
+      <InputGroup.Addon>
+        {#if loading}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Search
+          />{/if}
+      </InputGroup.Addon>
+    </InputGroup.Root>
+    <InvoiceColumns
+      {userId}
+      profileId={profile.id}
+      drafts={status === "draft"}
+      customer={!!customer}
+      bind:columns
+    />
+  </div>
+  {#if labels.error && !listing.error}
+    <div role="alert" class="text-destructive flex flex-wrap items-center gap-2 text-sm">
+      Štítky se nepodařilo načíst.
+      <Button
+        size="sm"
+        class="max-md:h-11"
+        variant="outline"
+        disabled={labels.loading}
+        onclick={() => labels.refresh().catch(() => {})}
+      >
+        Obnovit štítky
+      </Button>
+    </div>
+  {/if}
+  <section class="min-w-0" aria-label="Výsledky faktur" aria-busy={loading}>
+    {#if listing.error}
+      <div role="alert" class="text-destructive flex flex-wrap items-center gap-2">
+        Seznam faktur se nepodařilo načíst.
+        <Button
+          size="sm"
+          class="max-md:h-11"
+          variant="outline"
+          disabled={listing.loading}
+          onclick={refresh}
+        >
+          {listing.loading ? "Obnovuji…" : "Obnovit seznam"}
+        </Button>
+      </div>
+    {:else if result && (result.items.length || (text.trim() === search && !offset))}
+      {@render rows(result)}
+    {:else}
+      <ListLoading />
+    {/if}
+  </section>
+</div>
+{#if editable && management}
+  {@const Dialog = management.kind === "numbers" ? InvoiceNumberDialog : InvoiceTagDialog}
+  <Dialog
+    organizationId={profile.id}
+    targets={management.targets}
+    refresh={refreshSelection}
+    onclose={closeManagement}
+  />
+{/if}
 <InvoiceQuickActions
   bind:this={quickActions}
   {profile}
   refresh={refreshAfterAction}
-  fallback={() =>
-    document.querySelector<HTMLElement>('[aria-label="Stav faktur"] [aria-selected="true"]')}
+  fallback={focusTarget}
 />

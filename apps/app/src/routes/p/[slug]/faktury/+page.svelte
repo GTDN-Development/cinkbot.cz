@@ -4,4 +4,4 @@
   let { data }: PageProps = $props();
 </script>
 
-<InvoiceList profile={data.profile} />
+<InvoiceList profile={data.profile} userId={data.user.id} />

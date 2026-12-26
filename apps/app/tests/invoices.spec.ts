@@ -243,7 +243,7 @@ test("mobile directory and catalog selection, draft guard and stale writes", asy
   await other.close();
   await page.getByRole("main").getByRole("link", { name: "Faktury", exact: true }).click();
   await expect(page).toHaveURL(list);
-  await page.getByRole("tab", { name: "Koncepty" }).click();
+  await page.getByRole("combobox", { name: "Stav faktur" }).selectOption("draft");
   await expect(page).toHaveURL(list + "?status=draft");
   await page
     .getByRole("link", { name: /Dřevěné/ })
@@ -1024,14 +1024,12 @@ test("record partial and final payments, review the balance and reverse an entry
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(list + "?status=unpaid");
   await expect(page.getByText("Žádné neuhrazené faktury")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Neuhrazené 0" })).toHaveAttribute(
-    "aria-selected",
-    "true"
-  );
-  await expect(page.getByRole("tab", { name: "Neuhrazené 0" })).toBeFocused();
-  const paid = page.getByRole("tab", { name: /^Uhrazené 1$/ });
-  await paid.click();
-  await expect(paid).toHaveAttribute("aria-selected", "true");
+  const statusFilter = page.getByRole("combobox", { name: "Stav faktur" });
+  await expect(statusFilter).toHaveValue("unpaid");
+  await expect(statusFilter.locator("option:checked")).toHaveText("Neuhrazené (0)");
+  await expect(statusFilter).toBeFocused();
+  await statusFilter.selectOption({ label: "Uhrazené (1)" });
+  await expect(statusFilter).toHaveValue("paid");
   await page.getByRole("link", { name: / · Studio$/ }).click();
   await expect(page).toHaveURL(detail);
   await expect(add).toHaveCount(0);
@@ -1065,6 +1063,29 @@ test("record partial and final payments, review the balance and reverse an entry
   await expect(page.getByRole("complementary", { name: "Souhrn faktury" })).toContainText(
     "Přeplatek 500,50 Kč"
   );
+  // The extra balance and correction notices make this footer taller than
+  // the default one. The final field and the shell links must remain usable.
+  const panel = page.locator("[data-invoice-actions]");
+  const note = page.locator("#invoice-note");
+  await expect
+    .poll(() =>
+      panel.evaluate((el) => {
+        const shell = el.closest("[data-app-shell]")!;
+        return (
+          parseFloat(getComputedStyle(shell).paddingBottom) >= el.getBoundingClientRect().height
+        );
+      })
+    )
+    .toBe(true);
+  await note.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const bounds = await note.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual((await panel.boundingBox())!.y);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const help = await page
+    .getByRole("contentinfo")
+    .getByRole("button", { name: "Nápověda" })
+    .boundingBox();
+  expect(help!.y + help!.height).toBeLessThanOrEqual((await panel.boundingBox())!.y);
   await button("Uložit změny").click();
   await expect(page).toHaveURL(detail);
   await expect(card).toContainText("Přeplatek");

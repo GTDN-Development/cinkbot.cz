@@ -24,6 +24,7 @@
     description,
     submitLabel,
     dirty,
+    waiting = false,
     save,
     compare,
     onsaved,
@@ -35,6 +36,7 @@
     description: string;
     submitLabel: string;
     dirty: boolean;
+    waiting?: boolean;
     save: () => PromiseLike<Result> | undefined;
     compare: () => Promise<Review | null>;
     onsaved: (record: T) => void;
@@ -93,7 +95,8 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (saving || stale || !open) return;
+    // Let the user keep editing while registry data is loading, but never submit the old values.
+    if (waiting || saving || stale || !open) return;
     problem = null;
     try {
       const request = save();
@@ -166,11 +169,21 @@
           class="flex flex-col gap-2 [@media(max-height:30rem)]:flex-row-reverse [@media(max-height:30rem)]:flex-wrap"
         >
           {#if problem === "conflict"}
-            <Button type="button" class="max-md:h-11" onclick={() => (review = compare())}>
+            <Button
+              type="button"
+              class="max-md:h-11"
+              disabled={waiting}
+              onclick={() => (review = compare())}
+            >
               Porovnat změny
             </Button>
           {:else if !stale}
-            <Button type="submit" class="max-md:h-11" disabled={saving}>
+            <Button
+              type="submit"
+              class="max-md:h-11"
+              disabled={saving || waiting}
+              aria-busy={saving || waiting}
+            >
               {#if saving}<LoaderCircle class="animate-spin motion-reduce:animate-none" />Ukládám…
               {:else}{submitLabel}{/if}
             </Button>

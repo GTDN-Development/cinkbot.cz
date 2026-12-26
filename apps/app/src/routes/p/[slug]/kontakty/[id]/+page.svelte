@@ -232,7 +232,7 @@
     class="mt-7 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]"
     aria-label="Faktury kontaktu"
   >
-    <InvoiceList {profile} {customer} onrefresh={refresh}>
+    <InvoiceList {profile} {customer} userId={data.user.id} onrefresh={refresh}>
       {#snippet customerActions()}
         {#if editable && !customer.archived}
           <CustomerCorrections {customer} refresh={() => workspace.refresh?.()} />

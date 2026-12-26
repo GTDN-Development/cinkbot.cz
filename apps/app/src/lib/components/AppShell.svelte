@@ -125,8 +125,9 @@
 {/snippet}
 
 <div
+  data-app-shell
   class={[
-    "flex min-h-dvh min-w-0 flex-col max-lg:has-[[data-invoice-editor]]:pb-[calc(9rem+env(safe-area-inset-bottom))]",
+    "flex min-h-dvh min-w-0 flex-col max-lg:has-[[data-invoice-editor]]:pb-[var(--invoice-footer-height,calc(9rem+env(safe-area-inset-bottom)))]",
     invoices ? "[--header-height:7rem]" : "[--header-height:4rem]",
   ]}
 >

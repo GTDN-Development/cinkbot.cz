@@ -57,8 +57,9 @@
       {/if}
     </Card.Content>
   {:else if compact.current}
-    <Item.Group class="gap-0 divide-y" aria-label="Položky faktury">
-      {#each invoice.items as line (line.id)}
+    <Item.Group class="gap-0" aria-label="Položky faktury">
+      {#each invoice.items as line, index (line.id)}
+        {#if index > 0}<Item.Separator class="my-0 bg-foreground/15" />{/if}
         <Item.Root
           role="listitem"
           class="min-w-0 flex-col items-stretch gap-2 rounded-none border-none py-3 wrap-anywhere"

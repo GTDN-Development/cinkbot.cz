@@ -243,7 +243,7 @@
 <fieldset
   bind:this={root}
   {disabled}
-  class="@container/editor grid min-w-0 gap-6 [&_:is(input,textarea,button,select)]:scroll-my-36"
+  class="@container/editor grid min-w-0 gap-6 [&_:is(input,textarea,button,select)]:scroll-my-36 max-lg:[&_:is(input,textarea,button,select)]:scroll-mb-[calc(var(--invoice-footer-height,8rem)+1rem)]"
 >
   <Field.Field class="min-w-0 gap-2" data-invalid={customerError}>
     <Field.Label for="invoice-customer">Odběratel</Field.Label>

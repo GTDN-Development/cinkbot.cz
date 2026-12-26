@@ -54,6 +54,7 @@
   const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(original));
   const validation = $derived(customerFields.safeParse(draft));
   let submitted = $state(false);
+  let aresPending = $state(false);
   const invalid = $derived(
     submitted ? (validation.error?.issues.map((issue) => issue.path[0]) ?? []) : []
   );
@@ -151,6 +152,7 @@
           {draft}
           organizationId={profile}
           lookup={lookupCustomer}
+          onloadingchange={(value) => (aresPending = value)}
           onapply={(details) => Object.assign(draft, details)}
         />
       {/if}
@@ -189,6 +191,7 @@
       : "Stačí jméno nebo název firmy. Další údaje můžete doplnit později."}
   submitLabel={invoice ? "Použít na faktuře" : customer ? "Uložit změny" : "Uložit kontakt"}
   {dirty}
+  waiting={aresPending}
   {save}
   {compare}
   {onsaved}

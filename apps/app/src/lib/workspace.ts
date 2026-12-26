@@ -9,6 +9,7 @@ type Workspace = {
   canLeave?: () => Promise<boolean>;
   refresh?: () => void;
   customerReturn?: { detail: string; list: string };
+  invoiceReturn?: { list: string; customer: boolean };
 };
 
 export const [getWorkspace, setWorkspace] = createContext<Workspace>();

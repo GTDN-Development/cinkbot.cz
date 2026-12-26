@@ -209,12 +209,15 @@
                   type="checkbox"
                   class="accent-primary size-4 shrink-0"
                   aria-label={fieldLabels[key]}
+                  aria-describedby={"buyer-value-" + key}
                   value={key}
                   bind:group={fields}
                 />
                 <span class="grid min-w-0 gap-0.5">
                   <span class="font-medium">{fieldLabels[key]}</span>
-                  <span class="text-muted-foreground">{customer[key] || "Vymazat údaj"}</span>
+                  <span id={"buyer-value-" + key} class="text-muted-foreground">
+                    {customer[key] || "Vymazat údaj"}
+                  </span>
                 </span>
               </label>
             {/each}

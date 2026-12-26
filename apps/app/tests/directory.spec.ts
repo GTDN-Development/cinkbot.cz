@@ -5,7 +5,7 @@ import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.3" } });
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.3" } });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -189,7 +189,11 @@ test("a delayed quick search result cannot replace a new form, and the directory
     await invoke(page, "create_customer", { name, phone: "+420 123 456 789" })
   );
   const item = catalogRecord.parse(
-    await invoke(page, "create_catalog_item", { name: "Půjčovné", priceHalere: 8500, unit: "hod" })
+    await invoke(page, "create_catalog_item", {
+      name: "Půjčovné",
+      priceHalere: 8500,
+      unit: "hod",
+    })
   );
   await expect(button(page, item.name)).toBeVisible();
   const ready = Promise.withResolvers<void>();
@@ -268,18 +272,26 @@ test.describe("phone directory", () => {
       await release.promise;
       await route.continue();
     });
-    await lookup.click();
-    await expect(lookup).toHaveAttribute("aria-busy", "true");
     const city = page.getByLabel("Obec");
-    await city.fill("Plzeň");
-    release.resolve();
+    const save = button(page, "Uložit kontakt");
+    try {
+      await lookup.click();
+      await expect(lookup).toHaveAttribute("aria-busy", "true");
+      await expect(save).toBeDisabled();
+      await city.fill("Plzeň");
+      await city.press("Enter");
+      await expect(save).toBeDisabled();
+    } finally {
+      release.resolve();
+    }
+    await expect(save).toBeEnabled();
     await expect(name).toHaveValue("Zkušební dílna");
     await expect(city).toHaveValue("Plzeň");
     await expect(page.getByRole("dialog")).toHaveCount(1);
     await expect(page.getByLabel("Ulice a číslo")).toHaveValue("Jarní 12");
     await expect(page.getByLabel("DIČ", { exact: true })).toHaveValue("CZ00123456");
     await expect(email).toHaveValue("test@example.test");
-    await button(page, "Uložit kontakt").click();
+    await save.click();
     await expect(page.getByRole("link", { name: "Zkušební dílna", exact: true })).toBeVisible();
   });
 

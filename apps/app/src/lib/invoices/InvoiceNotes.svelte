@@ -91,7 +91,15 @@
 <Card.Root size="sm" role="region" aria-labelledby="notes-title" class="min-w-0 print:hidden">
   <Card.Header>
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <Card.Title><h2 id="notes-title">Interní poznámky</h2></Card.Title>
+      <Card.Title class="flex items-center gap-1.5">
+        <h2 id="notes-title">Interní poznámky</h2>
+        {#if !notes.ready && !notes.error}
+          <span role="status" class="noscript:hidden">
+            <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
+            <span class="sr-only">Načítám poznámky…</span>
+          </span>
+        {/if}
+      </Card.Title>
       <Button
         size="sm"
         variant="outline"
@@ -104,9 +112,10 @@
     </div>
     <Card.Description>
       Poznámky vidí členové týmu. Do PDF, e-mailů ani exportů se nepřidávají.
+      <noscript>Pro načtení poznámek zapněte JavaScript.</noscript>
     </Card.Description>
   </Card.Header>
-  {#if editor || notes.error || !notes.ready || notes.current.items.length}
+  {#if editor || notes.error || (notes.ready && notes.current.items.length)}
     <Card.Content class="grid min-w-0 gap-3 wrap-anywhere" aria-busy={pending}>
       {#if editor}
         <form class="grid min-w-0 gap-2" onsubmit={submit}>
@@ -153,10 +162,7 @@
             Načíst znovu
           </Button>
         </div>
-      {:else if !notes.ready}
-        <p class="text-sm text-muted-foreground noscript:hidden">Načítám poznámky…</p>
-        <noscript>Pro načtení poznámek zapněte JavaScript.</noscript>
-      {:else if notes.current.items.length}
+      {:else if notes.ready && notes.current.items.length}
         <ul class="grid min-w-0 divide-y">
           {#each notes.current.items as item (item.id)}
             <li class="min-w-0 py-3 first:pt-0 last:pb-0">

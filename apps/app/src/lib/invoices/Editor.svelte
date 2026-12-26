@@ -21,6 +21,7 @@
   import { correct, getInvoiceBankAccounts, issue, saveDraft } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import { trackInvoiceReturn } from "./list-context.ts";
   import DeleteDraft from "./DeleteDraft.svelte";
   import Fields from "./Fields.svelte";
   import SourceChanges from "./SourceChanges.svelte";
@@ -49,6 +50,8 @@
   } = $props();
 
   const workspace = getWorkspace();
+  const origin = trackInvoiceReturn();
+  const list = $derived(origin?.list ?? viewHref(profile.slug, "invoices"));
   // This component is keyed by document ID. A remote refresh must not replace ongoing edits.
   const start = untrack(() => initial);
   const { id, issued, defaultUnit } = start;
@@ -277,12 +280,12 @@
 
 <header class="mb-6">
   <Button
-    href={issued ? detail : viewHref(profile.slug, "invoices")}
+    href={issued ? detail : list}
     variant="ghost"
     size="sm"
     class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
   >
-    <ArrowLeft />{issued ? "Detail faktury" : "Faktury"}
+    <ArrowLeft />{issued ? "Detail faktury" : origin?.customer ? "Faktury kontaktu" : "Faktury"}
   </Button>
   <div class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[1fr_auto_auto]">
     <div class="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
@@ -462,7 +465,7 @@
     {version}
     onremoved={() => {
       leaving = true;
-      void goto(viewHref(profile.slug, "invoices"), { replace: true });
+      void goto(list, { replace: true });
     }}
   />
 {/if}

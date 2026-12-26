@@ -162,13 +162,13 @@
   <Dialog.Trigger
     class={buttonVariants({
       variant: "outline",
-      class: "max-md:h-11 max-sm:w-11 max-sm:px-0 noscript:hidden",
+      class: "max-md:h-11 max-[30rem]:w-11 max-[30rem]:px-0 noscript:hidden",
     })}
     {disabled}
     aria-label="Exportovat faktury"
     title="Exportovat faktury"
   >
-    <Download /><span class="max-sm:hidden">Exportovat</span>
+    <Download /><span class="max-[30rem]:hidden">Exportovat</span>
   </Dialog.Trigger>
   <Dialog.Content
     showCloseButton={false}

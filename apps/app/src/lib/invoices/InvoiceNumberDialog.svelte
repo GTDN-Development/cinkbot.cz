@@ -99,7 +99,7 @@
   );
 
   // Map by the current number, not row position. Do not apply a partial paste.
-  function fill() {
+  async function fill() {
     const edits = new Map<string, { number: string; symbol: string }>();
     for (const [index, line] of paste.split(/\r\n?|\n/).entries()) {
       if (!line.trim()) continue;
@@ -125,6 +125,8 @@
     }
     expanded = false;
     paste = pasteError = problem = "";
+    await tick();
+    panel.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }
 
   async function show(result?: RenumberPreview) {
@@ -250,7 +252,7 @@
               {:else if item.duplicateSymbol}
                 <p class="flex items-start gap-2 rounded-md bg-amber-500/10 p-2 text-[13px]">
                   <TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-600" />
-                  Stejný VS má i jiná faktura. Změnu můžete potvrdit. Při párování úhrad zkontrolujte
+                  Stejný VS má nebo měla i jiná faktura. Změnu můžete potvrdit. Při párování úhrad zkontrolujte
                   částku a odběratele.
                 </p>
               {/if}
@@ -276,6 +278,8 @@
               </p>
               <Textarea
                 id="numbers-paste"
+                aria-invalid={!!pasteError}
+                aria-describedby={pasteError ? "numbers-paste-error" : undefined}
                 rows={3}
                 class="max-h-44 font-mono"
                 bind:value={paste}
@@ -283,7 +287,9 @@
                 placeholder="2026-001;FB20250001;000001"
                 oninput={() => (pasteError = "")}
               />
-              {#if pasteError}<Field.Error role="alert">{pasteError}</Field.Error>{/if}
+              {#if pasteError}<Field.Error id="numbers-paste-error" role="alert">
+                  {pasteError}
+                </Field.Error>{/if}
               <Button
                 variant="secondary"
                 class="justify-self-start max-md:h-11"
@@ -310,7 +316,7 @@
                   {date(row.issueDate)} · {money(row.total)}
                 </span>
               </div>
-              <Field.Field class="min-w-0 gap-1.5">
+              <Field.Field class="min-w-0 gap-1.5" data-invalid={invalidNumber}>
                 <Field.Label for={"number-" + row.id}>
                   Číslo faktury <span class="sr-only">{row.original}</span>
                 </Field.Label>
@@ -322,12 +328,13 @@
                   spellcheck={false}
                   bind:value={row.number}
                   aria-invalid={invalidNumber}
+                  aria-describedby={invalidNumber ? "number-error-" + row.id : undefined}
                 />
-                {#if invalidNumber}<Field.Error>
+                {#if invalidNumber}<Field.Error id={"number-error-" + row.id}>
                     Zadejte číslo do 64 znaků. Začněte písmenem nebo číslicí.
                   </Field.Error>{/if}
               </Field.Field>
-              <Field.Field class="min-w-0 gap-1.5">
+              <Field.Field class="min-w-0 gap-1.5" data-invalid={invalidSymbol}>
                 <Field.Label for={"vs-" + row.id}>
                   Variabilní symbol <span class="sr-only">{row.original}</span>
                 </Field.Label>
@@ -340,8 +347,11 @@
                   inputmode="numeric"
                   bind:value={row.symbol}
                   aria-invalid={invalidSymbol}
+                  aria-describedby={invalidSymbol ? "vs-error-" + row.id : undefined}
                 />
-                {#if invalidSymbol}<Field.Error>VS může mít nejvýše 10 číslic.</Field.Error>{/if}
+                {#if invalidSymbol}<Field.Error id={"vs-error-" + row.id}>
+                    VS může mít nejvýše 10 číslic.
+                  </Field.Error>{/if}
               </Field.Field>
             </li>
           {/each}
