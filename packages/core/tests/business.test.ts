@@ -440,3 +440,10 @@ it("does not allow a pending sign-up code to sign in after a password reset", as
   await expect(auth.api.verifyEmailOTP({ body: { email, otp } })).rejects.toThrow();
   expect((await auth.api.signInEmail({ body: { email, password } })).token).toBeTruthy();
 });
+
+it("creates distinct profile addresses for simultaneous signups with the same business name", async () => {
+  const people = await Promise.all(Array.from({ length: 6 }, () => register()));
+  const name = "Test faktur " + randomUUID().slice(0, 8);
+  const created = await Promise.all(people.map((person) => person.create(name)));
+  expect(new Set(created).size).toBe(people.length);
+});

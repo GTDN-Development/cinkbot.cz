@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { slugTaken, suggestProfileSlug } from "./profile-slugs.ts";
 import { isAPIError } from "better-auth/api";
 import { and, eq } from "drizzle-orm";
@@ -12,7 +13,13 @@ const assignable = role.exclude(["owner"]);
 async function createBusiness(db: Database, auth: Auth, headers: Headers, name: string) {
   // A concurrent registration can take the suggestion before Better Auth inserts it.
   for (let attempt = 0; ; attempt++) {
-    const slug = await suggestProfileSlug(db, name);
+    const suggested = await suggestProfileSlug(db, name);
+    // After two collisions, concurrent signups can be racing on the same
+    // incrementing suffix. Give the last attempt an independent address.
+    const slug =
+      attempt < 2
+        ? suggested
+        : suggested.slice(0, 55).replace(/-+$/, "") + "-" + randomUUID().slice(0, 8);
     try {
       const created = await auth.api.createOrganization({ headers, body: { name, slug } });
       return { organizationId: created.id };
