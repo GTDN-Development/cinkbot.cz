@@ -4,13 +4,6 @@ import { lookupSupplierInAres as lookup } from "../src/ares.ts";
 const input = { organizationId: "test-business", ico: "00000001" };
 const subject = { ico: input.ico, obchodniJmeno: "  Zkušební dílna  " };
 const request = vi.fn<typeof fetch>();
-const context = {
-  actor: { userId: "owner", sessionId: "session" },
-  business: { id: input.organizationId, name: "Test", role: "owner" as const },
-  get tx(): never {
-    throw new Error("The lookup must not persist any data.");
-  },
-};
 
 beforeEach(() => {
   vi.stubGlobal("fetch", request.mockReset());
@@ -20,7 +13,7 @@ afterEach(() => {
 });
 
 it("requires owner permissions and exactly eight digits", () => {
-  expect(lookup.permission).toBe("supplier:manage");
+  expect(lookup.permission).toBe("supplier:read");
   expect(lookup.kind).toBe("read");
   expect(lookup.input.parse(input)).toEqual(input);
   for (const ico of ["1234567", "123456789", "1234567a", "../00000001", 12345678]) {
@@ -45,7 +38,7 @@ it("sends only the IČO and projects the public billing fields", async () => {
       dalsiUdaje: ["unrelated data"],
     })
   );
-  const result = await lookup.run(context, input);
+  const result = await lookup.fetchPublic(input);
   expect(lookup.output.parse(result)).toEqual({
     status: "found",
     ico: input.ico,
@@ -75,13 +68,13 @@ it("handles an unnamed street and missing optional fields", async () => {
       })
     )
     .mockResolvedValueOnce(Response.json(subject));
-  await expect(lookup.run(context, input)).resolves.toMatchObject({
+  await expect(lookup.fetchPublic(input)).resolves.toMatchObject({
     status: "found",
     street: "Lhota 23",
     postalCode: "12345",
     dic: "",
   });
-  await expect(lookup.run(context, input)).resolves.toMatchObject({
+  await expect(lookup.fetchPublic(input)).resolves.toMatchObject({
     status: "found",
     street: "",
     city: "",
@@ -92,7 +85,7 @@ it("handles an unnamed street and missing optional fields", async () => {
 
 it("keeps the business details when ARES reports a group VAT marker instead of a DIČ", async () => {
   request.mockResolvedValueOnce(Response.json({ ...subject, dic: "SKUPINOVE_DPH" }));
-  await expect(lookup.run(context, input)).resolves.toMatchObject({
+  await expect(lookup.fetchPublic(input)).resolves.toMatchObject({
     status: "found",
     name: "Zkušební dílna",
     ico: input.ico,
@@ -102,7 +95,7 @@ it("keeps the business details when ARES reports a group VAT marker instead of a
 
 it("separates missing records from failed requests and invalid responses", async () => {
   request.mockResolvedValueOnce(new Response(null, { status: 404 }));
-  await expect(lookup.run(context, input)).resolves.toEqual({ status: "not_found" });
+  await expect(lookup.fetchPublic(input)).resolves.toEqual({ status: "not_found" });
   for (const response of [
     new Response("rate limit", { status: 429 }),
     new Response("server error", { status: 503 }),
@@ -113,8 +106,8 @@ it("separates missing records from failed requests and invalid responses", async
     Response.json({ ...subject, dic: "not a DIČ" }),
   ]) {
     request.mockResolvedValueOnce(response);
-    await expect(lookup.run(context, input)).resolves.toEqual({ status: "unavailable" });
+    await expect(lookup.fetchPublic(input)).resolves.toEqual({ status: "unavailable" });
   }
   request.mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
-  await expect(lookup.run(context, input)).resolves.toEqual({ status: "unavailable" });
+  await expect(lookup.fetchPublic(input)).resolves.toEqual({ status: "unavailable" });
 });

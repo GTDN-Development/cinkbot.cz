@@ -106,6 +106,15 @@ type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodT
   run(context: Context, input: z.output<I>): Promise<z.input<O>>;
 };
 
+// Public registry reads receive validated input, never a transaction or user credentials.
+type PublicLookup<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = Omit<
+  Operation<I, O>,
+  "kind" | "run"
+> & {
+  kind: "read";
+  fetchPublic(input: z.output<I>): Promise<z.input<O>>;
+};
+
 export function canExecute(
   permissions: readonly Permission[],
   operation: { permission: Permission; additionalPermissions?: readonly Permission[] }
@@ -119,7 +128,12 @@ export function canExecute(
 export function defineOperation<
   I extends z.ZodType<{ organizationId: string }>,
   O extends z.ZodType,
->(operation: Operation<I, O>) {
+>(operation: Operation<I, O>): Operation<I, O>;
+export function defineOperation<
+  I extends z.ZodType<{ organizationId: string }>,
+  O extends z.ZodType,
+>(operation: PublicLookup<I, O>): PublicLookup<I, O>;
+export function defineOperation<T>(operation: T) {
   return operation;
 }
 
@@ -213,7 +227,7 @@ export async function listPermissions(db: Database, actor: Actor, organizationId
 export async function execute<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(
   db: Database | Transaction,
   actor: Actor,
-  operation: Operation<I, O>,
+  operation: Operation<I, O> | PublicLookup<I, O>,
   raw: unknown
 ): Promise<z.output<O>> {
   const input = operation.input.safeParse(raw);
@@ -229,6 +243,17 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
     throw new OperationError("invalid_input", issues);
   }
 
+  let fetched: z.input<O> | undefined;
+  if ("fetchPublic" in operation) {
+    // A nested transaction is only a savepoint. Its caller would still hold the locks.
+    if (!("$client" in db))
+      throw new Error("Public lookups require a database outside a transaction.");
+    const permissions = await listPermissions(db, actor, input.data.organizationId);
+    if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
+    fetched = await operation.fetchPublic(input.data);
+  }
+
+  // Recheck the session, membership and grant after network I/O, before returning or auditing.
   return db.transaction(async (tx) => {
     const { business, permissions } = await authorize(
       tx,
@@ -237,7 +262,11 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
       operation.kind === "write"
     );
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
-    const result = operation.output.parse(await operation.run({ tx, actor, business }, input.data));
+    const result = operation.output.parse(
+      "fetchPublic" in operation
+        ? fetched
+        : await operation.run({ tx, actor, business }, input.data)
+    );
     const surface = actor.surface ?? "ui";
     if (operation.kind === "write" || surface !== "ui") {
       const record = z.object({ id }).safeParse(result);

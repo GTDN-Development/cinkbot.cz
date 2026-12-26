@@ -51,12 +51,13 @@ function street(address: z.output<typeof addressSchema>) {
 
 export const lookupSupplierInAres = defineOperation({
   name: "lookup_supplier_in_ares",
-  description: "Preview a Czech supplier's public billing details by IČO.",
-  permission: "supplier:manage",
+  description:
+    "Look up a Czech supplier’s public billing details in ARES by eight-digit IČO. Compare with read_billing_profile before updating. This lookup never saves changes.",
+  permission: "supplier:read",
   kind: "read",
   input: businessInput.extend({ ico }),
   output: result,
-  async run(_context, { ico }): Promise<z.output<typeof result>> {
+  async fetchPublic({ ico }): Promise<z.output<typeof result>> {
     try {
       const response = await fetch(endpoint + ico, {
         headers: { accept: "application/json" },
