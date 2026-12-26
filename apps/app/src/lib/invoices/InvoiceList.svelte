@@ -256,7 +256,9 @@
     const trigger = management?.trigger;
     management = undefined;
     await tick();
-    if (restore) (trigger?.isConnected ? trigger : focusTarget())?.focus({ preventScroll: true });
+    if (!restore) return;
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    else focusTarget()?.focus();
   }
 
   async function refreshTags(previous?: InvoiceTag, next?: InvoiceTag) {

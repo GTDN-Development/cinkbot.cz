@@ -9,7 +9,7 @@
     Ellipsis,
     Eye,
     FileText,
-    ChevronDown,
+    ChevronUp,
     LockKeyhole,
     MailWarning,
     Pencil,
@@ -21,6 +21,7 @@
   } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
+  import * as ActionBar from "@cinkbot/ui/action-bar";
   import { Checkbox } from "@cinkbot/ui/checkbox";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
@@ -92,6 +93,24 @@
     dateStyle: "medium",
     timeStyle: "short",
   });
+
+  let lastCheckbox: HTMLElement | undefined;
+  let actionsButton: HTMLButtonElement | null = $state(null);
+
+  // Safari doesn't focus buttons on a pointer click.
+  function rememberCheckbox(event: Event) {
+    lastCheckbox = event.currentTarget as HTMLElement;
+  }
+
+  function clearSelection(event?: MouseEvent) {
+    checked = [];
+    const target = lastCheckbox?.isConnected
+      ? lastCheckbox
+      : document.querySelector<HTMLElement>("[data-invoice-selection]");
+    // Pointer dismissal should keep the reader's place. A keyboard user
+    // needs to see the checkbox that receives focus when the bar disappears.
+    target?.focus({ preventScroll: !!event?.detail });
+  }
 
   function destination(invoice: Invoice) {
     return invoiceHref(
@@ -317,6 +336,9 @@
 {#snippet choose(row: Row)}
   {#if editable || row.status === "issued"}
     <Checkbox
+      data-invoice-selection
+      onfocus={rememberCheckbox}
+      onclick={rememberCheckbox}
       aria-label={"Vybrat fakturu " + (row.number || customer(row))}
       checked={checked.includes(row.id)}
       class="max-md:size-5"
@@ -327,57 +349,69 @@
 {/snippet}
 
 {#if management && selected.length}
-  <div
-    class="sticky top-[var(--header-height)] z-6 mb-2 flex min-w-0 items-center gap-1 rounded-lg border bg-background px-1.5 py-1 shadow-sm sm:gap-2 sm:px-3 sm:py-1.5"
-    role="group"
-    aria-label="Vybrané faktury"
-  >
-    <span class="pl-1 text-sm font-medium whitespace-nowrap tabular-nums" aria-live="polite">
-      <span class="max-sm:sr-only">Vybráno</span>{" "}{selected.length} z {selectable.length}
-    </span>
-    <span
-      class="hidden min-w-0 truncate border-l pl-3 text-sm text-muted-foreground tabular-nums min-[54rem]:inline"
-    >
-      Celkem <span class="ml-1 font-medium text-foreground">{selectedTotal}</span>
-    </span>
-    {#if compact.current && !all}
-      <Button
-        variant="link"
-        size="sm"
-        class="h-11 px-1 text-[13px]"
-        aria-label="Vybrat stránku"
-        onclick={() => (checked = selectable.map(({ id }) => id))}
+  <ActionBar.Root label="Vybrané faktury" actionsLabel="Hromadné akce" ondismiss={clearSelection}>
+    {#snippet selection()}
+      <div
+        role="status"
+        aria-atomic="true"
+        class="flex min-w-0 items-center gap-3 text-sm whitespace-nowrap tabular-nums"
       >
-        <span class="max-[26rem]:hidden">Vybrat stránku</span>
-        <span class="min-[26rem]:hidden">Vše</span>
-      </Button>
-    {/if}
+        <span class="font-medium">
+          <span class="max-sm:sr-only">Vybráno</span>{" "}{selected.length} z {selectable.length}
+        </span>
+        <span
+          class="hidden min-w-0 truncate border-l pl-3 text-muted-foreground min-[54rem]:inline"
+        >
+          Celkem <span class="ml-1 font-semibold text-foreground">{selectedTotal}</span>
+        </span>
+      </div>
+      {#if compact.current && !all}
+        <Button
+          variant="link"
+          size="sm"
+          class="h-11 px-1 text-[13px]"
+          aria-label="Vybrat stránku"
+          onclick={() => {
+            checked = selectable.map(({ id }) => id);
+            actionsButton?.focus();
+          }}
+        >
+          <span class="max-[26rem]:hidden">Vybrat stránku</span>
+          <span class="min-[26rem]:hidden">Vše</span>
+        </Button>
+      {/if}
+    {/snippet}
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
+      <DropdownMenu.Trigger bind:ref={actionsButton}>
         {#snippet child({ props })}
-          <Button
+          <ActionBar.Button
             {...props}
-            size="sm"
-            class="ml-auto gap-1 max-md:h-11 max-[22rem]:px-1.5 max-[22rem]:text-xs"
+            class="rounded-lg max-md:h-11 max-[22rem]:px-1.5 max-[22rem]:text-xs"
           >
-            Hromadné akce <ChevronDown />
-          </Button>
+            Hromadné akce <ChevronUp />
+          </ActionBar.Button>
         {/snippet}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-56 rounded-lg">
+      <DropdownMenu.Content
+        side="top"
+        sideOffset={12}
+        collisionPadding={8}
+        align="end"
+        class="w-56 rounded-lg"
+      >
         <InvoiceManagementMenu {management} targets={selected} {editable} {canLock} bulk />
       </DropdownMenu.Content>
     </DropdownMenu.Root>
-    <Button
+    <ActionBar.Button
       size="icon-sm"
-      class="max-md:size-11 max-[22rem]:w-8"
+      class="rounded-lg max-md:size-11 max-[22rem]:w-10"
       variant="ghost"
       aria-label="Zrušit výběr"
-      onclick={() => (checked = [])}
+      onclick={clearSelection}
     >
       <X />
-    </Button>
-  </div>
+    </ActionBar.Button>
+  </ActionBar.Root>
 {/if}
 
 {#if compact.current}
@@ -436,6 +470,9 @@
           {#if canSelect}
             <Table.Head scope="col" class="w-10 pl-4 noscript:hidden">
               <Checkbox
+                data-invoice-selection
+                onfocus={rememberCheckbox}
+                onclick={rememberCheckbox}
                 aria-label="Vybrat všechny faktury na stránce"
                 checked={all}
                 indeterminate={selected.length > 0 && !all}

@@ -173,7 +173,7 @@
 
 {#if !selection && (loading || notice || latest)}
   <div
-    class="bg-popover text-popover-foreground fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit max-w-[min(28rem,calc(100%-2rem))] items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-4 text-sm shadow-md"
+    class="bg-popover text-popover-foreground fixed inset-x-4 bottom-[var(--action-bar-space,calc(1rem+env(safe-area-inset-bottom)))] z-40 mx-auto flex w-fit max-w-[min(28rem,calc(100%-2rem))] items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-4 text-sm shadow-md"
   >
     <div role="status" class="min-w-0 wrap-anywhere">
       {#if loading}

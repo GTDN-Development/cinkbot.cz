@@ -55,3 +55,21 @@
     cursor: pointer;
   }
 }
+
+/* Scroll the last controls clear of the floating selection without moving the table. */
+html:has([data-invoice-selection]) {
+  --selection-space: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+[data-app-shell]:has([data-invoice-selection]) {
+  padding-bottom: var(--selection-space);
+}
+
+[data-invoice-selection] {
+  scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+html:has([data-slot="action-bar"]) {
+  --action-bar-space: var(--selection-space);
+  scroll-padding-bottom: var(--action-bar-space);
+}
