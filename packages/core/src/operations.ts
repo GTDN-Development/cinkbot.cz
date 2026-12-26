@@ -280,16 +280,24 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
   // Audited calls write events. A nested savepoint inherits its outer transaction's isolation.
   const snapshot = !audit && "$client" in db;
   const mode = operation.kind === "write" ? "no key update" : snapshot ? "snapshot" : "share";
+  const started = performance.now();
+  let began = started;
+  let authorized = started;
+  let performed = started;
+  let audited = started;
   // Recheck the session, membership and grant after network I/O, before returning or auditing.
   const run = async (tx: Transaction) => {
+    began = performance.now();
     const { business, permissions } = await authorize(tx, actor, input.data.organizationId, mode);
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
+    authorized = performance.now();
     const result = operation.output.parse(
       "fetchPublic" in operation
         ? fetched
         : await operation.run({ tx, actor, business }, input.data)
     );
     if (audit) {
+      performed = performance.now();
       const record = z.object({ id }).safeParse(result);
       const grant = "oauth" in actor ? actor.oauth : null;
       const connection =
@@ -309,8 +317,29 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
           recordId,
         }))
       );
+      audited = performance.now();
     }
     return result;
   };
-  return db.transaction(run, snapshot ? readSnapshot : undefined);
+  const result = await db.transaction(run, snapshot ? readSnapshot : undefined);
+  const finished = performance.now();
+  // A nested savepoint can't measure the outer commit. The final interval
+  // includes the driver round trip and pool release as well as the WAL flush.
+  if (audit && "$client" in db && finished - started >= 500) {
+    // Keep each event on one line for Railway. Only fixed labels and durations.
+    console.warn(
+      JSON.stringify({
+        message: "Slow audited transaction",
+        operation: operation.name,
+        surface,
+        totalMs: Math.round(finished - started),
+        poolAndBeginMs: Math.round(began - started),
+        authorizationMs: Math.round(authorized - began),
+        operationMs: Math.round(performed - authorized),
+        auditMs: Math.round(audited - performed),
+        commitAndReleaseMs: Math.round(finished - audited),
+      })
+    );
+  }
+  return result;
 }

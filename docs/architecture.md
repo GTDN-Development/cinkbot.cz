@@ -259,6 +259,8 @@ The invoice, customer, catalog and recurring lists accept a URL `limit` of 10, 2
 
 The initial document includes the first visible rows. Hydration reuses the remote query results. Section changes recheck profile membership. Returning to a cached list refreshes the rows, including on history traversal. [Read instrumentation](../apps/app/src/lib/server/read-request.ts) shares the identity lookup only within one GET. `Server-Timing` separates session lookup, profile discovery and individual operations, which may overlap. Reads taking at least 500 ms log timings and pool counts without URLs or record data.
 
+[Operation execution](../packages/core/src/operations.ts) logs successful top-level audited transactions taking at least 500 ms. The phases measure pool acquisition and BEGIN, authorization including any row lock waits there, the operation, audit insertion and COMMIT including the driver round trip and pool release. A slow final phase alone cannot isolate disk latency. Nested savepoints do not commit independently.
+
 Each tab uses the profile in its URL. An inaccessible profile returns 404 even when the session has another default. Operations and agent tools still use the organization ID and check membership on every request.
 
 Top-level UI reads and permission discovery run in PostgreSQL `REPEATABLE READ READ ONLY` transactions. The access check and the result see the same committed snapshot, without row locks that could require a WAL flush. An in-flight read can finish against that snapshot. The next operation checks access again. Mutations and audited tool calls still lock rows and commit their audit events atomically. Nested calls inherit the outer transaction's isolation and retain locking.
