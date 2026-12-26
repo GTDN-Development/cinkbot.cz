@@ -9,6 +9,7 @@
     profile={data.profile}
     template={data.template}
     invoices={data.invoices}
+    order={data.order}
     offset={data.offset}
   />
 {/key}

@@ -3,12 +3,14 @@
   import { goto } from "$app/navigation";
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
+  import type { InvoiceOrder } from "./invoice-sorting.ts";
   import { recurringUrl } from "./recurring.ts";
 
   let {
     path,
     total,
     offset,
+    order = null,
     search = "",
     anchor,
     label,
@@ -16,6 +18,7 @@
     path: string;
     total: number;
     offset: number;
+    order?: InvoiceOrder;
     search?: string;
     anchor: string;
     label: string;
@@ -23,7 +26,7 @@
   const limit = 25;
 
   function href(start: number) {
-    return recurringUrl(path, search, start) + "#" + anchor;
+    return recurringUrl(path, search, start, order) + "#" + anchor;
   }
 
   // A deleted template can leave the last page empty.

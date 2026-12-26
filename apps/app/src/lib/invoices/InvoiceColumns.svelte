@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import { columnLabels as labels } from "./invoice-sorting.ts";
+
   export const defaultColumns = {
     symbol: false,
     issueDate: true,
@@ -11,17 +13,6 @@
     tags: true,
   };
   type Key = keyof typeof defaultColumns;
-  const labels = {
-    symbol: "Variabilní symbol",
-    issueDate: "Vystaveno",
-    dueDate: "Splatnost",
-    itemCount: "Položky",
-    saved: "Naposledy uloženo",
-    amount: "Částka",
-    status: "Stav",
-    description: "První položka",
-    tags: "Štítky",
-  } satisfies Record<Key, string>;
 </script>
 
 <script lang="ts">
@@ -36,20 +27,24 @@
     profileId,
     drafts,
     customer,
+    hasTags,
   }: {
     columns: typeof defaultColumns;
     userId: string;
     profileId: string;
     drafts: boolean;
     customer: boolean;
+    hasTags: boolean;
   } = $props();
 
   const storageKey = $derived("cinkbot:invoice-columns:v1:" + userId + ":" + profileId);
-  const fields: Key[] = $derived(
-    drafts
-      ? ["itemCount", "saved", "amount"]
-      : ["symbol", "issueDate", "dueDate", "amount", "status"]
-  );
+  const fields = $derived.by(() => {
+    const keys: Key[] = !drafts ? ["symbol"] : [];
+    if (hasTags) keys.push("tags");
+    if (drafts) keys.push("itemCount", "saved", "amount");
+    else keys.push("issueDate", "dueDate", "amount", "status");
+    return keys;
+  });
   const reset = $derived(
     Object.keys(defaultColumns).some((key) => columns[key as Key] !== defaultColumns[key as Key])
   );
@@ -103,14 +98,13 @@
         {@render option(key)}
       {/each}
     </DropdownMenu.Group>
-    <DropdownMenu.Separator />
-    <DropdownMenu.Group>
-      <DropdownMenu.GroupHeading>
-        {customer ? "Pod první položkou" : "Pod odběratelem"}
-      </DropdownMenu.GroupHeading>
-      {#if !customer}{@render option("description")}{/if}
-      {@render option("tags")}
-    </DropdownMenu.Group>
+    {#if !customer}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Group>
+        <DropdownMenu.GroupHeading>Pod odběratelem</DropdownMenu.GroupHeading>
+        {@render option("description")}
+      </DropdownMenu.Group>
+    {/if}
     <DropdownMenu.Separator />
     <DropdownMenu.Item disabled={!reset} onSelect={() => update(defaultColumns)}>
       <RotateCcw />Obnovit výchozí

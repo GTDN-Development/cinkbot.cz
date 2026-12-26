@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { error, redirect } from "@sveltejs/kit";
 import { z } from "zod";
+import { readOrder, sortColumns } from "../invoices/invoice-sorting.ts";
 import { getInvoiceDefaults, getInvoices } from "../invoices.remote.ts";
 import { recurringHref, viewHref } from "../navigation.ts";
 import { getRecurring, getRecurringList } from "../recurring.remote.ts";
@@ -44,7 +45,9 @@ export async function recurringDetailPage({ parent, params, url, depends }: Page
   const { profile } = await parent();
   const template = await read(profile.id, params.id);
   const offset = offsetOf(url);
+  const order = readOrder(url.searchParams, sortColumns(false, true));
   const invoices = await getInvoices({
+    ...order,
     organizationId: profile.id,
     recurringId: template.id,
     offset,
@@ -52,7 +55,7 @@ export async function recurringDetailPage({ parent, params, url, depends }: Page
     status: "issued",
     search: "",
   });
-  return { template, invoices, offset };
+  return { template, invoices, offset, order };
 }
 
 export function recurringEditor(mode: "new" | "edit" | "copy") {

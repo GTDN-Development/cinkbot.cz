@@ -15,6 +15,7 @@ import {
   notExists,
   or,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -24,6 +25,7 @@ import {
   invoiceChange,
   invoiceDelivery,
   invoiceLockEvent,
+  invoiceTagLink,
   recurringInvoice,
   supplierSettings,
   user,
@@ -231,6 +233,59 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
   return { matches, order, source, totals, due, issued, draft, overdue, unpaid, paid, filter };
 }
 
+// Fold Czech accents like the search index does, without a database extension.
+function sortText(value: SQLWrapper) {
+  return sql`lower(regexp_replace(normalize(${value}, NFD) collate "C", '[\u0300-\u036f]', '', 'g'))`;
+}
+
+function invoiceListOrder(
+  { sort, direction }: z.output<typeof invoiceListInput>,
+  { order, issued, draft, due, totals, overdue }: ReturnType<typeof invoiceSelection>
+) {
+  if (!sort) return order;
+  const payer = sql`${invoice.supplier} #>> '{fields,vatStatus}' = 'payer'`;
+  const paid = totals.paidHalere;
+  const link = invoiceTagLink;
+  const keys: Record<typeof sort, SQLWrapper[]> = {
+    // Imported numbers can mix prefixes and unpadded sequences, e.g. FB2 and FB10.
+    number: [
+      sortText(sql`regexp_replace(${invoice.number}, '[0-9]+$', '')`),
+      sql`coalesce(substring(${invoice.number} from '[0-9]+$')::numeric, -1)`,
+    ],
+    symbol: [sql`substring(${invoice.variableSymbol} from '^[0-9]+$')::numeric`],
+    customer: [sortText(sql`nullif(${invoice.customer} #>> '{fields,name}', '')`)],
+    description: [sortText(sql`nullif(${invoice.items} #>> '{0,name}', '')`)],
+    issueDate: [sql`case when ${issued} then ${invoice.issueDate} end`],
+    dueDate: [
+      sql`case when ${issued} and ${invoice.creditOfId} is null then ${invoice.dueDate} end`,
+    ],
+    amount: [invoice.grossHalere],
+    // Match the visible badges. Overdue takes precedence over partial payment.
+    status: [
+      sql`case
+      when ${draft} then 10
+      when ${invoice.creditOfId} is not null then case when ${payer} then 8 else 9 end
+      when ${overdue} then 0
+      when ${due} > ${paid} then case when ${paid} = 0 then 1 else 2 end
+      when ${due} < ${paid} then case when ${invoice.creditedHalere} > 0 then 3 else 4 end
+      when ${invoice.creditedHalere} = 0 or ${paid} > 0 then 5
+      when ${payer} then 6 else 7 end`,
+    ],
+    saved: [invoice.updatedAt],
+    itemCount: [sql`jsonb_array_length(${invoice.items})`],
+    // Compare all tag names in display order. No assignments yield SQL NULL.
+    tags: [
+      sql`(select array_agg(${sortText(link.tagKey)} order by ${link.tagKey})
+      from ${link} where ${link.organizationId} = ${invoice.organizationId}
+        and ${link.invoiceId} = ${invoice.id})`,
+    ],
+  };
+  const by = keys[sort].map((key) =>
+    direction === "asc" ? sql`${key} asc nulls last` : sql`${key} desc nulls last`
+  );
+  return [...by, ...order];
+}
+
 export const listInvoices = defineOperation({
   name: "list_invoices",
   description:
@@ -278,7 +333,7 @@ export const listInvoices = defineOperation({
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(and(matches, filter))
-      .orderBy(...selection.order)
+      .orderBy(...invoiceListOrder(input, selection))
       .limit(input.limit)
       .offset(input.offset);
     const mail = await mailSummaries(

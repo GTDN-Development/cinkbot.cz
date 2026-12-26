@@ -26,12 +26,16 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await expect(main.getByRole("combobox", { name: "Filtrovat podle štítku" })).toBeVisible();
   const columns = main.getByRole("button", { name: "Sloupce" });
   const table = main.getByRole("table", { name: "Faktury" });
+  const tagColumn = table.getByRole("columnheader", { name: "Štítky" });
   const due = table.getByRole("columnheader", { name: "Splatnost" });
   const vs = table.getByRole("columnheader", { name: "VS", exact: true });
   const toggle = (name: string) => page.getByRole("menuitemcheckbox", { name });
   await expect(due).toBeVisible();
   await expect(vs).toHaveCount(0);
+  await expect(tagColumn).toBeVisible();
+  await expect(table.getByRole("cell", { name: "Archivace", exact: true })).toBeVisible();
   await columns.click();
+  await toggle("Štítky").click();
   await toggle("Splatnost").click();
   await toggle("Variabilní symbol").click();
   await toggle("První položka").click();
@@ -43,6 +47,8 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await page.reload();
   await expectTools(page, true);
   await expect(vs).toBeVisible();
+  await expect(tagColumn).toHaveCount(0);
+  await expect(table).not.toContainText("Archivace");
   await expect(due).toHaveCount(0);
   await expect(table).not.toContainText("Oprava");
 
@@ -67,6 +73,7 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
       await expect(list.locator('[data-slot="item-separator"]')).toBeVisible();
       await expect(list.locator("dl > div > dt", { hasText: "Vystaveno" })).toHaveCount(2);
       await expect(list).toContainText("Oprava");
+      await expect(list).toContainText("Archivace");
       await expect(columns).toBeHidden();
     } else {
       await expect(table).toBeVisible();
@@ -89,6 +96,7 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await expect(due).toBeVisible();
   await expect(vs).toHaveCount(0);
   await expect(table).toContainText("Oprava");
+  await expect(tagColumn).toBeVisible();
 
   const first = table.getByRole("checkbox", { name: /Vybrat fakturu / }).first();
   await first.click();
@@ -120,6 +128,8 @@ test("returning from a correction keeps filters, and a live refresh keeps the op
   await expect(page).toHaveURL(/tag=Archivace/);
   await search.fill("Oprava");
   await expect(page).toHaveURL(/search=Oprava/);
+  await page.getByRole("columnheader", { name: "Splatnost" }).getByRole("link").click();
+  await expect(page).toHaveURL(/sort=dueDate&direction=asc/);
   const filtered = page.url();
   const link = page.getByRole("link", { name: result.number!, exact: true });
   await link.click();
@@ -166,4 +176,99 @@ test("returning from a correction keeps filters, and a live refresh keeps the op
   await page.getByRole("link", { name: "Faktury kontaktu" }).click();
   await expect(page).toHaveURL(contact + "#faktury");
   await expect(status).toHaveValue("issued");
+});
+
+test("invoice ordering survives filters, history and mobile, and resets to the first page", async ({
+  page,
+}) => {
+  const { id, invoice, path } = await prepareInvoiceProfile(page);
+  const documents = [];
+  for (const [key, priceHalere] of [
+    [id, 40000],
+    [randomUUID(), 10000],
+    [randomUUID(), 20000],
+  ] as const) {
+    documents.push(
+      invoiceRecord.parse(
+        await invoke(page, "issue_invoice", {
+          id: key,
+          version: 0,
+          requestId: randomUUID(),
+          invoice: { ...invoice, items: [{ ...invoice.items[0], priceHalere }] },
+        })
+      )
+    );
+  }
+  await invoke(page, "update_invoice_tags", {
+    ids: [id],
+    add: [{ name: "A" }, { name: "B" }, { name: "C" }],
+  });
+  const table = page.getByRole("table", { name: "Faktury" });
+  const first = table.locator("tbody tr").first();
+  const amount = table.getByRole("columnheader", { name: "Částka" });
+  const link = amount.getByRole("link");
+  await expect(table.getByRole("button", { name: "Zobrazit další štítky" })).toBeVisible();
+  await table.getByRole("button", { name: "Zobrazit další štítky" }).press("Enter");
+  await expect(table.getByText("C", { exact: true })).toBeVisible();
+  await table.getByRole("button", { name: "Sbalit štítky" }).click();
+  await expect(first).toContainText(documents[2].number!);
+  await link.click();
+  await expect(page).toHaveURL(path + "/faktury?sort=amount&direction=asc");
+  await expect(first).toContainText(documents[1].number!);
+  await expect(amount).toHaveAttribute("aria-sort", "ascending");
+  await link.press("Enter");
+  await expect(first).toContainText(documents[0].number!);
+  await expect(amount).toHaveAttribute("aria-sort", "descending");
+  await link.click();
+  await expect(page).toHaveURL(path + "/faktury");
+  await expect(first).toContainText(documents[2].number!);
+  await page.goBack();
+  await expect(amount).toHaveAttribute("aria-sort", "descending");
+  await page.reload();
+  await expect(first).toContainText(documents[0].number!);
+  await page.getByRole("combobox", { name: "Stav faktur" }).selectOption("issued");
+  await expect(page).toHaveURL(/status=issued&sort=amount&direction=desc/);
+  await page.setViewportSize({ width: 390, height: 740 });
+  const trigger = page.getByRole("button", { name: /Řazení faktur/ });
+  await trigger.click();
+  await page.getByRole("menuitem", { name: /Částka.*vzestupně/ }).click();
+  await expect(page).toHaveURL(/status=issued&sort=amount&direction=asc/);
+  await expect(
+    page.getByRole("list", { name: "Faktury", exact: true }).getByRole("listitem").first()
+  ).toContainText(documents[1].number!);
+  await trigger.click();
+  await page.getByRole("menuitem", { name: "Výchozí pořadí" }).click();
+  await expect(page).toHaveURL(path + "/faktury?status=issued");
+  await page.setViewportSize({ width: 1024, height: 740 });
+  await page.goto(path + "/faktury?status=issued&sort=amount&direction=bad&offset=1");
+  await expect(amount).toHaveAttribute("aria-sort", "none");
+  await expect(first).toContainText(documents[1].number!);
+  await link.click();
+  await expect(page).toHaveURL(path + "/faktury?status=issued&sort=amount&direction=asc");
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  const api = await invoke(page, "list_invoices", {
+    sort: "amount",
+    direction: "desc",
+    limit: 1,
+    offset: 1,
+  });
+  expect(api).toMatchObject({ total: 3, items: [{ id: documents[2].id }] });
+});
+
+test.describe("tag filter recovery", () => {
+  test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.189" } });
+  test("rows with tags keep their column control even when the tag filter is unavailable", async ({
+    page,
+  }) => {
+    const { id, invoice } = await prepareInvoiceProfile(page);
+    await invoke(page, "issue_invoice", { id, version: 0, invoice, requestId: randomUUID() });
+    await page.route(/\/remote\/[^/]+\/getInvoiceTags(\?|$)/, (route) => route.abort());
+    await invoke(page, "update_invoice_tags", { ids: [id], add: [{ name: "Historie" }] });
+    await expect(page.getByText("Štítky se nepodařilo načíst.", { exact: false })).toBeVisible();
+    const header = page.getByRole("columnheader", { name: "Štítky" });
+    await expect(header).toBeVisible();
+    await page.getByRole("button", { name: "Sloupce" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Štítky" }).click();
+    await expect(header).toBeHidden();
+  });
 });

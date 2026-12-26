@@ -16,21 +16,28 @@
   import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
   import InvoiceQuickActions from "./InvoiceQuickActions.svelte";
   import InvoiceRows from "./InvoiceRows.svelte";
-  import { watchRecurring } from "./recurring.ts";
+  import { sortColumns, type InvoiceOrder } from "./invoice-sorting.ts";
+  import InvoiceSortMenu from "./InvoiceSortMenu.svelte";
+  import { recurringUrl, watchRecurring } from "./recurring.ts";
   import RecurringPages from "./RecurringPages.svelte";
 
   let {
     profile,
     template,
     invoices,
+    order,
     offset,
   }: {
     profile: WorkspaceData["profile"];
     template: RecurringInvoice;
     invoices: InvoiceList;
+    order: InvoiceOrder;
     offset: number;
   } = $props();
 
+  function sortHref(by: InvoiceOrder) {
+    return recurringUrl(recurringHref(profile.slug, template.id), "", 0, by) + "#faktury";
+  }
   const list = $derived(viewHref(profile.slug, "recurring"));
   const customer = $derived(template.customer.fields);
   const editable = $derived(profile.role !== "accountant");
@@ -298,13 +305,21 @@
 </div>
 
 <section id="faktury" class="mt-6 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]">
-  <h2 bind:this={historyTitle} tabindex="-1" class="mb-3 text-lg font-semibold tracking-tight">
-    Faktury ze šablony
-  </h2>
+  <div class="mb-3 flex items-center justify-between gap-2">
+    <h2 bind:this={historyTitle} tabindex="-1" class="text-lg font-semibold tracking-tight">
+      Faktury ze šablony
+    </h2>
+    {#if invoices.items.length}
+      <InvoiceSortMenu {order} fields={sortColumns(false, true)} href={sortHref} />
+    {/if}
+  </div>
   {#if invoices.items.length}
     <InvoiceRows
       {profile}
       rows={invoices.items}
+      {order}
+      {sortHref}
+      hasTags={order?.sort === "tags"}
       customerName={customer.name}
       drafts={false}
       onaction={(action, invoice) => quickActions?.show(action, invoice)}
@@ -315,6 +330,7 @@
   <RecurringPages
     path={recurringHref(profile.slug, template.id)}
     {offset}
+    {order}
     total={invoices.total}
     anchor="faktury"
     label="Stránky faktur ze šablony"

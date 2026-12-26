@@ -1,10 +1,12 @@
+import { addOrder, type InvoiceOrder } from "./invoice-sorting.ts";
 import { onMount } from "svelte";
 import { invalidate } from "$app/navigation";
 import { getWorkspace } from "../workspace.ts";
 
-export function recurringUrl(path: string, search: string, offset = 0) {
+export function recurringUrl(path: string, search: string, offset = 0, order: InvoiceOrder = null) {
   const params = new URLSearchParams();
   if (search) params.set("q", search);
+  addOrder(params, order);
   if (offset > 0) params.set("offset", String(offset));
   return params.size ? path + "?" + params : path;
 }

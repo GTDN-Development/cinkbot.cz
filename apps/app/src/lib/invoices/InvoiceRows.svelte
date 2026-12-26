@@ -1,5 +1,8 @@
 <script lang="ts">
   import {
+    ArrowDown,
+    ArrowUp,
+    ArrowUpDown,
     BellRing,
     Copy,
     Download,
@@ -27,6 +30,12 @@
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
+  import {
+    nextOrder,
+    columnLabels,
+    type SortColumn,
+    type InvoiceOrder,
+  } from "./invoice-sorting.ts";
   import { defaultColumns } from "./InvoiceColumns.svelte";
   import InvoiceTags from "./InvoiceTags.svelte";
   import { canRenumber } from "./InvoiceNumberDialog.svelte";
@@ -37,24 +46,31 @@
 
   let {
     rows,
+    order,
+    sortHref,
     profile,
     drafts,
     columns = defaultColumns,
+    hasTags = false,
     customerName,
     onaction,
     checked = $bindable([]),
     onmanage,
   }: {
     rows: Row[];
+    order: InvoiceOrder;
+    sortHref: (by: InvoiceOrder) => string;
     profile: WorkspaceData["profile"];
     drafts: boolean;
     columns?: typeof defaultColumns;
+    hasTags?: boolean;
     customerName?: string;
     onaction: (action: QuickAction, invoice: Row) => void;
     checked?: string[];
     onmanage?: (kind: "tags" | "numbers", rows: Row[], trigger?: HTMLElement) => void;
   } = $props();
 
+  const showTags = $derived(columns.tags && (hasTags || rows.some((row) => row.tags.length)));
   const editable = $derived(profile.role !== "accountant");
   const canSelect = $derived(editable && !!onmanage);
   const selected = $derived(rows.filter((item) => checked.includes(item.id)));
@@ -191,7 +207,7 @@
       {invoice.items[0].name}
     </p>
   {/if}
-  {#if (mobile || columns.tags) && invoice.tags.length}
+  {#if mobile && invoice.tags.length}
     <div class="mt-1">
       <InvoiceTags tags={invoice.tags} compact />
     </div>
@@ -253,6 +269,39 @@
       {money(row.settlement.overpaidHalere)}
     </span>
   {/if}
+{/snippet}
+
+{#snippet heading(key: SortColumn, width = "")}
+  {@const current = order?.sort === key ? order.direction : null}
+  {@const next = nextOrder(key, order)}
+  {@const action = !next
+    ? "Zrušit řazení"
+    : next.direction === "asc"
+      ? "Seřadit vzestupně"
+      : "Seřadit sestupně"}
+  {@const Icon = current === "asc" ? ArrowUp : current === "desc" ? ArrowDown : ArrowUpDown}
+  <Table.Head
+    scope="col"
+    class={width}
+    aria-label={key === "symbol" ? "VS" : columnLabels[key]}
+    aria-sort={current === "asc" ? "ascending" : current === "desc" ? "descending" : "none"}
+  >
+    <Button
+      variant="ghost"
+      size="sm"
+      class={["-mx-1.5 gap-1 px-1.5 max-xl:text-[13px]", current && "bg-muted"]}
+      title={columnLabels[key] + " · " + action}
+      aria-label={columnLabels[key] + " · " + action}
+      href={sortHref(next)}
+      data-sveltekit-reset={false}
+    >
+      {key === "symbol" ? "VS" : columnLabels[key]}
+      <Icon
+        aria-hidden="true"
+        class={["size-3.5 max-xl:size-3", !current && "text-muted-foreground"]}
+      />
+    </Button>
+  </Table.Head>
 {/snippet}
 
 {#snippet choose(row: Row)}
@@ -381,43 +430,31 @@
             </Table.Head>
           {/if}
           {#if !drafts}
-            <Table.Head scope="col" class={["w-28 lg:w-[13%]", !canSelect && "pl-4"]}>
-              Číslo
-            </Table.Head>
-            {#if columns.symbol}
-              <Table.Head scope="col" class="w-28 max-lg:hidden" title="Variabilní symbol">
-                VS
-              </Table.Head>
-            {/if}
+            {@render heading("number", "w-26 lg:w-28 xl:w-[11%]" + (canSelect ? "" : " pl-4"))}
+            {#if columns.symbol}{@render heading("symbol", "w-[6.25rem] max-lg:hidden")}{/if}
           {/if}
-          <Table.Head scope="col" class={drafts && !canSelect ? "pl-4" : ""}>
-            {customerName ? "První položka" : "Odběratel"}
-          </Table.Head>
+          {@render heading(
+            customerName ? "description" : "customer",
+            drafts && !canSelect ? "pl-4" : ""
+          )}
+          {#if showTags}{@render heading("tags", "w-28 lg:w-32 xl:w-[15%]")}{/if}
           {#if drafts}
-            {#if columns.itemCount}<Table.Head scope="col" class="w-[12%] text-right">
-                Položky
-              </Table.Head>{/if}
-            {#if columns.saved}<Table.Head scope="col" class="w-[23%]">
-                Naposledy uloženo
-              </Table.Head>{/if}
+            {#if columns.itemCount}{@render heading("itemCount", "w-[12%] text-right")}{/if}
+            {#if columns.saved}{@render heading("saved", "w-[23%]")}{/if}
           {:else}
-            {#if columns.issueDate}<Table.Head scope="col" class="w-24 xl:w-[11%]">
-                Vystaveno
-              </Table.Head>{/if}
-            {#if columns.dueDate}<Table.Head scope="col" class="w-24 xl:w-[11%]">
-                Splatnost
-              </Table.Head>{/if}
+            {#if columns.issueDate}{@render heading(
+                "issueDate",
+                "w-[5.625rem] px-1.5 xl:w-[9%]"
+              )}{/if}
+            {#if columns.dueDate}{@render heading("dueDate", "w-[5.625rem] px-1.5 xl:w-[9%]")}{/if}
           {/if}
-          {#if columns.amount}<Table.Head scope="col" class="w-[14%] text-right xl:w-[15%]">
-              Částka
-            </Table.Head>{/if}
-          {#if !drafts && columns.status}<Table.Head scope="col" class="w-36 xl:w-40">
-              Stav
-            </Table.Head>
+          {#if columns.amount}{@render heading("amount", "w-[12%] text-right xl:w-[13%]")}{/if}
+          {#if !drafts && columns.status}
+            {@render heading("status", "w-32 xl:w-36")}
           {:else if drafts && editable}<Table.Head scope="col" class="w-32">
               <span class="sr-only">Úpravy</span>
             </Table.Head>{/if}
-          <Table.Head scope="col" class="w-12 lg:w-14">
+          <Table.Head scope="col" class="w-10 lg:w-12">
             <span class="sr-only">Akce</span>
           </Table.Head>
         </Table.Row>
@@ -448,6 +485,9 @@
             <Table.Cell class={["py-3 whitespace-normal", drafts && !canSelect && "pl-4"]}>
               {@render title(row)}
             </Table.Cell>
+            {#if showTags}
+              <Table.Cell><InvoiceTags tags={row.tags} compact /></Table.Cell>
+            {/if}
             {#if drafts}
               {#if columns.itemCount}<Table.Cell class="text-right tabular-nums">
                   {row.items.length}
@@ -459,11 +499,11 @@
               {/if}
             {:else}
               {#if columns.issueDate}
-                <Table.Cell class="whitespace-normal">
+                <Table.Cell class="px-1.5 whitespace-normal">
                   {row.status === "issued" ? date(row.issueDate) : "—"}
                 </Table.Cell>
               {/if}
-              {#if columns.dueDate}<Table.Cell class="whitespace-normal">
+              {#if columns.dueDate}<Table.Cell class="px-1.5 whitespace-normal">
                   {@render due(row)}
                 </Table.Cell>{/if}
             {/if}

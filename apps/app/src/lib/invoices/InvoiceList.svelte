@@ -11,6 +11,7 @@
     Plus,
     Search,
     SearchX,
+    X,
   } from "@lucide/svelte";
   import {
     invoiceTagKey,
@@ -30,6 +31,14 @@
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { trackInvoiceReturn } from "./list-context.ts";
   import InvoiceColumns, { defaultColumns } from "./InvoiceColumns.svelte";
+  import {
+    addOrder,
+    readOrder,
+    sortColumns,
+    columnLabels,
+    type InvoiceOrder,
+  } from "./invoice-sorting.ts";
+  import InvoiceSortMenu from "./InvoiceSortMenu.svelte";
   import InvoiceRows from "./InvoiceRows.svelte";
   import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
   import InvoiceNumberDialog from "./InvoiceNumberDialog.svelte";
@@ -71,6 +80,8 @@
   const url = $derived(page.shallow?.url ?? page.url);
   const year = $derived(url.searchParams.get("year"));
   const status = $derived(tabs.find((tab) => tab === url.searchParams.get("status")) ?? "all");
+  const sortFields = $derived(sortColumns(status === "draft", !!customer));
+  const order = $derived(readOrder(url.searchParams, sortFields));
   const start = $derived(Number(url.searchParams.get("offset")));
   const offset = $derived(Number.isInteger(start) && start >= 0 && start <= 2147483647 ? start : 0);
   const search = $derived((url.searchParams.get("search") ?? "").slice(0, 200).trim());
@@ -87,6 +98,7 @@
       organizationId: profile.id,
       customerId: customer?.id,
       status,
+      ...order,
       tag,
       search,
       offset,
@@ -94,6 +106,16 @@
     })
   );
   const result = $derived(listing.error ? undefined : listing.current);
+  const tagColumn = $derived(
+    hasTags || !!result?.items.some((row) => row.tags.length) || order?.sort === "tags"
+  );
+  const hiddenOrder = $derived(
+    order &&
+      order.sort !== "description" &&
+      order.sort !== "number" &&
+      order.sort !== "customer" &&
+      !columns[order.sort]
+  );
   const loading = $derived(listing.loading || text.trim() !== search);
   const counts = $derived(
     result && {
@@ -115,14 +137,19 @@
   });
   const totals = $derived(counts ?? (previous?.scope === scope ? previous.counts : undefined));
 
-  function href(tab: Group, term: string, start = 0, filter = tag) {
+  function href(tab: Group, term: string, start = 0, filter = tag, by: InvoiceOrder = order) {
     const params = new URLSearchParams();
     if (customer && year) params.set("year", year);
     if (tab !== "all") params.set("status", tab);
     if (filter) params.set("tag", filter);
     if (term.trim()) params.set("search", term.trim());
+    if (by && sortColumns(tab === "draft", !!customer).includes(by.sort)) addOrder(params, by);
     if (start > 0) params.set("offset", String(start));
     return params.size ? url.pathname + "?" + params : url.pathname;
+  }
+
+  function sortHref(by: InvoiceOrder) {
+    return href(status, text, 0, tag, by);
   }
 
   trackInvoiceReturn(() => ({
@@ -235,6 +262,9 @@
       rows={data.items}
       {profile}
       {columns}
+      hasTags={tagColumn}
+      {order}
+      {sortHref}
       customerName={customer?.name}
       drafts={status === "draft"}
       bind:checked
@@ -411,6 +441,10 @@
   <form method="get" class="mb-3 flex gap-2">
     {#if customer && year}<input type="hidden" name="year" value={year} />{/if}
     <input type="hidden" name="status" value={status} />
+    {#if order}
+      <input type="hidden" name="sort" value={order.sort} />
+      <input type="hidden" name="direction" value={order.direction} />
+    {/if}
     {#if tag}<input type="hidden" name="tag" value={tag} />{/if}
     <InputGroup.Root>
       <InputGroup.Input
@@ -465,28 +499,60 @@
         {/each}
       </NativeSelect.Root>
     {/if}
-    <InputGroup.Root class={["min-w-0 max-md:h-11 md:max-w-96", hasTags && "max-md:col-span-full"]}>
-      <InputGroup.Input
-        type="search"
-        bind:value={text}
-        maxlength={200}
-        autocomplete="off"
-        placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
-        aria-label="Hledat fakturu"
+    <div
+      class={[
+        "flex min-w-0 items-center gap-2 min-[54rem]:max-w-96",
+        hasTags && "max-md:col-span-full",
+      ]}
+    >
+      <InputGroup.Root class="min-w-0 max-md:h-11">
+        <InputGroup.Input
+          type="search"
+          bind:value={text}
+          maxlength={200}
+          autocomplete="off"
+          placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
+          aria-label="Hledat fakturu"
+        />
+        <InputGroup.Addon>
+          {#if loading}<LoaderCircle
+              class="animate-spin motion-reduce:animate-none"
+            />{:else}<Search />{/if}
+        </InputGroup.Addon>
+      </InputGroup.Root>
+      <InvoiceSortMenu
+        {order}
+        fields={sortFields.filter((field) => field !== "tags" || tagColumn)}
+        href={sortHref}
       />
-      <InputGroup.Addon>
-        {#if loading}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Search
-          />{/if}
-      </InputGroup.Addon>
-    </InputGroup.Root>
+    </div>
     <InvoiceColumns
       {userId}
       profileId={profile.id}
       drafts={status === "draft"}
       customer={!!customer}
+      hasTags={tagColumn}
       bind:columns
     />
   </div>
+  {#if order}
+    <Button
+      size="sm"
+      variant="secondary"
+      class={[
+        "w-fit",
+        !hiddenOrder && (order.sort === "symbol" ? "lg:hidden" : "min-[54rem]:hidden"),
+      ]}
+      href={sortHref(null)}
+      data-sveltekit-reset={false}
+      title="Zrušit řazení"
+      aria-label={"Zrušit řazení podle sloupce " + columnLabels[order.sort]}
+    >
+      {columnLabels[order.sort]}
+      {order.direction === "asc" ? "vzestupně" : "sestupně"}
+      <X />
+    </Button>
+  {/if}
   {#if labels.error && !listing.error}
     <div role="alert" class="text-destructive flex flex-wrap items-center gap-2 text-sm">
       Štítky se nepodařilo načíst.

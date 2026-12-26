@@ -79,7 +79,7 @@
               {/each}
             </NativeSelect.Root>
             <noscript>
-              {#each ["status", "offset", "search"] as key}
+              {#each ["status", "offset", "search", "tag", "sort", "direction"] as key}
                 {#if url.searchParams.has(key)}
                   <input type="hidden" name={key} value={url.searchParams.get(key)} />
                 {/if}

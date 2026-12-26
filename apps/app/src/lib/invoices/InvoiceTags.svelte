@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { InvoiceTag } from "@cinkbot/core/invoice";
-  import { Badge } from "@cinkbot/ui/badge";
+  import { Badge, badgeVariants } from "@cinkbot/ui/badge";
 
   let { tags, compact = false }: { tags: InvoiceTag[]; compact?: boolean } = $props();
-  const shown = $derived(compact ? tags.slice(0, 2) : tags);
+  let expanded = $state(false);
+  const shown = $derived(compact && !expanded ? tags.slice(0, 2) : tags);
 </script>
 
 {#if tags.length}
@@ -19,22 +20,31 @@
         style="background-color:color-mix(in srgb,{tag.color} 12%,transparent)"
       >
         <span
-          class="size-2 shrink-0 rounded-full ring-1 ring-black/10"
+          class="size-2 shrink-0 rounded-full ring-1 ring-foreground/15"
           style:background-color={tag.color}
         ></span>
         <span class={compact ? "truncate" : "wrap-anywhere"}>{tag.name}</span>
       </Badge>
     {/each}
-    {#if tags.length > shown.length}
-      <Badge
-        variant="outline"
-        title={tags
-          .slice(shown.length)
-          .map((tag) => tag.name)
-          .join(", ")}
+    {#if compact && tags.length > 2}
+      <button
+        type="button"
+        class={badgeVariants({
+          variant: "outline",
+          class: "relative z-1 cursor-pointer hover:bg-muted",
+        })}
+        aria-expanded={expanded}
+        aria-label={expanded ? "Sbalit štítky" : "Zobrazit další štítky"}
+        title={expanded
+          ? "Sbalit štítky"
+          : tags
+              .slice(2)
+              .map((tag) => tag.name)
+              .join(", ")}
+        onclick={() => (expanded = !expanded)}
       >
-        +{tags.length - shown.length}
-      </Badge>
+        {expanded ? "Méně" : "+" + (tags.length - 2)}
+      </button>
     {/if}
   </div>
 {/if}
