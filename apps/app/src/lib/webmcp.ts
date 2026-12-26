@@ -52,6 +52,30 @@ export function connectWebMcp(
   let previous = "";
   let syncing = false;
   let resync = false;
+  const delays = [1000, 3000, 10000];
+  let retries = 0;
+  let timer: number | undefined;
+
+  function disconnect() {
+    window.clearTimeout(timer);
+    resync = false;
+    registration?.abort();
+    registration = undefined;
+    registered.clear();
+  }
+
+  // Retry discovery only. A failed POST may already have applied a change.
+  function retryDiscovery(response?: Response) {
+    if (lifetime.signal.aborted || resync || retries >= delays.length) return;
+    const seconds = Number(response?.headers.get("retry-after"));
+    const wait = seconds > 0 ? seconds * 1000 : 0;
+    timer = window.setTimeout(sync, Math.max(delays[retries++], wait));
+  }
+
+  function refresh() {
+    retries = 0;
+    void sync();
+  }
 
   async function invoke(tool: Definition, input: unknown, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -64,7 +88,10 @@ export function connectWebMcp(
         redirect: "error",
         signal,
       });
-      body = await response.json();
+      body = await response.json().catch((cause) => {
+        if (response.status !== 401 && response.status !== 403) throw cause;
+        return null;
+      });
       signal.throwIfAborted();
     } catch {
       throw new Error(
@@ -74,10 +101,12 @@ export function connectWebMcp(
       );
     }
     if (!response.ok) {
-      if (response.status === 401 || response.status === 403) void sync();
-      throw Object.assign(new Error(body.error?.message ?? "Operation failed."), {
-        code: body.error?.code,
-        issues: body.error?.issues,
+      if (response.status === 401) disconnect();
+      // A 403 may apply only to this tool or an invalid profile argument.
+      if (response.status === 403) refresh();
+      throw Object.assign(new Error(body?.error?.message ?? "Operation failed."), {
+        code: body?.error?.code,
+        issues: body?.error?.issues,
       });
     }
     if (!tool.readOnly && !lifetime.signal.aborted) changed(tool.name);
@@ -86,11 +115,13 @@ export function connectWebMcp(
 
   async function sync() {
     if (lifetime.signal.aborted) return;
+    window.clearTimeout(timer);
     if (syncing) {
       resync = true;
       return;
     }
     syncing = true;
+    const initial = registration;
     try {
       const response = await fetch(endpoint + profile, {
         headers,
@@ -98,9 +129,17 @@ export function connectWebMcp(
         redirect: "error",
         cache: "no-store",
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        if (initial !== registration) return;
+        if (response.status === 408 || response.status === 429 || response.status >= 500)
+          retryDiscovery(response);
+        else disconnect();
+        return;
+      }
       const { tools }: { tools: Definition[] } = await response.json();
-      lifetime.signal.throwIfAborted();
+      // A tool call may have reported an expired session during discovery.
+      if (lifetime.signal.aborted || initial !== registration) return;
+      if (!Array.isArray(tools)) return retryDiscovery();
       const fingerprint = JSON.stringify(tools);
       if (!registration || previous !== fingerprint) {
         registration?.abort();
@@ -142,7 +181,7 @@ export function connectWebMcp(
             { signal }
           );
         } catch {
-          // A name collision or unsupported schema affects only this tool. Retry it on focus.
+          // A name collision or unsupported schema affects only this tool.
           signal.throwIfAborted();
           continue;
         }
@@ -153,9 +192,10 @@ export function connectWebMcp(
           else signal.addEventListener("abort", remove, { once: true });
         }
       }
+      if (registered.size < tools.length) retryDiscovery();
+      else retries = 0;
     } catch {
-      previous = "";
-      registration?.abort();
+      if (initial === registration) retryDiscovery();
     } finally {
       syncing = false;
       if (resync) {
@@ -165,11 +205,12 @@ export function connectWebMcp(
     }
   }
 
-  void sync();
-  window.addEventListener("focus", sync, { signal: lifetime.signal });
-  window.addEventListener("pageshow", sync, { signal: lifetime.signal });
+  refresh();
+  window.addEventListener("focus", refresh, { signal: lifetime.signal });
+  window.addEventListener("pageshow", refresh, { signal: lifetime.signal });
+  window.addEventListener("online", refresh, { signal: lifetime.signal });
   return () => {
     lifetime.abort();
-    registration?.abort();
+    disconnect();
   };
 }
