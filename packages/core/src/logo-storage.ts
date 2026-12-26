@@ -101,15 +101,21 @@ export async function putLogo(organizationId: string, png: Buffer) {
   return id;
 }
 
-export async function getLogo(organizationId: string, logoId: string) {
+export async function getLogo(organizationId: string, logoId: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const key = logoObjectKey(organizationId, logoId);
+  // The client is shared. Only cancel this read, never another request's setup.
   const { client, bucket } = await logoStore();
-  const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  signal?.throwIfAborted();
+  const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
+    abortSignal: signal,
+  });
   if (!response.Body || !response.ContentLength || response.ContentLength > maxBytes) {
     if (response.Body && "destroy" in response.Body) response.Body.destroy();
     throw new Error("Invalid logo length.");
   }
   const png = Buffer.from(await response.Body.transformToByteArray());
+  signal?.throwIfAborted();
   if (logoDigest(png) !== logoId) throw new Error("Stored logo does not match the invoice.");
   return png;
 }

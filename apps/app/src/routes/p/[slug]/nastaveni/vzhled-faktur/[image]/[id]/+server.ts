@@ -19,7 +19,9 @@ export const GET: RequestHandler = async ({ request, params }) => {
         ? appearance.stampId
         : null;
   if (!imageId || params.id !== imageId) error(404, "Obrázek není dostupný.");
-  const png = await loadLogo(id, imageId).catch(() => error(503, "Obrázek nelze načíst."));
+  const png = await loadLogo(id, imageId, request.signal).catch(() =>
+    error(503, "Obrázek nelze načíst.")
+  );
   return new Response(new Uint8Array(png), {
     headers: { "content-type": "image/png", "cache-control": "private, no-store" },
   });

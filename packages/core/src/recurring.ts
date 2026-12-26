@@ -85,11 +85,11 @@ export const recurringChange = recurringKey.extend({
   version: invoiceRecord.shape.version,
   action: z.enum(["pause", "resume", "delete"]),
 });
-export const recurringSearch = invoiceListInput.pick({
-  organizationId: true,
-  search: true,
-  offset: true,
-  limit: true,
+export const recurringSearch = z.strictObject({
+  organizationId: invoiceListInput.shape.organizationId,
+  search: invoiceListInput.shape.search,
+  offset: invoiceListInput.shape.offset,
+  limit: invoiceListInput.shape.limit,
 });
 const sum = z.strictObject({
   count: z.int().nonnegative(),

@@ -1,9 +1,40 @@
 import sharp from "sharp";
-import { expect, it } from "vitest";
-import { normalizeLogo } from "../src/logos.ts";
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { expect, it, vi } from "vitest";
+import { loadLogo, normalizeLogo } from "../src/logos.ts";
 import { logoMaxBytes } from "../src/supplier.ts";
 
 const invalid = { code: "invalid_logo" };
+
+it("cancels the individual S3 read while keeping storage failures distinct", async () => {
+  vi.stubEnv("S3_ENDPOINT", "https://storage.example.test");
+  vi.stubEnv("S3_BUCKET", "assets");
+  vi.stubEnv("S3_REGION", "us-east-1");
+  vi.stubEnv("S3_ACCESS_KEY_ID", "test");
+  vi.stubEnv("S3_SECRET_ACCESS_KEY", "test");
+  const controller = new AbortController();
+  const reason = new DOMException("Export cancelled", "AbortError");
+  const send = vi.spyOn(S3Client.prototype, "send").mockImplementation(() => {
+    throw new Error("Storage unavailable");
+  });
+  try {
+    const read = () => loadLogo("profile", "a".repeat(64), controller.signal);
+    await expect(read()).rejects.toMatchObject({ code: "storage" });
+    send.mockImplementationOnce(() => {
+      controller.abort(reason);
+      throw new Error("S3 request aborted");
+    });
+    await expect(read()).rejects.toBe(reason);
+    expect(send).toHaveBeenLastCalledWith(expect.any(GetObjectCommand), {
+      abortSignal: controller.signal,
+    });
+    await expect(read()).rejects.toBe(reason);
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    send.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
 
 function bitmap(width: number, height: number) {
   return sharp({ create: { width, height, channels: 4, background: "#227755" } });

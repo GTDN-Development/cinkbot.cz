@@ -9,6 +9,7 @@ import {
   readInvoice,
   previewInvoice,
   previewInvoiceCorrection,
+  previewRecurringInvoice,
 } from "@cinkbot/core";
 import { invoiceAppearance, invoiceImageChanges } from "@cinkbot/core/supplier";
 import { invoiceFilePrefix } from "@cinkbot/core/invoice";
@@ -17,11 +18,40 @@ import { exampleDocument } from "./invoice-example.ts";
 import { identity, services } from "./services.ts";
 import { resolveBusiness } from "./profiles.ts";
 
-export async function renderInvoicePdf(
+export function renderSavedPdf(
+  { invoice, latestVersion }: z.output<typeof readInvoice.output>,
+  signal: AbortSignal,
+  download: boolean
+) {
+  return renderInvoicePdf(
+    {
+      invoice,
+      totals: invoice.totals,
+      number: invoice.number,
+      symbol: invoice.variableSymbol,
+      historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
+    },
+    signal,
+    download
+  );
+}
+
+export function renderPreviewPdf(
+  { invoice, totals, number, symbol }: z.output<typeof previewInvoice.output>,
+  signal: AbortSignal
+) {
+  return renderInvoicePdf(
+    { invoice, totals, number: number ?? null, symbol: symbol ?? null, preview: true },
+    signal
+  );
+}
+
+async function renderInvoicePdf(
   doc: InvoiceDocument & { historicalVersion?: number },
+  signal: AbortSignal,
   download = false
 ) {
-  const body = await convertInvoice(doc).catch((cause) => {
+  const body = await convertInvoice(doc, undefined, signal).catch((cause) => {
     if (cause instanceof LogoError)
       error(503, "Obrázek na faktuře není dostupný. Zkuste to znovu za chvíli.");
     throw cause;
@@ -82,7 +112,22 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
         });
         if (logoChange) doc.logoPng = await previewImage(logoChange);
         if (stampChange) doc.stampPng = await previewImage(stampChange);
-        return renderInvoicePdf(doc);
+        return renderInvoicePdf(doc, request.signal);
+      }
+      if (payload && typeof payload === "object" && "recurring" in payload) {
+        const input = z
+          .strictObject({
+            recurring: z.looseObject({ organizationId: z.literal(organizationId) }),
+          })
+          .safeParse(payload);
+        if (!input.success) error(400, "Zkontrolujte zadané údaje.");
+        const preview = await execute(
+          db,
+          current.actor,
+          previewRecurringInvoice,
+          input.data.recurring
+        );
+        return renderPreviewPdf(preview, request.signal);
       }
       // Route first so draft defaults cannot fill in omitted correction fields.
       const input = z
@@ -96,32 +141,22 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
       const preview = correction
         ? await execute(db, current.actor, previewInvoiceCorrection, fields)
         : await execute(db, current.actor, previewInvoice, fields);
-      return renderInvoicePdf({
-        ...preview,
-        number: preview.number ?? null,
-        symbol: preview.symbol ?? null,
-        preview: true,
-      });
+      return renderPreviewPdf(preview, request.signal);
     }
     const id = z.uuid().safeParse(params.id);
     if (!id.success) error(404, "Doklad nebyl nalezen.");
     const versions = url.searchParams.getAll("version");
     if (versions.length > 1 || (versions.length && !/^[1-9]\d{0,9}$/.test(versions[0]!)))
       error(400, "Neplatná verze faktury.");
-    const { invoice, latestVersion } = await execute(db, current.actor, readInvoice, {
+    const saved = await execute(db, current.actor, readInvoice, {
       organizationId,
       id: id.data,
       version: versions.length ? Number(versions[0]) : undefined,
     });
-    return renderInvoicePdf(
-      {
-        invoice,
-        totals: invoice.totals,
-        number: invoice.number,
-        symbol: invoice.variableSymbol,
-        historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
-      },
-      invoice.status === "issued" || url.searchParams.has("download")
+    return renderSavedPdf(
+      saved,
+      request.signal,
+      saved.invoice.status === "issued" || url.searchParams.has("download")
     );
   } catch (cause) {
     if (cause instanceof OperationError) {

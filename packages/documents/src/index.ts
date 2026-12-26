@@ -103,16 +103,18 @@ export async function convertInvoice(
   signal?: AbortSignal
 ) {
   // Both downloads and attachments must use the images of the selected revision.
+  signal?.throwIfAborted();
   const { organizationId, appearance } = doc.invoice;
   if (appearance?.logoId) {
-    const logo = await loadLogo(organizationId, appearance.logoId);
+    const logo = await loadLogo(organizationId, appearance.logoId, signal);
     doc = { ...doc, logoPng: logo.toString("base64") };
   }
   if (appearance?.stampId) {
-    const stamp = await loadLogo(organizationId, appearance.stampId);
+    const stamp = await loadLogo(organizationId, appearance.stampId, signal);
     doc = { ...doc, stampPng: stamp.toString("base64") };
   }
   const html = await renderInvoiceHtml(doc);
+  signal?.throwIfAborted();
   const form = new FormData();
   form.set("files", new Blob([html], { type: "text/html" }), "index.html");
   form.set("printBackground", "true");
@@ -125,7 +127,10 @@ export async function convertInvoice(
       ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
       : AbortSignal.timeout(30000),
     redirect: "error",
-  }).catch(() => null);
+  }).catch(() => {
+    signal?.throwIfAborted();
+    return null;
+  });
   if (!response?.ok || !response.headers.get("content-type")?.startsWith("application/pdf")) {
     await response?.body?.cancel();
     return null;

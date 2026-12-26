@@ -65,10 +65,11 @@ export async function storeLogo(organizationId: string, base64: string) {
 }
 
 // Call only after a permission-checked operation has resolved the stored reference.
-export async function loadLogo(organizationId: string, logoId: string) {
+export async function loadLogo(organizationId: string, logoId: string, signal?: AbortSignal) {
   try {
-    return await getLogo(organizationId, logoId);
+    return await getLogo(organizationId, logoId, signal);
   } catch {
+    signal?.throwIfAborted();
     throw new LogoError("storage");
   }
 }

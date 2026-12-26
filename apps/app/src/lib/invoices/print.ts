@@ -1,5 +1,6 @@
 import type { InvoiceAppearance } from "@cinkbot/core/supplier";
 import type { Invoice, InvoicePreviewInput } from "@cinkbot/core/invoice";
+import type { RecurringWrite } from "@cinkbot/core/recurring";
 import { invoiceHref, viewHref } from "../navigation.ts";
 
 type DraftPreview = InvoicePreviewInput & { correction: boolean };
@@ -8,7 +9,9 @@ type AppearancePreview = {
   logoChange?: string | null;
   stampChange?: string | null;
 };
-type Document = { draft: DraftPreview } | AppearancePreview | { invoice: Invoice };
+type RecurringPreview = { recurring: RecurringWrite };
+type Document =
+  { draft: DraftPreview } | RecurringPreview | AppearancePreview | { invoice: Invoice };
 
 export function invoiceDownloadHref(path: string, version: number) {
   return path + "/pdf?download=1&version=" + version;
@@ -17,8 +20,12 @@ export function invoiceDownloadHref(path: string, version: number) {
 export async function showPdf(slug: string, document: Document) {
   if ("appearance" in document)
     return openPdf(viewHref(slug, "appearance") + "/nahled", false, document);
-  if ("draft" in document)
-    return openPdf(viewHref(slug, "invoices") + "/nahled", false, document.draft);
+  if ("draft" in document || "recurring" in document)
+    return openPdf(
+      viewHref(slug, "invoices") + "/nahled",
+      false,
+      "draft" in document ? document.draft : document
+    );
   const { invoice } = document;
   const path = invoiceHref(slug, invoice.id);
   return invoice.status === "draft"
@@ -31,7 +38,7 @@ export async function showPdf(slug: string, document: Document) {
 export async function openPdf(
   target: string,
   download = false,
-  payload?: AppearancePreview | DraftPreview
+  payload?: AppearancePreview | DraftPreview | RecurringPreview
 ) {
   let tab: Window | null = null;
   try {
@@ -58,6 +65,12 @@ export async function openPdf(
       }),
     });
     if (response.status === 401) throw new Error("Přihlaste se znovu a otevřete PDF.");
+    if (payload && "recurring" in payload) {
+      if (response.status === 400)
+        throw new Error("Zkontrolujte fakturační údaje, termíny, účet a položky šablony.");
+      if (response.status === 404)
+        throw new Error("Šablona nebo odběratel už nejsou dostupní. Zkontrolujte výběr.");
+    }
     if (response.status === 403 || response.status === 404)
       throw new Error("Tato verze faktury není dostupná. Ověřte svůj přístup k faktuře.");
     if (response.status === 409)

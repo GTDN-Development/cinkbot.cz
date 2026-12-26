@@ -1,8 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { renderSVG } from "uqr";
 import { copySupplier, calculateDraftTotals } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings, defaultAppearance } from "@cinkbot/core/supplier";
-import { renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
+import * as logos from "@cinkbot/core/logos";
+import { convertInvoice, renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
 
 const templates = ["classic-v1", "classic-v2", "bold-v1", "compact-v1"] as const;
 
@@ -49,6 +50,36 @@ function issued(): InvoiceDocument {
     },
   };
 }
+
+it("passes export cancellation to both revision images and stops before PDF conversion", async () => {
+  const doc = issued();
+  const logoId = "a".repeat(64);
+  const stampId = "b".repeat(64);
+  doc.invoice.appearance = { ...defaultAppearance, logoId, stampId };
+  const controller = new AbortController();
+  const reason = new DOMException("Export timed out", "TimeoutError");
+  const read = vi
+    .spyOn(logos, "loadLogo")
+    .mockResolvedValueOnce(Buffer.from(stampPng, "base64"))
+    .mockImplementationOnce(async () => {
+      controller.abort(reason);
+      throw reason;
+    });
+  const render = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
+  try {
+    const convert = () => convertInvoice(doc, undefined, controller.signal);
+    await expect(convert()).rejects.toBe(reason);
+    await expect(convert()).rejects.toBe(reason);
+    expect(read.mock.calls).toEqual([
+      ["test", logoId, controller.signal],
+      ["test", stampId, controller.signal],
+    ]);
+    expect(render).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    render.mockRestore();
+  }
+});
 
 it("renders an escaped intro above the first line in every template", async () => {
   const doc = issued();

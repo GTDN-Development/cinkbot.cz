@@ -33,6 +33,17 @@ test("issues once today without email and preserves the invoice after template c
   await page.getByRole("option", { name: customer.name }).click();
   await item.fill("Servis {rok}");
   await page.getByLabel("Cena za jednotku 1").fill("450,50");
+  const preview = page.waitForResponse((response) =>
+    response.url().endsWith(path + "/faktury/nahled")
+  );
+  const tab = page.waitForEvent("popup");
+  await button("Náhled PDF").click();
+  const pdf = await preview;
+  expect(pdf.status()).toBe(200);
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await (await tab).close();
+  expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
+  expect(await invoke(page, "list_recurring_invoices")).toMatchObject({ total: 0 });
   await button("Vytvořit pravidelnou fakturu").click();
   await expect(page).toHaveURL(/\/pravidelne\/[\da-f-]+$/);
   const detail = page.url();
@@ -53,6 +64,10 @@ test("issues once today without email and preserves the invoice after template c
   });
   const invoicePath = path + "/faktury/" + first.id;
   await expect(link(first.number!)).toHaveAttribute("href", invoicePath);
+  const title = page.getByRole("columnheader", { name: "První položka" });
+  await title.getByRole("link").click();
+  await expect(page).toHaveURL(detail + "?sort=description&direction=asc#faktury");
+  await expect(title).toHaveAttribute("aria-sort", "ascending");
 
   await button("Pozastavit").click();
   await expect(page.getByText("Pozastavená", { exact: true })).toBeVisible();

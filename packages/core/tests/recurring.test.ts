@@ -12,6 +12,7 @@ import {
 import { correctInvoice, listInvoices, readInvoice } from "../src/invoice-operations.ts";
 import { execute } from "../src/operations.ts";
 import {
+  previewRecurringInvoice,
   saveRecurringInvoice,
   changeRecurringInvoice,
   readRecurringInvoice,
@@ -84,6 +85,58 @@ async function example() {
   };
   return { ...profile, input, key, buyer, supplier };
 }
+
+it("previews the next expanded invoice without saving, issuing or consuming its number", async () => {
+  const profile = await example();
+  const { actor, input, key, organizationId } = profile;
+  const scopes = ["invoice:recurring:write", "invoice:read", "invoice:write", "directory:read"];
+  for (const omitted of scopes) {
+    const limited = await delegateGrant(
+      profile,
+      scopes.filter((scope) => scope !== omitted)
+    );
+    await expect(execute(db, limited, previewRecurringInvoice, input)).rejects.toMatchObject({
+      code: "access_denied",
+    });
+  }
+  const agent = await delegateGrant(profile, scopes);
+  const preview = (values: RecurringWrite) => execute(db, agent, previewRecurringInvoice, values);
+  const result = await preview(input);
+  expect(result).toMatchObject({
+    nextDate: input.nextDate,
+    issuesOnSave: true,
+    invoice: {
+      issueDate: input.nextDate,
+      dueDate: "2032-02-07",
+      taxDate: "2031-12-31",
+      intro: "Služby za leden 2032",
+      note: "Za prosinec 2031",
+      items: [{ name: "Servis – leden 2032", description: "Dne 31. 1. 2032" }],
+    },
+    totals: { netHalere: 80000, vatHalere: 16800, grossHalere: 96800 },
+  });
+  expect(result).not.toHaveProperty("number");
+  expect(await preview(input)).toEqual(result);
+  expect((await execute(db, actor, listRecurringInvoices, { organizationId })).total).toBe(0);
+  expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(0);
+  await execute(db, actor, saveRecurringInvoice, input);
+  const [issued] = (await execute(db, actor, listInvoices, { organizationId })).items;
+  expect(issued).toMatchObject({ number: "2032-001", totals: result.totals });
+  expect(
+    (await execute(db, actor, readInvoice, { organizationId, id: issued.id })).invoice
+  ).toMatchObject(result.invoice);
+  await expect(preview(input)).rejects.toMatchObject({ code: "conflict" });
+  await expect(preview({ ...input, version: 1 })).rejects.toMatchObject({ code: "conflict" });
+  const saved = await execute(db, actor, readRecurringInvoice, key);
+  expect(
+    await preview({ ...input, version: saved.version, nextDate: saved.nextDate })
+  ).toMatchObject({
+    nextDate: "2032-02-29",
+    issuesOnSave: false,
+    invoice: { intro: "Služby za únor 2032" },
+  });
+  expect(await execute(db, actor, readRecurringInvoice, key)).toEqual(saved);
+});
 
 it("issues immediately in Prague, serializes concurrent workers, and keeps the original monthly day after February edits", async () => {
   const { actor, input, key, buyer, organizationId } = await example();
@@ -223,6 +276,13 @@ it("skips paused dates, reports an inclusive forecast and rejects stale commands
   });
   const pause = { ...key, version: saved.version, action: "pause" };
   const paused = await execute(db, actor, changeRecurringInvoice, pause);
+  expect(
+    await execute(db, actor, previewRecurringInvoice, {
+      ...input,
+      version: paused.version,
+      nextDate: "2032-01-31",
+    })
+  ).toMatchObject({ issuesOnSave: false });
   await expect(execute(db, actor, changeRecurringInvoice, pause)).rejects.toMatchObject({
     code: "conflict",
   });
@@ -333,6 +393,9 @@ it("isolates profiles, permissions and schedule inputs", async () => {
     { dueDays: 366 },
     { sendEmail: true },
   ]) {
+    await expect(
+      execute(db, actor, previewRecurringInvoice, { ...input, ...changes })
+    ).rejects.toMatchObject({ code: "invalid_input" });
     await expect(
       execute(db, actor, saveRecurringInvoice, { ...input, ...changes })
     ).rejects.toMatchObject({ code: "invalid_input" });

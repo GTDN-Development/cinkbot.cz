@@ -1,7 +1,15 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import { ArrowLeft, CalendarDays, ChevronDown, CircleAlert, Repeat2 } from "@lucide/svelte";
+  import {
+    ArrowLeft,
+    CalendarDays,
+    ChevronDown,
+    CircleAlert,
+    Eye,
+    LoaderCircle,
+    Repeat2,
+  } from "@lucide/svelte";
   import { calculateDraftTotals, totalsByVatRate, type InvoiceInput } from "@cinkbot/core/invoice";
   import {
     expandRecurring,
@@ -35,6 +43,7 @@
   import { date, money } from "./format.ts";
   import { emptyLine, isBlankLine } from "./line.ts";
   import { reserveFooter } from "./footer.ts";
+  import { showPdf } from "./print.ts";
 
   let {
     profile,
@@ -172,7 +181,8 @@
   const dirty = $derived(JSON.stringify(values) !== baseline);
   let fields: Fields;
   let root: HTMLDivElement;
-  let pending = $state(false);
+  let action = $state<"preview" | "save" | null>(null);
+  const pending = $derived(action !== null);
   let submitted = $state(false);
   let problem = $state("");
   let leaving = $state(false);
@@ -189,7 +199,7 @@
     void focus("#recurring-error");
   }
 
-  async function save() {
+  async function submit(intent: "preview" | "save") {
     if (pending || workspace.departing) return;
     submitted = true;
     problem = "";
@@ -214,8 +224,13 @@
       fields.editAccount();
       return;
     }
-    pending = true;
+    action = intent;
     try {
+      if (intent === "preview") {
+        const failure = await showPdf(profile.slug, { recurring: input.data });
+        if (failure) report(failure);
+        return;
+      }
       const result = await saveRecurring(input.data);
       if (!result.ok) {
         report(
@@ -232,10 +247,14 @@
       }
       leaving = true;
     } catch {
-      report("Uložení se nepodařilo ověřit. Zkontrolujte připojení a seznam pravidelných faktur.");
+      report(
+        intent === "preview"
+          ? "Náhled PDF se nepodařilo vytvořit. Zkuste to znovu."
+          : "Uložení se nepodařilo ověřit. Zkontrolujte připojení a seznam pravidelných faktur."
+      );
       return;
     } finally {
-      if (!leaving) pending = false;
+      if (!leaving) action = null;
     }
     await goto(detail, { replace: true, refreshAll: true });
   }
@@ -254,12 +273,28 @@
     <ArrowLeft />{editing ? "Detail pravidelné faktury" : "Pravidelné faktury"}
   </Button>
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-    {#if dirty}
-      <p class="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
-        <span class="bg-primary size-1.5 rounded-full"></span>Neuložené změny
-      </p>
-    {/if}
+    <div class="flex flex-wrap items-center gap-2">
+      <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
+      {#if dirty}
+        <p class="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
+          <span class="bg-primary size-1.5 rounded-full"></span>Neuložené změny
+        </p>
+      {/if}
+    </div>
+    <Button
+      variant="outline"
+      class="max-md:h-11 noscript:hidden"
+      disabled={pending}
+      aria-busy={action === "preview"}
+      onclick={() => submit("preview")}
+    >
+      {#if action === "preview"}
+        <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+      {:else}
+        <Eye />
+      {/if}
+      Náhled PDF
+    </Button>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
     Cinkbot vystaví faktury automaticky a ponechá je bez odeslání.
@@ -575,9 +610,18 @@
               Zkontrolujte termín vystavení.
             {/if}
           </p>
-          <Button size="lg" class="h-11 max-sm:px-1.5" disabled={pending} onclick={save}>
+          <Button
+            size="lg"
+            class="h-11 max-sm:px-1.5"
+            disabled={pending}
+            onclick={() => submit("save")}
+          >
             <Repeat2 class="max-[23rem]:hidden" />
-            {pending ? "Ukládám…" : editing ? "Uložit změny" : "Vytvořit pravidelnou fakturu"}
+            {action === "save"
+              ? "Ukládám…"
+              : editing
+                ? "Uložit změny"
+                : "Vytvořit pravidelnou fakturu"}
           </Button>
         </div>
       </Card.Content>
@@ -587,6 +631,6 @@
 
 <UnsavedChanges
   dirty={!leaving && !workspace.departing && dirty}
-  busy={!leaving && pending}
+  busy={!leaving && action === "save"}
   description="V šabloně máte neuložené změny. Pokud odejdete, přijdete o ně."
 />
