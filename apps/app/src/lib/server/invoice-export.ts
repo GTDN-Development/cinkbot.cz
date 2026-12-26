@@ -7,7 +7,13 @@ import {
   type Actor,
 } from "@cinkbot/core";
 import { invoiceExportInput, invoiceFilePrefix, type InvoiceExport } from "@cinkbot/core/invoice";
-import { convertInvoice, invoiceCsv, invoiceIsdoc, InvoiceIsdocError } from "@cinkbot/documents";
+import {
+  convertInvoice,
+  invoiceCsv,
+  invoiceIsdoc,
+  InvoiceIsdocError,
+  isInvoicePdf,
+} from "@cinkbot/documents";
 import { zipSync, type Zippable } from "fflate";
 import { exportFormat, exportLimits, exportName, type ExportFormat } from "../invoices/export.ts";
 import { services } from "./services.ts";
@@ -49,10 +55,7 @@ async function renderPdf(row: Row, signal: AbortSignal, budget: number) {
     chunks.push(part);
   }
   const bytes = Buffer.concat(chunks, length);
-  if (
-    !bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) ||
-    !bytes.subarray(-1024).toString("latin1").trimEnd().endsWith("%%EOF")
-  ) {
+  if (!isInvoicePdf(bytes)) {
     throw new ExportError("unavailable", row.number!);
   }
   return bytes;

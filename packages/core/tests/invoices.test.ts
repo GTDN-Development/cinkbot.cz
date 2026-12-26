@@ -253,7 +253,7 @@ it("keeps the selected appearance on the invoice across edits, profile changes a
   const original = { ...key, invoice: legacy, version: 1 };
   const preview = await execute(db, agent, previewInvoice, original);
   expect(preview.invoice.appearance).toEqual(appearance);
-  const override = { ...defaultAppearance, color: "navy" as const };
+  const override = { ...defaultAppearance, template: "compact-v1", color: "navy" } as const;
   const edited = { ...legacy, appearance: override };
   const changed = await execute(db, actor, previewInvoice, { ...original, invoice: edited });
   expect(changed.invoice.appearance).toEqual(override);
@@ -378,6 +378,68 @@ it("can hide the stamp alone and keeps the original signature on the previous re
   );
 });
 
+it("keeps classic-v1 through profile refresh, draft issuance, corrections and renumbering", async () => {
+  const { actor, organizationId, settings, invoice } = await example();
+  const classic = { template: "classic-v1", color: "forest", qrPayment: false } as const;
+  const profile = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    appearance: classic,
+  });
+  const { appearance: _, ...old } = {
+    ...invoice,
+    supplier: copySupplier(organizationId, profile),
+  };
+  const draftInput = write(old);
+  const draft = await execute(db, actor, saveInvoiceDraft, draftInput);
+  expect(draft.appearance).toEqual(classic);
+  const year = invoice.issueDate.slice(0, 4);
+  const original = await execute(db, actor, issueInvoice, write(old));
+  const key = { organizationId, id: original.id };
+  expect(original).toMatchObject({ number: year + "-007", appearance: classic });
+  const latest = await execute(db, actor, updateSupplierSettings, {
+    ...profile,
+    city: "Praha",
+    nextNumber: 8,
+    appearance: { ...classic, template: "classic-v2" },
+  });
+  await expect(
+    execute(db, actor, updateSupplierSettings, { ...profile, nextNumber: 8 })
+  ).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, saveInvoiceDraft, draftInput)).toEqual(draft);
+  const current = copySupplier(organizationId, latest);
+  const refreshed = {
+    ...old,
+    supplier: applyRefresh(old.supplier, current, previewRefresh(old.supplier, current)),
+  };
+  const issued = await execute(db, actor, issueInvoice, write(refreshed, draft.id, 1));
+  expect(issued).toMatchObject({ number: year + "-008", appearance: classic, supplier: current });
+  await expect(
+    execute(db, actor, saveInvoiceDraft, write(refreshed, draft.id, 1))
+  ).rejects.toMatchObject(conflict);
+  const fresh = await execute(db, actor, issueInvoice, write(refreshed));
+  expect(fresh).toMatchObject({ number: year + "-009", appearance: latest.appearance });
+
+  const corrected = await execute(db, actor, correctInvoiceBilling, {
+    ...key,
+    requestId: randomUUID(),
+    version: 1,
+    supplier: { city: "Brno" },
+  });
+  expect(corrected).toMatchObject({ version: 2, number: original.number, appearance: classic });
+  const changes = [{ id: key.id, number: "HIST-007" }];
+  const { approval } = await execute(db, actor, previewInvoiceRenumbering, {
+    organizationId,
+    changes,
+  });
+  await execute(db, actor, applyInvoiceRenumbering, { organizationId, changes, approval });
+  const read = async (version?: number) =>
+    (await execute(db, actor, readInvoice, { ...key, version })).invoice;
+  expect(await read()).toMatchObject({ version: 3, number: "HIST-007", appearance: classic });
+  expect(await read(2)).toEqual(corrected);
+  expect(await read(1)).toEqual(original);
+  expect((await execute(db, actor, readSupplierSettings, { organizationId })).nextNumber).toBe(10);
+});
+
 it("keeps invoices issued before versioned templates on the original renderer", async () => {
   const { actor, organizationId, invoice } = await example();
   const { id } = await execute(db, actor, issueInvoice, write(invoice));
@@ -391,6 +453,29 @@ it("keeps invoices issued before versioned templates on the original renderer", 
   expect(list.items).toEqual([
     { ...detail.invoice, settlement: detail.settlement, ...noReminders },
   ]);
+  const { appearance: _, ...old } = invoice;
+  const revised = await execute(
+    db,
+    actor,
+    correctInvoice,
+    write({ ...old, note: "Archiv" }, id, 1)
+  );
+  expect(revised.appearance).toBeUndefined();
+  expect(
+    (await execute(db, actor, readInvoice, { organizationId, id, version: 1 })).invoice
+  ).toEqual(detail.invoice);
+  const credit = await execute(db, actor, issueCreditNote, {
+    organizationId,
+    id,
+    requestId: randomUUID(),
+    version: revised.version,
+    paymentVersion: 0,
+    issueDate: revised.issueDate,
+    taxDate: "",
+    reason: "Vrácení",
+    lines: [{ id: revised.items[0].id, netHalere: 100 }],
+  });
+  expect(credit.appearance).toEqual({ template: "classic-v1", color: "plum", qrPayment: false });
 });
 
 it("shows invoice readers only the count and latest send time of successful reminders across revisions", async () => {

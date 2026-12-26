@@ -30,6 +30,8 @@ import { captureSmtp } from "../../../packages/core/tests/smtp-fixture.ts";
 import { deliverInvoice, recoverInterrupted, type Transport } from "../src/delivery.ts";
 import { mailTransport, smtpFailure, smtpSettings } from "../src/smtp.ts";
 
+const pdfBytes = (text = "") => Buffer.from("%PDF-1.7\n" + text + "\n%%EOF\n");
+
 async function queued(
   kind: "invoice" | "reminder" = "invoice",
   paidHalere = 0,
@@ -119,7 +121,7 @@ async function queued(
       lastReminderId: form.lastReminderId,
     });
   }
-  const render = vi.fn<Transport["render"]>(async () => Buffer.from("PDF"));
+  const render = vi.fn<Transport["render"]>(async () => pdfBytes());
   const send = vi.fn<Transport["send"]>(async () => "sent");
   const transport = { render, send, from: delivery.fromAddress };
   const run = (last = false) => deliverInvoice(db, delivery.id, transport, last);
@@ -225,7 +227,7 @@ it("sends the approved revision once even after a later edit and concurrent job 
     replyTo: delivery.replyTo,
   });
   expect(version).toMatchObject({ version: 1, totals: { grossHalere: 120000 } });
-  expect(send.mock.calls[0][2]).toEqual(Buffer.from("PDF"));
+  expect(send.mock.calls[0][2]).toEqual(pdfBytes());
   expect(await read()).toMatchObject({ status: "sent", sentAt: expect.any(Date) });
 });
 
@@ -241,14 +243,14 @@ it("renders and sends the approved number and variable symbol after renumbering 
   expect(latest.invoice).toMatchObject({ ...change, version: 2 });
 
   render.mockImplementation(async ({ number, variableSymbol }) =>
-    Buffer.from(`PDF ${number} VS ${variableSymbol}`)
+    pdfBytes(`${number} VS ${variableSymbol}`)
   );
   await run();
   expect(render).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(approved));
   expect(send).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ version: 1 }),
     expect.objectContaining(approved),
-    Buffer.from("PDF 2002-001 VS 2002001")
+    pdfBytes("2002-001 VS 2002001")
   );
   expect(await read()).toMatchObject({ status: "sent", version: 1 });
 });
@@ -332,6 +334,18 @@ it("cancels a reminder when the supplier changes the approved reply address", as
   await run();
   expect(send).not.toHaveBeenCalled();
   expect((await read()).status).toBe("cancelled");
+});
+
+it("never hands a truncated or non-PDF response to SMTP, even on the last attempt", async () => {
+  const { run, read, render, send } = await queued();
+  render
+    .mockResolvedValueOnce(Buffer.from("%PDF-1.7\npartial"))
+    .mockResolvedValueOnce(Buffer.from("error\n%%EOF\n"));
+  await expect(run()).rejects.toThrow("Invoice attachment is unavailable.");
+  expect(await read()).toMatchObject({ status: "queued", startedAt: null });
+  await run(true);
+  expect(await read()).toMatchObject({ status: "failed", startedAt: null, sentAt: null });
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("retries before SMTP acceptance and gives up cleanly on the last attempt", async () => {

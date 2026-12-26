@@ -7,18 +7,31 @@ import {
   type Invoice,
   type InvoiceInput,
 } from "@cinkbot/core/invoice";
-import { defaultAppearance } from "@cinkbot/core/supplier";
+import { defaultAppearance, type InvoiceAppearance } from "@cinkbot/core/supplier";
 import { loadLogo } from "@cinkbot/core/logos";
 // Keep the mark that was part of the issued v1 templates as the site identity evolves.
 import mark from "./v1/mark.svg?inline";
 import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?inline";
 import Legacy from "./legacy/Invoice.svelte";
 import legacyStyles from "./legacy/style.css?raw";
+import printStyles from "./print.css?raw";
+import type { Component } from "svelte";
+import V2 from "./v2/Invoice.svelte";
+import v2Styles from "./v2/style.css?raw";
 import V1 from "./v1/Invoice.svelte";
 import v1Styles from "./v1/style.css?raw";
 
 export { invoiceCsv } from "./invoice-csv.ts";
 export { invoiceIsdoc, InvoiceIsdocError } from "./isdoc.ts";
+
+// A renderer can return a PDF header even when generation stops mid-file.
+// Check both boundaries before archiving or mailing a buffered attachment.
+export function isInvoicePdf(bytes: Buffer) {
+  return (
+    bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) &&
+    bytes.subarray(-1024).toString("latin1").trimEnd().endsWith("%%EOF")
+  );
+}
 
 export type InvoiceDocument = {
   invoice: InvoiceInput & Pick<Invoice, "credit">;
@@ -33,6 +46,23 @@ export type InvoiceDocument = {
   stampPng?: string;
 };
 
+export type TemplateProps = InvoiceDocument & {
+  qr: string | null;
+  placeholder: boolean;
+  appearance: InvoiceAppearance;
+};
+
+// Each stored version keeps its layout, including old revisions and drafts.
+const templates = {
+  "classic-v1": { component: V1, css: v1Styles },
+  "bold-v1": { component: V1, css: v1Styles },
+  "classic-v2": { component: V2, css: v2Styles },
+  "compact-v1": { component: V2, css: v2Styles },
+} satisfies Record<
+  InvoiceAppearance["template"],
+  { component: Component<TemplateProps>; css: string }
+>;
+
 async function template(doc: InvoiceDocument) {
   const { invoice, number, symbol, totals, sample } = doc;
   // Only invoices issued before the introduction of templates lack a snapshot.
@@ -40,27 +70,23 @@ async function template(doc: InvoiceDocument) {
     return { ...(await render(Legacy, { props: doc })), styles: legacyStyles };
   }
   const appearance = invoice.appearance ?? defaultAppearance;
-  const payment =
-    !invoice.credit && appearance.qrPayment && invoice.paymentMethod === "bank"
-      ? paymentQrPayload(invoiceBankAccount(invoice), totals.grossHalere, symbol)
-      : null;
+  const showQr = !invoice.credit && appearance.qrPayment && invoice.paymentMethod === "bank";
+  const payment = showQr
+    ? paymentQrPayload(invoiceBankAccount(invoice), totals.grossHalere, symbol)
+    : null;
   // Drafts and illustrative invoices must never be scannable payment requests.
   const qr =
     number && !sample && !doc.preview && payment
       ? "data:image/svg+xml," +
         encodeURIComponent(renderSVG(payment, { ecc: "M", boostEcc: false, border: 4 }))
       : null;
-  const placeholder =
-    !invoice.credit && (!number || !!doc.preview) && (sample ? appearance.qrPayment : !!payment);
+  const placeholder = (!number || !!doc.preview) && (sample ? showQr : !!payment);
   const props = { ...doc, appearance, qr, placeholder };
-  switch (appearance.template) {
-    case "classic-v1":
-    case "bold-v1":
-      return {
-        ...(await render(V1, { props })),
-        styles: `:root{--mark:url("${mark}")}${v1Styles}`,
-      };
-  }
+  const { component, css } = templates[appearance.template];
+  return {
+    ...(await render(component, { props })),
+    styles: `:root{--mark:url("${mark}")}${printStyles}${css}`,
+  };
 }
 
 export async function renderInvoiceHtml(doc: InvoiceDocument) {

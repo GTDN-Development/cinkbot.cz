@@ -43,9 +43,14 @@ it.each(["", "42", "2026-0", "FA-2026-0000000", "FA-2026-999999", "FB20250042", 
 
 it("accepts only known PDF templates, palette colors and a boolean QR setting", () => {
   const { appearance, ...legacy } = initial;
+  expect(appearance.template).toBe("classic-v2");
   expect(supplierSettings.parse(legacy).appearance).toEqual(defaultAppearance);
+  for (const template of ["classic-v1", "classic-v2", "bold-v1", "compact-v1"]) {
+    const saved = { ...initial, appearance: { ...appearance, template } };
+    expect(supplierSettings.parse(saved)).toEqual(saved);
+  }
   for (const invalid of [
-    { template: "classic-v2" },
+    { template: "classic-v3" },
     { color: "#123456" },
     { qrPayment: "false" },
     { qrPayload: "custom" },

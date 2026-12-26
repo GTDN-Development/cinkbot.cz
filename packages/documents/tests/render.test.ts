@@ -4,6 +4,8 @@ import { copySupplier, calculateDraftTotals } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings, defaultAppearance } from "@cinkbot/core/supplier";
 import { renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
 
+const templates = ["classic-v1", "classic-v2", "bold-v1", "compact-v1"] as const;
+
 const stampPng =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
@@ -53,8 +55,7 @@ it("renders an escaped intro above the first line in every template", async () =
   doc.invoice.intro = "Školení <týmu>";
   for (const appearance of [
     undefined,
-    defaultAppearance,
-    { ...defaultAppearance, template: "bold-v1" as const },
+    ...templates.map((template) => ({ ...defaultAppearance, template })),
   ]) {
     const html = await renderInvoiceHtml({ ...doc, invoice: { ...doc.invoice, appearance } });
     expect(html).toContain("Školení &lt;týmu");
@@ -89,39 +90,49 @@ it("puts the transfer code next to the total in classic and at the top in bold",
   expect(bold).toContain(encodeURIComponent(svg));
 });
 
-it("never includes a payment QR for previews, legacy invoices or ineligible transfers", async () => {
-  const doc = issued();
-  const draft = { ...doc, number: null, symbol: null };
-  for (const preview of [draft, { ...draft, sample: true }]) {
-    const html = await renderInvoiceHtml(preview);
-    expect(html).toContain("NÁHLED");
-    expect(html).toContain("Až po vystavení");
-    expect(html).not.toContain('<img src="data:image/svg+xml');
+it.each(templates)(
+  "never includes a payment QR for previews, legacy invoices or ineligible transfers with %s",
+  async (template) => {
+    const doc = issued();
+    doc.invoice.appearance = { ...defaultAppearance, template };
+    const draft = { ...doc, number: null, symbol: null };
+    const cashSample = await renderInvoiceHtml({
+      ...draft,
+      sample: true,
+      invoice: { ...draft.invoice, paymentMethod: "cash" },
+    });
+    expect(cashSample).not.toMatch(/<figure>|QR platba|Až po vystavení/);
+    for (const preview of [draft, { ...draft, sample: true }]) {
+      const html = await renderInvoiceHtml(preview);
+      expect(html).toContain("NÁHLED");
+      expect(html).toContain("Až po vystavení");
+      expect(html).not.toContain('<img src="data:image/svg+xml');
+    }
+    for (const change of [
+      { appearance: undefined },
+      { appearance: { ...defaultAppearance, template, qrPayment: false } },
+      { paymentMethod: "cash" as const },
+      { bankAccountOverride: "123458/0710" },
+    ]) {
+      const html = await renderInvoiceHtml({ ...doc, invoice: { ...doc.invoice, ...change } });
+      expect(html).not.toContain("<figure>");
+    }
+    const legacy = await renderInvoiceHtml({
+      ...doc,
+      invoice: { ...doc.invoice, appearance: undefined },
+    });
+    expect(legacy).toContain("121\u00a0Kč");
+    expect(legacy).not.toContain("121,00\u00a0Kč");
   }
-  for (const change of [
-    { appearance: undefined },
-    { appearance: { ...defaultAppearance, qrPayment: false } },
-    { paymentMethod: "cash" as const },
-    { bankAccountOverride: "123458/0710" },
-  ]) {
-    const html = await renderInvoiceHtml({ ...doc, invoice: { ...doc.invoice, ...change } });
-    expect(html).not.toContain("<figure>");
-  }
-  const legacy = await renderInvoiceHtml({
-    ...doc,
-    invoice: { ...doc.invoice, appearance: undefined },
-  });
-  expect(legacy).toContain("121\u00a0Kč");
-  expect(legacy).not.toContain("121,00\u00a0Kč");
-});
+);
 
-it("keeps the logo in the header and the stamp with the final total in both templates", async () => {
+it("keeps the logo in the header and the stamp with the final total in every template", async () => {
   const doc = issued();
   doc.logoPng =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X2NDWQAAAABJRU5ErkJggg==";
   const logo = "data:image/png;base64," + doc.logoPng;
   const stamp = "data:image/png;base64," + stampPng;
-  for (const template of ["classic-v1", "bold-v1"] as const) {
+  for (const template of templates) {
     doc.invoice.appearance = { ...defaultAppearance, template };
     expect(await renderInvoiceHtml(doc)).not.toContain('alt="Razítko a podpis"');
     const html = await renderInvoiceHtml({ ...doc, stampPng });
@@ -143,8 +154,7 @@ it("previews edits under the issued number without enabling a payment", async ()
   const doc = issued();
   for (const appearance of [
     undefined,
-    defaultAppearance,
-    { ...defaultAppearance, template: "bold-v1" as const },
+    ...templates.map((template) => ({ ...defaultAppearance, template })),
   ]) {
     const html = await renderInvoiceHtml({
       ...doc,
@@ -159,7 +169,7 @@ it("previews edits under the issued number without enabling a payment", async ()
   }
 });
 
-it.each(["classic-v1", "bold-v1"] as const)(
+it.each(templates)(
   "prints signed credit differences and no payment request with %s",
   async (template) => {
     const doc = issued();
@@ -200,3 +210,51 @@ it.each(["classic-v1", "bold-v1"] as const)(
     expect(cancellation).not.toMatch(/daňový doklad|DUZP|Sazba DPH|<figure>|k úhradě/);
   }
 );
+
+it.each(templates)(
+  "prints the saved transfer and full signed lines with print CSS in %s",
+  async (template) => {
+    const doc = issued();
+    doc.invoice.appearance = { ...defaultAppearance, template };
+    doc.invoice.items.push({
+      ...doc.invoice.items[0],
+      id: crypto.randomUUID(),
+      name: "Zaokrouhlení",
+      priceHalere: -44,
+      vatRate: 0,
+    });
+    doc.totals = calculateDraftTotals(doc.invoice.items);
+    const html = await renderInvoiceHtml(doc);
+    expect(html).toContain("@page");
+    expect(html).toContain("size: A4");
+    expect(html).toContain("123457/0710");
+    expect(html).toContain("2026001");
+    expect(html).toContain("Zaokrouhlení");
+    expect(html).toContain("-0,44\u00a0Kč");
+    expect(html).toContain("120,56\u00a0Kč");
+    const cash = await renderInvoiceHtml({
+      ...doc,
+      invoice: { ...doc.invoice, paymentMethod: "cash" },
+    });
+    expect(cash).toContain("Hotově");
+    expect(cash).not.toMatch(/123457|2026001|Bankovní účet|Variabilní symbol|QR platba/);
+  }
+);
+
+it("keeps the previous classic layout and puts the transfer strip below items only in compact", async () => {
+  const doc = issued();
+  const classic = await renderInvoiceHtml(doc);
+  expect(classic).toContain("identifiers");
+  expect(classic.indexOf("Bankovní účet")).toBeLessThan(classic.indexOf("<table"));
+  const old = await renderInvoiceHtml({
+    ...doc,
+    invoice: { ...doc.invoice, appearance: { ...defaultAppearance, template: "classic-v1" } },
+  });
+  expect(old).not.toContain("identifiers");
+  const compact = await renderInvoiceHtml({
+    ...doc,
+    invoice: { ...doc.invoice, appearance: { ...defaultAppearance, template: "compact-v1" } },
+  });
+  expect(compact.indexOf("Bankovní účet")).toBeGreaterThan(compact.lastIndexOf("</table>"));
+  expect(compact.indexOf("Datum vystavení")).toBeLessThan(compact.indexOf("Dodavatel"));
+});

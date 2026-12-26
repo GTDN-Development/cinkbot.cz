@@ -2,6 +2,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { currentReminderInvoice, getIssuedRevision, type Transaction } from "@cinkbot/core";
 import type { Invoice } from "@cinkbot/core/invoice";
 import { invoiceDelivery, organization, type Database } from "@cinkbot/db";
+import { isInvoicePdf } from "@cinkbot/documents";
 import type { DeliveryOutcome } from "./smtp.ts";
 
 export type Delivery = typeof invoiceDelivery.$inferSelect;
@@ -92,6 +93,7 @@ async function claimInvoice(db: Database, queued: Delivery, transport: Transport
   });
   const invoice = deliveryInvoice(revision);
   const pdf = await transport.render(invoice);
+  if (!isInvoicePdf(pdf)) throw new Error("Invalid invoice PDF.");
   const delivery = await claim(db, queued.id);
   if (delivery) return { delivery, invoice, pdf };
 }

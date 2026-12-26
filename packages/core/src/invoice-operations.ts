@@ -72,7 +72,7 @@ import {
   removeUnusedInvoiceTags,
 } from "./invoice-tag-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
-import { defaultAppearance, formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
+import { formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
@@ -1321,7 +1321,12 @@ export const issueCreditNote = defineOperation({
       taxDate,
       paymentMethod: original.paymentMethod,
       bankAccountOverride: original.bankAccountOverride,
-      appearance: { ...(original.appearance ?? defaultAppearance), qrPayment: false },
+      // The pre-template renderer cannot issue credits. Keep its original
+      // fallback independent of the current default for new invoices.
+      appearance: {
+        ...(original.appearance ?? { template: "classic-v1", color: "plum" }),
+        qrPayment: false,
+      },
       items,
       note: "",
       orderNumber: original.orderNumber,

@@ -1,11 +1,14 @@
 <script lang="ts">
-  import { Check, ExternalLink, QrCode } from "@lucide/svelte";
+  import { Check, ExternalLink } from "@lucide/svelte";
   import { appearanceColors, type InvoiceAppearance } from "@cinkbot/core/supplier";
   import { czechIban } from "@cinkbot/core/invoice";
   import * as Field from "@cinkbot/ui/field";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import * as RadioGroup from "@cinkbot/ui/radio-group";
   import { Switch } from "@cinkbot/ui/switch";
+
+  import TemplatePreview from "./TemplatePreview.svelte";
+  import { templateLabels } from "./templates.ts";
 
   let {
     value,
@@ -14,6 +17,7 @@
     bankHref,
     transfer = true,
     compact = false,
+    allowOriginalTemplate = false,
     ready = true,
     logo = null,
     stamp = null,
@@ -25,6 +29,7 @@
     bankHref?: string;
     transfer?: boolean;
     compact?: boolean;
+    allowOriginalTemplate?: boolean;
     ready?: boolean;
     logo?: string | null;
     stamp?: string | null;
@@ -33,10 +38,20 @@
 
   const availableStampId = $derived(stampOptions?.saved ?? stampOptions?.profile);
 
-  const templates = [
-    { id: "classic-v1", label: "Klasická", hint: "Částka pod položkami." },
-    { id: "bold-v1", label: "Výrazná", hint: "Částka v barevném záhlaví." },
-  ] as const;
+  type Template = InvoiceAppearance["template"];
+  const hints = {
+    "classic-v2": "Platba a termíny ve zvýrazněném bloku.",
+    "compact-v1": "Více položek na jedné stránce.",
+    "bold-v1": "Částka v barevném záhlaví.",
+    "classic-v1": "Původní rozvržení s částkou pod položkami.",
+  } satisfies Record<Template, string>;
+  const templateIds = Object.keys(templateLabels) as Template[];
+  // Keep the saved choice available if the user tries a different layout before saving.
+  const templates = $derived(
+    templateIds.filter(
+      (id) => id !== "classic-v1" || allowOriginalTemplate || value.template === id
+    )
+  );
   const colors = {
     plum: "Švestková",
     graphite: "Grafitová",
@@ -48,8 +63,8 @@
   const accent = $derived(appearanceColors[value.color]);
 
   function chooseTemplate(template: string) {
-    const choice = templates.find((item) => item.id === template);
-    if (choice) onchange({ ...value, template: choice.id });
+    const choice = templates.find((item) => item === template);
+    if (choice) onchange({ ...value, template: choice });
   }
 
   function chooseColor(color: string) {
@@ -58,70 +73,40 @@
   }
 </script>
 
-{#snippet thumbnail(bold: boolean)}
-  <div aria-hidden="true" class="grid place-items-center rounded-md bg-muted p-3">
-    <svg
-      viewBox="0 0 100 141"
-      class="w-full max-w-24 rounded-[3px] bg-white shadow-sm ring-1 ring-black/5"
-      style:color={accent}
-      fill="currentColor"
-    >
-      {#if bold}
-        <rect width="100" height="43" />
-        {#if logo}
-          <rect x="7" y="16" width="21" height="11" fill="white" />
-          <image href={logo} x="8" y="17" width="19" height="9" />
-          <path fill="white" d="M32 10h26v3H32zm0 14h13v2H32zm0 6h30v5H32z" />
-        {:else}
-          <path fill="white" d="M9 10h26v3H9zm0 14h13v2H9zm0 6h33v5H9z" />
-        {/if}
-      {:else}
-        {#if logo}<image href={logo} x="9" y="9" width="29" height="11" />{/if}
-        <path d="M54 10h37v2H54zm0 5h28v4H54zm0 75h37v2H54zm16 6h21v4H70z" />
-      {/if}
-      {#each [9, 54] as x}
-        <g transform={"translate(" + x + " " + (bold ? 53 : 29) + ")"}>
-          <rect width="17" height="3" />
-          <path opacity=".2" d="M0 6h32v2H0zm0 5h28v2H0zm0 5h20v2H0zm0 10h35v2H0zm0 5h31v2H0z" />
-        </g>
-      {/each}
-      <path
-        opacity=".28"
-        transform={"translate(9 " + (bold ? 94 : 70) + ")"}
-        d="M0 0h82v1H0zm0 6h25v2H0zm43 0h11v2H43zm22 0h17v2H65zM0 13h82v1H0z"
-      />
-      {#if value.qrPayment}
-        <rect x={bold ? 68 : 9} y={bold ? 14 : 90} width="23" height="23" fill="white" />
-        <QrCode x={bold ? 70 : 9} y={bold ? 16 : 90} size={19} />
-      {/if}
-      {#if stamp}<image href={stamp} x="66" y="113" width="25" height="11" />{/if}
-      <path opacity=".2" d="M9 128h34v2H9zm61 0h21v2H70z" />
-    </svg>
-  </div>
-{/snippet}
-
 {#if ready && !compact}
   <Field.Set class="min-w-0">
     <Field.Legend variant="label">Šablona faktury</Field.Legend>
     <RadioGroup.Root
       aria-label="Šablona faktury"
       name="template"
-      class="grid-cols-2 gap-3"
+      class="grid-cols-1 gap-3 @min-[29rem]/panel:grid-cols-3"
       value={value.template}
       onValueChange={chooseTemplate}
     >
-      {#each templates as template (template.id)}
+      {#each templates as template (template)}
         <Field.Label
-          for={template.id}
-          class="has-data-checked:border-primary has-data-checked:ring-primary items-stretch has-data-checked:bg-background has-data-checked:ring-1"
+          for={template}
+          class="has-data-checked:border-primary has-data-checked:ring-primary min-w-0 cursor-pointer items-stretch has-data-checked:bg-background has-data-checked:ring-1"
         >
-          <Field.Field class="gap-2.5 @max-[24rem]/panel:p-2">
-            {@render thumbnail(template.id === "bold-v1")}
-            <Field.Title class="gap-2">
-              <RadioGroup.Item id={template.id} value={template.id} aria-label={template.label} />
-              {template.label}
-            </Field.Title>
-            <Field.Description class="text-[13px]">{template.hint}</Field.Description>
+          <Field.Field
+            orientation="horizontal"
+            class="gap-3 @min-[29rem]/panel:flex-col @min-[29rem]/panel:items-stretch"
+          >
+            <TemplatePreview {template} {accent} {logo} {stamp} qrPayment={value.qrPayment} />
+            <div class="min-w-0 space-y-1">
+              <Field.Title>
+                <RadioGroup.Item
+                  id={template}
+                  value={template}
+                  aria-label={templateLabels[template]}
+                  aria-describedby={template + "-hint"}
+                />
+                {templateLabels[template]}
+              </Field.Title>
+              <Field.Description id={template + "-hint"} class="text-[13px]">
+                {hints[template]}
+              </Field.Description>
+            </div>
           </Field.Field>
         </Field.Label>
       {/each}
@@ -133,15 +118,19 @@
     <NativeSelect.Root
       id="template"
       name="template"
+      aria-describedby="template-hint"
       class="w-full max-md:[&_select]:h-11"
       bind:value={() => value.template, chooseTemplate}
     >
       {#each templates as template}
-        <NativeSelect.Option value={template.id} selected={value.template === template.id}>
-          {template.label}
+        <NativeSelect.Option value={template} selected={value.template === template}>
+          {templateLabels[template]}
         </NativeSelect.Option>
       {/each}
     </NativeSelect.Root>
+    <Field.Description id="template-hint" class="text-[13px]">
+      {hints[value.template]}
+    </Field.Description>
   </Field.Field>
 {/if}
 

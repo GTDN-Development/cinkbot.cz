@@ -28,9 +28,7 @@ const transport: Transport = {
       totals: invoice.totals,
     });
     if (!body) throw new Error("Invoice PDF unavailable.");
-    const pdf = Buffer.from(await new Response(body).arrayBuffer());
-    if (pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("Invalid invoice PDF.");
-    return pdf;
+    return Buffer.from(await new Response(body).arrayBuffer());
   },
 };
 

@@ -1,5 +1,6 @@
 import type { InvoiceDetail } from "@cinkbot/core/invoice";
 import { date, money } from "./format.ts";
+import { templateLabels } from "./templates.ts";
 
 type Change = InvoiceDetail["events"][number]["changes"][number];
 
@@ -56,7 +57,7 @@ const choices: Record<string, Record<string, string>> = {
     nonpayer: "Neplátce DPH",
     identified: "Identifikovaná osoba",
   },
-  "appearance.template": { "classic-v1": "Klasická", "bold-v1": "Výrazná" },
+  "appearance.template": templateLabels,
   "appearance.color": {
     plum: "Švestková",
     graphite: "Grafitová",

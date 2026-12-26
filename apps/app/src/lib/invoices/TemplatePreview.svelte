@@ -1,0 +1,156 @@
+<script lang="ts">
+  import type { InvoiceAppearance } from "@cinkbot/core/supplier";
+  import { QrCode } from "@lucide/svelte";
+
+  let {
+    template,
+    accent,
+    logo,
+    stamp,
+    qrPayment,
+  }: {
+    template: InvoiceAppearance["template"];
+    accent: string;
+    logo: string | null;
+    stamp: string | null;
+    qrPayment: boolean;
+  } = $props();
+
+  const classic = $derived(template === "classic-v2");
+  const compact = $derived(template === "compact-v1");
+  const totalRight = $derived(compact && qrPayment ? 86 : 111);
+  const bold = $derived(template === "bold-v1");
+  const layout = $derived(
+    {
+      "classic-v2": { parties: 32, details: 64, items: 88, qr: [9, 119] },
+      "compact-v1": { parties: 42, details: 26, items: 68, qr: [89, 124] },
+      "bold-v1": { parties: 55, details: 81, items: 101, qr: [89, 12] },
+      "classic-v1": { parties: 32, details: 64, items: 83, qr: [9, 114] },
+    }[template]
+  );
+  const ink = "#222329";
+</script>
+
+<div
+  aria-hidden="true"
+  class="grid w-16 shrink-0 grid-cols-1 place-items-center rounded-md bg-muted p-1.5 @min-[29rem]/panel:w-full @min-[29rem]/panel:p-3"
+>
+  <svg
+    viewBox="0 0 120 170"
+    class="w-full max-w-28 rounded-[3px] bg-white shadow-sm ring-1 ring-black/5"
+    style:color={accent}
+    fill="currentColor"
+    font-family="Arial, sans-serif"
+    font-weight="700"
+    focusable="false"
+  >
+    {#if bold}
+      <rect width="120" height="45" />
+      {#if logo}
+        <rect x="7" y="15" width="25" height="15" fill="white" rx="1" />
+        <image href={logo} x="8" y="16" width="23" height="13" />
+      {/if}
+      <g transform={logo ? "translate(37 0)" : "translate(9 0)"} fill="white">
+        <text y="13" font-size="5">Faktura 2026-001</text>
+        <rect y="20" width="20" height="1.5" opacity=".8" />
+        <text y="30" font-size="7.5">12 500 Kč</text>
+        <rect y="35" width="28" height="1.5" opacity=".8" />
+      </g>
+    {:else}
+      {#if logo}
+        <image
+          href={logo}
+          x={compact ? 82 : 9}
+          y="8"
+          width="29"
+          height="12"
+          preserveAspectRatio={compact ? "xMaxYMid meet" : "xMinYMid meet"}
+        />
+      {/if}
+      {#if compact}
+        <text x="9" y="16" font-size="6">Faktura <tspan fill={ink}>2026-001</tspan></text>
+      {:else}
+        <text x="111" text-anchor="end" y="17" font-size="7">Faktura 2026-001</text>
+        {#if classic}
+          <rect x="9" y="25" width="102" height="1.5" />
+        {:else}
+          <rect x="55" y="6" width="56" height="1.5" />
+        {/if}
+      {/if}
+    {/if}
+
+    <g transform={"translate(9 " + layout.parties + ")"}>
+      {#each [0, 55] as x}
+        <g transform={"translate(" + x + " 0)"}>
+          {#if classic}<rect y="-1" width="1" height="4.5" />{/if}
+          <rect x={classic ? 3 : 0} width="17" height="2.5" />
+          {#if compact}<rect y="4" width="47" height=".6" opacity=".3" />{/if}
+          <path fill={ink} opacity=".7" d="M0 6h32v2H0z" />
+          <path fill={ink} opacity=".34" d="M0 10h26v1.5H0zm0 4h31v1.5H0zm0 4h37v1.5H0z" />
+        </g>
+      {/each}
+    </g>
+
+    {#if classic}
+      <rect x="9" y="59" width="102" height="22" opacity=".09" rx="1.5" />
+    {/if}
+    <g transform={"translate(9 " + layout.details + ")"} fill={ink}>
+      {#each [0, 55] as x}
+        <g transform={"translate(" + (x + (classic ? 3 : 0)) + " 0)"}>
+          <path opacity=".36" d="M0 0h14v1.5H0zm0 5h17v1.5H0z" />
+          <path opacity=".8" d="M24 0h17v1.5H24zm3 5h14v1.5H27z" />
+          {#if !compact}<path opacity=".4" d="M0 10h15v1.5H0zm26 0h15v1.5H26z" />{/if}
+        </g>
+      {/each}
+    </g>
+
+    <g transform={"translate(9 " + layout.items + ")"}>
+      {#if classic}<rect width="102" height="8" opacity=".065" />{/if}
+      <path d="M2 3h16v1.8H2zm50 0h8v1.8H52zm15 0h10v1.8H67zm19 0h14v1.8H86z" />
+      <rect y="7" width="102" height=".8" opacity=".55" />
+      {#each compact ? [32, 24, 39, 20, 33] : [32, 24] as width, index}
+        <g
+          transform={"translate(0 " + (index * (compact ? 5 : 8) + (compact ? 10 : 11)) + ")"}
+          fill={ink}
+        >
+          <rect x="2" {width} height="1.5" opacity=".45" />
+          <path d="M53 0h7v1.5h-7zm15 0h9v1.5h-9zm19 0h13v1.5H87z" opacity=".55" />
+          <rect y={compact ? 3 : 4.5} width="102" height=".6" opacity=".18" />
+        </g>
+      {/each}
+    </g>
+
+    {#if compact}
+      <rect x="9" y="107" width="102" height="13" fill="none" stroke={ink} stroke-opacity=".55" />
+      <path d="M47 107v13m33 -13v13" stroke={ink} opacity=".45" stroke-width=".5" />
+      {#each [13, 51, 84] as x}
+        <g transform={"translate(" + x + " 110)"} fill={ink}>
+          <rect width="13" height="1.4" opacity=".45" />
+          <rect y="4" width="21" height="2" />
+        </g>
+      {/each}
+      <rect x={qrPayment ? 9 : 54} y="125" width={qrPayment ? 77 : 57} height="13" />
+      <rect x={qrPayment ? 13 : 58} y="131" width="18" height="2" fill="white" />
+      <text x={totalRight - 4} y="134" text-anchor="end" fill="white" font-size="6">12 500 Kč</text>
+    {:else if !bold}
+      <rect x="89" y={classic ? 120 : 115} width="22" height="2" opacity=".65" />
+      <text x="111" y={classic ? 132 : 127} text-anchor="end" font-size="9">12 500 Kč</text>
+    {/if}
+
+    {#if qrPayment}
+      {#if bold}<rect x="87" y="10" width="25" height="25" fill="white" />{/if}
+      <QrCode x={layout.qr[0]} y={layout.qr[1]} size={21} color={ink} />
+    {/if}
+    {#if stamp}
+      <image
+        href={stamp}
+        x={totalRight - 27}
+        y={compact ? 141 : 137}
+        width="27"
+        height="12"
+        preserveAspectRatio="xMaxYMid meet"
+      />
+    {/if}
+    <path fill={ink} opacity=".28" d="M9 160h39v1.5H9zm77 0h25v1.5H86z" />
+  </svg>
+</div>

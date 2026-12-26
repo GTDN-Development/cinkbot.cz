@@ -38,7 +38,11 @@ export const appearanceColors = {
 } as const;
 
 export const invoiceAppearance = z.strictObject({
-  template: z.enum(["classic-v1", "bold-v1"]),
+  template: z
+    .enum(["classic-v2", "compact-v1", "bold-v1", "classic-v1"])
+    .describe(
+      "Keep the saved template on edits unless the user asks for a new layout. New invoices use the profile preference from prepare_invoice."
+    ),
   color: z.enum(["plum", "graphite", "navy", "forest", "rust"]),
   logoId: imageId.describe(
     "Use the profile logo from prepare_invoice or keep the saved reference. Null hides the logo on this invoice."
@@ -50,7 +54,7 @@ export const invoiceAppearance = z.strictObject({
 });
 export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
 export const defaultAppearance: InvoiceAppearance = {
-  template: "classic-v1",
+  template: "classic-v2",
   color: "plum",
   qrPayment: true,
 };

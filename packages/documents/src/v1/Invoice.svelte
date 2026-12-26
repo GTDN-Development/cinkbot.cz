@@ -1,9 +1,10 @@
 <script lang="ts">
   import { creditTitle, invoiceBankAccount, type InvoiceInput } from "@cinkbot/core/invoice";
-  import { appearanceColors, type InvoiceAppearance } from "@cinkbot/core/supplier";
-  import { documentLineTotals, documentVatTotals } from "../amounts.ts";
+  import { appearanceColors } from "@cinkbot/core/supplier";
+  import Items from "../Items.svelte";
+  import PaymentCode from "../PaymentCode.svelte";
   import { date, money } from "../format.ts";
-  import type { InvoiceDocument } from "../index.ts";
+  import type { TemplateProps } from "../index.ts";
 
   let {
     invoice,
@@ -17,16 +18,11 @@
     qr,
     placeholder,
     appearance,
-  }: InvoiceDocument & {
-    qr: string | null;
-    placeholder: boolean;
-    appearance: InvoiceAppearance;
-  } = $props();
+  }: TemplateProps = $props();
 
   const supplier = $derived(invoice.supplier.fields);
   const payer = $derived(supplier.vatStatus === "payer");
   const credit = $derived(invoice.credit);
-  const groups = $derived(documentVatTotals(invoice));
   const bold = $derived(appearance.template === "bold-v1");
   const amount = $derived(money(totals.grossHalere));
 </script>
@@ -53,37 +49,6 @@
       <div>{supplier.vatStatus === "identified" ? "Identifikovaná osoba" : "Neplátce DPH"}</div>
     {/if}
   </section>
-{/snippet}
-
-{#snippet paymentCode()}
-  {#if qr || placeholder}
-    <figure>
-      {#if qr}
-        <img src={qr} alt="QR platba" />
-      {:else}
-        <div class="placeholder">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            aria-hidden="true"
-          >
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
-            <path d="M14 14h3v3h4m-7 0v4h3m4-8v2m0 4v3" />
-          </svg>
-          {number ? "Pouze náhled" : "Až po vystavení"}
-        </div>
-      {/if}
-      <figcaption>QR platba</figcaption>
-    </figure>
-  {/if}
-{/snippet}
-
-{#snippet price(halere: number)}
-  <td class="amount" class:wide={Math.abs(halere) >= 100_000_000_000}>{money(halere)}</td>
 {/snippet}
 
 {#snippet total()}
@@ -122,7 +87,7 @@
         {/if}
       {/if}
     </div>
-    {#if bold}{@render paymentCode()}{/if}
+    {#if bold}<PaymentCode {qr} {placeholder} {number} />{/if}
   </header>
 
   <div class="parties">
@@ -175,61 +140,10 @@
   </div>
 
   {#if invoice.intro}<p class="intro">{invoice.intro}</p>{/if}
-  <table class:vat={payer}>
-    <thead>
-      <tr>
-        <th>Položka</th>
-        <th>Množství</th>
-        <th>Cena za j.</th>
-        {#if payer}<th class="rate">DPH</th>{/if}
-        <th>{payer ? "Bez DPH" : "Celkem"}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each invoice.items as item (item.id)}
-        <tr>
-          <td>
-            {item.name || "—"}{#if item.description}<small>{item.description}</small>{/if}
-          </td>
-          <td>{item.quantity.replace(".", ",")} {item.unit}</td>
-          {@render price(credit ? -item.priceHalere : item.priceHalere)}
-          {#if payer}<td>{item.vatRate} %</td>{/if}
-          {@render price(documentLineTotals(item, credit).netHalere)}
-        </tr>
-      {:else}
-        <tr><td colspan={payer ? 5 : 4}>Zatím bez položek</td></tr>
-      {/each}
-    </tbody>
-  </table>
-
-  {#if payer && invoice.items.length}
-    <table class="recap">
-      <thead>
-        <tr><th>Sazba DPH</th><th>Základ</th><th>DPH</th><th>Včetně DPH</th></tr>
-      </thead>
-      <tbody>
-        {#each groups as group (group.rate)}
-          <tr>
-            <td>{group.rate} %</td>
-            {@render price(group.netHalere)}
-            {@render price(group.vatHalere)}
-            {@render price(group.grossHalere)}
-          </tr>
-        {/each}
-        {#if credit && groups.length > 1}
-          <tr>
-            <td>Celkem</td>
-            {@render price(totals.netHalere)}
-            {@render price(totals.vatHalere)}
-            {@render price(totals.grossHalere)}
-          </tr>
-        {/if}
-      </tbody>
-    </table>
-  {/if}
+  <Items {invoice} {totals} />
   <div class="settlement">
     <div>
-      {#if !bold}{@render paymentCode()}{/if}
+      {#if !bold}<PaymentCode {qr} {placeholder} {number} />{/if}
     </div>
     {#if stampPng}
       <div>

@@ -1,0 +1,336 @@
+main {
+  color: #201f25;
+  --secondary: #585860;
+  --line: #d9d9df;
+  --wash: color-mix(in srgb, var(--accent) 5%, white);
+  --gap: 13mm;
+}
+strong {
+  font-weight: 680;
+}
+header,
+.parties,
+.details,
+.settlement,
+footer,
+.note {
+  break-inside: avoid;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7mm;
+  border-bottom: 0.4mm solid var(--accent);
+  padding-bottom: 5mm;
+  margin-bottom: 7mm;
+  color: var(--accent);
+}
+.logo {
+  max-width: 54mm;
+  max-height: 19mm;
+  margin-right: auto;
+}
+.title {
+  text-align: right;
+  font-size: 9pt;
+}
+h1 {
+  margin: 0;
+  font-weight: 490;
+  font-size: 22pt;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.title div {
+  margin-top: 1mm;
+}
+h1 strong,
+dd bdi {
+  white-space: pre-wrap;
+}
+h1 strong {
+  display: inline-block;
+  max-width: 100%;
+  text-wrap: balance;
+}
+h1 strong.long {
+  font-size: 15pt;
+}
+.parties,
+.details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--gap);
+  margin-bottom: 7mm;
+}
+.party strong {
+  display: block;
+  line-height: 1.28;
+  margin-bottom: 1mm;
+  font-size: 12pt;
+}
+h2 {
+  margin: 0 0 2.2mm;
+  padding-left: 2mm;
+  border-left: 0.9mm solid;
+  font-weight: 640;
+  font-size: 9pt;
+  color: var(--accent);
+  line-height: 1.1;
+}
+.identifiers {
+  display: flex;
+  gap: 1mm 4mm;
+  flex-wrap: wrap;
+  margin-top: 2.5mm;
+  font-size: 9pt;
+  color: var(--secondary);
+}
+.details {
+  background: var(--wash);
+  padding: 3.5mm 4mm;
+  column-gap: calc(var(--gap) + 8mm);
+  border-radius: 2mm;
+  font-size: 9.5pt;
+}
+dl,
+dd {
+  margin: 0;
+}
+dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 3mm;
+}
+dt {
+  flex-shrink: 0;
+  color: var(--secondary);
+}
+dd {
+  text-align: right;
+  font-weight: 620;
+}
+p {
+  margin: 0 0 3mm;
+  white-space: pre-wrap;
+}
+.intro {
+  break-after: avoid;
+}
+th {
+  background: var(--wash);
+  color: var(--accent);
+  font-size: 8.5pt;
+  font-weight: 640;
+}
+th:first-child,
+td:first-child {
+  padding-left: 2.5mm;
+}
+th:last-child,
+td:last-child {
+  padding-right: 2.5mm;
+}
+.recap {
+  break-after: avoid;
+  width: 79%;
+}
+.settlement {
+  margin-top: 7mm;
+}
+.balance {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 7mm;
+}
+figure:has(.placeholder) {
+  border: 0.25mm dashed var(--line);
+  border-radius: 2mm;
+}
+figure {
+  border: none;
+  margin-bottom: 4mm;
+}
+figcaption {
+  left: 0;
+  bottom: -3mm;
+  width: 100%;
+  text-align: center;
+}
+.sum {
+  margin-left: auto;
+  text-align: right;
+}
+.total {
+  color: var(--accent);
+  font-size: 10pt;
+}
+.total strong {
+  display: block;
+  font-size: 23pt;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.total.large strong {
+  font-size: 18pt;
+}
+.stamp {
+  display: block;
+  max-width: 48mm;
+  max-height: 22mm;
+  margin: 4mm 0 0 auto;
+}
+.note,
+footer {
+  margin: 6mm 0 0;
+}
+footer {
+  border-top: 0.25mm solid var(--line);
+  padding-top: 3mm;
+  font-size: 8.5pt;
+  color: var(--secondary);
+  white-space: pre-wrap;
+}
+
+/* Compact uses the same item and VAT tables, with a tighter baseline. */
+.compact {
+  --gap: 8mm;
+  font-size: 9pt;
+  line-height: 1.35;
+}
+.compact header,
+.compact .balance {
+  flex-direction: row-reverse;
+}
+.compact header {
+  margin-bottom: 4mm;
+  border: none;
+  padding: 0;
+  justify-content: space-between;
+}
+.compact .logo {
+  margin: 0 0 0 auto;
+  max-height: 14mm;
+}
+.compact .title {
+  margin-right: auto;
+  text-align: left;
+}
+.compact h1 {
+  font-size: 17pt;
+  font-weight: 670;
+}
+.compact h1 strong {
+  color: #252525;
+  font-weight: 520;
+  padding-left: 2mm;
+}
+.compact .details {
+  background: none;
+  padding: 0;
+  font-size: 9pt;
+  column-gap: var(--gap);
+  margin-bottom: 5mm;
+}
+.compact dl:not(.payment) > div {
+  justify-content: flex-start;
+}
+.compact .details dl:first-child {
+  order: 1;
+}
+.compact .details dt {
+  min-width: 34mm;
+}
+.compact .details dd {
+  text-align: left;
+  font-weight: 540;
+}
+.compact .parties {
+  margin-bottom: 5mm;
+}
+.compact h2 {
+  margin-bottom: 2mm;
+  padding: 0 0 1.4mm;
+  border: none;
+  border-bottom: 0.25mm solid var(--line);
+}
+.compact .party strong {
+  margin-bottom: 0.5mm;
+  font-size: 10pt;
+}
+.compact .identifiers {
+  margin-top: 1.5mm;
+  font-size: 8.5pt;
+}
+.compact table {
+  font-size: 9pt;
+}
+.compact th,
+.compact td {
+  padding: 1.5mm 0 1.5mm 2mm;
+}
+.compact th:first-child,
+.compact td:first-child {
+  padding-left: 0;
+}
+.compact th {
+  background: transparent;
+  border-bottom: 0.4mm solid var(--accent);
+  font-size: 8pt;
+}
+.compact .recap,
+.compact .settlement {
+  margin-top: 4mm;
+}
+.payment {
+  display: flex;
+  border: 0.25mm solid #aaa;
+  margin-bottom: 4mm;
+}
+.payment > div {
+  display: block;
+  flex: 1;
+  padding: 2mm 3mm;
+}
+.payment > div:first-child {
+  flex: 1.4;
+}
+.payment > div + div {
+  border-left: 0.25mm solid #aaa;
+}
+.payment dt {
+  font-size: 8pt;
+}
+.payment dd {
+  text-align: left;
+  font-size: 10pt;
+}
+.compact .sum {
+  width: 100mm;
+}
+.compact figure + .sum {
+  flex: 1;
+  margin-left: 0;
+}
+.compact .total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: 2.5mm 3.5mm;
+  gap: 2mm;
+  color: white;
+  background: var(--accent);
+  font-weight: 600;
+}
+.compact .total strong {
+  margin-left: auto;
+  font-size: 14pt;
+}
+.compact .large strong {
+  font-size: 12pt;
+}
+.compact footer {
+  font-size: 8pt;
+}
