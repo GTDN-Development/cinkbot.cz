@@ -423,8 +423,8 @@ export const exportInvoices = defineOperation({
       .digest("hex");
     if (expected !== undefined && expected !== snapshot) throw new OperationError("conflict");
 
-    // execute() holds the profile's shared lock across both queries. Only the
-    // requested page needs to load line items and saved billing details.
+    // Both queries see the same selection. Only the requested page needs
+    // to load line items and saved billing details.
     const rows = await tx
       .select({
         row: invoice,

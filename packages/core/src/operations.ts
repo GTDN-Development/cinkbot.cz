@@ -139,15 +139,21 @@ export function defineOperation<T>(operation: T) {
   return operation;
 }
 
+// PostgreSQL row locks can generate WAL even for SELECT. A read-only snapshot
+// keeps authorization and the returned data consistent without a commit flush.
+const readSnapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+type AccessMode = "snapshot" | "share" | "no key update";
+
 // Check the same grant during token issuance, discovery and execution. Reconnecting
 // always creates a fresh reference, so it cannot re-enable an earlier code or token.
 export async function activeGrant(
   db: Database | Transaction,
   userId: string,
   clientId: string,
-  grantId: string
+  grantId: string,
+  mode: "snapshot" | "share" = "share"
 ) {
-  const [row] = await db
+  const query = db
     .select({
       organizationId: member.organizationId,
       scopes: oauthConsent.scopes,
@@ -166,12 +172,12 @@ export async function activeGrant(
         eq(oauthClient.clientId, clientId),
         or(isNull(oauthClient.disabled), ne(oauthClient.disabled, true))
       )
-    )
-    .for("share");
+    );
+  const [row] = await (mode === "snapshot" ? query : query.for("share"));
   return row;
 }
 
-async function authorize(tx: Transaction, actor: Actor, organizationId: string, write: boolean) {
+async function authorize(tx: Transaction, actor: Actor, organizationId: string, mode: AccessMode) {
   const fields = { id: organization.id, name: organization.name, role: member.role };
   const lookup = tx
     .select(fields)
@@ -182,11 +188,10 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
     eq(member.organizationId, organizationId)
   );
   // Take write locks up front. Concurrent renames must not both upgrade a shared lock.
-  const lock = write ? "no key update" : "share";
-  const [row] =
+  const query =
     "oauth" in actor
-      ? await lookup.where(membership).for(lock)
-      : await lookup
+      ? lookup.where(membership)
+      : lookup
           .innerJoin(session, eq(session.userId, member.userId))
           .where(
             and(
@@ -194,15 +199,21 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
               eq(session.id, actor.sessionId),
               gt(session.expiresAt, sql`now() at time zone 'UTC'`)
             )
-          )
-          .for(lock);
+          );
+  const [row] = await (mode === "snapshot" ? query : query.for(mode));
 
   const business = profile.safeParse(row);
   if (!business.success) throw new OperationError("access_denied");
   let permissions = delegatedPermissions(business.data.role);
   if ("oauth" in actor) {
     const { oauth } = actor;
-    const grant = await activeGrant(tx, actor.userId, oauth.clientId, oauth.grantId);
+    const grant = await activeGrant(
+      tx,
+      actor.userId,
+      oauth.clientId,
+      oauth.grantId,
+      mode === "snapshot" ? "snapshot" : "share"
+    );
     if (
       !grant ||
       grant.organizationId !== organizationId ||
@@ -229,7 +240,8 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
 
 export async function listPermissions(db: Database, actor: Actor, organizationId: string) {
   return db.transaction(
-    async (tx) => (await authorize(tx, actor, organizationId, false)).permissions
+    async (tx) => (await authorize(tx, actor, organizationId, "snapshot")).permissions,
+    readSnapshot
   );
 }
 
@@ -263,22 +275,21 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
     fetched = await operation.fetchPublic(input.data);
   }
 
+  const surface = actor.surface ?? "ui";
+  const audit = operation.kind === "write" || surface !== "ui";
+  // Audited calls write events. A nested savepoint inherits its outer transaction's isolation.
+  const snapshot = !audit && "$client" in db;
+  const mode = operation.kind === "write" ? "no key update" : snapshot ? "snapshot" : "share";
   // Recheck the session, membership and grant after network I/O, before returning or auditing.
-  return db.transaction(async (tx) => {
-    const { business, permissions } = await authorize(
-      tx,
-      actor,
-      input.data.organizationId,
-      operation.kind === "write"
-    );
+  const run = async (tx: Transaction) => {
+    const { business, permissions } = await authorize(tx, actor, input.data.organizationId, mode);
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     const result = operation.output.parse(
       "fetchPublic" in operation
         ? fetched
         : await operation.run({ tx, actor, business }, input.data)
     );
-    const surface = actor.surface ?? "ui";
-    if (operation.kind === "write" || surface !== "ui") {
+    if (audit) {
       const record = z.object({ id }).safeParse(result);
       const grant = "oauth" in actor ? actor.oauth : null;
       const connection =
@@ -300,5 +311,6 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
       );
     }
     return result;
-  });
+  };
+  return db.transaction(run, snapshot ? readSnapshot : undefined);
 }

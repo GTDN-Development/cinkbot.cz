@@ -69,7 +69,7 @@ const comparison = z.strictObject({
 });
 const maxDocuments = Math.max(...Object.values(exportLimits));
 
-// Read the minimal inventory under the same profile lock as the summary.
+// Read the minimal inventory in the same transaction as the summary.
 async function inventory(tx: Transaction, input: Selection) {
   const { day, inPeriod } = invoicePeriod(input);
   return tx
