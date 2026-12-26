@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./dashboard": "./src/dashboard.ts",
     "./directory": "./src/directory.ts",
+    "./customer-corrections": "./src/customer-correction-inputs.ts",
     "./recurring": "./src/recurring.ts",
     "./bank": "./src/bank.ts",
     "./notifications": "./src/notifications.ts",

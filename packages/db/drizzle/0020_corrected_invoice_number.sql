@@ -1,0 +1,1 @@
+ALTER TABLE "invoice" ADD COLUMN "number_corrected" boolean DEFAULT false NOT NULL;

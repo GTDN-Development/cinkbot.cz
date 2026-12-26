@@ -96,11 +96,22 @@ type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodT
   name: string;
   description: string;
   permission: Permission;
+  additionalPermissions?: readonly Permission[];
   kind: "read" | "write";
   input: I;
   output: O;
   run(context: Context, input: z.output<I>): Promise<z.input<O>>;
 };
+
+export function canExecute(
+  permissions: readonly Permission[],
+  operation: { permission: Permission; additionalPermissions?: readonly Permission[] }
+) {
+  return (
+    permissions.includes(operation.permission) &&
+    (operation.additionalPermissions ?? []).every((permission) => permissions.includes(permission))
+  );
+}
 
 export function defineOperation<
   I extends z.ZodType<{ organizationId: string }>,
@@ -222,7 +233,7 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
       input.data.organizationId,
       operation.kind === "write"
     );
-    if (!permissions.includes(operation.permission)) throw new OperationError("access_denied");
+    if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     const result = operation.output.parse(await operation.run({ tx, actor, business }, input.data));
     const surface = actor.surface ?? "ui";
     if (operation.kind === "write" || surface !== "ui") {

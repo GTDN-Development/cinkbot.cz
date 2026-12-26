@@ -6,6 +6,7 @@
     Ellipsis,
     Eye,
     FileText,
+    Hash,
     LockKeyhole,
     MailWarning,
     Pencil,
@@ -27,6 +28,7 @@
   import { date, money } from "./format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
   import InvoiceTags from "./InvoiceTags.svelte";
+  import InvoiceNumberDialog, { canRenumber } from "./InvoiceNumberDialog.svelte";
   import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
   import type { QuickAction } from "./InvoiceQuickActions.svelte";
@@ -39,28 +41,34 @@
     drafts,
     customerName,
     onaction,
-    refreshTags,
+    refreshRows,
   }: {
     rows: Row[];
     profile: WorkspaceData["profile"];
     drafts: boolean;
     customerName?: string;
     onaction: (action: QuickAction, invoice: Row) => void;
-    refreshTags?: () => Promise<void>;
+    refreshRows?: () => Promise<void>;
   } = $props();
 
   const editable = $derived(profile.role !== "accountant");
-  const canTag = $derived(editable && !!refreshTags);
+  const canSelect = $derived(editable && !!refreshRows);
   let checked = $state.raw<string[]>([]);
   const selected = $derived(rows.filter((item) => checked.includes(item.id)));
   const all = $derived(selected.length === rows.length);
   let targets = $state.raw<Row[]>([]);
+  let renumbering = $state.raw<Row[]>([]);
   const compact = new MediaQuery("(width < 48rem)", true);
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
     timeStyle: "short",
   });
+
+  async function refreshSelection() {
+    await refreshRows?.();
+    checked = [];
+  }
 
   function destination(invoice: Invoice) {
     return invoiceHref(
@@ -98,10 +106,15 @@
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
           {/snippet}
         </DropdownMenu.Item>
-        {#if canTag}
+        {#if canSelect}
           <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => (targets = [invoice])}>
             <Tags />Štítky
           </DropdownMenu.Item>
+          {#if canRenumber(invoice)}
+            <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => (renumbering = [invoice])}>
+              <Hash />Číslo a VS
+            </DropdownMenu.Item>
+          {/if}
         {/if}
         {#if !invoice.lockedAt && !invoice.credit && !invoice.settlement?.creditedHalere}
           <DropdownMenu.Item class="max-md:min-h-11">
@@ -252,7 +265,7 @@
   />
 {/snippet}
 
-{#if canTag && selected.length}
+{#if canSelect && selected.length}
   <div
     class="sticky top-[var(--header-height)] z-6 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-1 shadow-sm"
     role="group"
@@ -266,14 +279,26 @@
         variant="link"
         size="sm"
         class="h-11 px-0 text-[13px]"
+        aria-label="Vybrat stránku"
         onclick={() => (checked = rows.map(({ id }) => id))}
       >
-        Vybrat stránku
+        <span class="max-[26rem]:hidden">Vybrat stránku</span>
+        <span class="min-[26rem]:hidden">Vše</span>
       </Button>
     {/if}
     <div class="ml-auto flex items-center gap-1">
+      {#if selected.some(canRenumber)}
+        <Button
+          size="sm"
+          variant="outline"
+          class="max-md:h-11"
+          onclick={() => (renumbering = selected)}
+        >
+          <Hash class="max-[26rem]:hidden" />Číslo a VS
+        </Button>
+      {/if}
       <Button size="sm" class="max-md:h-11" onclick={() => (targets = selected)}>
-        <Tags />Štítky
+        <Tags class="max-[26rem]:hidden" />Štítky
       </Button>
       <Button
         size="icon-sm"
@@ -288,15 +313,18 @@
   </div>
 {/if}
 
-{#if editable && refreshTags && targets.length}
-  {@const refresh = refreshTags}
+{#if canSelect && renumbering.length}
+  <InvoiceNumberDialog
+    organizationId={profile.id}
+    targets={renumbering}
+    refresh={refreshSelection}
+    onclose={() => (renumbering = [])}
+  />
+{:else if canSelect && targets.length}
   <InvoiceTagDialog
     organizationId={profile.id}
     {targets}
-    refresh={async () => {
-      await refresh();
-      checked = [];
-    }}
+    refresh={refreshSelection}
     onclose={() => (targets = [])}
   />
 {/if}
@@ -308,7 +336,7 @@
         role="listitem"
         class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 py-3"
       >
-        {#if canTag}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
+        {#if canSelect}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
             {@render choose(row)}
           </div>{/if}
         <Item.Content class="min-w-0 pt-1 text-[15px] [&_a]:after:absolute [&_a]:after:inset-0">
@@ -346,7 +374,7 @@
     <Table.Root aria-label="Faktury" class="table-fixed">
       <Table.Header>
         <Table.Row class="hover:bg-transparent">
-          {#if canTag}
+          {#if canSelect}
             <Table.Head scope="col" class="w-10 pl-4 noscript:hidden">
               <Checkbox
                 aria-label="Vybrat všechny faktury na stránce"
@@ -356,10 +384,10 @@
               />
             </Table.Head>
           {/if}
-          {#if !drafts}<Table.Head scope="col" class={["w-[15%]", !canTag && "pl-4"]}>
+          {#if !drafts}<Table.Head scope="col" class={["w-[15%]", !canSelect && "pl-4"]}>
               Číslo
             </Table.Head>{/if}
-          <Table.Head scope="col" class={drafts && !canTag ? "pl-4" : ""}>
+          <Table.Head scope="col" class={drafts && !canSelect ? "pl-4" : ""}>
             {customerName ? "První položka" : "Odběratel"}
           </Table.Head>
           {#if drafts}
@@ -382,11 +410,11 @@
       <Table.Body>
         {#each rows as row (row.id)}
           <Table.Row>
-            {#if canTag}
+            {#if canSelect}
               <Table.Cell class="pl-4 noscript:hidden">{@render choose(row)}</Table.Cell>
             {/if}
             {#if !drafts}
-              <Table.Cell class={["wrap-anywhere whitespace-normal", !canTag && "pl-4"]}>
+              <Table.Cell class={["wrap-anywhere whitespace-normal", !canSelect && "pl-4"]}>
                 {#if row.number}
                   <a class="font-semibold hover:underline" href={destination(row)}>{row.number}</a>
                 {:else}
@@ -394,7 +422,7 @@
                 {/if}
               </Table.Cell>
             {/if}
-            <Table.Cell class={["py-3 whitespace-normal", drafts && !canTag && "pl-4"]}>
+            <Table.Cell class={["py-3 whitespace-normal", drafts && !canSelect && "pl-4"]}>
               {@render title(row)}
             </Table.Cell>
             {#if drafts}

@@ -141,6 +141,13 @@
       "when": 1798298436840,
       "tag": "0019_invoice_import_and_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798300626644,
+      "tag": "0020_corrected_invoice_number",
+      "breakpoints": true
     }
   ]
 }

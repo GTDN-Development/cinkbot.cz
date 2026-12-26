@@ -179,6 +179,69 @@ export const creditNoteInput = z.strictObject({
 });
 export type CreditNoteInput = z.output<typeof creditNoteInput>;
 
+export const originalInvoiceNumber = z
+  .string()
+  .trim()
+  .max(64)
+  .regex(/^[a-zA-Z0-9À-ÖØ-öø-ž][a-zA-Z0-9À-ÖØ-öø-ž ._\/-]*$/)
+
+  .describe("Exact original invoice number, e.g. 20210021 or FB20250001.");
+export const originalVariableSymbol = z
+  .string()
+  .regex(/^[0-9]{1,10}$/)
+  .nullable();
+
+export const renumberSelection = z.strictObject({
+  organizationId,
+  changes: z
+    .array(
+      z
+        .strictObject({
+          id: z.uuid().toLowerCase().describe("Cinkbot invoice ID, not an external source ID."),
+          number: originalInvoiceNumber
+            .optional()
+            .describe("Target invoice number. Omit to keep the current number."),
+          variableSymbol: originalVariableSymbol
+            .optional()
+            .describe(
+              "One to ten digits, including leading zeros. Null clears it. Omit to keep the current symbol."
+            ),
+        })
+        .refine((change) => change.number !== undefined || change.variableSymbol !== undefined)
+    )
+    .min(1)
+    .max(50)
+    .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length),
+});
+const renumberApproval = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .describe("Approval returned by preview_invoice_renumbering for this exact batch and order.");
+export const renumberConfirmation = renumberSelection.extend({ approval: renumberApproval });
+export const renumberPreview = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      version: version.positive(),
+      lockVersion: version,
+      number: z.string(),
+      variableSymbol: z.string().nullable(),
+      newNumber: z.string(),
+      newVariableSymbol: z.string().nullable(),
+      issueDate: z.iso.date(),
+      customer: z.string(),
+      excluded: z.enum(["locked", "credit", "credited", "unchanged", "duplicate"]).nullable(),
+      duplicateSymbol: z
+        .boolean()
+        .describe(
+          "A nonempty target symbol also appears on another invoice after this batch. Review before applying."
+        ),
+    })
+  ),
+  approval: renumberApproval.nullable(),
+});
+export type RenumberPreview = z.output<typeof renumberPreview>;
+
 export const importIdentity = z.strictObject({
   source: z
     .string()

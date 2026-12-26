@@ -6,6 +6,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -91,6 +92,7 @@ export function toRecord(row: typeof invoice.$inferSelect) {
     recurringDate: _recurringDate,
     currency: _currency,
     seriesYear: _seriesYear,
+    numberCorrected: _numberCorrected,
     sequence,
     importSource,
     importId,
@@ -135,7 +137,7 @@ function fold(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-function searchText(
+export function searchText(
   input: InvoiceInput,
   number: string | null,
   symbol: string | null,
@@ -359,7 +361,35 @@ export const exportInvoices = defineOperation({
   },
 });
 
-function storedRevision(latest: Invoice, version: number, previousInvoice: unknown) {
+// Only the dedicated numbering operation can change these two fields. Record
+// the exact transition in its receipt so an unrelated correction cannot
+// silently substitute a different number or VS in an archived document.
+export function numberingReceipt(
+  before: Invoice,
+  after: Pick<Invoice, "number" | "variableSymbol">
+) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        "renumber",
+        before.organizationId,
+        before.id,
+        before.version,
+        before.number,
+        before.variableSymbol,
+        after.number,
+        after.variableSymbol,
+      ])
+    )
+    .digest("hex");
+}
+
+function storedRevision(
+  latest: Invoice,
+  version: number,
+  previousInvoice: unknown,
+  requestHash: string
+) {
   const snapshot = invoiceRecord.safeParse(previousInvoice);
   if (
     !snapshot.success ||
@@ -369,8 +399,10 @@ function storedRevision(latest: Invoice, version: number, previousInvoice: unkno
     snapshot.data.supplier.organizationId !== latest.organizationId ||
     snapshot.data.customer?.organizationId !== latest.organizationId ||
     snapshot.data.status !== "issued" ||
-    snapshot.data.number !== latest.number ||
-    snapshot.data.variableSymbol !== latest.variableSymbol ||
+    !snapshot.data.number ||
+    ((snapshot.data.number !== latest.number ||
+      snapshot.data.variableSymbol !== latest.variableSymbol) &&
+      numberingReceipt(snapshot.data, latest) !== requestHash) ||
     snapshot.data.issuedAt !== latest.issuedAt
   )
     throw new OperationError("not_found");
@@ -389,18 +421,34 @@ export async function getIssuedRevision(
   const latest = toRecord(row);
   if (input.version === undefined || input.version === latest.version) return latest;
   if (input.version < 1 || input.version > latest.version) throw new OperationError("not_found");
-  const [correction] = await tx
-    .select({ previousInvoice: invoiceChange.previousInvoice })
+  const corrections = await tx
+    .select({
+      version: invoiceChange.version,
+      previousInvoice: invoiceChange.previousInvoice,
+      requestHash: invoiceChange.requestHash,
+    })
     .from(invoiceChange)
     .where(
       and(
         eq(invoiceChange.organizationId, input.organizationId),
         eq(invoiceChange.invoiceId, input.id),
-        eq(invoiceChange.version, input.version + 1),
+        gt(invoiceChange.version, input.version),
         eq(invoiceChange.type, "corrected")
       )
+    )
+    .orderBy(desc(invoiceChange.version));
+  let revision = latest;
+  for (const change of corrections) {
+    if (revision.version !== change.version) throw new OperationError("not_found");
+    revision = storedRevision(
+      revision,
+      change.version - 1,
+      change.previousInvoice,
+      change.requestHash
     );
-  return storedRevision(latest, input.version, correction?.previousInvoice);
+  }
+  if (revision.version !== input.version) throw new OperationError("not_found");
+  return revision;
 }
 
 async function invoiceWithBalance(tx: Transaction, input: Key) {
@@ -436,6 +484,7 @@ export const readInvoice = defineOperation({
       .select({
         type: invoiceChange.type,
         version: invoiceChange.version,
+        requestHash: invoiceChange.requestHash,
         previousInvoice: invoiceChange.previousInvoice,
         at: invoiceChange.at,
         name: user.name,
@@ -456,11 +505,11 @@ export const readInvoice = defineOperation({
     let after = latest;
     let selected = input.version === undefined || input.version === latest.version ? latest : null;
     const events: z.output<typeof invoiceDetail>["events"] = rows.map(
-      ({ type, version, previousInvoice, at, name, surface }) => {
+      ({ type, version, previousInvoice, requestHash, at, name, surface }) => {
         let changes: ReturnType<typeof invoiceChanges> = [];
         if (type === "corrected") {
           if (version !== after.version) throw new OperationError("not_found");
-          const before = storedRevision(latest, version - 1, previousInvoice);
+          const before = storedRevision(after, version - 1, previousInvoice, requestHash);
           changes = invoiceChanges(before, after);
           after = before;
           if (input.version === after.version) selected = after;
@@ -1038,7 +1087,7 @@ export const saveInvoiceDraft = defineOperation({
 export const issueInvoice = defineOperation({
   name: "issue_invoice",
   description:
-    "Issue a new invoice or a draft at its current version. Assign a permanent number without sending email. Keep the requestId for retries.",
+    "Issue a new invoice or a draft at its current version. Assign a number from the profile series without sending email. Keep the requestId for retries.",
   permission: "invoice:write",
   kind: "write",
   input: invoiceWrite,

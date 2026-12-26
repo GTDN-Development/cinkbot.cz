@@ -445,6 +445,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
       "list_invoice_tags",
       "list_invoices",
       "list_recurring_invoices",
+      "preview_invoice_renumbering",
       "read_customer_billing",
       "read_invoice",
       "read_recurring_invoice",

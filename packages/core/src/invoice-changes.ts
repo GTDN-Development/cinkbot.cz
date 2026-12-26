@@ -22,6 +22,8 @@ export function invoiceChanges(before: Invoice, after: Invoice): Change[] {
     compare("totals." + field, before.totals[field], after.totals[field]);
   }
   for (const field of [
+    "number",
+    "variableSymbol",
     "issueDate",
     "dueDate",
     "taxDate",

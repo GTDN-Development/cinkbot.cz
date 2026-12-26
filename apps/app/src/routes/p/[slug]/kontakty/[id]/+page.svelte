@@ -21,6 +21,7 @@
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import CustomerBilling from "#lib/directory/CustomerBilling.svelte";
+  import CustomerCorrections from "#lib/directory/CustomerCorrections.svelte";
   import CustomerEditor from "#lib/directory/CustomerEditor.svelte";
   import { archiveCustomer } from "#lib/directory.remote.ts";
   import InvoiceList from "#lib/invoices/InvoiceList.svelte";
@@ -231,7 +232,13 @@
     class="mt-7 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]"
     aria-label="Faktury kontaktu"
   >
-    <InvoiceList {profile} {customer} onrefresh={refresh} />
+    <InvoiceList {profile} {customer} onrefresh={refresh}>
+      {#snippet customerActions()}
+        {#if editable && !customer.archived}
+          <CustomerCorrections {customer} refresh={() => workspace.refresh?.()} />
+        {/if}
+      {/snippet}
+    </InvoiceList>
   </section>
   {#if editing && editing.id === customer.id && editable}
     <CustomerEditor

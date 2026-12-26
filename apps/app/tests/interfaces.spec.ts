@@ -295,6 +295,22 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     operationId: "correct_invoice_billing",
     "x-required-scope": "invoice:corrections:write",
   });
+  expect(api.paths["/invoices/renumber/preview"].post).toMatchObject({
+    operationId: "preview_invoice_renumbering",
+    "x-required-scopes": ["invoice:read"],
+  });
+  expect(api.paths["/invoices/renumber/apply"].post).toMatchObject({
+    operationId: "apply_invoice_renumbering",
+    "x-required-scopes": ["invoice:corrections:write", "invoice:read"],
+  });
+  expect(api.paths["/invoices/customer-corrections/preview"].post).toMatchObject({
+    operationId: "preview_customer_corrections",
+    "x-required-scopes": ["invoice:read", "directory:read"],
+  });
+  expect(api.paths["/invoices/customer-corrections/apply"].post).toMatchObject({
+    operationId: "apply_customer_corrections",
+    "x-required-scopes": ["invoice:corrections:write", "invoice:read", "directory:read"],
+  });
   expect(api.paths["/invoice-tags"]).toMatchObject({
     get: { operationId: "list_invoice_tags", "x-required-scope": "invoice:read" },
     patch: { operationId: "update_invoice_tags", "x-required-scope": "invoice:write" },

@@ -44,6 +44,8 @@ import {
   type InvoiceInput,
 } from "../src/invoice.ts";
 import { setInvoiceLock } from "../src/invoice-review-operations.ts";
+import { listInvoicePayments, recordInvoicePayment } from "../src/invoice-payment-operations.ts";
+import { previewInvoiceRenumbering, applyInvoiceRenumbering } from "../src/renumber-operations.ts";
 import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { execute } from "../src/operations.ts";
 import { defaultAppearance, defaultSupplierSettings } from "../src/supplier.ts";
@@ -1331,4 +1333,190 @@ it("checks import totals, links and saved accounts, preserving VS defaults and b
     importedFrom: { numbering: "automatic" },
   });
   expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(3);
+});
+
+it("swaps invoice numbers atomically, retaining paid amounts, search and the old issued versions", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice } = profile;
+  const a = await execute(db, actor, issueInvoice, write(invoice));
+  const b = await execute(db, actor, issueInvoice, write(invoice));
+  const key = { organizationId, id: a.id };
+  await execute(db, actor, recordInvoicePayment, {
+    ...key,
+    version: 1,
+    paymentVersion: 0,
+    requestId: randomUUID(),
+    amountHalere: 5350,
+    paidOn: invoice.issueDate,
+    method: "bank",
+    note: "Záloha",
+  });
+  const payments = await execute(db, actor, listInvoicePayments, key);
+  const changes = [
+    { id: a.id, number: b.number!, variableSymbol: "0000381234" },
+    { id: b.id, number: a.number!, variableSymbol: null },
+  ];
+  const input = { organizationId, changes };
+  const agent = await delegateGrant(profile, ["invoice:read", "invoice:corrections:write"]);
+  const preview = await execute(db, agent, previewInvoiceRenumbering, input);
+  expect(preview.items).toMatchObject([
+    {
+      id: a.id,
+      number: a.number,
+      variableSymbol: a.variableSymbol,
+      newNumber: b.number,
+      excluded: null,
+    },
+    { id: b.id, number: b.number, newNumber: a.number, newVariableSymbol: null, excluded: null },
+  ]);
+  const approved = { ...input, approval: preview.approval! };
+  const results = await Promise.allSettled([
+    execute(db, agent, applyInvoiceRenumbering, approved),
+    execute(db, agent, applyInvoiceRenumbering, approved),
+  ]);
+  expect(results.filter((result) => result.status === "fulfilled")).toEqual([
+    { status: "fulfilled", value: { updated: 2 } },
+  ]);
+  expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject(conflict);
+  const current = await execute(db, actor, readInvoice, key);
+  expect(current.invoice).toEqual({
+    ...a,
+    number: b.number,
+    variableSymbol: "0000381234",
+    version: 2,
+    updatedAt: expect.any(String),
+  });
+  expect(current.events[0]).toMatchObject({
+    type: "corrected",
+    changes: [
+      { field: "number", before: a.number, after: b.number },
+      { field: "variableSymbol", before: a.variableSymbol, after: "0000381234" },
+    ],
+  });
+  expect((await execute(db, actor, readInvoice, { ...key, version: 1 })).invoice).toEqual(a);
+  expect(await execute(db, actor, listInvoicePayments, key)).toEqual({ ...payments, version: 2 });
+  const search = (search: string) => execute(db, actor, listInvoices, { organizationId, search });
+  expect((await search("0000381234")).items).toMatchObject([{ id: a.id }]);
+  expect((await search(a.number!)).items).toMatchObject([{ id: b.id, variableSymbol: null }]);
+  expect((await search(b.variableSymbol!)).items).toHaveLength(0);
+  expect((await execute(db, actor, readSupplierSettings, { organizationId })).nextNumber).toBe(9);
+});
+
+it("reserves new series suffixes, keeps old reservations and treats duplicate symbols separately", async () => {
+  const { actor, organizationId, invoice } = await example();
+  const a = await execute(db, actor, issueInvoice, write(invoice));
+  const b = await execute(db, actor, issueInvoice, write(invoice));
+  const year = invoice.issueDate.slice(0, 4);
+  const first = {
+    organizationId,
+    changes: [
+      { id: a.id, number: year + "-028", variableSymbol: b.variableSymbol },
+      { id: b.id, number: "FB20250001" },
+    ],
+  };
+  const preview = await execute(db, actor, previewInvoiceRenumbering, first);
+  expect(preview.items.map((row) => row.duplicateSymbol)).toEqual([true, true]);
+  await execute(db, actor, applyInvoiceRenumbering, { ...first, approval: preview.approval! });
+  expect((await execute(db, actor, issueInvoice, write(invoice))).number).toBe(year + "-029");
+  const second = {
+    organizationId,
+    changes: [
+      { id: a.id, variableSymbol: null },
+      { id: b.id, number: "FB20250001" },
+    ],
+  };
+  const next = await execute(db, actor, previewInvoiceRenumbering, second);
+  expect(next.items.map((row) => row.excluded)).toEqual([null, "unchanged"]);
+  expect(
+    await execute(db, actor, applyInvoiceRenumbering, { ...second, approval: next.approval! })
+  ).toEqual({ updated: 1 });
+  const key = { organizationId, id: a.id };
+  expect((await execute(db, actor, readInvoice, key)).invoice).toMatchObject({
+    version: 3,
+    number: year + "-028",
+    variableSymbol: null,
+  });
+  expect((await execute(db, actor, readInvoice, { ...key, version: 1 })).invoice).toEqual(a);
+  await db
+    .update(invoiceChange)
+    .set({ previousInvoice: { ...a, number: "WRONG" } })
+    .where(and(eq(invoiceChange.invoiceId, a.id), eq(invoiceChange.version, 2)));
+  await expect(execute(db, actor, readInvoice, { ...key, version: 1 })).rejects.toMatchObject(
+    missing
+  );
+});
+
+it("checks duplicate destinations, grants, the exact review and locks before any numbering write", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice, other } = profile;
+  const a = await execute(db, actor, issueInvoice, write(invoice));
+  const b = await execute(db, actor, issueInvoice, write(invoice));
+  const draft = await execute(db, actor, saveInvoiceDraft, write(invoice));
+  const preview = (changes: unknown) =>
+    execute(db, actor, previewInvoiceRenumbering, { organizationId, changes });
+  const changes = [
+    { id: a.id, number: "20210021" },
+    { id: b.id, number: "FB20250001" },
+  ];
+  for (const invalidChanges of [
+    [],
+    [changes[0], changes[0]],
+    [{ id: a.id }],
+    [{ id: a.id, number: " " }],
+    [{ id: a.id, variableSymbol: "12345678901" }],
+    [{ id: a.id, variableSymbol: 123 }],
+    [{ id: a.id, number: "1\n2" }],
+    [{ id: a.id, variableSymbol: "a" }],
+  ]) {
+    await expect(preview(invalidChanges)).rejects.toMatchObject(invalid);
+  }
+  await expect(preview([{ id: draft.id, number: "01" }])).rejects.toMatchObject(missing);
+  await expect(
+    execute(db, actor, previewInvoiceRenumbering, { organizationId: other, changes })
+  ).rejects.toMatchObject(missing);
+  const taken = await preview([{ id: a.id, number: b.number }]);
+  expect(taken).toMatchObject({ approval: null, items: [{ excluded: "duplicate" }] });
+  expect(
+    await preview([
+      { id: a.id, number: "SAME" },
+      { id: b.id, number: "SAME" },
+    ])
+  ).toMatchObject({
+    approval: null,
+    items: [{ excluded: "duplicate" }, { excluded: "duplicate" }],
+  });
+  const approval = (await preview(changes)).approval!;
+  const input = { organizationId, changes, approval };
+  for (const scopes of [["invoice:read"], ["invoice:corrections:write"]]) {
+    const agent = await delegateGrant(profile, scopes);
+    await expect(execute(db, agent, applyInvoiceRenumbering, input)).rejects.toMatchObject(denied);
+  }
+  await expect(
+    execute(db, actor, applyInvoiceRenumbering, { ...input, changes: [changes[0]] })
+  ).rejects.toMatchObject(conflict);
+  const lock = (locked: boolean) =>
+    execute(db, actor, setInvoiceLock, {
+      organizationId,
+      id: b.id,
+      version: 1,
+      lockVersion: locked ? 0 : 1,
+      locked,
+      requestId: randomUUID(),
+    });
+  await lock(true);
+  expect((await preview(changes)).items[1].excluded).toBe("locked");
+  await lock(false);
+  await expect(execute(db, actor, applyInvoiceRenumbering, input)).rejects.toMatchObject(conflict);
+  const fresh = (await preview(changes)).approval!;
+  await execute(db, actor, importInvoice, {
+    ...write(invoice),
+    number: "FB20250001",
+    source: "archivace",
+    externalId: "124",
+  });
+  await expect(
+    execute(db, actor, applyInvoiceRenumbering, { ...input, approval: fresh })
+  ).rejects.toMatchObject(conflict);
+  expect((await execute(db, actor, readInvoice, { organizationId, id: a.id })).invoice).toEqual(a);
+  expect((await execute(db, actor, readInvoice, { organizationId, id: b.id })).invoice).toEqual(b);
 });

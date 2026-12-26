@@ -13,6 +13,11 @@ import {
   issueInvoice,
   importInvoice,
   correctInvoiceBilling,
+  previewInvoiceRenumbering,
+  applyInvoiceRenumbering,
+  previewCustomerCorrections,
+  applyCustomerCorrections,
+  canExecute,
   issueCreditNote,
   listRecurringInvoices,
   readRecurringInvoice,
@@ -81,6 +86,10 @@ export const routes = [
   ["GET", "invoices/prepare", prepareInvoice],
   ["GET", "invoices/bank-accounts", listInvoiceBankAccounts],
   ["POST", "invoices/sources", readInvoiceSources],
+  ["POST", "invoices/renumber/preview", previewInvoiceRenumbering],
+  ["POST", "invoices/renumber/apply", applyInvoiceRenumbering],
+  ["POST", "invoices/customer-corrections/preview", previewCustomerCorrections],
+  ["POST", "invoices/customer-corrections/apply", applyCustomerCorrections],
   ["GET", "invoices/{id}", readInvoice],
   ["PUT", "invoices/{id}", saveInvoiceDraft],
   ["DELETE", "invoices/{id}", deleteInvoiceDraft],
@@ -115,7 +124,7 @@ export function schema(shape: z.ZodType, io: "input" | "output") {
 export async function listTools(actor: Actor, organizationId: string) {
   const permissions = await listPermissions(services().db, actor, organizationId);
   return operations
-    .filter((op) => permissions.includes(op.permission))
+    .filter((op) => canExecute(permissions, op))
     .map((op) => {
       const inputSchema = schema(op.input, "input");
       if (actor.surface === "mcp") {

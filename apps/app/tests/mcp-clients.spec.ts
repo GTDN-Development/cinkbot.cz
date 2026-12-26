@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { renumberPreview } from "@cinkbot/core/invoice";
+import { customerCorrectionPreview } from "@cinkbot/core/customer-corrections";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
@@ -128,6 +130,61 @@ test("MCP clients use independent grants and only the checked permissions", asyn
         ).toMatchObject({ updated: 1 });
         expect(await call("list_invoice_tags")).toMatchObject({
           tags: expect.arrayContaining([expect.objectContaining({ name: "archiv" })]),
+        });
+        const changes = [{ id: business.id, number: "FB20250010", variableSymbol: "0000000010" }];
+        const numbers = renumberPreview.parse(
+          await call("preview_invoice_renumbering", { changes })
+        );
+        expect(numbers).toMatchObject({
+          approval: expect.any(String),
+          items: [
+            { number: original.number, newNumber: changes[0].number, version: 2, excluded: null },
+          ],
+        });
+        expect(
+          await call("apply_invoice_renumbering", { changes, approval: numbers.approval })
+        ).toEqual({ updated: 1 });
+        const selection = {
+          customerId: business.customer.id,
+          from: "2025-01-02",
+          to: "2025-01-02",
+          fields: ["city"],
+        };
+        const customers = customerCorrectionPreview.parse(
+          await call("preview_customer_corrections", selection)
+        );
+        expect(customers).toMatchObject({
+          total: 1,
+          items: [
+            {
+              id: business.id,
+              version: 3,
+              lockVersion: 0,
+              changes: [{ field: "city", before: "Praha", after: business.customer.city }],
+            },
+          ],
+        });
+        expect(
+          await call("apply_customer_corrections", {
+            ...selection,
+            customerVersion: customers.customerVersion,
+            selected: [{ id: business.id, version: 3, lockVersion: 0 }],
+          })
+        ).toEqual({ updated: 1 });
+        expect(await call("read_invoice", { id: business.id })).toMatchObject({
+          invoice: {
+            ...changes[0],
+            version: 4,
+            customer: { fields: { city: business.customer.city } },
+          },
+          tags: expect.arrayContaining([expect.objectContaining({ name: "archivace" })]),
+        });
+        expect(await call("read_invoice", { id: business.id, version: 1 })).toMatchObject({
+          invoice: {
+            number: original.number,
+            variableSymbol: original.variableSymbol,
+            customer: { fields: { city: "Praha" } },
+          },
         });
       }
       return names;
@@ -259,7 +316,7 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     const body = await token.json();
     if (name === "Grok Bot / Cursor") {
       const before = await checkMigration(body.access_token, true);
-      expect(before).toHaveLength(47);
+      expect(before).toHaveLength(51);
       const renewed = await refresh(client_id, body.refresh_token);
       expect(renewed.status()).toBe(200);
       const rotated = await renewed.json();

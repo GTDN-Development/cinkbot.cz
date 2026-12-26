@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { invoiceDelivery } from "@cinkbot/db";
 import {
+  applyInvoiceRenumbering,
   createCustomer,
   correctInvoice,
   execute,
@@ -11,6 +12,8 @@ import {
   issueCreditNote,
   prepareInvoice,
   prepareInvoiceReminder,
+  previewInvoiceRenumbering,
+  readInvoice,
   readSupplierSettings,
   recordInvoicePayment,
   reverseInvoicePayment,
@@ -224,6 +227,30 @@ it("sends the approved revision once even after a later edit and concurrent job 
   expect(version).toMatchObject({ version: 1, totals: { grossHalere: 120000 } });
   expect(send.mock.calls[0][2]).toEqual(Buffer.from("PDF"));
   expect(await read()).toMatchObject({ status: "sent", sentAt: expect.any(Date) });
+});
+
+it("renders and sends the approved number and variable symbol after renumbering a queued invoice", async () => {
+  const { actor, id, organizationId, run, render, send, read } = await queued();
+  const approved = { id, version: 1, number: "2002-001", variableSymbol: "2002001" };
+  const change = { id, number: "FB202501", variableSymbol: "0000123" };
+  const input = { organizationId, changes: [change] };
+  const { approval } = await execute(db, actor, previewInvoiceRenumbering, input);
+  expect(approval).toBeTruthy();
+  await execute(db, actor, applyInvoiceRenumbering, { ...input, approval });
+  const latest = await execute(db, actor, readInvoice, { organizationId, id });
+  expect(latest.invoice).toMatchObject({ ...change, version: 2 });
+
+  render.mockImplementation(async ({ number, variableSymbol }) =>
+    Buffer.from(`PDF ${number} VS ${variableSymbol}`)
+  );
+  await run();
+  expect(render).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(approved));
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ version: 1 }),
+    expect.objectContaining(approved),
+    Buffer.from("PDF 2002-001 VS 2002001")
+  );
+  expect(await read()).toMatchObject({ status: "sent", version: 1 });
 });
 
 it("sends a reminder for the remaining amount only once without rendering or attaching the invoice", async () => {

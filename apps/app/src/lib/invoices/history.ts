@@ -4,6 +4,8 @@ import { date, money } from "./format.ts";
 type Change = InvoiceDetail["events"][number]["changes"][number];
 
 const fields: Record<string, string> = {
+  number: "Číslo faktury",
+  variableSymbol: "Variabilní symbol",
   "totals.grossHalere": "Celkem k úhradě",
   "totals.netHalere": "Celkem bez DPH",
   "totals.vatHalere": "DPH celkem",

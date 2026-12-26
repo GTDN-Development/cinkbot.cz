@@ -121,6 +121,7 @@ export function openApi() {
       description: op.description,
       parameters,
       "x-required-scope": op.permission,
+      "x-required-scopes": [op.permission, ...(op.additionalPermissions ?? [])],
       requestBody:
         method === "GET"
           ? undefined

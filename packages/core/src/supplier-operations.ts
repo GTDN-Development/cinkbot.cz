@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { storeLogo } from "./logos.ts";
@@ -35,14 +35,14 @@ async function nextSequence(tx: Transaction, supplier: SupplierSettings, year: n
     .where(and(eq(invoice.organizationId, organizationId), eq(invoice.seriesYear, year)))
     .orderBy(desc(invoice.sequence))
     .limit(1);
-  // Original numbers have no sequence. Reserve only numbers we could emit
-  // exactly, including padding. Treat a custom prefix as literal text.
+  // Keep the original automatic reservation. Only manually chosen numbers
+  // (imports and corrections) additionally reserve a matching series suffix.
   const prefix = formatInvoiceNumber({ ...supplier, nextNumber: 1 }, year).slice(0, -numberDigits);
   const pattern = `^([0-9]{${numberDigits}}|[1-9][0-9]{${numberDigits - 1},5})$`;
   const [last] = await tx
     .select({
       automatic: sql<number | null>`(${automatic})`,
-      imported: sql<number | null>`max(substring(
+      occupied: sql<number | null>`max(substring(
         substr(${invoice.number}, char_length(${prefix}) + 1) from ${pattern}
       )::int)`,
     })
@@ -50,12 +50,11 @@ async function nextSequence(tx: Transaction, supplier: SupplierSettings, year: n
     .where(
       and(
         eq(invoice.organizationId, organizationId),
-        isNull(invoice.seriesYear),
-        isNotNull(invoice.importSource),
+        or(isNull(invoice.seriesYear), eq(invoice.numberCorrected, true)),
         sql`starts_with(${invoice.number}, ${prefix})`
       )
     );
-  return Math.max(last.automatic ?? 0, last.imported ?? 0) + 1;
+  return Math.max(last.automatic ?? 0, last.occupied ?? 0) + 1;
 }
 
 export async function supplierForYear(

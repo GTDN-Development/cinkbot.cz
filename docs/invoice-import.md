@@ -41,3 +41,45 @@ V detailu faktury vyber **Dodavatel → Opravit údaje dodavatele**. Pro více d
 Pro jeden doklad lze použít i `correct_invoice_billing` s `id`, `version`, novým `requestId` a pouze měněnými poli, například `supplier: { ico: "12345678" }` nebo `customer: { street: "Původní 12" }`.
 
 V seznamu faktur označ doklady a klikni na **Štítky**. Zadej název a vyber barvu nebo zaškrtni existující štítek. Štítek lze použít i jako filtr pro export. MCP nabízí `list_invoice_tags` a `update_invoice_tags` s poli `ids` (až 100 dokladů), `add` (názvy a volitelně barvy) a `remove` (názvy). Štítky nemění verzi faktury a netisknou se na PDF.
+
+## Jak opravit čísla a VS u dříve přenesených faktur
+
+V **Fakturách** vyber doklady a klikni na **Číslo a VS**. U jednotlivého dokladu je stejná možnost v nabídce řádku. Přes **Vložit z tabulky** můžeš vložit dva nebo tři sloupce oddělené tabulátorem nebo středníkem. První sloupec určuje současné číslo v Cinkbotu, druhý nové číslo a třetí volitelný VS. Bez třetího sloupce zůstane původní VS. Prázdný třetí sloupec ho smaže. Zkontroluj náhled před potvrzením.
+
+Přes MCP povol **Číst faktury a koncepty** a **Opravovat vystavené faktury**. Před opravou ulož seznam jednoznačných shod. U novějších importů použij zdrojové ID, u starších porovnej odběratele, datum vystavení, částku a položky. Nespoléhej na pořadí faktur. Pokud existuje víc možností, doklad vynech. Seznam `list_invoices` se po opravách přeřadí.
+
+1. Připrav až 50 změn. Každé `id` je UUID faktury v Cinkbotu. Číslo a VS jsou řetězce. Vynechané pole se nezmění, `variableSymbol: null` VS odstraní.
+2. Zavolej `preview_invoice_renumbering` a porovnej staré a nové hodnoty s původním exportem. Pokud je `approval` prázdné, vyřeš kolize nebo vyřaď nezpůsobilé doklady. Stejný VS na více dokladech vyvolá upozornění. Prohození čísel patří do jedné dávky.
+3. Po schválení zavolej `apply_invoice_renumbering` se stejným polem `changes` ve stejném pořadí a hodnotou `approval` z náhledu. Při konfliktu nebo přerušení nejdřív načti aktuální stav přes `read_invoice` a udělej nový náhled jen pro zbývající opravy.
+
+```js
+const changes = [
+  { id: prvniId, number: "20210021", variableSymbol: "0000123456" },
+  { id: druheId, number: "FB20250001" },
+];
+const nahled = await preview_invoice_renumbering({ changes });
+// Až po kontrole a potvrzení všech změn
+await apply_invoice_renumbering({ changes, approval: nahled.approval });
+```
+
+Původní pořadí v automatické řadě zůstane rezervované. Nová čísla odpovídající formátu řady také ovlivní příští číslo. Oprava zachová platby, štítky a ID. Nevytvoří nový doklad ani neodešle e-mail. Předchozí PDF je dostupné v historii.
+
+## Jak převzít aktuální údaje odběratele od určitého dne
+
+V **Kontaktech** otevři uloženého odběratele a vyber **Aktualizovat faktury**. Zadej období vystavení včetně krajních dnů. Pro opravu od března 2025 zadej jen počáteční datum 1. 3. 2025. Vyber konkrétní údaje, v náhledu označ faktury a potvrď výběr. Pokud vybereš prázdnou hodnotu z kontaktu, odpovídající údaj se na faktuře smaže. Běžné uložení kontaktu samo žádné faktury nemění.
+
+Pro MCP navíc povol čtení kontaktů. Nástroj `preview_customer_corrections` přijímá `customerId`, volitelné `from` a `to` ve formátu RRRR-MM-DD, `offset` pro další stránky a pole `fields` s výběrem z `name`, `ico`, `dic`, `street`, `postalCode`, `city`, `email` a `phone`. Použij ID aktivního kontaktu v Cinkbotu. Oprava se týká jen faktur propojených přímo s tímto kontaktem.
+
+```js
+const vyber = { customerId, from: "2025-03-01", fields: ["street", "city", "postalCode"] };
+const nahled = await preview_customer_corrections(vyber);
+// schvalenaId obsahuje jen ID výslovně vybraná po kontrole náhledu
+const selected = nahled.items
+  .filter((radek) => !radek.excluded && schvalenaId.includes(radek.id))
+  .map(({ id, version, lockVersion }) => ({ id, version, lockVersion }));
+if (selected.length) {
+  await apply_customer_corrections({ ...vyber, customerVersion: nahled.customerVersion, selected });
+}
+```
+
+Obě opravy zapisují nejvýše 50 faktur v jedné transakci. Pokud se doklad mezitím změní, obnov náhled. Zamčené faktury, dobropisy, storna a faktury s navázaným dobropisem nebo stornem opravovat nelze.

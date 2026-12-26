@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { navigating, page } from "$app/state";
   import {
@@ -34,10 +34,12 @@
   let {
     profile,
     customer,
+    customerActions,
     onrefresh,
   }: {
     profile: WorkspaceData["profile"];
     customer?: { id: string; name: string; archived: boolean };
+    customerActions?: Snippet;
     onrefresh?: () => Promise<void>;
   } = $props();
   let quickActions = $state<InvoiceQuickActions>();
@@ -165,7 +167,7 @@
         {profile}
         customerName={customer?.name}
         drafts={status === "draft"}
-        refreshTags={refreshAfterAction}
+        refreshRows={refreshAfterAction}
         onaction={(action, invoice) => quickActions?.show(action, invoice)}
       />
     {/key}
@@ -242,11 +244,14 @@
 {/snippet}
 
 {#if customer}
-  <h2 class="mb-3 text-lg font-semibold tracking-tight">
-    Faktury <span class="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground">
-      · všechny roky
-    </span>
-  </h2>
+  <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-lg font-semibold tracking-tight">
+      Faktury <span class="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground">
+        · všechny roky
+      </span>
+    </h2>
+    {@render customerActions?.()}
+  </header>
 {:else}
   <header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
     <div class="contents sm:block sm:min-w-0 sm:flex-1">

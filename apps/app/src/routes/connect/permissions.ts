@@ -89,7 +89,7 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "invoice:write":
     "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení, importovat historické faktury s původními údaji a spravovat štítky.",
   "invoice:corrections:write":
-    "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Původní verze zůstane v historii.",
+    "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Při povoleném čtení může také hromadně opravit čísla, variabilní symboly a údaje odběratele. Původní verze zůstanou v historii.",
   "invoice:recurring:write":
     "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. Naplánované šablony zůstanou v provozu i po odpojení aplikace.",
   "invoice:credits:write":

@@ -6,6 +6,8 @@ import {
   invoiceInput,
   invoiceTagsInput,
   invoiceWrite,
+  originalInvoiceNumber,
+  originalVariableSymbol,
 } from "./invoice.ts";
 
 const [supplier, customer] = draftSnapshot.options;
@@ -23,17 +25,8 @@ export const invoiceImport = invoiceWrite
       .describe(
         "Original requires number. Automatic allocates a new number from the profile, omit number."
       ),
-    number: z
-      .string()
-      .trim()
-      .max(64)
-      .regex(/^[a-zA-Z0-9À-ÖØ-öø-ž][a-zA-Z0-9À-ÖØ-öø-ž ._\/-]*$/)
-      .optional()
-      .describe("Exact original invoice number, e.g. 20210021 or FB20250001."),
-    variableSymbol: z
-      .string()
-      .regex(/^[0-9]{1,10}$/)
-      .nullable()
+    number: originalInvoiceNumber.optional(),
+    variableSymbol: originalVariableSymbol
       .optional()
       .describe(
         "String preserves leading zeros. Null means none. Omit for the numbering mode default (original: none, automatic: profile)."

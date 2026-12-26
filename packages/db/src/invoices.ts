@@ -72,8 +72,8 @@ export const recurringInvoice = pgTable(
   ]
 );
 
-// The number, series and timestamp are fixed at issuance, even when a correction
-// moves the issue date to another year. The invoice row holds the latest revision.
+// The original series reservation and timestamp stay fixed at issuance.
+// The invoice row holds the latest revision, including any numbering repair.
 export const invoice = pgTable(
   "invoice",
   {
@@ -92,6 +92,8 @@ export const invoice = pgTable(
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     lockVersion: integer("lock_version").default(0).notNull(),
     number: text("number"),
+    // Reserve the new number as well as the original automatic sequence.
+    numberCorrected: boolean("number_corrected").default(false).notNull(),
     seriesYear: integer("series_year"),
     sequence: integer("sequence"),
     variableSymbol: text("variable_symbol"),
