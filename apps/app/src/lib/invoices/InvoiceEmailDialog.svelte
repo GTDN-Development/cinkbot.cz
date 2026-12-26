@@ -80,11 +80,13 @@
     return "paymentVersion" in value;
   }
   const review = $derived(form && isReminderForm(form) ? form : undefined);
+  const creditVersion = $derived(form && !isReminderForm(form) ? form.creditVersion : undefined);
   const lastReminder = $derived(deliveries.find((item) => item.kind === "reminder"));
   const waiting = $derived(reminder && !!lastReminder && isPending(lastReminder));
   const stale = $derived(
     reviewExpired ||
       (form && (form.version !== invoice.version || form.version !== latestVersion)) ||
+      (form && !reminder && !!creditVersion !== !!settlement?.creditedHalere) ||
       (review &&
         (review.paymentVersion !== settlement?.paymentVersion ||
           review.outstandingHalere !== settlement?.outstandingHalere))
@@ -139,6 +141,7 @@
         // Refresh sender settings without replacing the user's edits.
         form.fromAddress = data.fromAddress;
         form.replyTo = data.replyTo;
+        if (!isReminderForm(data) && data.creditVersion !== creditVersion) reviewExpired = true;
         if (
           isReminderForm(data) &&
           (!review ||
@@ -219,6 +222,7 @@
       organizationId: profile.id,
       id: invoice.id,
       version: form.version,
+      ...(creditVersion ? { creditVersion } : {}),
       expectedFromAddress: form.fromAddress,
       ...parsed.data,
     };
@@ -249,7 +253,10 @@
         problem = "Pro tuto fakturu už odesíláme e-mail. Zkontrolujte historii.";
       } else if (result.reason === "conflict" || result.reason === "invalid_input") {
         await prepare();
-        if (!problem && !stale && !missingReplyTo && form.fromAddress) {
+        if (stale) {
+          await tick();
+          staleNotice?.focus();
+        } else if (!problem && !missingReplyTo && form.fromAddress) {
           problem =
             form.replyTo !== replyTo || form.fromAddress !== input.expectedFromAddress
               ? "Údaje odesílatele se změnily. Před odesláním je zkontrolujte."
@@ -384,7 +391,7 @@
                 ? "Faktura, úhrady nebo údaje pro odeslání se mezitím změnily. Upomínka neodešla."
                 : invoice.credit
                   ? "Doklad se mezitím změnil."
-                  : "Faktura se mezitím změnila."}
+                  : "Faktura nebo její opravné doklady se mezitím změnily. Před odesláním znovu zkontrolujte zprávu."}
               {#if onclose}
                 <Dialog.Close class="font-medium underline underline-offset-2 max-md:min-h-11">
                   Zavřít a obnovit přehled

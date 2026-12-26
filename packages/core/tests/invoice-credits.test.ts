@@ -16,6 +16,7 @@ import {
   issueInvoice,
   listInvoices,
   prepareInvoice,
+  previewCreditNote,
   readInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
@@ -309,6 +310,87 @@ it("issues a linked cancellation once, preserves the original and offsets its ba
   ).rejects.toMatchObject(conflict);
 });
 
+it("previews only authorized originals and predicts the same signed VAT and settlement without posting", async () => {
+  const ctx = await example(true);
+  const { actor, key, input, original, organizationId, other } = ctx;
+  const agent = await delegateGrant(ctx, ["invoice:read", "invoice:credits:write"]);
+  const preview = (request: unknown) => execute(db, agent, previewCreditNote, request);
+  for (const scope of ["invoice:read", "invoice:credits:write"]) {
+    const limited = await delegateGrant(ctx, [scope]);
+    await expect(execute(db, limited, previewCreditNote, input)).rejects.toMatchObject({
+      code: "access_denied",
+    });
+  }
+  await expect(preview({ ...input, organizationId: other })).rejects.toMatchObject({
+    code: "access_denied",
+  });
+  await expect(
+    execute(db, actor, previewCreditNote, { ...input, organizationId: other })
+  ).rejects.toMatchObject({ code: "not_found" });
+  const before = await execute(db, actor, readInvoice, key);
+  const id = original.items[1].id;
+  const request = { ...input, lines: [{ id, netHalere: 1 }] };
+  const proposed = await preview(request);
+  expect(proposed).toEqual({
+    type: "credit",
+    issueDate: request.issueDate,
+    taxDate: request.taxDate,
+    number: "2022-002",
+    credit: {
+      originalId: key.id,
+      originalVersion: original.version,
+      originalNumber: original.number,
+      reason: input.reason,
+      lines: [{ id, netHalere: 1, vatHalere: 1, grossHalere: 2 }],
+    },
+    totals: { netHalere: -1, vatHalere: -1, grossHalere: -2 },
+    settlementBefore: before.settlement,
+    settlementAfter: {
+      status: "unpaid",
+      paymentVersion: 1,
+      paidHalere: 0,
+      creditedHalere: 2,
+      outstandingHalere: 11202,
+      overpaidHalere: 0,
+    },
+  });
+  expect(await preview({ ...request, requestId: undefined })).toEqual(proposed);
+  expect(await preview(request)).toEqual(proposed);
+  expect(await execute(db, actor, readInvoice, key)).toEqual(before);
+  expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(1);
+  const issued = await execute(db, agent, issueCreditNote, request);
+  expect(issued).toMatchObject({
+    number: proposed.number,
+    credit: proposed.credit,
+    totals: proposed.totals,
+  });
+  expect((await execute(db, actor, readInvoice, key)).settlement).toEqual(proposed.settlementAfter);
+  await expect(preview(request)).rejects.toMatchObject({
+    code: "conflict",
+    issues: [{ field: "requestId", code: "already_used" }],
+  });
+  expect(await execute(db, agent, issueCreditNote, request)).toEqual(issued);
+  const next = { ...input, paymentVersion: 1, requestId: randomUUID() };
+  await expect(preview({ ...next, id: issued.id })).rejects.toMatchObject(conflict);
+  await expect(
+    preview({ ...next, lines: [...next.lines, { id, netHalere: 3 }] })
+  ).rejects.toMatchObject({
+    code: "invalid_input",
+    issues: [{ field: "lines.1.netHalere", code: "exceeds_creditable" }],
+  });
+  expect(await preview({ ...next, lines: [...next.lines, { id, netHalere: 2 }] })).toMatchObject({
+    number: "2022-003",
+    totals: { netHalere: -10002, vatHalere: -1200, grossHalere: -11202 },
+    settlementBefore: proposed.settlementAfter,
+    settlementAfter: {
+      status: "credited",
+      paymentVersion: 2,
+      outstandingHalere: 0,
+      overpaidHalere: 0,
+    },
+  });
+});
+
 it("keeps all haléře of mixed-rate VAT across repeated discounts and exports by correction date", async () => {
   const { actor, original, organizationId, key, input } = await example(true);
   const scope = { organizationId, from: "2022-03-01", to: "2022-03-31" };
@@ -387,6 +469,9 @@ it("rejects foreign, incomplete, duplicate, stale and excessive requests before 
   await expect(
     execute(db, actor, issueCreditNote, { ...input, id: draft.id })
   ).rejects.toMatchObject(conflict);
+  await expect(
+    execute(db, actor, previewCreditNote, { ...input, id: draft.id })
+  ).rejects.toMatchObject(conflict);
   for (const changes of [
     { reason: "  " },
     { taxDate: "" },
@@ -398,6 +483,9 @@ it("rejects foreign, incomplete, duplicate, stale and excessive requests before 
     { lines: [{ id: randomUUID(), netHalere: 1 }] },
     ...[-1, 0, 10001].map((netHalere) => ({ lines: [{ ...input.lines[0], netHalere }] })),
   ]) {
+    await expect(
+      execute(db, actor, previewCreditNote, { ...input, ...changes })
+    ).rejects.toMatchObject({ code: "invalid_input" });
     await expect(
       execute(db, actor, issueCreditNote, { ...input, ...changes })
     ).rejects.toMatchObject({ code: "invalid_input" });
@@ -428,8 +516,30 @@ it("requires a fresh balance and distinguishes crediting a paid invoice from act
     method: "bank",
   };
   await execute(db, actor, recordInvoicePayment, payment);
+  await expect(execute(db, actor, previewCreditNote, input)).rejects.toMatchObject({
+    code: "conflict",
+    issues: [{ field: "paymentVersion", code: "stale" }],
+  });
   await expect(execute(db, actor, issueCreditNote, input)).rejects.toMatchObject(conflict);
+  const preview = await execute(db, actor, previewCreditNote, { ...input, paymentVersion: 1 });
+  expect(preview).toMatchObject({
+    type: "cancellation",
+    totals: { netHalere: -10000, vatHalere: 0, grossHalere: -10000 },
+    settlementBefore: {
+      status: "partial",
+      outstandingHalere: 2000,
+      paidHalere: 8000,
+      overpaidHalere: 0,
+    },
+    settlementAfter: {
+      status: "overpaid",
+      outstandingHalere: 0,
+      paidHalere: 8000,
+      overpaidHalere: 8000,
+    },
+  });
   const note = await execute(db, actor, issueCreditNote, { ...input, paymentVersion: 1 });
+  expect((await execute(db, actor, readInvoice, key)).settlement).toEqual(preview.settlementAfter);
   const summary = async () =>
     (await execute(db, actor, listInvoices, { organizationId: key.organizationId })).issuedSummary;
   expect(await summary()).toEqual({

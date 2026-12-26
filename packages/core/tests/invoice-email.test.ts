@@ -15,6 +15,7 @@ import {
 import {
   correctInvoice,
   getIssuedRevision,
+  issueCreditNote,
   issueInvoice,
   listInvoices,
   prepareInvoice,
@@ -167,6 +168,67 @@ it("expands separate invoice and reminder templates and preserves previously que
   });
   const history = await execute(db, actor, listInvoiceEmails, key);
   expect(history.items[0]).toMatchObject({ subject: reminder.subject, message: reminder.message });
+});
+
+it("requires a fresh original email after each credit, including full cancellation", async () => {
+  const { actor, key, settings, issued } = await example();
+  await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    emailSubject: "K úhradě {částka}",
+    emailTemplate: "Zaplaťte prosím {částka}.",
+  });
+  async function prepare(id: string = key.id) {
+    const { fromAddress, ...form } = await execute(db, actor, prepareInvoiceEmail, { ...key, id });
+    return { ...key, id, ...form, expectedFromAddress: fromAddress, requestId: randomUUID() };
+  }
+  const credit = (paymentVersion: number, netHalere: number) =>
+    execute(db, actor, issueCreditNote, {
+      ...key,
+      version: issued.version,
+      paymentVersion,
+      requestId: randomUUID(),
+      reason: "Vrácení zboží",
+      issueDate: "2002-04-04",
+      taxDate: "",
+      lines: [{ id: issued.items[0].id, netHalere }],
+    });
+
+  const original = await prepare();
+  expect(original.message).toContain("Zaplaťte");
+  const note = await credit(0, 100);
+  await expect(execute(db, actor, sendInvoiceEmail, original)).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [] });
+  const partial = await prepare();
+  expect(partial.creditVersion).toBe(1);
+  expect(partial.message).toContain("původní fakturu");
+  expect(partial.subject).not.toContain("K úhradě");
+  const receipt = await execute(db, actor, sendInvoiceEmail, partial);
+  await credit(1, issued.totals.netHalere - 100);
+  // A lost response must still resolve to the original receipt. A new send must not.
+  expect(await execute(db, actor, sendInvoiceEmail, partial)).toEqual(receipt);
+  await expect(
+    execute(db, actor, sendInvoiceEmail, { ...partial, requestId: randomUUID() })
+  ).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [receipt] });
+
+  const cancelled = await prepare();
+  expect(cancelled.creditVersion).toBe(2);
+  expect(cancelled.message).not.toContain("Zaplaťte");
+  const message = "Kopie pro účetní, faktura byla stornována.";
+  expect(
+    await execute(db, actor, sendInvoiceEmail, {
+      ...cancelled,
+      recipient: "accounting@example.test",
+      message,
+    })
+  ).toMatchObject({ message });
+  const corrective = await prepare(note.id);
+  expect(corrective.message).toContain(issued.number);
+  expect(corrective.message).not.toContain("Zaplaťte");
+  expect(await execute(db, actor, sendInvoiceEmail, corrective)).toMatchObject({
+    invoiceId: note.id,
+    status: "queued",
+  });
 });
 
 it("rejects unconfigured senders, forged headers and invalid messages", async () => {

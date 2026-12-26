@@ -10,12 +10,14 @@ import {
   issueInvoice,
   listInvoices,
   prepareInvoice,
+  previewCreditNote,
   previewInvoiceCorrection,
   previewInvoiceImport,
   readInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment } from "../src/invoice-payment-operations.ts";
+import { prepareInvoiceCopy } from "../src/invoice-copy.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
@@ -127,27 +129,40 @@ it("preserves historical discounts and rounding through read, revision, export a
   ).rejects.toMatchObject({ code: "invalid_input" });
   const imported = await execute(db, importer, importInvoice, request);
   expect(imported).toMatchObject({ totals, items: invoice.items });
+  const copy = await execute(db, actor, prepareInvoiceCopy, key);
+  expect(copy.warnings).toEqual(["negative_lines"]);
+  expect(copy.draft.items.map((item) => item.priceHalere)).toEqual([10_000, -501, -1]);
+  await expect(
+    execute(db, actor, saveInvoiceDraft, {
+      organizationId,
+      id: randomUUID(),
+      requestId: randomUUID(),
+      version: 0,
+      invoice: copy.draft,
+    })
+  ).rejects.toMatchObject({ code: "invalid_input" });
   expect(await execute(db, importer, importInvoice, request)).toEqual(imported);
   const read = () => execute(db, actor, readInvoice, key);
   expect(await read()).toMatchObject({
     creditable: [],
     settlement: { outstandingHalere: totals.grossHalere },
   });
-  await expect(
-    execute(db, actor, issueCreditNote, {
-      ...key,
-      version: 1,
-      paymentVersion: 0,
-      issueDate: date,
-      taxDate: date,
-      requestId: randomUUID(),
-      lines: [{ id: line.id, netHalere: 1 }],
-      reason: "Oprava",
-    })
-  ).rejects.toMatchObject({
+  const credit = {
+    ...key,
+    version: 1,
+    paymentVersion: 0,
+    issueDate: date,
+    taxDate: date,
+    requestId: randomUUID(),
+    lines: [{ id: line.id, netHalere: 1 }],
+    reason: "Oprava",
+  };
+  const blocked = {
     code: "invalid_input",
     issues: [{ field: "lines", code: "negative_invoice_lines" }],
-  });
+  };
+  await expect(execute(db, actor, previewCreditNote, credit)).rejects.toMatchObject(blocked);
+  await expect(execute(db, actor, issueCreditNote, credit)).rejects.toMatchObject(blocked);
   const edit = { ...key, version: 1, invoice: { ...invoice, note: "Archiv" } };
   expect((await execute(db, actor, previewInvoiceCorrection, edit)).totals).toEqual(totals);
   await execute(db, actor, correctInvoice, { ...edit, requestId: randomUUID() });

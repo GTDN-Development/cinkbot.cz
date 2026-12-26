@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { invoiceDelivery as delivery, supplierSettings, user } from "@cinkbot/db";
+import {
+  invoice as invoices,
+  invoiceDelivery as delivery,
+  supplierSettings,
+  user,
+} from "@cinkbot/db";
 import {
   invoiceDelivery,
   renderEmailTemplate,
@@ -25,7 +30,7 @@ import {
 
 const recordKey = businessInput.extend({ id: z.uuid().describe("ID of the issued invoice.") });
 const requestId = z.uuid().describe("Use a new UUID. Reuse it only to retry the same request.");
-const sendInput = recordKey.extend({
+const mailInput = recordKey.extend({
   version: invoiceRecord.shape.version.describe("The current issued invoice version."),
   expectedFromAddress: invoiceDelivery.shape.fromAddress.describe(
     "Copy fromAddress from the preparation step. This checks the configured sender and cannot override it."
@@ -33,7 +38,12 @@ const sendInput = recordKey.extend({
   requestId,
   ...invoiceEmailInput.shape,
 });
-const reminderInput = sendInput.extend({
+const sendInput = mailInput.extend({
+  creditVersion: invoiceEmailForm.shape.creditVersion.describe(
+    "Copy creditVersion whenever prepare_invoice_email returns it. Omit only if there are no credits."
+  ),
+});
+const reminderInput = mailInput.extend({
   paymentVersion: invoiceReminderForm.shape.paymentVersion.describe(
     "Copy from prepare_invoice_reminder."
   ),
@@ -71,8 +81,20 @@ async function defaults(tx: Transaction, invoice: Invoice) {
   };
 }
 
-function creditMessage(invoice: Invoice, creditedHalere?: number) {
-  if (creditedHalere)
+// A credit does not change the original PDF revision. Review it separately,
+// without exposing the payment ledger to a sender.
+async function reviewedCredits(tx: Transaction, invoice: Invoice) {
+  if (invoice.credit) return undefined;
+  const [row] = await tx
+    .select({ version: invoices.creditVersion })
+    .from(invoices)
+    .where(and(eq(invoices.organizationId, invoice.organizationId), eq(invoices.id, invoice.id)));
+  if (!row) throw new OperationError("not_found");
+  return row.version || undefined;
+}
+
+function creditMessage(invoice: Invoice, creditVersion?: number) {
+  if (creditVersion)
     return [
       "Dobrý den,",
       "v příloze posílám původní fakturu č. " +
@@ -122,12 +144,11 @@ export const prepareInvoiceEmail = defineOperation({
     const invoice = await getIssuedRevision(tx, input);
     const { replyTo, settings } = await defaults(tx, invoice);
     // Keep dedicated corrective wording even when the owner customizes ordinary invoices.
-    const message = creditMessage(
-      invoice,
-      invoice.credit ? undefined : (await currentPaymentState(tx, input)).settlement.creditedHalere
-    );
+    const creditVersion = await reviewedCredits(tx, invoice);
+    const message = creditMessage(invoice, creditVersion);
     return {
       version: invoice.version,
+      ...(creditVersion ? { creditVersion } : {}),
       recipient: invoice.customer?.fields.email ?? "",
       ...(message
         ? {
@@ -375,6 +396,8 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
       outstandingHalere: input.outstandingHalere,
     };
   }
+  if (input.creditVersion !== (await reviewedCredits(tx, invoice)))
+    throw new OperationError("conflict");
   return { version, recipient, replyTo, subject, message, fromAddress: from, retryOf: null };
 }
 
@@ -433,7 +456,7 @@ async function enqueue({ tx, actor }: { tx: Transaction; actor: Actor }, input: 
 export const sendInvoiceEmail = defineOperation({
   name: "send_invoice_email",
   description:
-    "Queue an email with the PDF of the current issued version. Use the reviewed recipient, subject, plain-text message and Reply-To from prepare_invoice_email. Check list_invoice_emails for status.",
+    "Queue the current PDF with the reviewed recipient, subject, plain-text message, Reply-To and any creditVersion from prepare_invoice_email. After a conflict, prepare and review again. Check list_invoice_emails for status.",
   kind: "write",
   permission: "invoice:send",
   input: sendInput,

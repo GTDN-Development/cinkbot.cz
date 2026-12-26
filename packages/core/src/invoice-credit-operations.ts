@@ -65,23 +65,28 @@ export async function creditDetails(tx: Transaction, original: Invoice, count: n
 export function creditContents(
   original: Invoice,
   available: Credit["lines"],
-  input: CreditNoteInput
+  input: Pick<CreditNoteInput, "issueDate" | "taxDate" | "reason" | "lines">
 ) {
-  if (hasNegativeLines(original))
-    throw new OperationError("invalid_input", [{ field: "lines", code: "negative_invoice_lines" }]);
+  const invalid = (field: string, code: string) =>
+    new OperationError("invalid_input", [{ field, code }]);
+  if (hasNegativeLines(original)) throw invalid("lines", "negative_invoice_lines");
   const { issueDate, taxDate, reason } = input;
   const payer = original.supplier.fields.vatStatus === "payer";
-  if (
-    issueDate < original.issueDate ||
-    issueDate > pragueToday() ||
-    (payer
-      ? !taxDate || taxDate < (original.taxDate || original.issueDate) || taxDate > issueDate
-      : !!taxDate)
-  )
-    throw new OperationError("invalid_input");
+  if (issueDate < original.issueDate) throw invalid("issueDate", "before_original");
+  if (issueDate > pragueToday()) throw invalid("issueDate", "future_date");
+  if (!payer && taxDate) throw invalid("taxDate", "not_applicable");
+  if (payer && !taxDate) throw invalid("taxDate", "required");
+  if (payer && taxDate < (original.taxDate || original.issueDate))
+    throw invalid("taxDate", "before_original");
+  if (taxDate > issueDate) throw invalid("taxDate", "after_issue_date");
 
-  const selected = new Map(input.lines.map((line) => [line.id, line.netHalere]));
-  if (selected.size !== input.lines.length) throw new OperationError("invalid_input");
+  // Error paths refer to the caller's line order, even though documents
+  // preserve the order of the original invoice.
+  const selected = new Map<string, { amount: number; index: number }>();
+  for (const [index, line] of input.lines.entries()) {
+    if (selected.has(line.id)) throw invalid(`lines.${index}.id`, "duplicate");
+    selected.set(line.id, { amount: line.netHalere, index });
+  }
   const credit: Credit = {
     originalId: original.id,
     originalNumber: original.number!,
@@ -92,10 +97,13 @@ export function creditContents(
   const items: Invoice["items"] = [];
   const totals = { netHalere: 0, vatHalere: 0, grossHalere: 0 };
   for (const [index, item] of original.items.entries()) {
-    const amount = selected.get(item.id);
-    if (!amount) continue;
+    const line = selected.get(item.id);
+    if (!line) continue;
+    selected.delete(item.id);
+    const { amount } = line;
     const remaining = available[index];
-    if (amount > remaining.netHalere) throw new OperationError("invalid_input");
+    if (amount > remaining.netHalere)
+      throw invalid(`lines.${line.index}.netHalere`, "exceeds_creditable");
     const delta = creditLineTotals(remaining, amount, item.vatRate);
     credit.lines.push({ id: item.id, ...delta });
     totals.netHalere -= delta.netHalere;
@@ -106,10 +114,11 @@ export function creditContents(
     } else {
       // Partial credits specify a discount in CZK, not a fictional quantity returned.
       if (!invoiceLine.shape.priceHalere.safeParse(amount).success)
-        throw new OperationError("invalid_input");
+        throw invalid(`lines.${line.index}.netHalere`, "too_big");
       items.push({ ...item, quantity: "1", unit: "", priceHalere: amount });
     }
   }
-  if (items.length !== selected.size) throw new OperationError("invalid_input");
+  const [unmatched] = selected.values();
+  if (unmatched) throw invalid(`lines.${unmatched.index}.id`, "unknown_item");
   return { credit, items, totals };
 }

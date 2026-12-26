@@ -51,9 +51,11 @@ import {
   type InvoiceList,
   invoicePreviewInput,
   invoiceRecord,
+  invoiceSettlement,
   invoiceSources,
   invoiceSourcesInput,
   invoiceWrite,
+  type CreditNoteInput,
   type Invoice,
   type InvoiceInput,
 } from "./invoice.ts";
@@ -1314,10 +1316,114 @@ export const correctInvoiceBilling = defineOperation({
   },
 });
 
+async function creditReceipt(tx: Transaction, organizationId: string, requestId: string) {
+  const [receipt] = await tx
+    .select({ hash: invoiceChange.requestHash, id: invoiceChange.invoiceId })
+    .from(invoiceChange)
+    .where(
+      and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.requestId, requestId))
+    );
+  return receipt;
+}
+
+// Preview and issue read the same invoice revision and remaining line amounts.
+// The write rechecks everything under the profile lock before allocating a number.
+async function prepareCredit(
+  { tx, business }: Pick<Context, "tx" | "business">,
+  input: Omit<CreditNoteInput, "requestId">
+) {
+  const { row, totals: balance } = await invoiceWithBalance(tx, input);
+  if (!row.number || row.creditOfId)
+    throw new OperationError("conflict", [{ field: "id", code: "expected_issued_invoice" }]);
+  if (row.version !== input.version)
+    throw new OperationError("conflict", [{ field: "version", code: "stale" }]);
+  if (balance.paymentVersion !== input.paymentVersion)
+    throw new OperationError("conflict", [{ field: "paymentVersion", code: "stale" }]);
+  if (row.creditedHalere >= row.grossHalere)
+    throw new OperationError("conflict", [{ field: "lines", code: "nothing_creditable" }]);
+  const original = toRecord(row);
+  const { creditable } = await creditDetails(tx, original, row.creditVersion);
+  const { credit, items, totals } = creditContents(original, creditable, input);
+  const year = Number(input.issueDate.slice(0, 4));
+  const { supplier, nextNumber } = await supplierForYear(tx, business, year);
+  if (nextNumber > 999999) throw new OperationError("duplicate");
+  const number = formatInvoiceNumber({ ...supplier, nextNumber }, year);
+  const creditedHalere = row.creditedHalere - totals.grossHalere;
+  return {
+    row,
+    original,
+    balance,
+    credit,
+    items,
+    totals,
+    creditedHalere,
+    year,
+    nextNumber,
+    number,
+  };
+}
+
+export const previewCreditNote = defineOperation({
+  name: "preview_credit_note",
+  description:
+    "Preview a VAT credit or non-VAT cancellation without saving, reserving a number, refunding or sending email. Use the original invoice version, settlement.paymentVersion and creditable lines from read_invoice. For issue_credit_note, retain these input versions and supply an unused requestId. You may reuse the ID from this preview.",
+  permission: "invoice:credits:write",
+  additionalPermissions: ["invoice:read"],
+  kind: "read",
+  input: creditNoteInput.extend({
+    requestId: creditNoteInput.shape.requestId
+      .optional()
+      .describe("Optional future request ID. Checked but not reserved."),
+  }),
+  output: z.strictObject({
+    type: z.enum(["credit", "cancellation"]),
+    number: z
+      .string()
+      .describe("Proposed number. Another issue can take this number before posting."),
+    issueDate: creditNoteInput.shape.issueDate,
+    taxDate: creditNoteInput.shape.taxDate,
+    credit: invoiceRecord.shape.credit.unwrap(),
+    totals: invoiceRecord.shape.totals.describe("Signed credit totals in whole haléře."),
+    settlementBefore: invoiceSettlement.describe("Current balance on the original invoice."),
+    settlementAfter: invoiceSettlement.describe(
+      "Projected balance on the original after crediting. Overpaid amounts are not automatically refunded."
+    ),
+  }),
+  async run(context, input) {
+    const { organizationId, requestId, issueDate, taxDate } = input;
+    if (requestId && (await creditReceipt(context.tx, organizationId, requestId)))
+      throw new OperationError("conflict", [{ field: "requestId", code: "already_used" }]);
+    const { row, original, balance, credit, totals, creditedHalere, number } = await prepareCredit(
+      context,
+      input
+    );
+    // Issuance enforces uniqueness with the insert itself.
+    const [existing] = await context.tx
+      .select({ id: invoice.id })
+      .from(invoice)
+      .where(and(eq(invoice.organizationId, organizationId), eq(invoice.number, number)));
+    if (existing) throw new OperationError("duplicate");
+    return {
+      type: original.supplier.fields.vatStatus === "payer" ? "credit" : "cancellation",
+      number,
+      issueDate,
+      taxDate,
+      credit,
+      totals,
+      settlementBefore: settlement(row.grossHalere, balance),
+      settlementAfter: settlement(row.grossHalere, {
+        ...balance,
+        creditedHalere,
+        paymentVersion: balance.paymentVersion + 1,
+      }),
+    } as const;
+  },
+});
+
 export const issueCreditNote = defineOperation({
   name: "issue_credit_note",
   description:
-    "Issue a separate numbered credit note or non-VAT cancellation against the latest invoice. Reduces the balance. Does not send email or refund money. Read the invoice first and supply positive net amounts for selected original lines.",
+    "Issue a separate numbered credit note or non-VAT cancellation against the latest invoice. Reduces the balance. Does not send email or refund money. Read the invoice first and supply positive net amounts for selected original lines. Review preview_credit_note when available.",
   permission: "invoice:credits:write",
   kind: "write",
   input: creditNoteInput,
@@ -1327,38 +1433,14 @@ export const issueCreditNote = defineOperation({
     const requestHash = createHash("sha256")
       .update(JSON.stringify(["credit", input]))
       .digest("hex");
-    const [receipt] = await tx
-      .select({ hash: invoiceChange.requestHash, id: invoiceChange.invoiceId })
-      .from(invoiceChange)
-      .where(
-        and(
-          eq(invoiceChange.organizationId, organizationId),
-          eq(invoiceChange.requestId, requestId)
-        )
-      );
+    const receipt = await creditReceipt(tx, organizationId, requestId);
     if (receipt) {
       if (receipt.hash !== requestHash) throw new OperationError("conflict");
       return getIssuedRevision(tx, { organizationId, id: receipt.id });
     }
 
-    // The profile write lock serializes credits with numbering, revisions,
-    // payments and reminders. Always re-check the displayed balance here.
-    const { row, totals: balance } = await invoiceWithBalance(tx, input);
-    if (
-      !row.number ||
-      row.creditOfId ||
-      row.version !== input.version ||
-      balance.paymentVersion !== input.paymentVersion ||
-      row.creditedHalere >= row.grossHalere
-    )
-      throw new OperationError("conflict");
-    const original = toRecord(row);
-    const { creditable } = await creditDetails(tx, original, row.creditVersion);
-    const { credit, items, totals } = creditContents(original, creditable, input);
-    const year = Number(issueDate.slice(0, 4));
-    const { supplier, nextNumber } = await supplierForYear(tx, business, year);
-    if (nextNumber > 999999) throw new OperationError("duplicate");
-    const number = formatInvoiceNumber({ ...supplier, nextNumber }, year);
+    const { row, original, credit, items, totals, creditedHalere, year, nextNumber, number } =
+      await prepareCredit({ tx, business }, input);
     const id = randomUUID();
     const now = new Date();
     const fields = {
@@ -1415,7 +1497,7 @@ export const issueCreditNote = defineOperation({
     await tx
       .update(invoice)
       .set({
-        creditedHalere: row.creditedHalere - totals.grossHalere,
+        creditedHalere,
         creditVersion: row.creditVersion + 1,
       })
       .where(key(input));

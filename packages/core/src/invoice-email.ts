@@ -21,7 +21,7 @@ export const invoiceEmailInput = z.strictObject({
 });
 
 // An incomplete configuration is visible in the composer before the first send.
-export const invoiceEmailForm = z.strictObject({
+const mailForm = z.strictObject({
   recipient: z.string(),
   subject: z.string(),
   message: z.string(),
@@ -29,10 +29,13 @@ export const invoiceEmailForm = z.strictObject({
   fromAddress: z.string(),
   version: invoiceRecord.shape.version,
 });
+export const invoiceEmailForm = mailForm.extend({
+  creditVersion: z.int().positive().optional(),
+});
 export type InvoiceEmailForm = z.output<typeof invoiceEmailForm>;
 
 const status = z.enum(["queued", "sending", "sent", "failed", "unknown", "cancelled", "bounced"]);
-export const invoiceReminderForm = invoiceEmailForm.extend({
+export const invoiceReminderForm = mailForm.extend({
   paymentVersion: z.int().nonnegative(),
   outstandingHalere: z.int().positive(),
   lastReminderId: z.uuid().nullable(),
