@@ -8,6 +8,7 @@
   import * as Popover from "@cinkbot/ui/popover";
   import { findCatalogItems, findCustomers } from "../directory.remote.ts";
   import { formatPrice } from "../directory/price.ts";
+  import { defaultPageSize as limit } from "../pagination.ts";
 
   let {
     organizationId,
@@ -25,7 +26,6 @@
 
   const catalog = $derived(customer === undefined);
   const placeholder = $derived(catalog ? "Hledat v ceníku…" : "Hledat podle názvu nebo IČO…");
-  const limit = 25;
   let trigger = $state<HTMLButtonElement>(null!);
   let open = $state(false);
   let query = $state("");

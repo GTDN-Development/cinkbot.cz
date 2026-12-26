@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { error, redirect } from "@sveltejs/kit";
 import { z } from "zod";
 import { readPagination } from "../pagination.ts";
-import { readOrder, sortColumns } from "../invoices/invoice-sorting.ts";
+import { newestIssued, readOrder, sortColumns } from "../invoices/invoice-sorting.ts";
 import { getInvoiceDefaults, getInvoices } from "../invoices.remote.ts";
 import { recurringHref, viewHref } from "../navigation.ts";
 import { getRecurring, getRecurringList } from "../recurring.remote.ts";
@@ -41,7 +41,7 @@ export async function recurringDetailPage({ parent, params, url, depends }: Page
   const { offset, limit } = readPagination(url.searchParams);
   const order = readOrder(url.searchParams, sortColumns(false, true));
   const invoices = await getInvoices({
-    ...order,
+    ...(order ?? newestIssued),
     organizationId: profile.id,
     recurringId: template.id,
     offset,

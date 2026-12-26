@@ -34,14 +34,13 @@ test("invoice page size retains filters, resets selection and respects explicit 
   const filters = "?status=issued&tag=Import&search=Oprava&sort=amount&direction=asc";
   await page.goto(list + filters);
   const rows = page.getByRole("table", { name: "Faktury" }).locator("tbody tr");
-  await expect(rows).toHaveCount(12);
-  await resize(page, 10);
+  await expect(selector(page)).toHaveText("10");
   await expect(rows).toHaveCount(10);
   await page
     .getByRole("navigation", { name: "Stránky faktur" })
     .getByRole("link", { name: "Další" })
     .click();
-  await expect(page).toHaveURL(list + filters + "&limit=10&offset=10");
+  await expect(page).toHaveURL(list + filters + "&offset=10");
   await expect(rows).toHaveCount(2);
   await expect(page.getByText("11–12 z 12")).toBeVisible();
   const select = page.getByRole("checkbox", { name: "Vybrat všechny faktury na stránce" });
@@ -54,13 +53,15 @@ test("invoice page size retains filters, resets selection and respects explicit 
   await page.goBack();
   await expect(rows).toHaveCount(2);
   await expect(selector(page)).toHaveText("10");
-  await page.goto(list + "?limit=999");
+  await page.goto(list + "?limit=25");
   await expect(selector(page)).toHaveText("25");
+  await page.goto(list + "?limit=999");
+  await expect(selector(page)).toHaveText("10");
   await page.goto(list);
   await expect(selector(page)).toHaveText("50");
 
   await page.setViewportSize({ width: 320, height: 680 });
-  await page.goto(path + "/kontakty/" + customer.id + "?limit=10#faktury");
+  await page.goto(path + "/kontakty/" + customer.id + "#faktury");
   await expect(page.getByText("1–10 z 12")).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await resize(page, 100);
@@ -84,23 +85,24 @@ test("contacts, catalog and recurring tables keep independent limits and search"
 
   const directory = business.path + "/kontakty";
   await page.goto(directory + "?search=Vltava");
-  await resize(page, 10);
+  await expect(selector(page)).toHaveText("10");
   await expect(page.getByText("1–10 z 11")).toBeVisible();
   await page
     .getByRole("navigation", { name: "Stránky kontaktů" })
     .getByRole("button", { name: "Další" })
     .click();
-  await expect(page).toHaveURL(directory + "?search=Vltava&limit=10&offset=10");
+  await expect(page).toHaveURL(directory + "?search=Vltava&offset=10");
   await expect(page.getByText("11–11 z 11")).toBeVisible();
   await resize(page, 25);
   await expect(page.getByText("1–11 z 11")).toBeVisible();
   await page.goto(business.path + "/cenik");
+  await expect(selector(page)).toHaveText("10");
   await resize(page, 50);
   await page.goto(business.path + "/faktury/pravidelne");
-  await expect(selector(page)).toHaveText("25");
-  await resize(page, 10);
+  await expect(selector(page)).toHaveText("10");
+  await resize(page, 25);
   await page.getByRole("searchbox", { name: "Hledat pravidelnou fakturu" }).fill("servis");
-  await expect(page).toHaveURL(/pravidelne\?q=servis&limit=10$/);
+  await expect(page).toHaveURL(/pravidelne\?q=servis&limit=25$/);
   const catalog = page
     .getByRole("navigation", { name: "Hlavní navigace" })
     .getByRole("link", { name: "Ceník" });

@@ -1,5 +1,5 @@
 export const pageSizes = [10, 25, 50, 100] as const;
-export const defaultPageSize = 25;
+export const defaultPageSize = 10;
 
 export function readPagination(params: Pick<URLSearchParams, "get" | "getAll">) {
   const values = params.getAll("limit");
