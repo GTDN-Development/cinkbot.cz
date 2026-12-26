@@ -18,6 +18,43 @@ const hosted = new Map([
   ["https://claude.ai/api/mcp/auth_callback", "Claude"],
 ]);
 
+// Grok Bot and Cursor register web and desktop redirects together. Match the
+// published endpoints individually (https://cursor.com/oauth/mcp-client.json).
+const cursorWeb = new Set([
+  "https://www.cursor.com/agents/mcp/oauth/callback",
+  "https://www.cursor.com/bot/mcp/oauth/callback",
+  "https://grok.com/connectors-oauth-exchange-code/",
+]);
+const cursorDesktop = new Set(["http://localhost:8787/callback", "http://127.0.0.1:8787/callback"]);
+
+function localCallback(uri: string) {
+  const url = new URL(uri);
+  return (
+    url.protocol === "http:" &&
+    isLocalOrigin(uri) &&
+    !url.username &&
+    !url.password &&
+    url.href === uri &&
+    !uri.includes("#") &&
+    !uri.includes("?")
+  );
+}
+
+function callbackPolicy(redirects: string[]) {
+  if (redirects.every(localCallback))
+    return { name: undefined, applicationType: "native", publicOnly: true };
+  if (process.env.CINKBOT_MCP_REGISTRATION !== "1") return null;
+  const name = redirects.length === 1 ? hosted.get(redirects[0]) : undefined;
+  if (name) return { name, applicationType: "web", publicOnly: false };
+  if (!redirects.every((uri) => cursorWeb.has(uri) || cursorDesktop.has(uri))) return null;
+  // An HTTP loopback requires native-client rules, even alongside HTTPS.
+  return {
+    name: "Grok Bot / Cursor",
+    applicationType: redirects.some((uri) => cursorDesktop.has(uri)) ? "native" : "web",
+    publicOnly: true,
+  };
+}
+
 const metadata = z.strictObject({
   redirect_uris: z.array(z.url().max(512)).min(1).max(10),
   token_endpoint_auth_method: z
@@ -44,37 +81,17 @@ export function mcpClientMetadata(input: unknown) {
   if (!parsed.success) return null;
   const data = parsed.data;
   if (data.grant_types && !data.grant_types.includes("authorization_code")) return null;
-  const redirects = data.redirect_uris;
-  const host = redirects.length === 1 ? hosted.get(redirects[0]) : undefined;
-  if (host) {
-    if (process.env.CINKBOT_MCP_REGISTRATION !== "1" || data.application_type === "native")
-      return null;
-  } else {
-    if (
-      data.application_type === "web" ||
-      (data.token_endpoint_auth_method && data.token_endpoint_auth_method !== "none")
-    )
-      return null;
-    for (const uri of redirects) {
-      const url = new URL(uri);
-      if (
-        url.protocol !== "http:" ||
-        !isLocalOrigin(uri) ||
-        url.username ||
-        url.password ||
-        url.href !== uri ||
-        uri.includes("#") ||
-        uri.includes("?")
-      )
-        return null;
-    }
-  }
+  const policy = callbackPolicy(data.redirect_uris);
+  if (!policy || (data.application_type && data.application_type !== policy.applicationType))
+    return null;
+  const authMethod =
+    data.token_endpoint_auth_method ?? (policy.publicOnly ? "none" : "client_secret_basic");
+  if (policy.publicOnly && authMethod !== "none") return null;
   return {
-    client_name: host ?? data.client_name ?? "Místní aplikace",
-    application_type: host ? "web" : "native",
-    redirect_uris: redirects,
-    token_endpoint_auth_method:
-      data.token_endpoint_auth_method ?? (host ? "client_secret_basic" : "none"),
+    client_name: policy.name ?? data.client_name ?? "Místní aplikace",
+    application_type: policy.applicationType,
+    redirect_uris: data.redirect_uris,
+    token_endpoint_auth_method: authMethod,
     grant_types: data.grant_types,
     response_types: data.response_types,
     scope: data.scope,

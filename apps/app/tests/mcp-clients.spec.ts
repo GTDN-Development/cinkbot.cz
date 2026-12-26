@@ -20,6 +20,12 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     ["Codex", "http://127.0.0.1:51312/callback", "none"],
     ["Claude", "https://claude.ai/api/mcp/auth_callback", "none"],
     ["ChatGPT", "https://chatgpt.com/connector_platform_oauth_redirect", "client_secret_post"],
+    [
+      "Grok Bot / Cursor",
+      "https://www.cursor.com/agents/mcp/oauth/callback",
+      "none",
+      "http://localhost:8787/callback",
+    ],
   ];
   await page.goto("/registrace");
   await register(page, "Integrace", randomUUID() + "@example.test");
@@ -27,12 +33,12 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   await expect(page.getByLabel("Obec")).toBeVisible();
   const business = await currentProfile(page);
   const clients = new Map<string, string>();
-  for (const [name, redirect_uri, token_endpoint_auth_method] of callbacks) {
+  for (const [name, redirect_uri, token_endpoint_auth_method, ...otherRedirects] of callbacks) {
     const registration = await request.post(metadata.registration_endpoint, {
       headers,
       data: {
-        client_name: name,
-        redirect_uris: [redirect_uri],
+        client_name: name === "Grok Bot / Cursor" ? "Cursor" : name,
+        redirect_uris: [redirect_uri, ...otherRedirects],
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method,
@@ -114,13 +120,13 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     });
   await page.goto(business.path + "/nastaveni/propojene-aplikace");
   const grants = page.getByRole("listitem").filter({ hasText: "MCP" });
-  await expect(grants).toHaveCount(3);
+  await expect(grants).toHaveCount(callbacks.length);
   await grants
     .filter({ hasText: "Codex" })
     .getByRole("button", { name: "Odebrat přístup" })
     .click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Odebrat přístup" }).click();
-  await expect(grants).toHaveCount(2);
+  await expect(grants).toHaveCount(callbacks.length - 1);
   for (const [name, access] of clients) {
     const res = await tools(access);
     expect(res.status()).toBe(name === "Codex" ? 401 : 200);

@@ -21,6 +21,18 @@ const codex = {
 };
 const claude = "https://claude.ai/api/mcp/auth_callback";
 const chatgpt = "https://chatgpt.com/connector_platform_oauth_redirect";
+const grok = {
+  client_name: "Cursor",
+  redirect_uris: [
+    "https://www.cursor.com/agents/mcp/oauth/callback",
+    "http://localhost:8787/callback",
+  ],
+  token_endpoint_auth_method: "none",
+  grant_types: ["authorization_code", "refresh_token"],
+  response_types: ["code"],
+  logo_uri: "https://example.test/logo.svg",
+  scope: "directory:read offline_access",
+};
 
 it("keeps dynamic registration local unless explicitly enabled on HTTPS", () => {
   vi.stubEnv("CINKBOT_MCP_REGISTRATION", "0");
@@ -28,9 +40,47 @@ it("keeps dynamic registration local unless explicitly enabled on HTTPS", () => 
   expect(mcpRegistrationEnabled("http://127.0.0.1:5184")).toBe(true);
   expect(mcpClientMetadata(codex)).toMatchObject(codex);
   expect(mcpClientMetadata({ redirect_uris: [claude] })).toBeNull();
+  expect(mcpClientMetadata(grok)).toBeNull();
   vi.stubEnv("CINKBOT_MCP_REGISTRATION", "1");
   expect(mcpRegistrationEnabled(origin)).toBe(true);
   expect(mcpRegistrationEnabled("http://billing.example.test")).toBe(false);
+});
+
+it("accepts only published Grok and Cursor callbacks together as a public client", () => {
+  vi.stubEnv("CINKBOT_MCP_REGISTRATION", "1");
+  const [web, desktop] = grok.redirect_uris;
+  const all = [
+    ...grok.redirect_uris,
+    "https://www.cursor.com/bot/mcp/oauth/callback",
+    "https://grok.com/connectors-oauth-exchange-code/",
+    "http://127.0.0.1:8787/callback",
+  ];
+  for (const redirects of [grok.redirect_uris, all, [desktop, web], [web]]) {
+    const client = mcpClientMetadata({ ...grok, client_name: "Other", redirect_uris: redirects });
+    expect(client).toMatchObject({
+      client_name: "Grok Bot / Cursor",
+      application_type: redirects.includes(desktop) ? "native" : "web",
+      redirect_uris: redirects,
+      token_endpoint_auth_method: "none",
+    });
+    expect(client).not.toHaveProperty("logo_uri");
+  }
+  for (const uri of [
+    claude,
+    chatgpt,
+    "http://localhost:8788/callback",
+    "http://127.0.0.1:8787/other",
+    "https://www.cursor.com.example.test/agents/mcp/oauth/callback",
+    web + "?next=elsewhere",
+    web + "#other",
+    "cursor://anysphere.cursor-mcp/oauth/callback",
+  ]) {
+    expect(mcpClientMetadata({ ...grok, redirect_uris: [web, desktop, uri] })).toBeNull();
+  }
+  expect(
+    mcpClientMetadata({ ...grok, token_endpoint_auth_method: "client_secret_post" })
+  ).toBeNull();
+  expect(mcpClientMetadata({ ...grok, application_type: "web" })).toBeNull();
 });
 
 it("limits callbacks to a single hosted provider or native loopback and strips display URLs", () => {
@@ -81,6 +131,7 @@ it("publishes DCR on an opted-in installation and links new clients to MCP only"
   expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
   for (const client of [
     codex,
+    grok,
     { redirect_uris: [claude], token_endpoint_auth_method: "none" },
     { redirect_uris: [chatgpt], token_endpoint_auth_method: "client_secret_post" },
   ]) {
