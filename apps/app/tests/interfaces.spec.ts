@@ -17,12 +17,26 @@ async function registerProfile(page: Page) {
 test("the browser agent is bound to the displayed profile, and updates the same directory as the UI", async ({
   page,
 }) => {
-  await installToolManager(page);
+  // A browser refusing one schema must still keep both earlier and later tools.
+  await installToolManager(page, "lookup_customer_in_ares");
   await registerProfile(page);
   const nav = page.getByRole("navigation", { name: "Hlavní navigace" });
   await nav.getByRole("link", { name: "Kontakty" }).click();
   await expect(page.getByRole("heading", { name: "Kontakty" })).toBeVisible();
   await expectTools(page, true);
+  expect(await page.evaluate(() => window.testTools.has("lookup_customer_in_ares"))).toBe(false);
+  expect(
+    await page.evaluate(async () => {
+      try {
+        const tool = window.testTools.get("list_customers")!;
+        const organizationId =
+          tool.naturalLanguageProperties.inputSchema.properties.organizationId.const;
+        await tool.execute({ organizationId, limit: 0 });
+      } catch (cause) {
+        return (cause as { issues: unknown }).issues;
+      }
+    })
+  ).toEqual([{ field: "limit", code: "too_small" }]);
   const { id: business, path } = await currentProfile(page);
   const name = "Brusírna Říčany";
   await expect(page.getByText("Zatím tu nejsou žádné kontakty")).toBeVisible();
@@ -137,6 +151,9 @@ test("the browser agent is bound to the displayed profile, and updates the same 
   await expect(page).toHaveURL(path + "/kontakty");
   expect((await currentProfile(page)).id).toBe(business);
   await expectTools(page, true);
+  await page.context().clearCookies();
+  expect(await invoke(page, "list_customers")).toEqual({ code: "unauthorized" });
+  await expect.poll(() => page.evaluate(() => window.testTools.size)).toBe(0);
 });
 
 test("connection addresses fit on a phone and stay selectable when clipboard permission is denied", async ({
@@ -230,6 +247,12 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   const schema = create.requestBody.content["application/json"].schema;
   expect(schema.required).toEqual(["name"]);
   expect(schema.properties).not.toHaveProperty("organizationId");
+  expect(
+    create.responses.default.content["application/json"].schema.properties.error
+  ).toMatchObject({
+    required: ["code", "message"],
+    properties: { issues: { type: "array", items: { required: ["field", "code"] } } },
+  });
   const recurring = api.paths["/recurring-invoices/{id}"];
   expect(recurring.get["x-required-scope"]).toBe("invoice:read");
   expect(recurring.put["x-required-scope"]).toBe("invoice:recurring:write");

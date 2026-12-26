@@ -25,23 +25,29 @@ type LegacyContext = { modelContext?: ToolManager };
 // Newer WebMCP implementations separate registration from tool discovery.
 function manager() {
   const current = (window as Window & { toolManager?: ToolManager }).toolManager;
+  if (typeof current?.registerTool === "function") return { current: true, api: current };
   const legacy = [
     (document as Document & LegacyContext).modelContext,
     (navigator as Navigator & LegacyContext).modelContext,
   ];
-  return { current, api: current ?? legacy.find((context) => context?.registerTool) };
+  return {
+    current: false,
+    api: legacy.find((context) => typeof context?.registerTool === "function"),
+  };
 }
 
 export function connectWebMcp(userId: string, organizationId: string, changed: () => void) {
   const { current, api } = manager();
-  if (!api?.registerTool) return;
+  if (!api) return;
   const lifetime = new AbortController();
   const endpoint = "/api/webmcp";
   const profile = "?business=" + encodeURIComponent(organizationId);
   const headers = { "x-cinkbot-user": userId };
   let registration: AbortController | undefined;
+  const registered = new Set<string>();
   let previous = "";
   let syncing = false;
+  let resync = false;
 
   async function invoke(tool: Definition, input: unknown, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -55,6 +61,7 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
         signal,
       });
       body = await response.json();
+      signal.throwIfAborted();
     } catch {
       throw new Error(
         tool.readOnly
@@ -66,6 +73,7 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
       if (response.status === 401 || response.status === 403) void sync();
       throw Object.assign(new Error(body.error?.message ?? "Operation failed."), {
         code: body.error?.code,
+        issues: body.error?.issues,
       });
     }
     if (!tool.readOnly && !lifetime.signal.aborted) changed();
@@ -73,7 +81,11 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
   }
 
   async function sync() {
-    if (syncing || lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted) return;
+    if (syncing) {
+      resync = true;
+      return;
+    }
     syncing = true;
     try {
       const response = await fetch(endpoint + profile, {
@@ -86,13 +98,17 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
       const { tools }: { tools: Definition[] } = await response.json();
       lifetime.signal.throwIfAborted();
       const fingerprint = JSON.stringify(tools);
-      if (previous === fingerprint) return;
-      registration?.abort();
-      registration = new AbortController();
+      if (!registration || previous !== fingerprint) {
+        registration?.abort();
+        registration = new AbortController();
+        registered.clear();
+        previous = fingerprint;
+      }
       const signal = registration.signal;
       for (const tool of tools) {
         signal.throwIfAborted();
         const { name, description, inputSchema, outputSchema, readOnly } = tool;
+        if (registered.has(name)) continue;
         const properties = {
           description,
           inputSchema,
@@ -106,32 +122,42 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
             idempotentHint: readOnly,
           },
         };
-        await api!.registerTool(
-          {
-            name,
-            ...(current ? { naturalLanguageProperties: properties } : properties),
-            execute(input, options) {
-              return invoke(
-                tool,
-                input,
-                options?.signal ? AbortSignal.any([signal, options.signal]) : signal
-              );
+        try {
+          await api!.registerTool(
+            {
+              name,
+              ...(current ? { naturalLanguageProperties: properties } : properties),
+              execute(input, options) {
+                return invoke(
+                  tool,
+                  input,
+                  options?.signal ? AbortSignal.any([signal, options.signal]) : signal
+                );
+              },
             },
-          },
-          { signal }
-        );
+            { signal }
+          );
+        } catch {
+          // A name collision or unsupported schema affects only this tool. Retry it on focus.
+          signal.throwIfAborted();
+          continue;
+        }
+        registered.add(name);
         if (!current && api?.unregisterTool) {
           const remove = () => api.unregisterTool?.(name);
           if (signal.aborted) remove();
           else signal.addEventListener("abort", remove, { once: true });
         }
       }
-      previous = fingerprint;
     } catch {
       previous = "";
       registration?.abort();
     } finally {
       syncing = false;
+      if (resync) {
+        resync = false;
+        void sync();
+      }
     }
   }
 

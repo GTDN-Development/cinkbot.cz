@@ -10,6 +10,30 @@ import {
 import { jsonFields, routes, schema } from "./tools.ts";
 import { exportFormat } from "../invoices/export.ts";
 
+// JSON is the default. Honor explicit PDF requests even when a client lists
+// multiple representations or supplies quality weights in the Accept header.
+export function prefersPdf(accept: string | null) {
+  if (!accept) return false;
+  const ranges = accept
+    .toLowerCase()
+    .split(",")
+    .map((range, index) => {
+      const [type, ...parameters] = range.split(";").map((value) => value.trim());
+      const q = parameters.find((parameter) => parameter.startsWith("q="));
+      const weight = q === undefined ? 1 : Number(q.slice(2));
+      return { type, index, weight: weight > 0 && weight <= 1 ? weight : 0 };
+    });
+  const pdf = ranges.find(({ type }) => type === "application/pdf");
+  if (!pdf?.weight) return false;
+  const json = ranges.find(({ type }) => type === "application/json");
+  if (json)
+    return pdf.weight > json.weight || (pdf.weight === json.weight && pdf.index < json.index);
+  const wildcard =
+    ranges.find(({ type }) => type === "application/*") ??
+    ranges.find(({ type }) => type === "*/*");
+  return pdf.weight >= (wildcard?.weight ?? 0);
+}
+
 export async function resolveRequest(
   request: Request,
   url: URL,
@@ -121,10 +145,24 @@ export function openApi() {
             "application/json": {
               schema: {
                 type: "object",
+                required: ["error"],
                 properties: {
                   error: {
                     type: "object",
-                    properties: { code: { type: "string" }, message: { type: "string" } },
+                    required: ["code", "message"],
+                    properties: {
+                      code: { type: "string" },
+                      message: { type: "string" },
+                      issues: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          required: ["field", "code"],
+                          properties: { field: { type: "string" }, code: { type: "string" } },
+                        },
+                      },
+                      ...(op === exportInvoices ? { number: { type: "string" } } : {}),
+                    },
                   },
                 },
               },

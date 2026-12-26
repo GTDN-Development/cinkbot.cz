@@ -204,9 +204,9 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
 ): Promise<z.output<O>> {
   const input = operation.input.safeParse(raw);
   if (!input.success) {
-    // Let MCP clients correct the offending fields without echoing invoice or contact values.
+    // Let API clients correct the offending fields without echoing invoice or contact values.
     const issues =
-      actor.surface === "mcp"
+      actor.surface === "mcp" || actor.surface === "webmcp" || actor.surface === "rest"
         ? input.error.issues.slice(0, 5).map(({ path, code }) => ({
             field: path.join(".").slice(0, 128) || "arguments",
             code,

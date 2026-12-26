@@ -17,13 +17,14 @@ declare global {
 }
 
 // Stand in for a browser agent. Only the browser registration API is simulated.
-export async function installToolManager(page: Page) {
-  await page.addInitScript(() => {
+export async function installToolManager(page: Page, unsupported?: string) {
+  await page.addInitScript((unsupported) => {
     window.testTools = new Map();
     Object.defineProperty(window, "toolManager", {
       value: {
         registerTool(tool: Tool, { signal }: { signal: AbortSignal }) {
           signal.throwIfAborted();
+          if (tool.name === unsupported) throw new Error("Unsupported tool schema");
           if (window.testTools.has(tool.name)) throw new Error("Duplicate registration");
           window.testTools.set(tool.name, tool);
           signal.addEventListener("abort", () => window.testTools.delete(tool.name), {
@@ -32,7 +33,7 @@ export async function installToolManager(page: Page) {
         },
       },
     });
-  });
+  }, unsupported);
 }
 
 export async function expectTools(page: Page, writer: boolean) {

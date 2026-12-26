@@ -8,7 +8,7 @@ import { downloadInvoices } from "#lib/server/invoice-export.ts";
 import { renderInvoicePdf } from "#lib/server/invoice-pdf.ts";
 import { json } from "@sveltejs/kit";
 import { withBearer } from "../../../../lib/server/oauth.ts";
-import { openApi, resolveRequest } from "../../../../lib/server/rest.ts";
+import { openApi, prefersPdf, resolveRequest } from "../../../../lib/server/rest.ts";
 import { failure, useTool } from "../../../../lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
 
@@ -27,7 +27,7 @@ const handle: RequestHandler = ({ request, url, params }) => {
       }
       const result = await useTool(actor, operation.name, input);
       // Content negotiation only changes the representation of an authorized read.
-      if (request.headers.get("accept")?.split(",")[0]?.trim() === "application/pdf") {
+      if (prefersPdf(request.headers.get("accept"))) {
         if (operation === readInvoice) {
           const { invoice, latestVersion } = readInvoice.output.parse(result);
           return await renderInvoicePdf(
