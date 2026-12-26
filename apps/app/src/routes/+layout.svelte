@@ -1,12 +1,14 @@
 <script lang="ts">
   import { navigating, page } from "$app/state";
   import { isAppPage } from "#lib/pwa.ts";
+  import { initTheme } from "#lib/theme.svelte.ts";
   import appleIcon from "@cinkbot/ui/brand/apple-touch-icon.png?no-inline";
   import favicon from "@cinkbot/ui/brand/favicon.svg?no-inline";
   import faviconIco from "@cinkbot/ui/brand/favicon.ico?no-inline";
   import type { LayoutProps } from "./$types";
   import "../app.css";
   let { children }: LayoutProps = $props();
+  initTheme();
   let loading = $state(false);
   $effect(() => {
     if (!navigating.to || navigating.willUnload) {

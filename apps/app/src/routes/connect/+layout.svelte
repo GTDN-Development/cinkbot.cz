@@ -1,5 +1,6 @@
 <script lang="ts">
-  import logo from "@cinkbot/ui/brand/logo.svg";
+  import Brand from "#lib/components/Brand.svelte";
+  import ThemeSwitcher from "#lib/components/ThemeSwitcher.svelte";
   import * as Card from "@cinkbot/ui/card";
   import type { LayoutProps } from "./$types";
   let { children }: LayoutProps = $props();
@@ -10,9 +11,10 @@
 </svelte:head>
 <main class="flex min-h-dvh items-center justify-center px-4 py-10">
   <div class="grid w-full max-w-md min-w-0 justify-items-center gap-6">
-    <img src={logo} alt="Cinkbot" width="124" />
+    <Brand width={124} />
     <Card.Root class="w-full min-w-0">
       {@render children()}
     </Card.Root>
+    <ThemeSwitcher />
   </div>
 </main>

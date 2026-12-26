@@ -92,7 +92,10 @@
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">{template.name}</h1>
         {#if template.status === "active"}
-          <Badge variant="secondary" class="bg-lime text-plum">
+          <Badge
+            variant="secondary"
+            class="dark:bg-secondary dark:text-secondary-foreground bg-lime text-plum dark:[&_svg]:text-lime"
+          >
             <Check data-icon="inline-start" />Aktivní
           </Badge>
         {:else if paused}

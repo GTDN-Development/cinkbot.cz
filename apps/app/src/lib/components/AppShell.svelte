@@ -9,8 +9,8 @@
   import { Kbd } from "@cinkbot/ui/kbd";
   import { Separator } from "@cinkbot/ui/separator";
   import * as Sheet from "@cinkbot/ui/sheet";
-  import logo from "@cinkbot/ui/brand/logo.svg";
-  import symbol from "@cinkbot/ui/brand/symbol.svg";
+  import Brand from "./Brand.svelte";
+  import ThemeSwitcher from "./ThemeSwitcher.svelte";
   import { isSettingsView, labels, viewHref, type View } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
@@ -141,22 +141,25 @@
     <div class={[width, "relative flex h-16 items-center gap-1 lg:gap-3"]}>
       <a
         href={viewHref(slug, "overview")}
-        class="shrink-0 rounded-sm py-1 lg:mr-5"
+        class="shrink-0 rounded-sm py-1 xl:mr-2"
         aria-label="Cinkbot, na přehled"
       >
-        <img src={logo} alt="Cinkbot" width="112" class="max-[25rem]:hidden" />
-        <img src={symbol} alt="Cinkbot" width="26" class="min-[25rem]:hidden" />
+        <span class="max-[25rem]:hidden"><Brand /></span>
+        <span class="min-[25rem]:hidden"><Brand compact width={26} /></span>
       </a>
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
+        <div class="mr-2 hidden lg:block noscript:hidden">
+          <ThemeSwitcher />
+        </div>
         <QuickSearch {profileId} {slug} {view} {owner} testTransactions={data.testTransactions} />
         {#if mounted}
           <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
         {/if}
         <Separator
           orientation="vertical"
-          class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
+          class="mx-2 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
         />
 
         {#key profileId}
@@ -249,7 +252,15 @@
                 <Sheet.Title>Nabídka</Sheet.Title>
                 <Sheet.Description class="truncate pr-12">{data.profile.name}</Sheet.Description>
               </Sheet.Header>
-              <div class="overflow-y-auto overscroll-contain px-3 pt-2">{@render links(true)}</div>
+              <div class="overflow-y-auto overscroll-contain px-3 pt-2">
+                {@render links(true)}
+                <div
+                  class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t px-3 pt-3"
+                >
+                  <span class="font-medium">Vzhled</span>
+                  <ThemeSwitcher />
+                </div>
+              </div>
               <Sheet.Close class={closeButton} aria-label="Zavřít nabídku"><X /></Sheet.Close>
             </Sheet.Content>
           </Sheet.Root>
@@ -307,7 +318,7 @@
       class="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t py-3 text-[13px] text-muted-foreground"
     >
       <span class="inline-flex items-center gap-2">
-        <img src={symbol} alt="" width="15" />Cinkbot.cz · Fakturace pro OSVČ a malé firmy
+        <Brand compact width={15} alt="" />Cinkbot.cz · Fakturace pro OSVČ a malé firmy
       </span>
       {#if mounted}
         <div class="flex gap-5">

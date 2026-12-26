@@ -43,6 +43,12 @@ const html = `<!doctype html>
     a { display: inline-block; background: #2a1832; color: white; text-decoration: none;
       padding: .75rem 1.25rem; border-radius: .625rem; font-weight: 600 }
     a:focus-visible { outline: 2px solid #704080; outline-offset: 3px }
+    @media (prefers-color-scheme: dark) {
+      body { color-scheme: dark; color: oklch(0.985 0 0); background: oklch(0.145 0 0) }
+      p { color: oklch(0.708 0 0) }
+      a { color: oklch(0.205 0 0); background: oklch(0.922 0 0) }
+      a:focus-visible { outline-color: oklch(0.556 0 0) }
+    }
   </style>
 </head>
 <body>

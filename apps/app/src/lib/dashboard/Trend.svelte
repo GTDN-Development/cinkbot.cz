@@ -28,13 +28,13 @@
   const legend = $derived([
     {
       label: "Vyfakturováno",
-      color: "bg-(--chart-1)",
+      color: "bg-chart-1",
       value: total.invoicedHalere,
       count: documents(total.invoiceCount),
     },
     {
       label: "Uhrazeno",
-      color: "bg-(--chart-2)",
+      color: "bg-chart-2",
       value: total.receivedHalere,
       count: payments(total.paymentCount),
     },

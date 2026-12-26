@@ -51,11 +51,17 @@
     <CircleAlert data-icon="inline-start" />Po splatnosti
   </Badge>
 {:else if settlement?.status === "paid"}
-  <Badge variant="secondary" class="bg-lime text-plum">
+  <Badge
+    variant="secondary"
+    class="dark:bg-secondary dark:text-secondary-foreground bg-lime text-plum dark:[&_svg]:text-lime"
+  >
     <Check data-icon="inline-start" />Uhrazeno
   </Badge>
 {:else if settlement?.status === "overpaid"}
-  <Badge variant="secondary" class="bg-amber-50 text-amber-900">
+  <Badge
+    variant="secondary"
+    class="bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+  >
     <CirclePlus data-icon="inline-start" />{settlement.creditedHalere ? "K vrácení" : "Přeplatek"}
   </Badge>
 {:else if settlement?.status === "partial"}

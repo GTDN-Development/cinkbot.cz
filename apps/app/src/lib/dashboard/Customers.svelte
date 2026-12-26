@@ -67,7 +67,7 @@
                 class={[
                   "h-full",
                   value < 0 ? "rounded-l-full" : "rounded-r-full",
-                  row.id ? "bg-(--chart-1)" : "bg-plum/20",
+                  row.id ? "bg-chart-1" : "bg-foreground/20",
                 ]}
                 style:margin-left={((Math.min(0, value) - min) / range) * 100 + "%"}
                 style:width={(Math.abs(value) / range) * 100 + "%"}

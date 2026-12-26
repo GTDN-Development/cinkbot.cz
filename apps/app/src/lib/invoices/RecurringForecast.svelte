@@ -94,7 +94,7 @@
               <span
                 class={[
                   "w-2/3 max-w-10 rounded-t-sm sm:rounded-t-md",
-                  row === current ? "bg-plum" : "bg-(--chart-1)",
+                  row === current ? "bg-foreground" : "bg-chart-1",
                   row.netHalere !== "0" && "min-h-0.5",
                 ]}
                 style:height={(maximum ? (Number(row.netHalere) / maximum) * 100 : 0) + "%"}

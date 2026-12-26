@@ -37,7 +37,7 @@
 >
   <svg
     viewBox="0 0 120 170"
-    class="w-full max-w-28 rounded-[3px] bg-white shadow-sm ring-1 ring-black/5"
+    class="w-full max-w-28 rounded-[3px] bg-white scheme-light shadow-sm ring-1 ring-black/5"
     style:color={accent}
     fill="currentColor"
     font-family="Arial, sans-serif"

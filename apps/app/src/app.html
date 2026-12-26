@@ -7,6 +7,22 @@
       name="viewport"
       content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
     />
+    <script>
+      // Apply the saved preference before the first stylesheet can paint.
+      (() => {
+        let mode;
+        try {
+          mode = localStorage.getItem("cinkbot-theme");
+        } catch {}
+        const root = document.documentElement;
+        root.dataset.theme = mode === "dark" || mode === "light" ? mode : "system";
+        const dark =
+          root.dataset.theme === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+            : mode === "dark";
+        root.classList.toggle("dark", dark);
+      })();
+    </script>
     %sveltekit.head%
   </head>
   <body>

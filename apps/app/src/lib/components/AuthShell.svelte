@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import logo from "@cinkbot/ui/brand/logo.svg";
+  import Brand from "./Brand.svelte";
+  import ThemeSwitcher from "./ThemeSwitcher.svelte";
   import inverse from "@cinkbot/ui/brand/logo-inverse.svg";
   import symbol from "@cinkbot/ui/brand/symbol.svg";
   let { children }: { children: Snippet } = $props();
 </script>
 
 <main class="grid min-h-dvh md:grid-cols-2">
-  <aside class="relative hidden overflow-hidden bg-plum md:grid md:place-items-center">
+  <aside class="dark:bg-card relative hidden overflow-hidden bg-plum md:grid md:place-items-center">
     <img src={inverse} alt="Cinkbot" width="144" class="absolute top-12 left-[9%]" />
     <div class="my-28 w-[86%] max-w-[500px]">
       <svg aria-hidden="true" viewBox="0 0 480 365" class="w-full" fill="none">
@@ -54,9 +55,10 @@
   </aside>
 
   <div class="flex flex-col gap-6 p-6 sm:p-10">
-    <img src={logo} alt="Cinkbot" width="128" class="md:hidden" />
+    <div class="md:hidden"><Brand width={128} /></div>
     <div class="flex flex-1 items-center justify-center">
       {@render children()}
     </div>
+    <div class="flex justify-center md:justify-end"><ThemeSwitcher /></div>
   </div>
 </main>

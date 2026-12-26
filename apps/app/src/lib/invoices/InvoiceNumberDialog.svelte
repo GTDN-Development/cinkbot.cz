@@ -251,7 +251,9 @@
                 </p>
               {:else if item.duplicateSymbol}
                 <p class="flex items-start gap-2 rounded-md bg-amber-500/10 p-2 text-[13px]">
-                  <TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  <TriangleAlert
+                    class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300"
+                  />
                   Stejný VS má nebo měla i jiná faktura. Změnu můžete potvrdit. Při párování úhrad zkontrolujte
                   částku a odběratele.
                 </p>

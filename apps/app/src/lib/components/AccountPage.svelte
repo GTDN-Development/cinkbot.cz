@@ -4,7 +4,8 @@
   import { CircleAlert, CircleCheck, LoaderCircle, LogOut } from "@lucide/svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import { Button } from "@cinkbot/ui/button";
-  import logo from "@cinkbot/ui/brand/logo.svg";
+  import Brand from "./Brand.svelte";
+  import ThemeSwitcher from "./ThemeSwitcher.svelte";
   import type { Feedback } from "#lib/feedback.ts";
   import SignIn from "./SignIn.svelte";
 
@@ -94,17 +95,28 @@
     <div class="flex min-h-dvh flex-col">
       <header class="border-b">
         <div class="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
-          <img src={logo} alt="Cinkbot" width="112" class="mr-auto" />
-          <span class="hidden max-w-60 truncate text-muted-foreground sm:block">
+          <div class="mr-auto max-[25rem]:hidden"><Brand /></div>
+          <div class="mr-auto min-[25rem]:hidden"><Brand compact width={26} /></div>
+          <ThemeSwitcher />
+          <span class="hidden max-w-60 truncate text-muted-foreground md:block">
             {data.user.email}
           </span>
           <form method="POST" action="?/signOut" use:enhance={submit}>
             {#if data.invite}<input type="hidden" name="invite" value={data.invite} />{/if}
-            <Button type="submit" variant="ghost" disabled={!!pending} class="max-md:h-11">
+            <Button
+              type="submit"
+              variant="ghost"
+              disabled={!!pending}
+              class="max-md:h-11 max-sm:w-11"
+            >
               {#if pending === "signOut"}
-                <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Odhlašuji…
+                <LoaderCircle class="animate-spin motion-reduce:animate-none" /><span
+                  class="max-sm:sr-only"
+                >
+                  Odhlašuji…
+                </span>
               {:else}
-                <LogOut /> Odhlásit se
+                <LogOut /><span class="max-sm:sr-only">Odhlásit se</span>
               {/if}
             </Button>
           </form>
