@@ -74,13 +74,29 @@ test("personal details and password belong to the signed-in user across business
   await expect(
     page.getByRole("button", { name: "Dílna · Přepnout fakturační profil" })
   ).toBeVisible();
-  await page.setViewportSize({ width: 360, height: 800 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const openMenu = page.getByRole("button", { name: "Otevřít nabídku" });
+  const mobileMenu = page.getByRole("dialog", { name: "Nabídka" });
+  const account = mobileMenu.getByRole("link", { name: "Osobní účet" });
+  await page.goto(path + "/kontakty");
+  await openMenu.click();
+  await expect(account.locator("img")).toHaveAttribute("src", src!);
+  await expect(account).toBeInViewport({ ratio: 1 });
+  await account.click();
+  await expect(mobileMenu).toBeHidden();
+  await expect(page).toHaveURL(path + "/nastaveni/ucet");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.getByRole("button", { name: "Odebrat fotku" }).click();
   await save.click();
-  await expect(menu).toContainText("EN");
+  await expect(page.getByRole("button", { name: "Zrušit změny" })).toBeHidden();
+  await openMenu.click();
+  await expect(account).toContainText("EN");
+  await expect(account.locator("img")).toHaveCount(0);
   await page.reload();
-  await expect(menu).toContainText("EN");
+  await openMenu.click();
+  await expect(account).toContainText("EN");
+  await mobileMenu.getByRole("button", { name: "Zavřít nabídku" }).click();
+  await expect(mobileMenu).toBeHidden();
   expect((await page.request.get(src!)).status()).toBe(404);
 
   const other = await browser.newPage({ extraHTTPHeaders: { "x-test-client": "127.0.0.92" } });

@@ -1,7 +1,22 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
   import { onMount, type Snippet } from "svelte";
-  import { CircleHelp, LoaderCircle, LogOut, Menu, UserRound, X } from "@lucide/svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import {
+    ChevronRight,
+    CircleHelp,
+    ContactRound,
+    FileText,
+    LayoutDashboard,
+    Settings,
+    Tags,
+    LoaderCircle,
+    LogOut,
+    Menu,
+    UserRound,
+    X,
+  } from "@lucide/svelte";
+  import MobileTheme from "./MobileTheme.svelte";
   import ProfileAvatar from "./ProfileAvatar.svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -37,6 +52,7 @@
 
   const width = "mx-auto w-full max-w-7xl min-w-0 px-4 sm:px-6 lg:px-8";
   const theme = getTheme();
+  const currentTheme = $derived(themeChoices.find((choice) => choice.value === theme.value)!);
   const profileId = $derived(data.profile.id);
   const slug = $derived(data.profile.slug);
   const owner = $derived(data.profile.role === "owner");
@@ -45,16 +61,27 @@
     data.testTransactions ? ["invoices", "recurring", "matching"] : ["invoices", "recurring"]
   );
   const navigation = $derived([
-    { target: "overview", label: labels.overview, current: view === "overview" },
-    { target: "invoices", label: "Faktury", current: invoices },
-    { target: "customers", label: labels.customers, current: view === "customers" },
-    { target: "catalog", label: labels.catalog, current: view === "catalog" },
+    {
+      target: "overview",
+      icon: LayoutDashboard,
+      label: labels.overview,
+      current: view === "overview",
+    },
+    { target: "invoices", icon: FileText, label: "Faktury", current: invoices },
+    {
+      target: "customers",
+      icon: ContactRound,
+      label: labels.customers,
+      current: view === "customers",
+    },
+    { target: "catalog", icon: Tags, label: labels.catalog, current: view === "catalog" },
     {
       target: owner ? "supplier" : "team",
+      icon: Settings,
       label: "Nastavení",
       current: isSettingsView(view),
     },
-  ] satisfies { target: View; label: string; current: boolean }[]);
+  ] satisfies { target: View; icon: typeof FileText; label: string; current: boolean }[]);
 
   const mobileTrigger = buttonVariants({ variant: "ghost", size: "icon", class: "size-11" });
   const closeButton = buttonVariants({
@@ -67,17 +94,17 @@
   let menu = $state(false);
   let help = $state(false);
   let shortcuts = $state(false);
+  const desktop = new MediaQuery("(width >= 64rem)");
+  let accountTrigger: HTMLButtonElement | null = $state(null);
   let logoutForm: HTMLFormElement;
   let previousFocus: HTMLElement | null;
 
   onMount(() => {
     mounted = true;
-    const desktop = window.matchMedia("(min-width: 64rem)");
-    function resize() {
-      if (desktop.matches) menu = false;
-    }
-    desktop.addEventListener("change", resize);
-    return () => desktop.removeEventListener("change", resize);
+  });
+
+  $effect(() => {
+    if (desktop.current) menu = false;
   });
 
   function navHref(target: View) {
@@ -126,9 +153,10 @@
         onclick={() => (menu = false)}
         class={[
           "focus-visible:outline-ring aria-[current=page]:bg-secondary flex items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 aria-[current=page]:text-foreground",
-          mobile ? "min-h-12" : "h-9",
+          mobile ? "min-h-11 gap-3" : "h-9",
         ]}
       >
+        {#if mobile}<item.icon aria-hidden="true" class="size-[18px]" />{/if}
         {item.label}
       </a>
     {/each}
@@ -155,8 +183,8 @@
         class="shrink-0 rounded-sm py-1 lg:mr-5"
         aria-label="Cinkbot, na přehled"
       >
-        <span class="max-[25rem]:hidden"><Brand /></span>
-        <span class="min-[25rem]:hidden"><Brand compact width={26} /></span>
+        <span class="max-[23rem]:hidden"><Brand /></span>
+        <span class="min-[23rem]:hidden"><Brand compact width={26} /></span>
       </a>
       {@render links(false)}
 
@@ -183,21 +211,23 @@
         >
           <CircleHelp />
         </Button>
-        <form method="POST" action="?/signOut" use:enhance={submit} bind:this={logoutForm}>
-          {#if mounted && data.user}
+        <form
+          method="POST"
+          action="?/signOut"
+          use:enhance={submit}
+          bind:this={logoutForm}
+          class={mounted ? "max-lg:hidden" : undefined}
+        >
+          {#if mounted && desktop.current && data.user}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger
+                bind:ref={accountTrigger}
                 aria-label={signingOut ? "Odhlašuji…" : "Účet a odhlášení"}
                 title={data.user.name}
                 disabled={signingOut}
               >
                 {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="ghost"
-                    size="icon"
-                    class="rounded-full max-lg:size-11"
-                  >
+                  <Button {...props} variant="ghost" size="icon" class="rounded-full">
                     {#if signingOut}
                       <LoaderCircle class="size-5 animate-spin motion-reduce:animate-none" />
                     {:else}
@@ -215,7 +245,7 @@
                     </span>
                   </DropdownMenu.Label>
                   <DropdownMenu.Separator />
-                  <DropdownMenu.Item class="max-md:min-h-11">
+                  <DropdownMenu.Item>
                     {#snippet child({ props })}
                       <a {...props} href={viewHref(slug, "account")}>
                         <UserRound />{labels.account}
@@ -223,30 +253,35 @@
                     {/snippet}
                   </DropdownMenu.Item>
                 </DropdownMenu.Group>
+                <DropdownMenu.Sub>
+                  <DropdownMenu.SubTrigger>
+                    <currentTheme.icon aria-hidden="true" />Vzhled
+                    <span class="sr-only">{currentTheme.label}</span>
+                  </DropdownMenu.SubTrigger>
+                  <DropdownMenu.SubContent class="w-48" collisionPadding={8}>
+                    <DropdownMenu.RadioGroup value={theme.value} aria-label="Vzhled">
+                      {#each themeChoices as choice (choice.value)}
+                        <DropdownMenu.RadioItem
+                          value={choice.value}
+                          closeOnSelect
+                          onSelect={() => {
+                            theme.select(choice.value);
+                            accountTrigger?.focus({ preventScroll: true });
+                          }}
+                        >
+                          <choice.icon aria-hidden="true" />{choice.label}
+                        </DropdownMenu.RadioItem>
+                      {/each}
+                    </DropdownMenu.RadioGroup>
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Sub>
                 <DropdownMenu.Separator />
-                <DropdownMenu.RadioGroup value={theme.value}>
-                  <DropdownMenu.GroupHeading>Vzhled</DropdownMenu.GroupHeading>
-                  {#each themeChoices as choice (choice.value)}
-                    <DropdownMenu.RadioItem
-                      value={choice.value}
-                      class="max-lg:min-h-11"
-                      closeOnSelect
-                      onSelect={() => theme.select(choice.value)}
-                    >
-                      <choice.icon aria-hidden="true" />{choice.label}
-                    </DropdownMenu.RadioItem>
-                  {/each}
-                </DropdownMenu.RadioGroup>
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item
-                  class="max-md:min-h-11"
-                  onSelect={() => logoutForm.requestSubmit()}
-                >
+                <DropdownMenu.Item onSelect={() => logoutForm.requestSubmit()}>
                   <LogOut />Odhlásit se
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
-          {:else}
+          {:else if !mounted}
             <Button
               type="submit"
               variant="ghost"
@@ -261,7 +296,7 @@
       </div>
 
       <div class="lg:hidden">
-        {#if mounted}
+        {#if mounted && !desktop.current}
           <Sheet.Root bind:open={menu}>
             <Sheet.Trigger class={mobileTrigger} aria-label="Otevřít nabídku">
               <Menu class="size-5" />
@@ -269,25 +304,57 @@
             <Sheet.Content
               side="bottom"
               showCloseButton={false}
-              class="mx-auto max-h-[85dvh] max-w-lg gap-0 rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+              class="mx-auto max-h-[90dvh] max-w-lg gap-0 rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
             >
               <Sheet.Header class="border-b text-left">
-                <Sheet.Title>Nabídka</Sheet.Title>
+                <Sheet.Title class="text-base font-semibold">Nabídka</Sheet.Title>
                 <Sheet.Description class="truncate pr-12">{data.profile.name}</Sheet.Description>
               </Sheet.Header>
               <div class="overflow-y-auto overscroll-contain px-3 pt-2">
                 {@render links(true)}
-                <div
-                  class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t px-3 pt-3"
-                >
-                  <span class="font-medium">Vzhled</span>
-                  <ThemeSwitcher />
+                <div class="mt-2 grid gap-1 border-t pt-2">
+                  {#if data.user}
+                    <a
+                      class="focus-visible:outline-ring flex min-h-14 items-center gap-1.5 rounded-md py-2 pr-3 pl-1 hover:bg-muted focus-visible:outline-2"
+                      aria-label={labels.account}
+                      title={data.user.name}
+                      href={viewHref(slug, "account")}
+                      onclick={() => (menu = false)}
+                    >
+                      <ProfileAvatar name={data.user.name} src={data.user.avatar} />
+                      <span class="grid min-w-0">
+                        <span class="font-medium">{labels.account}</span>
+                        <span class="truncate text-[13px] text-muted-foreground">
+                          {data.user.email}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        class="ml-auto size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  {/if}
+                  <MobileTheme current={currentTheme} />
+                  <Button
+                    variant="ghost"
+                    class="h-12 w-full justify-start gap-3 px-3"
+                    disabled={signingOut}
+                    onclick={() => {
+                      menu = false;
+                      logoutForm.requestSubmit();
+                    }}
+                  >
+                    <LogOut
+                      aria-hidden="true"
+                      class="size-[18px] text-muted-foreground"
+                    />{signingOut ? "Odhlašuji…" : "Odhlásit se"}
+                  </Button>
                 </div>
               </div>
               <Sheet.Close class={closeButton} aria-label="Zavřít nabídku"><X /></Sheet.Close>
             </Sheet.Content>
           </Sheet.Root>
-        {:else}
+        {:else if !mounted}
           <details>
             <summary class={mobileTrigger} aria-label="Otevřít nabídku">
               <Menu class="size-5" />

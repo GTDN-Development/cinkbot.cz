@@ -65,14 +65,21 @@ test("workspace appearance follows footer, account and mobile choices across bre
   const footer = page.locator("[data-app-shell] > footer");
   const group = footer.getByRole("group", { name: "Barevný režim" });
   const account = page.getByRole("button", { name: "Účet a odhlášení" });
-  const appearance = page.getByRole("menu").getByRole("group", { name: "Vzhled" });
+  const openMenu = header.getByRole("button", { name: "Otevřít nabídku" });
+  const submenu = page.getByRole("menuitem", { name: /^Vzhled/ });
+  const appearance = page.getByRole("group", { name: "Vzhled" });
   const item = (name: string) => appearance.getByRole("menuitemradio", { name });
   await expect(header.getByRole("group", { name: "Barevný režim" })).toHaveCount(0);
   await expect(group).toBeVisible();
   await mode(page, "Světlý režim").check();
   await account.click();
+  await expect(appearance).toBeHidden();
+  await submenu.press("ArrowRight");
   await expect(item("Světlý režim")).toBeChecked();
-  await item("Světlý režim").press("ArrowDown");
+  await expect(item("Podle systému")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Světlý režim")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(item("Tmavý režim")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(account).toBeFocused();
@@ -80,6 +87,7 @@ test("workspace appearance follows footer, account and mobile choices across bre
   await expect(mode(page, "Tmavý režim")).toBeChecked();
   await mode(page, "Podle systému").check();
   await account.click();
+  await submenu.click();
   await expect(item("Podle systému")).toBeChecked();
   await item("Světlý režim").click();
   await expect(mode(page, "Světlý režim")).toBeChecked();
@@ -93,22 +101,69 @@ test("workspace appearance follows footer, account and mobile choices across bre
         })
         .toBeLessThanOrEqual(1);
     }
-    if (width >= 1024)
+    if (width >= 1024) {
       await expect(group.getByRole("radio", { name: "Tmavý režim" })).toBeChecked();
-    else await expect(group).toBeHidden();
+      await expect(account).toBeVisible();
+      await expect(openMenu).toBeHidden();
+    } else {
+      await expect(group).toBeHidden();
+      await expect(account).toBeHidden();
+      await expect(openMenu).toBeVisible();
+    }
   }
-  await page.getByRole("button", { name: "Otevřít nabídku" }).click();
-  await expect(mode(page, "Tmavý režim")).toBeChecked();
-  await mode(page, "Světlý režim").check();
+  await expect(header.getByRole("button", { name: "Odhlásit se" })).toBeHidden();
+  for (const control of [
+    header.getByRole("button", { name: "Hledat v aplikaci" }),
+    header.getByRole("link", { name: /^Upozornění/ }),
+    header.getByRole("button", { name: /Přepnout fakturační profil/ }),
+    openMenu,
+  ]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+
+  const menu = page.getByRole("dialog", { name: "Nabídka" });
+  const openTheme = menu.getByRole("button", { name: /^Vzhled/ });
+  const sheet = page.getByRole("dialog", { name: "Vzhled" });
+  const choices = sheet.getByRole("group", { name: "Barevný režim" });
+  const back = sheet.getByRole("button", { name: "Zpět do nabídky" });
+  await openMenu.press("Enter");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByRole("radio")).toHaveCount(0);
+  await expect(openTheme).toContainText("Tmavý režim");
+  await openTheme.press("Enter");
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+  await expect(choices.getByRole("radio", { name: "Tmavý režim" })).toBeChecked();
+  await expect(choices.getByRole("radio", { name: "Podle systému" })).toBeInViewport({ ratio: 1 });
+  const light = choices.getByRole("radio", { name: "Světlý režim" });
+  await light.check();
+  await expect(light).toBeChecked();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page.getByRole("button", { name: "Zavřít nabídku" }).click();
-  await expect(page.getByRole("dialog", { name: "Nabídka" })).toBeHidden();
-  await account.click();
-  await expect(item("Světlý režim")).toBeChecked();
-  await item("Tmavý režim").click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(mode(page, "Tmavý režim")).toBeChecked();
+  await back.click();
+  await expect(sheet).toBeHidden();
+  await expect(openTheme).toBeFocused();
+  await expect(openTheme).toContainText("Světlý režim");
+  await openTheme.click();
+  await expect(light).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(openTheme).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(openMenu).toBeFocused();
+
+  await openMenu.click();
+  await openTheme.click();
+  await expect(light).toBeChecked();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(sheet).toBeHidden();
+  await expect(menu).toBeHidden();
+  await expect(account).toBeVisible();
+  await expect(group.getByRole("radio", { name: "Světlý režim" })).toBeChecked();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openMenu.click();
+  await expect(sheet).toBeHidden();
+  await menu.getByRole("button", { name: "Odhlásit se" }).click();
+  await expect(page.getByRole("button", { name: "Přihlásit se", exact: true })).toBeVisible();
 });
 
 test("a preference changed in another tab during startup wins over the first paint", async ({
