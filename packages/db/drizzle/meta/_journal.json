@@ -162,6 +162,13 @@
       "when": 1798314562495,
       "tag": "0022_connection_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798318821487,
+      "tag": "0023_invoice_template_refresh",
+      "breakpoints": true
     }
   ]
 }
