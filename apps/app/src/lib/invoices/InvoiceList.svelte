@@ -17,12 +17,13 @@
     invoiceTagKey,
     invoiceTagName,
     type InvoiceList as Results,
+    type InvoiceTag,
     type InvoiceListInput,
   } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Empty from "@cinkbot/ui/empty";
   import * as InputGroup from "@cinkbot/ui/input-group";
-  import * as NativeSelect from "@cinkbot/ui/native-select";
+  import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import ListLoading from "../components/ListLoading.svelte";
   import { amount, count, documents, payments } from "../dashboard/format.ts";
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
@@ -40,7 +41,10 @@
   } from "./invoice-sorting.ts";
   import InvoiceSortMenu from "./InvoiceSortMenu.svelte";
   import InvoiceRows from "./InvoiceRows.svelte";
-  import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
+  import InvoiceTagPicker from "./InvoiceTagPicker.svelte";
+  import InvoiceBatchDialog from "./InvoiceBatchDialog.svelte";
+  import type { ManageKind } from "./InvoiceManagementMenu.svelte";
+  import { assignTag } from "./tag-actions.ts";
   import InvoiceNumberDialog from "./InvoiceNumberDialog.svelte";
   import InvoiceQuickActions from "./InvoiceQuickActions.svelte";
   import InvoiceExportDialog from "./InvoiceExportDialog.svelte";
@@ -62,7 +66,7 @@
   let columns = $state.raw(defaultColumns);
   let showTotals = $state(false);
   const totalsId = $props.id();
-  let statusSelect = $state<HTMLSelectElement | null>(null);
+  let statusSelect = $state<HTMLButtonElement | null>(null);
   const workspace = getWorkspace();
   const editable = $derived(profile.role !== "accountant");
   const groups = {
@@ -93,6 +97,7 @@
     tag ? (tags.find(({ name }) => invoiceTagKey(name) === invoiceTagKey(tag))?.name ?? tag) : ""
   );
   const hasTags = $derived(!!tag || !!tags.length);
+  const showTagFilter = $derived(editable || hasTags);
   const listing = $derived(
     getInvoices({
       organizationId: profile.id,
@@ -160,23 +165,57 @@
   // Keep the dialog's original targets and edits even if the last visible row
   // disappears during a refresh. Checkboxes still apply only to this page.
   type Management = {
-    kind: "tags" | "numbers";
+    kind: ManageKind;
     targets: Results["items"];
     trigger: HTMLElement | null;
   };
   let management = $state.raw<Management>();
   let checked = $state.raw<string[]>([]);
+  let assigning = $state(false);
+  let tagProblem = $state("");
+  const tagging = $derived(management?.kind === "tags" || management?.kind === "new-tag");
+  const currentTargets = $derived(
+    tagging && management
+      ? (result?.items.filter((row) =>
+          management?.targets.some((target) => target.id === row.id)
+        ) ?? [])
+      : []
+  );
+  // Tag checkboxes write immediately. Never let a picker keep editing a
+  // hidden selection after a history change, a new filter or a live update.
+  $effect(() => {
+    if (tagging && management && currentTargets.length !== management.targets.length)
+      void closeManagement();
+  });
+  // An external edit can move a checked invoice off this page and back again
+  // without changing the URL. It must come back unchecked.
+  $effect(() => {
+    if (!result || listing.loading || !checked.length) return;
+    const visible = new Set(
+      result.items.filter((row) => editable || row.status === "issued").map((row) => row.id)
+    );
+    const remaining = checked.filter((id) => visible.has(id));
+    if (remaining.length !== checked.length) checked = remaining;
+  });
   const listPage = $derived(url.pathname + url.search);
   // Shallow history traversals can update the URL without calling onNavigate.
   $effect(() => {
     void listPage;
+    untrack(() => {
+      if (tagging) void closeManagement();
+    });
     checked = [];
+    tagProblem = "";
   });
   onNavigate(({ to }) => {
     if (to?.url.pathname !== url.pathname) management = undefined;
   });
 
   function manage(kind: Management["kind"], targets: Results["items"], trigger?: HTMLElement) {
+    if (management?.trigger === trigger && trigger) {
+      management = undefined;
+      return;
+    }
     management = {
       kind,
       targets,
@@ -190,11 +229,43 @@
     return statusSelect;
   }
 
-  async function closeManagement() {
+  async function closeManagement(restore = true) {
     const trigger = management?.trigger;
     management = undefined;
     await tick();
-    (trigger?.isConnected ? trigger : focusTarget())?.focus({ preventScroll: true });
+    if (restore) (trigger?.isConnected ? trigger : focusTarget())?.focus({ preventScroll: true });
+  }
+
+  async function refreshTags(previous?: InvoiceTag, next?: InvoiceTag) {
+    if (
+      tag &&
+      previous &&
+      invoiceTagKey(previous.name) === invoiceTagKey(tag) &&
+      tag !== next?.name
+    ) {
+      show(status, text, 0, true, next?.name ?? "");
+      return;
+    }
+    await refreshAfterAction();
+  }
+
+  async function assign(targets: Results["items"], label: InvoiceTag, add: boolean) {
+    if (assigning) return;
+    assigning = true;
+    tagProblem = "";
+    let saved = false;
+    try {
+      tagProblem = await assignTag(profile.id, targets, label, add ? "add" : "remove");
+      if (tagProblem) return;
+      saved = true;
+      await Promise.all([labels.refresh(), refreshAfterAction()]);
+    } catch {
+      tagProblem = saved
+        ? "Štítky jsou uložené. Pro aktuální výpis obnovte stránku."
+        : "Uložení se nepodařilo ověřit. Obnovte stránku.";
+    } finally {
+      assigning = false;
+    }
   }
 
   function refreshSelection() {
@@ -268,7 +339,7 @@
       customerName={customer?.name}
       drafts={status === "draft"}
       bind:checked
-      onmanage={manage}
+      management={{ tags, busy: assigning, open: manage, assign }}
       onaction={(action, invoice) => quickActions?.show(action, invoice)}
     />
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -465,44 +536,63 @@
   <div
     class={[
       "grid min-w-0 items-center gap-2",
-      hasTags
+      showTagFilter
         ? "min-[22rem]:grid-cols-[1.15fr_1fr] md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
         : "min-[30rem]:grid-cols-[12rem_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)_auto]",
     ]}
   >
-    <NativeSelect.Root
-      aria-label="Stav faktur"
-      bind:ref={statusSelect}
-      class="w-full min-w-0 [&_select]:truncate [&_select]:tabular-nums max-md:[&_select]:h-11"
-      value={status}
-      onchange={(e) => show(e.currentTarget.value as Group, text)}
-    >
-      {#each tabs as tab}
-        <NativeSelect.Option value={tab}>
-          {groups[tab]} ({listing.error ? "—" : (totals?.[tab] ?? "…")})
-        </NativeSelect.Option>
-      {/each}
-    </NativeSelect.Root>
-    {#if hasTags}
-      <NativeSelect.Root
-        aria-label="Filtrovat podle štítku"
-        class="w-full min-w-0 [&_select]:truncate max-md:[&_select]:h-11"
-        value={activeTag}
-        onchange={(e) => show(status, text, 0, false, e.currentTarget.value)}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            variant="outline"
+            aria-label={"Stav faktur · " +
+              groups[status] +
+              " (" +
+              (listing.error ? "—" : (totals?.[status] ?? "…")) +
+              ")"}
+            bind:ref={statusSelect}
+            class="w-full min-w-0 justify-between font-normal tabular-nums max-md:h-11"
+          >
+            <span class="truncate">
+              {groups[status]} ({listing.error ? "—" : (totals?.[status] ?? "…")})
+            </span><ChevronDown class="text-muted-foreground" />
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content
+        align="start"
+        class="w-(--bits-dropdown-menu-anchor-width) min-w-48 rounded-lg"
       >
-        <NativeSelect.Option value="">Všechny štítky</NativeSelect.Option>
-        {#if tag && !tags.some(({ name }) => name === activeTag)}
-          <NativeSelect.Option value={tag}>{tag}</NativeSelect.Option>
-        {/if}
-        {#each tags as item (item.name)}
-          <NativeSelect.Option value={item.name}>{item.name}</NativeSelect.Option>
-        {/each}
-      </NativeSelect.Root>
+        <DropdownMenu.RadioGroup
+          value={status}
+          onValueChange={(value) => show(value as Group, text)}
+        >
+          {#each tabs as tab}
+            <DropdownMenu.RadioItem value={tab} closeOnSelect class="min-h-9 max-md:min-h-11">
+              {groups[tab]}
+              <span class="ml-auto text-muted-foreground tabular-nums">
+                {listing.error ? "—" : (totals?.[tab] ?? "…")}
+              </span>
+            </DropdownMenu.RadioItem>
+          {/each}
+        </DropdownMenu.RadioGroup>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+    {#if showTagFilter}
+      <InvoiceTagPicker
+        organizationId={profile.id}
+        {editable}
+        filter={activeTag}
+        onfilter={(value) => show(status, text, 0, false, value)}
+        refresh={refreshTags}
+      />
     {/if}
     <div
       class={[
         "flex min-w-0 items-center gap-2 min-[54rem]:max-w-96",
-        hasTags && "max-md:col-span-full",
+        showTagFilter && "max-md:col-span-full",
       ]}
     >
       <InputGroup.Root class="min-w-0 max-md:h-11">
@@ -553,6 +643,18 @@
       <X />
     </Button>
   {/if}
+  {#if tagProblem}
+    <div role="alert" class="text-destructive flex items-center justify-between gap-2 text-sm">
+      {tagProblem}<Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Skrýt zprávu"
+        onclick={() => (tagProblem = "")}
+      >
+        <X />
+      </Button>
+    </div>
+  {/if}
   {#if labels.error && !listing.error}
     <div role="alert" class="text-destructive flex flex-wrap items-center gap-2 text-sm">
       Štítky se nepodařilo načíst.
@@ -588,14 +690,36 @@
     {/if}
   </section>
 </div>
-{#if editable && management}
-  {@const Dialog = management.kind === "numbers" ? InvoiceNumberDialog : InvoiceTagDialog}
-  <Dialog
-    organizationId={profile.id}
-    targets={management.targets}
-    refresh={refreshSelection}
-    onclose={closeManagement}
-  />
+{#if management}
+  {#key management}
+    {#if management.kind === "tags" || management.kind === "new-tag"}
+      <InvoiceTagPicker
+        organizationId={profile.id}
+        targets={currentTargets}
+        anchor={management.trigger ?? statusSelect ?? undefined}
+        create={management.kind === "new-tag"}
+        refresh={refreshTags}
+        onclose={closeManagement}
+      />
+    {:else if management.kind === "export"}
+      <InvoiceExportDialog {profile} targets={management.targets} onclose={closeManagement} />
+    {:else if management.kind === "numbers"}
+      <InvoiceNumberDialog
+        organizationId={profile.id}
+        targets={management.targets}
+        refresh={refreshSelection}
+        onclose={closeManagement}
+      />
+    {:else}
+      <InvoiceBatchDialog
+        action={management.kind}
+        organizationId={profile.id}
+        targets={management.targets}
+        refresh={refreshSelection}
+        onclose={closeManagement}
+      />
+    {/if}
+  {/key}
 {/if}
 <InvoiceQuickActions
   bind:this={quickActions}

@@ -98,7 +98,8 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await graph.getByRole("link", { name: "Po splatnosti" }).click();
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(4);
   await expect(invoices).not.toContainText(paid.number!);
-  await invoices.getByRole("combobox", { name: "Stav faktur" }).selectOption("paid");
+  await invoices.getByRole("button", { name: "Stav faktur" }).click();
+  await page.getByRole("menuitemradio", { name: /^Uhrazené/ }).click();
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(1);
   await expect(invoices).toContainText(paid.number!);
   await expect(yearSelector).toHaveValue(String(year));

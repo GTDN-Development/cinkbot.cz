@@ -249,7 +249,8 @@ test("mobile directory and catalog selection, draft guard and stale writes", asy
   await other.close();
   await page.getByRole("main").getByRole("link", { name: "Faktury", exact: true }).click();
   await expect(page).toHaveURL(list);
-  await page.getByRole("combobox", { name: "Stav faktur" }).selectOption("draft");
+  await page.getByRole("button", { name: "Stav faktur" }).click();
+  await page.getByRole("menuitemradio", { name: "Koncepty" }).click();
   await expect(page).toHaveURL(list + "?status=draft");
   await page
     .getByRole("link", { name: /Dřevěné/ })
@@ -1082,12 +1083,13 @@ test("record partial and final payments, review the balance and reverse an entry
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(list + "?status=unpaid");
   await expect(page.getByText("Žádné neuhrazené faktury")).toBeVisible();
-  const statusFilter = page.getByRole("combobox", { name: "Stav faktur" });
-  await expect(statusFilter).toHaveValue("unpaid");
-  await expect(statusFilter.locator("option:checked")).toHaveText("Neuhrazené (0)");
+  const statusFilter = page.getByRole("button", { name: "Stav faktur" });
+  await expect(statusFilter).toContainText("Neuhrazené");
+  await expect(statusFilter).toHaveText("Neuhrazené (0)");
   await expect(statusFilter).toBeFocused();
-  await statusFilter.selectOption({ label: "Uhrazené (1)" });
-  await expect(statusFilter).toHaveValue("paid");
+  await statusFilter.click();
+  await page.getByRole("menuitemradio", { name: /^Uhrazené/ }).click();
+  await expect(statusFilter).toContainText("Uhrazené");
   await page.getByRole("link", { name: / · Studio$/ }).click();
   await expect(page).toHaveURL(detail);
   await expect(add).toHaveCount(0);

@@ -61,8 +61,9 @@ test("repair invoice numbers and symbols after a payment, with explicit conflict
   await page.getByRole("checkbox", { name: "Vybrat všechny faktury na stránce" }).click();
   await page
     .getByRole("group", { name: "Vybrané faktury" })
-    .getByRole("button", { name: "Číslo a VS" })
+    .getByRole("button", { name: "Hromadné akce" })
     .click();
+  await page.getByRole("menuitem", { name: "Číslo a VS" }).click();
   await dialog.getByText("Vložit z tabulky").click();
   const table = dialog.getByLabel("Současné číslo · nové číslo · VS");
   const fill = dialog.getByRole("button", { name: "Vyplnit pole" });

@@ -64,11 +64,23 @@ Hromadnou opravu dodavatele může vlastník zkontrolovat přes `preview_bulk_su
 
 Pro jeden doklad lze použít i `correct_invoice_billing` s `id`, `version`, novým `requestId` a pouze měněnými poli, například `supplier: { ico: "12345678" }` nebo `customer: { street: "Původní 12" }`.
 
-V seznamu faktur označ doklady a klikni na **Štítky**. Zadej název a vyber barvu nebo zaškrtni existující štítek. Štítek lze použít i jako filtr pro export. MCP nabízí `list_invoice_tags` a `update_invoice_tags` s poli `ids` (až 100 dokladů), `add` (názvy a volitelně barvy) a `remove` (názvy). Štítky nemění verzi faktury a netisknou se na PDF.
+V seznamu faktur otevři **Všechny štítky**. Napiš název a zvol **Nový štítek** nebo použij tužku vedle existujícího štítku. Název a barva se mění v celém profilu. Nepoužitý štítek tu můžeš smazat.
+
+Pro přiřazení klikni na štítek ve sloupci nebo otevři **… → Štítky**. Pro více dokladů je označ na stránce a vyber **Hromadné akce → Štítky**. Zaškrtnutí se ukládá hned. Pomlčka s počtem znamená, že štítek má jen část výběru. Prvním kliknutím ho přidáš všem vybraným dokladům, dalším ho všem odebereš. Ostatní štítky zůstanou beze změny. Štítky lze použít i jako filtr pro export. Nemění verzi faktury a netisknou se na PDF.
+
+Přes MCP načti štítky pomocí `list_invoice_tags`. Pomocí `update_invoice_tags` přiřaď nebo odeber štítky přes pole `ids` (až 100 dokladů), `add` (názvy a volitelně barvy) a `remove` (názvy). Pro samostatné založení použij `save_invoice_tag` s polem `tag: {name, color}`. Pro přejmenování nebo přebarvení přidej `previous` s původním názvem a barvou. Nepoužitý štítek smaž přes `delete_invoice_tag` s přesnou hodnotou `tag`. Správa štítků v celém profilu vyžaduje čtení i zápis faktur.
+
+## Hromadné akce a export výběru
+
+Označ doklady na jedné stránce. U akcí, které se vztahují jen na část výběru, uvidíš počet dotčených dokladů. Vlastník a účetní mohou zamykat a odemykat vystavené doklady. Vlastník a fakturant mohou mazat koncepty. Vystavené doklady smazat nelze.
+
+Přes **Hromadné akce → Exportovat výběr** zkontroluj čísla a součet vystavených dokladů a zvol formát. Výběr se nezapočítá jako úplné předání účetní. Koncepty se do souboru nedostanou.
+
+V MCP lze do `preview_accounting_export` a `export_invoices` přidat `selected` s jednou až 100 dvojicemi `{ id, version }` z aktuálního výpisu. Zadej také `from` a `to` tak, aby období zahrnovalo celý výběr. Při stránkování zachovej výběr, filtry i `snapshot`. Pokud některý doklad chybí, změnil se nebo neodpovídá filtrům, načti výpis znovu a výběr zkontroluj.
 
 ## Jak opravit čísla a VS u dříve přenesených faktur
 
-V **Fakturách** vyber doklady a klikni na **Číslo a VS**. U jednotlivého dokladu je stejná možnost v nabídce řádku. Přes **Vložit z tabulky** můžeš vložit dva nebo tři sloupce oddělené tabulátorem nebo středníkem. První sloupec určuje současné číslo v Cinkbotu, druhý nové číslo a třetí volitelný VS. Bez třetího sloupce zůstane původní VS. Prázdný třetí sloupec ho smaže. Zkontroluj náhled před potvrzením.
+V **Fakturách** vyber doklady a klikni na **Hromadné akce → Číslo a VS**. U jednotlivého dokladu je stejná možnost v nabídce řádku. Přes **Vložit z tabulky** můžeš vložit dva nebo tři sloupce oddělené tabulátorem nebo středníkem. První sloupec určuje současné číslo v Cinkbotu, druhý nové číslo a třetí volitelný VS. Bez třetího sloupce zůstane původní VS. Prázdný třetí sloupec ho smaže. Zkontroluj náhled před potvrzením.
 
 Přes MCP povol **Číst faktury a koncepty** a **Opravovat vystavené faktury**. Před opravou ulož seznam jednoznačných shod. U novějších importů použij zdrojové ID, u starších porovnej odběratele, datum vystavení, částku a položky. Nespoléhej na pořadí faktur. Pokud existuje víc možností, doklad vynech. Seznam `list_invoices` se po opravách přeřadí.
 

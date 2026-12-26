@@ -43,13 +43,13 @@ test("tab counters and controls stay in place during slow list requests", async 
     await expect(page).toHaveURL(list);
     const invoices = section === "faktury";
     const tabs = invoices
-      ? page.getByRole("combobox", { name: "Stav faktur" })
+      ? page.getByRole("button", { name: "Stav faktur" })
       : page.getByRole("tablist");
     const panel = invoices
       ? page.getByRole("region", { name: "Výsledky faktur" })
       : page.getByRole("tabpanel");
     async function expectCounts() {
-      if (invoices) await expect(tabs.locator('option[value="all"]')).toHaveText("Vše (0)");
+      if (invoices) await expect(tabs).toHaveText(/^(Vše|Koncepty) \(0\)$/);
       else await expect(tabs.getByRole("tab", { name: ready })).toBeVisible();
     }
     await expectCounts();
@@ -75,12 +75,15 @@ test("tab counters and controls stay in place during slow list requests", async 
       { times: 1 }
     );
     try {
-      if (invoices) await tabs.selectOption("draft");
-      else await tabs.getByRole("tab", { name: filter }).click();
+      if (invoices) {
+        await tabs.click();
+        await page.getByRole("menuitemradio", { name: filter }).click();
+      } else await tabs.getByRole("tab", { name: filter }).click();
       await pending.promise;
       await expect(panel).toHaveAttribute("aria-busy", "true");
       expect(await bounds()).toEqual(before);
-      expect(await tabs.allTextContents()).toEqual(counts);
+      if (invoices) await expect(tabs).toHaveText("Koncepty (0)");
+      else expect(await tabs.allTextContents()).toEqual(counts);
       if (section === "kontakty") {
         await expect(page.getByRole("button", { name: "Export kontaktů" })).toBeDisabled();
         await expect(

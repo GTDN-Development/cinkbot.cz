@@ -31,7 +31,7 @@
   import { date, money } from "./format.ts";
   import CreditDialog from "./CreditDialog.svelte";
   import InvoiceTags from "./InvoiceTags.svelte";
-  import InvoiceTagDialog from "./InvoiceTagDialog.svelte";
+  import InvoiceTagPicker from "./InvoiceTagPicker.svelte";
   import InvoiceHistory from "./InvoiceHistory.svelte";
   import InvoiceLock from "./InvoiceLock.svelte";
   import InvoiceNotes from "./InvoiceNotes.svelte";
@@ -70,7 +70,7 @@
   const draft = $derived(invoice.status === "draft");
   const supplier = $derived(invoice.supplier.fields);
   const customer = $derived(invoice.customer);
-  let tagging = $state<string>();
+  let tagging = $state<{ id: string; anchor: HTMLElement }>();
   const editable = $derived(profile.role !== "accountant");
   const editHref = $derived(
     editable && !detail.lockedAt && !credit && !detail.settlement?.creditedHalere
@@ -227,12 +227,16 @@
                 "text-muted-foreground max-md:h-11 noscript:hidden",
                 !detail.tags.length && "-ml-2",
               ]}
-              onclick={() => (tagging = invoice.id)}
+              onclick={(e) =>
+                (tagging = tagging ? undefined : { id: invoice.id, anchor: e.currentTarget })}
+              aria-haspopup="dialog"
+              aria-expanded={tagging?.id === invoice.id}
             >
               <Tags />{detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
             </Button>
-            {#if tagging === invoice.id}
-              <InvoiceTagDialog
+            {#if tagging?.id === invoice.id}
+              <InvoiceTagPicker
+                anchor={tagging.anchor}
                 organizationId={invoice.organizationId}
                 targets={[{ id: invoice.id, number: invoice.number, tags: detail.tags }]}
                 refresh={() => invalidate("app:invoice", true)}

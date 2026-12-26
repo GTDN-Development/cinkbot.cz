@@ -9,12 +9,12 @@
     Ellipsis,
     Eye,
     FileText,
-    Hash,
+    ChevronDown,
     LockKeyhole,
     MailWarning,
     Pencil,
     Send,
-    Tags,
+    Plus,
     X,
     Wallet,
     Undo2,
@@ -29,6 +29,7 @@
   import { invoiceHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
+  import { amount as formatTotal } from "../dashboard/format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
   import {
     nextOrder,
@@ -38,7 +39,7 @@
   } from "./invoice-sorting.ts";
   import { defaultColumns } from "./InvoiceColumns.svelte";
   import InvoiceTags from "./InvoiceTags.svelte";
-  import { canRenumber } from "./InvoiceNumberDialog.svelte";
+  import InvoiceManagementMenu, { type ManagementActions } from "./InvoiceManagementMenu.svelte";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
   import type { QuickAction } from "./InvoiceQuickActions.svelte";
 
@@ -55,7 +56,7 @@
     customerName,
     onaction,
     checked = $bindable([]),
-    onmanage,
+    management,
   }: {
     rows: Row[];
     order: InvoiceOrder;
@@ -67,14 +68,19 @@
     customerName?: string;
     onaction: (action: QuickAction, invoice: Row) => void;
     checked?: string[];
-    onmanage?: (kind: "tags" | "numbers", rows: Row[], trigger?: HTMLElement) => void;
+    management?: ManagementActions;
   } = $props();
 
   const showTags = $derived(columns.tags && (hasTags || rows.some((row) => row.tags.length)));
   const editable = $derived(profile.role !== "accountant");
-  const canSelect = $derived(editable && !!onmanage);
-  const selected = $derived(rows.filter((item) => checked.includes(item.id)));
-  const all = $derived(selected.length === rows.length);
+  const canLock = $derived(profile.role !== "clerk");
+  const selectable = $derived(editable ? rows : rows.filter((row) => row.status === "issued"));
+  const canSelect = $derived(!!management && selectable.length > 0);
+  const selected = $derived(selectable.filter((item) => checked.includes(item.id)));
+  const all = $derived(selected.length === selectable.length);
+  const selectedTotal = $derived(
+    formatTotal(selected.reduce((sum, row) => sum + BigInt(row.totals.grossHalere), 0n).toString())
+  );
   // Leave room for prefixed numbers, a customer name and both dates.
   const compact = new MediaQuery("(width < 54rem)", true);
   const saved = new Intl.DateTimeFormat("cs-CZ", {
@@ -113,37 +119,23 @@
           </Button>
         {/snippet}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-48">
+      <DropdownMenu.Content
+        align="end"
+        class="w-56 rounded-lg [&_[data-slot=dropdown-menu-item]]:min-h-9 max-md:[&_[data-slot=dropdown-menu-item]]:min-h-11"
+      >
         <DropdownMenu.Item class="max-md:min-h-11">
           {#snippet child({ props })}
             <a {...props} href={invoiceHref(profile.slug, invoice.id)}><Eye />Zobrazit detail</a>
           {/snippet}
         </DropdownMenu.Item>
-        {#if canSelect}
-          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onmanage?.("tags", [invoice])}>
-            <Tags />Štítky
-          </DropdownMenu.Item>
-          {#if canRenumber(invoice)}
-            <DropdownMenu.Item
-              class="max-md:min-h-11"
-              onSelect={() => onmanage?.("numbers", [invoice])}
-            >
-              <Hash />Číslo a VS
-            </DropdownMenu.Item>
-          {/if}
-        {/if}
-        {#if !invoice.lockedAt && !invoice.credit && !invoice.settlement?.creditedHalere}
-          <DropdownMenu.Item class="max-md:min-h-11">
-            {#snippet child({ props })}
-              <a {...props} href={invoiceHref(profile.slug, invoice.id, "edit")}>
-                <Pencil />{invoice.status === "draft" ? "Upravit koncept" : "Upravit fakturu"}
-              </a>
-            {/snippet}
-          </DropdownMenu.Item>
-        {/if}
         <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("pdf", invoice)}>
           <PdfIcon />{pdfLabel}
         </DropdownMenu.Item>
+        {#if invoice.status === "issued"}
+          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("email", invoice)}>
+            <Send />Odeslat e-mailem
+          </DropdownMenu.Item>
+        {/if}
         {#if !invoice.credit && invoice.settlement?.outstandingHalere}
           <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("payment", invoice)}>
             <Wallet />Zapsat úhradu
@@ -158,9 +150,14 @@
             <BellRing />Poslat upomínku
           </DropdownMenu.Item>
         {/if}
-        {#if invoice.status === "issued"}
-          <DropdownMenu.Item class="max-md:min-h-11" onSelect={() => onaction("email", invoice)}>
-            <Send />Odeslat e-mailem
+        <DropdownMenu.Separator />
+        {#if !invoice.lockedAt && !invoice.credit && !invoice.settlement?.creditedHalere}
+          <DropdownMenu.Item class="max-md:min-h-11">
+            {#snippet child({ props })}
+              <a {...props} href={invoiceHref(profile.slug, invoice.id, "edit")}>
+                <Pencil />{invoice.status === "draft" ? "Upravit koncept" : "Upravit fakturu"}
+              </a>
+            {/snippet}
           </DropdownMenu.Item>
         {/if}
         {#if !invoice.credit}
@@ -171,6 +168,9 @@
               </a>
             {/snippet}
           </DropdownMenu.Item>
+        {/if}
+        {#if management}
+          <InvoiceManagementMenu {management} targets={[invoice]} {editable} {canLock} />
         {/if}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
@@ -209,7 +209,13 @@
   {/if}
   {#if mobile && invoice.tags.length}
     <div class="mt-1">
-      <InvoiceTags tags={invoice.tags} compact />
+      <InvoiceTags
+        tags={invoice.tags}
+        compact
+        onedit={editable && management
+          ? (trigger) => management?.open("tags", [invoice], trigger)
+          : undefined}
+      />
     </div>
   {/if}
   {#if invoice.lockedAt}
@@ -305,64 +311,68 @@
 {/snippet}
 
 {#snippet choose(row: Row)}
-  <Checkbox
-    aria-label={"Vybrat fakturu " + (row.number || customer(row))}
-    checked={checked.includes(row.id)}
-    class="max-md:size-5"
-    onCheckedChange={(active) =>
-      (checked = active ? [...checked, row.id] : checked.filter((id) => id !== row.id))}
-  />
+  {#if editable || row.status === "issued"}
+    <Checkbox
+      aria-label={"Vybrat fakturu " + (row.number || customer(row))}
+      checked={checked.includes(row.id)}
+      class="max-md:size-5"
+      onCheckedChange={(active) =>
+        (checked = active ? [...checked, row.id] : checked.filter((id) => id !== row.id))}
+    />
+  {/if}
 {/snippet}
 
-{#if canSelect && selected.length}
+{#if management && selected.length}
   <div
-    class="sticky top-[var(--header-height)] z-6 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-1 shadow-sm"
+    class="sticky top-[var(--header-height)] z-6 mb-2 flex min-w-0 items-center gap-1 rounded-lg border bg-background px-1.5 py-1 shadow-sm sm:gap-2 sm:px-3 sm:py-1.5"
     role="group"
     aria-label="Vybrané faktury"
   >
-    <span class="text-sm font-medium tabular-nums" aria-live="polite">
-      <span class="max-md:sr-only">Vybráno </span>{selected.length} z {rows.length}
+    <span class="pl-1 text-sm font-medium whitespace-nowrap tabular-nums" aria-live="polite">
+      <span class="max-sm:sr-only">Vybráno</span>{" "}{selected.length} z {selectable.length}
+    </span>
+    <span
+      class="hidden min-w-0 truncate border-l pl-3 text-sm text-muted-foreground tabular-nums min-[54rem]:inline"
+    >
+      Celkem <span class="ml-1 font-medium text-foreground">{selectedTotal}</span>
     </span>
     {#if compact.current && !all}
       <Button
         variant="link"
         size="sm"
-        class="h-11 px-0 text-[13px]"
+        class="h-11 px-1 text-[13px]"
         aria-label="Vybrat stránku"
-        onclick={() => (checked = rows.map(({ id }) => id))}
+        onclick={() => (checked = selectable.map(({ id }) => id))}
       >
         <span class="max-[26rem]:hidden">Vybrat stránku</span>
         <span class="min-[26rem]:hidden">Vše</span>
       </Button>
     {/if}
-    <div class="ml-auto flex items-center gap-1">
-      {#if selected.some(canRenumber)}
-        <Button
-          size="sm"
-          variant="outline"
-          class="max-md:h-11"
-          onclick={(event) => onmanage?.("numbers", selected, event.currentTarget)}
-        >
-          <Hash class="max-[26rem]:hidden" />Číslo a VS
-        </Button>
-      {/if}
-      <Button
-        size="sm"
-        class="max-md:h-11"
-        onclick={(event) => onmanage?.("tags", selected, event.currentTarget)}
-      >
-        <Tags class="max-[26rem]:hidden" />Štítky
-      </Button>
-      <Button
-        size="icon-sm"
-        class="max-md:size-11"
-        variant="ghost"
-        aria-label="Zrušit výběr"
-        onclick={() => (checked = [])}
-      >
-        <X />
-      </Button>
-    </div>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            size="sm"
+            class="ml-auto gap-1 max-md:h-11 max-[22rem]:px-1.5 max-[22rem]:text-xs"
+          >
+            Hromadné akce <ChevronDown />
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" class="w-56 rounded-lg">
+        <InvoiceManagementMenu {management} targets={selected} {editable} {canLock} bulk />
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+    <Button
+      size="icon-sm"
+      class="max-md:size-11 max-[22rem]:w-8"
+      variant="ghost"
+      aria-label="Zrušit výběr"
+      onclick={() => (checked = [])}
+    >
+      <X />
+    </Button>
   </div>
 {/if}
 
@@ -425,7 +435,8 @@
                 aria-label="Vybrat všechny faktury na stránce"
                 checked={all}
                 indeterminate={selected.length > 0 && !all}
-                onCheckedChange={(active) => (checked = active ? rows.map(({ id }) => id) : [])}
+                onCheckedChange={(active) =>
+                  (checked = active ? selectable.map(({ id }) => id) : [])}
               />
             </Table.Head>
           {/if}
@@ -486,7 +497,29 @@
               {@render title(row)}
             </Table.Cell>
             {#if showTags}
-              <Table.Cell><InvoiceTags tags={row.tags} compact /></Table.Cell>
+              <Table.Cell>
+                {#if management && editable}
+                  <InvoiceTags
+                    tags={row.tags}
+                    compact
+                    onedit={(trigger) => management?.open("tags", [row], trigger)}
+                  />
+                  {#if !row.tags.length}
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      class="text-muted-foreground"
+                      aria-label={"Přidat štítek · " + (row.number ?? customer(row))}
+                      title="Přidat štítek"
+                      onclick={(e) => management?.open("tags", [row], e.currentTarget)}
+                    >
+                      <Plus class="size-3.5" />
+                    </Button>
+                  {/if}
+                {:else}
+                  <InvoiceTags tags={row.tags} compact />
+                {/if}
+              </Table.Cell>
             {/if}
             {#if drafts}
               {#if columns.itemCount}<Table.Cell class="text-right tabular-nums">

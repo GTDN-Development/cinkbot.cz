@@ -21,9 +21,9 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   }
   await invoke(page, "update_invoice_tags", { ids: [id], add: [{ name: "Archivace" }] });
   const main = page.getByRole("main");
-  const status = main.getByRole("combobox", { name: "Stav faktur" });
-  await expect(status.locator("option:checked")).toHaveText("Vše (2)");
-  await expect(main.getByRole("combobox", { name: "Filtrovat podle štítku" })).toBeVisible();
+  const status = main.getByRole("button", { name: "Stav faktur" });
+  await expect(status).toHaveText("Vše (2)");
+  await expect(main.getByRole("button", { name: "Filtrovat podle štítku" })).toBeVisible();
   const columns = main.getByRole("button", { name: "Sloupce" });
   const table = main.getByRole("table", { name: "Faktury" });
   const tagColumn = table.getByRole("columnheader", { name: "Štítky" });
@@ -57,13 +57,22 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await sum.click();
   await expect(main.getByText(/2 doklady · 0 plateb/)).toBeVisible();
   await expect(totals.locator("dd")).toHaveText(["300,04 Kč", "0 Kč", "300,04 Kč"]);
-  const tags = main.getByRole("combobox", { name: "Filtrovat podle štítku" });
-  await tags.selectOption("Archivace");
+  const tags = main.getByRole("button", { name: "Filtrovat podle štítku" });
+  await tags.click();
+  await page
+    .getByRole("dialog", { name: "Filtr štítků" })
+    .getByRole("button", { name: "Archivace", exact: true })
+    .click();
   await expect(main.getByText(/1 doklad · 0 plateb/)).toBeVisible();
   await expect(totals.locator("dd")).toHaveText(["150,02 Kč", "0 Kč", "150,02 Kč"]);
-  await tags.selectOption("");
+  await tags.click();
+  await page
+    .getByRole("dialog", { name: "Filtr štítků" })
+    .getByRole("button", { name: "Všechny štítky", exact: true })
+    .click();
   await expect(totals.locator("dd")).toHaveText(["300,04 Kč", "0 Kč", "300,04 Kč"]);
 
+  await expect(page.getByRole("dialog", { name: "Filtr štítků" })).toHaveCount(0);
   for (const width of [320, 360, 574, 768, 864, 960, 1089, 1440]) {
     await page.setViewportSize({ width, height: 780 });
     await expect(status).toBeVisible();
@@ -101,12 +110,13 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   const first = table.getByRole("checkbox", { name: /Vybrat fakturu / }).first();
   await first.click();
   await expect(first).toBeChecked();
-  await status.selectOption("unpaid");
+  await status.click();
+  await page.getByRole("menuitemradio", { name: "Neuhrazené" }).click();
   await expect(page).toHaveURL(/status=unpaid/);
   await expect(first).not.toBeChecked();
   await first.click();
   await page.goBack();
-  await expect(status).toHaveValue("all");
+  await expect(status).toContainText("Vše");
   await expect(first).not.toBeChecked();
 });
 
@@ -119,12 +129,17 @@ test("returning from a correction keeps filters, and a live refresh keeps the op
     await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() })
   );
   await invoke(page, "update_invoice_tags", { ids: [id], add: [{ name: "Archivace" }] });
-  const status = page.getByRole("combobox", { name: "Stav faktur" });
-  const tag = page.getByRole("combobox", { name: "Filtrovat podle štítku" });
+  const status = page.getByRole("button", { name: "Stav faktur" });
+  const tag = page.getByRole("button", { name: "Filtrovat podle štítku" });
   const search = page.getByRole("searchbox", { name: "Hledat fakturu" });
-  await status.selectOption("unpaid");
+  await status.click();
+  await page.getByRole("menuitemradio", { name: "Neuhrazené" }).click();
   await expect(page).toHaveURL(/status=unpaid/);
-  await tag.selectOption("Archivace");
+  await tag.click();
+  await page
+    .getByRole("dialog", { name: "Filtr štítků" })
+    .getByRole("button", { name: "Archivace", exact: true })
+    .click();
   await expect(page).toHaveURL(/tag=Archivace/);
   await search.fill("Oprava");
   await expect(page).toHaveURL(/search=Oprava/);
@@ -140,15 +155,16 @@ test("returning from a correction keeps filters, and a live refresh keeps the op
   await expect(page).toHaveURL(path + "/faktury/" + id);
   await page.getByRole("main").getByRole("link", { name: "Faktury", exact: true }).click();
   await expect(page).toHaveURL(filtered);
-  await expect(status).toHaveValue("unpaid");
+  await expect(status).toContainText("Neuhrazené");
   await expect(search).toHaveValue("Oprava");
-  await expect(tag).toHaveValue("Archivace");
+  await expect(tag).toHaveText("Archivace");
 
   await page.getByRole("checkbox", { name: "Vybrat fakturu " + result.number }).click();
   await page
     .getByRole("group", { name: "Vybrané faktury" })
-    .getByRole("button", { name: "Číslo a VS" })
+    .getByRole("button", { name: "Hromadné akce" })
     .click();
+  await page.getByRole("menuitem", { name: "Číslo a VS" }).click();
   const dialog = page.getByRole("dialog", { name: "Upravit číslo a VS" });
   const symbol = dialog.getByRole("textbox", { name: /Variabilní symbol/ });
   await symbol.fill("0000123");
@@ -175,7 +191,7 @@ test("returning from a correction keeps filters, and a live refresh keeps the op
   await expect(page.getByText("Kontrola", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Faktury kontaktu" }).click();
   await expect(page).toHaveURL(contact + "#faktury");
-  await expect(status).toHaveValue("issued");
+  await expect(status).toContainText("Vystavené");
 });
 
 test("invoice ordering survives filters, history and mobile, and resets to the first page", async ({
@@ -226,7 +242,8 @@ test("invoice ordering survives filters, history and mobile, and resets to the f
   await expect(amount).toHaveAttribute("aria-sort", "descending");
   await page.reload();
   await expect(first).toContainText(documents[0].number!);
-  await page.getByRole("combobox", { name: "Stav faktur" }).selectOption("issued");
+  await page.getByRole("button", { name: "Stav faktur" }).click();
+  await page.getByRole("menuitemradio", { name: "Vystavené" }).click();
   await expect(page).toHaveURL(/status=issued&sort=amount&direction=desc/);
   await page.setViewportSize({ width: 390, height: 740 });
   const trigger = page.getByRole("button", { name: /Řazení faktur/ });
