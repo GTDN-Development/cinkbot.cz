@@ -4,7 +4,7 @@ import { currentProfile } from "./profile.ts";
 type Tool = {
   name: string;
   naturalLanguageProperties: {
-    inputSchema: { properties: { organizationId: { const: string } } };
+    inputSchema: { required: string[]; properties: { organizationId: { const: string } } };
     annotations: { readOnlyHint: boolean; consequentialHint: boolean };
   };
   execute(input: object): Promise<unknown>;

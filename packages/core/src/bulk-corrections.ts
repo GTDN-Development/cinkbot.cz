@@ -14,7 +14,7 @@ import { invoiceInput, invoiceIssues } from "./invoice.ts";
 import { correctSupplierSnapshot, toRecord } from "./invoice-operations.ts";
 import { invoiceTagFilter } from "./invoice-tag-operations.ts";
 import { defineOperation, OperationError, type Transaction } from "./operations.ts";
-import { readSupplierSettings } from "./supplier-operations.ts";
+import { readBillingProfile } from "./supplier-operations.ts";
 import type { SupplierSettings } from "./supplier.ts";
 
 type Row = typeof invoice.$inferSelect;
@@ -77,14 +77,16 @@ function scope(tx: Transaction, input: z.output<typeof bulkSelection>) {
 
 export const previewBulkCorrections = defineOperation({
   name: "preview_bulk_supplier_corrections",
-  description: "Review supplier changes by issue dates, tag and exact invoice number.",
-  permission: "supplier:manage",
+  description:
+    "Preview changes to issued invoices by issue dates, tag or exact number. Specify fields to copy from the profile or matching overrides. Use from: null for no start date, offset: 0 then pages of 50. Skip rows with a non-null excluded reason.",
+  permission: "supplier:read",
+  additionalPermissions: ["invoice:read"],
   kind: "read",
   input: bulkSelection.safeExtend({ offset: z.int().min(0).max(2147483647) }),
   output: bulkPreview,
   async run(context, input) {
     const { tx } = context;
-    const supplier = await readSupplierSettings.run(context, input);
+    const supplier = await readBillingProfile.run(context, input);
     const where = scope(tx, input);
     const payer = sql`${invoice.supplier}->'fields'->>'vatStatus' = 'payer'`;
     const [counts] = await tx
@@ -118,14 +120,16 @@ export const previewBulkCorrections = defineOperation({
 
 export const applyBulkCorrections = defineOperation({
   name: "apply_bulk_supplier_corrections",
-  description: "Apply reviewed supplier changes as separate invoice revisions, atomically.",
-  permission: "supplier:manage",
+  description:
+    "Apply a reviewed preview_bulk_supplier_corrections selection atomically. Repeat filters, fields, overrides and supplierVersion. Pass only id, version and lockVersion per selected row (up to 50). Does not change the billing profile.",
+  permission: "invoice:corrections:write",
+  additionalPermissions: ["invoice:read", "supplier:read"],
   kind: "write",
   input: bulkApproval,
   output: z.strictObject({ updated: z.int().positive() }),
   async run(context, input) {
     const { tx } = context;
-    const supplier = await readSupplierSettings.run(context, input);
+    const supplier = await readBillingProfile.run(context, input);
     if (supplier.version !== input.supplierVersion) throw new OperationError("conflict");
     const approved = new Map(input.selected.map((row) => [row.id, row]));
     const rows = await tx

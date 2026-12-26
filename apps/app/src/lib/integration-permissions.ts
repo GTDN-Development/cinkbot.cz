@@ -1,6 +1,7 @@
-import type { PageData } from "./$types";
+import type { oauthScopes } from "@cinkbot/core";
+import { missingImportReads } from "./import-access.ts";
 
-export type Scope = PageData["scopes"][number];
+export type Scope = (typeof oauthScopes)[number];
 
 export const groups = [
   { id: "read", title: "Čtení" },
@@ -13,6 +14,8 @@ export const groups = [
 export const summary: Record<Scope, [(typeof groups)[number]["id"], string]> = {
   "directory:read": ["read", "kontakty a ceník"],
   "dashboard:read": ["read", "přehled"],
+  "supplier:read": ["read", "fakturační profil"],
+  "supplier:write": ["write", "fakturační profil"],
   "invoice:read": ["read", "faktury a exporty"],
   "invoice:emails:read": ["read", "historie e-mailů"],
   "invoice:payments:read": ["read", "úhrady"],
@@ -51,14 +54,16 @@ export const labels: Record<Scope, string> = {
   "directory:read": "Číst kontakty a ceník",
   "directory:write": "Přidávat, upravovat a archivovat kontakty a položky ceníku",
   "dashboard:read": "Číst přehled fakturace",
-  "invoice:read": "Číst faktury a koncepty",
+  "supplier:read": "Číst fakturační profil",
+  "supplier:write": "Měnit údaje dodavatele ve fakturačním profilu",
+  "invoice:read": "Číst faktury a koncepty a exportovat vystavené doklady",
   "invoice:emails:read": "Číst historii e-mailů s fakturami a upomínkami",
   "invoice:payments:read": "Číst jednotlivé úhrady faktur",
   "invoice:payments:write": "Zapisovat a rušit úhrady faktur",
   "invoice:locks:write": "Zamykat a odemykat vystavené doklady",
   "invoice:notes:read": "Číst interní poznámky u dokladů",
   "invoice:notes:write": "Přidávat a upravovat vlastní interní poznámky",
-  "invoice:write": "Vytvářet, upravovat a mazat koncepty a vystavovat faktury",
+  "invoice:write": "Spravovat koncepty a štítky, importovat a vystavovat faktury",
   "invoice:corrections:write": "Opravovat vystavené faktury",
   "invoice:recurring:write": "Spravovat pravidelné faktury",
   "invoice:credits:write": "Vystavovat dobropisy a storno faktury",
@@ -70,10 +75,14 @@ export const descriptions: Partial<Record<Scope, string>> = {
   offline_access:
     "Aplikace si může přístup průběžně obnovovat. Kdykoli ho můžete odebrat v Nastavení v části Moje propojení.",
   "directory:read": "Aplikace uvidí také kontaktní údaje a poznámky.",
+  "supplier:read":
+    "Aplikace uvidí název, IČO, DIČ, registraci, režim DPH, adresu a kontakty dodavatele.",
+  "supplier:write":
+    "Vyžaduje čtení profilu. Změny platí pro nové i pravidelné faktury a pro e-mail na odpovědi. Vystavené doklady zůstanou beze změny. Tímto oprávněním nelze měnit bankovní účty ani číslování.",
   "dashboard:read":
     "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
   "invoice:read":
-    "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur. Uvidí také součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Uvidí také štítky a může exportovat vystavené faktury.",
+    "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur včetně počtu plateb a vratek. Uvidí také štítky, součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Může exportovat vystavené faktury.",
   "invoice:emails:read":
     "Aplikace uvidí příjemce, předměty, celé texty zpráv a stav odeslání včetně dlužných částek v upomínkách.",
   "invoice:payments:read":
@@ -87,9 +96,9 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "invoice:notes:write":
     "Aplikace může vaším jménem psát poznámky pro tým a měnit i vaše dřívější poznámky.",
   "invoice:write":
-    "Aplikace může vystavit fakturu vaším jménem bez dalšího potvrzení, importovat historické faktury s původními údaji a spravovat štítky.",
+    "Aplikace uvidí aktuální údaje dodavatele a uložené účty. Může vaším jménem bez dalšího potvrzení vystavovat faktury, spravovat štítky a importovat historické doklady i s účtem mimo profil.",
   "invoice:corrections:write":
-    "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Při povoleném čtení může také hromadně opravit čísla, variabilní symboly a údaje odběratele. Původní verze zůstanou v historii.",
+    "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Při povoleném čtení může také hromadně opravit čísla, variabilní symboly a údaje odběratele. Se čtením faktur a fakturačního profilu může hromadně opravit i dodavatele na dokladech. Původní verze zůstanou v historii.",
   "invoice:recurring:write":
     "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. Naplánované šablony zůstanou v provozu i po odpojení aplikace.",
   "invoice:credits:write":
@@ -99,3 +108,40 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "invoice:remind":
     "Aplikace uvidí dlužnou částku, návrh zprávy s platebními údaji, příjemce, adresu pro odpověď a stav poslední upomínky. Po splatnosti může bez dalšího potvrzení poslat upomínku i na jinou adresu, než má odběratel.",
 };
+
+// Consent and connection details must describe the same capabilities. Show
+// only effective permissions in the overview, keeping role restrictions separate.
+const knownScopes = Object.keys(summary) as Scope[];
+export function connectionAccess({
+  scopes,
+  activeScopes,
+  disabled,
+}: {
+  disabled: boolean;
+  scopes: string[];
+  activeScopes: string[];
+}) {
+  const restricted = knownScopes.filter(
+    (scope) => scopes.includes(scope) && !activeScopes.includes(scope)
+  );
+  // Refresh with the original permissions can fail after a role change.
+  const needsReconnect = !disabled && restricted.length > 0 && scopes.includes("offline_access");
+  const sectionScopes = knownScopes.filter(
+    (scope) => activeScopes.includes(scope) && !(needsReconnect && scope === "offline_access")
+  );
+  const sections = sectionScopes.some((scope) => scope !== "offline_access")
+    ? groups
+        .map((group) => ({
+          ...group,
+          scopes: sectionScopes.filter((scope) => summary[scope][0] === group.id),
+        }))
+        .filter((group) => group.scopes.length)
+    : [];
+  return {
+    sections,
+    disabled,
+    needsReconnect,
+    restricted,
+    missing: missingImportReads(activeScopes),
+  };
+}

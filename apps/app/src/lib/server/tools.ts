@@ -1,6 +1,10 @@
 import { z } from "zod";
 import {
   readDashboard,
+  readBillingProfile,
+  patchBillingProfile,
+  previewBulkCorrections,
+  applyBulkCorrections,
   listInvoices,
   listInvoiceTags,
   updateInvoiceTags,
@@ -26,6 +30,7 @@ import {
   correctInvoice,
   previewInvoice,
   previewInvoiceCorrection,
+  previewInvoiceImport,
   prepareInvoiceEmail,
   sendInvoiceEmail,
   prepareInvoiceReminder,
@@ -62,6 +67,8 @@ import { services } from "./services.ts";
 // This is the explicit public surface. Session management and invitations stay outside it.
 export const routes = [
   ["GET", "dashboard", readDashboard],
+  ["GET", "billing-profile", readBillingProfile],
+  ["PATCH", "billing-profile", patchBillingProfile],
   ["GET", "customers", listCustomers],
   ["POST", "customers", createCustomer],
   ["POST", "customers/ares", lookupCustomerInAres],
@@ -88,6 +95,8 @@ export const routes = [
   ["POST", "invoices/sources", readInvoiceSources],
   ["POST", "invoices/renumber/preview", previewInvoiceRenumbering],
   ["POST", "invoices/renumber/apply", applyInvoiceRenumbering],
+  ["POST", "invoices/supplier-corrections/preview", previewBulkCorrections],
+  ["POST", "invoices/supplier-corrections/apply", applyBulkCorrections],
   ["POST", "invoices/customer-corrections/preview", previewCustomerCorrections],
   ["POST", "invoices/customer-corrections/apply", applyCustomerCorrections],
   ["GET", "invoices/{id}", readInvoice],
@@ -96,6 +105,7 @@ export const routes = [
   ["POST", "invoices/{id}/preview", previewInvoice],
   ["POST", "invoices/{id}/issue", issueInvoice],
   ["POST", "invoices/{id}/import", importInvoice],
+  ["POST", "invoices/{id}/import/preview", previewInvoiceImport],
   ["POST", "invoices/{id}/billing", correctInvoiceBilling],
   ["POST", "invoices/{id}/credits", issueCreditNote],
   ["POST", "invoices/{id}/corrections", correctInvoice],
@@ -116,9 +126,25 @@ export const routes = [
 
 const operations: Parameters<typeof execute>[2][] = routes.map(([, , operation]) => operation);
 
-export function schema(shape: z.ZodType, io: "input" | "output") {
+function toSchema(shape: z.ZodType, io: "input" | "output") {
   const { $schema: _, ...json } = z.toJSONSchema(shape, { io });
   return { ...json, type: "object" as const };
+}
+
+// Only the static contract is shared. Recheck permissions and bind the profile
+// on every request. Zod defaults can produce different input and output schemas.
+type Schema = Readonly<ReturnType<typeof toSchema>>;
+const contracts = {
+  input: new WeakMap<z.ZodType, Schema>(),
+  output: new WeakMap<z.ZodType, Schema>(),
+};
+
+export function schema(shape: z.ZodType, io: keyof typeof contracts) {
+  const cached = contracts[io].get(shape);
+  if (cached) return cached;
+  const contract = toSchema(shape, io);
+  contracts[io].set(shape, contract);
+  return contract;
 }
 
 export async function listTools(actor: Actor, organizationId: string) {
@@ -127,9 +153,6 @@ export async function listTools(actor: Actor, organizationId: string) {
     .filter((op) => canExecute(permissions, op))
     .map((op) => {
       const inputSchema = schema(op.input, "input");
-      if (actor.surface === "mcp") {
-        inputSchema.required = inputSchema.required?.filter((key) => key !== "organizationId");
-      }
       // Make the bound profile discoverable. execute() still checks it on every request.
       return {
         name: op.name,
@@ -144,6 +167,10 @@ export async function listTools(actor: Actor, organizationId: string) {
           op === sendInvoiceReminder,
         inputSchema: {
           ...inputSchema,
+          required:
+            actor.surface === "mcp"
+              ? inputSchema.required?.filter((key) => key !== "organizationId")
+              : inputSchema.required,
           properties: {
             ...inputSchema.properties,
             organizationId: { type: "string", const: organizationId },

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
@@ -7,6 +8,8 @@ import {
   defaultSupplierSettings,
   formatInvoiceNumber,
   supplierSettings,
+  billingProfile,
+  billingProfileFields,
   supplierWrite,
   invoiceImageChanges,
   type SupplierSettings,
@@ -93,6 +96,37 @@ export const readSupplierSettings = defineOperation({
   },
 });
 
+// All profile edits share a single optimistic version, including changes to the name.
+// A delegated patch must not store a calculated sequence or reset the active series.
+async function saveSettings(
+  tx: Transaction,
+  business: { id: string; name: string },
+  name: string,
+  version: number,
+  values: Omit<typeof settings.$inferInsert, "organizationId">,
+  changes: Partial<typeof values> = values
+) {
+  const organizationId = business.id;
+  const [saved] =
+    version === 0
+      ? await tx
+          .insert(settings)
+          .values({ ...values, organizationId })
+          .onConflictDoNothing()
+          .returning()
+      : await tx
+          .update(settings)
+          .set(changes)
+          .where(and(eq(settings.organizationId, organizationId), eq(settings.version, version)))
+          .returning();
+  if (!saved) throw new OperationError("conflict");
+  if (business.name !== name) {
+    await tx.update(organization).set({ name }).where(eq(organization.id, organizationId));
+  }
+  const { seriesYear: _, ...record } = saved;
+  return record;
+}
+
 export const updateSupplierSettings = defineOperation({
   name: "update_supplier_settings",
   description: "Save a supplier's billing details and invoice defaults at the expected version.",
@@ -108,6 +142,14 @@ export const updateSupplierSettings = defineOperation({
     const { supplier } = await supplierForYear(tx, business, year);
     if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
       throw new OperationError("conflict");
+
+    // Older forms only sent the primary account. Keep secondary accounts, but
+    // reject a change that would duplicate one of them.
+    if (
+      !fields.additionalBankAccounts &&
+      supplier.additionalBankAccounts.includes(fields.bankAccount)
+    )
+      throw new OperationError("invalid_input");
 
     // A settings form may echo the current reference, never attach a guessed key.
     // Check both membership and version before decoding an image or writing to S3.
@@ -125,23 +167,7 @@ export const updateSupplierSettings = defineOperation({
       else delete appearance[key];
     }
     const values = { ...fields, appearance, version: version + 1, seriesYear: year };
-    const [saved] =
-      version === 0
-        ? await tx
-            .insert(settings)
-            .values({ ...values, organizationId })
-            .onConflictDoNothing()
-            .returning()
-        : await tx
-            .update(settings)
-            .set(values)
-            .where(and(eq(settings.organizationId, organizationId), eq(settings.version, version)))
-            .returning();
-    if (!saved) throw new OperationError("conflict");
-    if (business.name !== name) {
-      await tx.update(organization).set({ name }).where(eq(organization.id, organizationId));
-    }
-    const { seriesYear: _, ...record } = saved;
+    const record = await saveSettings(tx, business, name, version, values);
     const updated = supplierSettings.parse({ ...record, name });
     // Changing the active series may bring historical numbers into scope.
     if (formatInvoiceNumber(updated, year) !== formatInvoiceNumber(supplier, year)) {
@@ -155,13 +181,13 @@ export const updateSupplierSettings = defineOperation({
 });
 
 export const updateBillingProfile = defineOperation({
-  name: "update_billing_profile",
+  name: "save_billing_profile",
   description: "Save the profile address, avatar and supplier details together.",
   permission: "supplier:manage",
   kind: "write",
   input: businessInput
     .extend({
-      settings: supplierSettings,
+      settings: supplierWrite,
       profile: updateBusinessProfile.input.omit({ organizationId: true }),
     })
     .refine(({ organizationId, settings }) => settings.organizationId === organizationId),
@@ -170,5 +196,68 @@ export const updateBillingProfile = defineOperation({
     // Both writes share the authorized organization lock and roll back on either conflict.
     await updateBusinessProfile.run(context, { organizationId, ...profile });
     return updateSupplierSettings.run(context, settings);
+  },
+});
+
+export const readBillingProfile = defineOperation({
+  name: "read_billing_profile",
+  description:
+    "Read this profile's current supplier identity, VAT status, contact details and version. For historical details use read_invoice instead.",
+  permission: "supplier:read",
+  kind: "read",
+  input: businessInput,
+  output: billingProfile,
+  async run({ tx, business }) {
+    const { supplier } = await supplierForYear(tx, business, currentYear(), false);
+    return billingProfile.parse(supplier);
+  },
+});
+
+export const patchBillingProfile = defineOperation({
+  name: "update_billing_profile",
+  description:
+    "Update only the specified supplier fields for future invoices, including recurring invoices. Email also sets Reply-To. Changing VAT payer status requires reviewing recurring templates. Existing invoices and drafts stay unchanged. Never use for historical corrections. Read first and confirm changes of legal identity with the owner.",
+  permission: "supplier:write",
+  additionalPermissions: ["supplier:read"],
+  kind: "write",
+  input: businessInput.extend({
+    version: supplierSettings.shape.version.describe("Current version from read_billing_profile."),
+    changes: billingProfileFields
+      .partial()
+      .refine((value) => Object.values(value).some((field) => field !== undefined))
+      .describe(
+        "Only fields to update. Omitted values are preserved. Empty string clears an optional field. Supply DIČ for payer or identified status."
+      ),
+  }),
+  output: billingProfile,
+  async run({ tx, business }, { version, changes }) {
+    const year = currentYear();
+    const { supplier } = await supplierForYear(tx, business, year, false);
+    if (version !== supplier.version) throw new OperationError("conflict");
+    const updated = supplierSettings.safeParse({ ...supplier, ...changes });
+    if (!updated.success)
+      throw new OperationError(
+        "invalid_input",
+        updated.error.issues.map(({ path, code }) => ({ field: "changes." + path.join("."), code }))
+      );
+    const { name, organizationId: _, ...fields } = updated.data;
+    const { name: _name, ...changed } = changes;
+    if (
+      name === business.name &&
+      (Object.keys(changed) as (keyof typeof changed)[]).every(
+        (key) => changed[key] === supplier[key]
+      )
+    )
+      return billingProfile.parse(supplier);
+    const nextVersion = version + 1;
+    const record = await saveSettings(
+      tx,
+      business,
+      name,
+      version,
+      { ...fields, seriesYear: year, version: nextVersion },
+      { ...changed, version: nextVersion }
+    );
+    return billingProfile.parse({ ...record, name });
   },
 });

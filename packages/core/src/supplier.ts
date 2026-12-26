@@ -74,28 +74,34 @@ const message = z
   .max(5000)
   .regex(/^[^\0]*$/);
 
+// Only these identity and contact fields may be copied to historical invoices.
+// Keep banking, numbering, appearance and message templates outside this allowlist.
+export const supplierBilling = z.strictObject({
+  name: line(100).min(1),
+  ico: line(8).regex(/^(?:\d{8})?$/, "Use an eight-digit company ID."),
+  dic: line(12)
+    .toUpperCase()
+    .regex(/^(?:CZ\d{8,10})?$/, "Use CZ followed by 8 to 10 digits."),
+  subtitle: line(200),
+  street: line(200),
+  postalCode: line(6).regex(/^(?:\d{3} ?\d{2})?$/, "Use a five-digit postal code."),
+  city: line(100),
+  registry: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(/^[^\0]*$/),
+  email: line(254).pipe(z.union([z.literal(""), z.email()])),
+  phone: line(30).regex(/^(?:\+?[\d(][\d ().-]*\d)?$/, "Use a phone number."),
+});
+
 // An empty string explicitly clears an optional field. Omit new settings in
 // legacy writes so an older client cannot reset saved preferences.
 export const supplierWrite = z
   .strictObject({
     organizationId: z.string().min(1).max(128),
     version: z.int().nonnegative().max(2147483647),
-    name: line(100).min(1),
-    ico: line(8).regex(/^(?:\d{8})?$/, "Use an eight-digit company ID."),
-    dic: line(12)
-      .toUpperCase()
-      .regex(/^(?:CZ\d{8,10})?$/, "Use CZ followed by 8 to 10 digits."),
-    subtitle: line(200),
-    street: line(200),
-    postalCode: line(6).regex(/^(?:\d{3} ?\d{2})?$/, "Use a five-digit postal code."),
-    city: line(100),
-    registry: z
-      .string()
-      .trim()
-      .max(500)
-      .regex(/^[^\0]*$/),
-    email: line(254).pipe(z.union([z.literal(""), z.email()])),
-    phone: line(30).regex(/^(?:\+?[\d(][\d ().-]*\d)?$/, "Use a phone number."),
+    ...supplierBilling.shape,
     vatStatus: z.enum(["nonpayer", "payer", "identified"]),
     numberFormat: z.enum(["year-dash", "year", "custom"]),
     numberPrefix: line(20),
@@ -112,12 +118,12 @@ export const supplierWrite = z
     reminderSubject: subject.optional(),
     reminderTemplate: message.optional(),
     bankAccount,
-    additionalBankAccounts: z.array(bankAccount.min(1)).default([]),
+    additionalBankAccounts: z.array(bankAccount.min(1)).optional(),
     appearance: invoiceAppearance.optional(),
   })
   .refine(
     ({ bankAccount, additionalBankAccounts }) => {
-      const accounts = [bankAccount, ...additionalBankAccounts];
+      const accounts = [bankAccount, ...(additionalBankAccounts ?? [])];
       return new Set(accounts).size === accounts.length;
     },
     {
@@ -142,6 +148,7 @@ export const supplierWrite = z
   );
 
 export const supplierSettings = supplierWrite.safeExtend({
+  additionalBankAccounts: supplierWrite.shape.additionalBankAccounts.unwrap().default([]),
   appearance: invoiceAppearance.default(defaultAppearance),
   numberDigits: numberDigits.default(3),
   numberSeparator: numberSeparator.default("-"),
@@ -153,6 +160,17 @@ export const supplierSettings = supplierWrite.safeExtend({
   reminderTemplate: message.default(""),
 });
 export type SupplierSettings = z.infer<typeof supplierSettings>;
+
+// The web settings form also owns the URL, avatar, images, bank accounts and defaults.
+// Agents get an explicit field projection even for profiles still in onboarding.
+export const billingProfileFields = supplierBilling.extend({
+  vatStatus: supplierSettings.shape.vatStatus,
+});
+export const billingProfile = z.object({
+  organizationId: supplierSettings.shape.organizationId,
+  version: supplierSettings.shape.version,
+  ...billingProfileFields.shape,
+});
 
 const billingFields = ["ico", "street", "city", "postalCode", "name", "dic"] as const;
 

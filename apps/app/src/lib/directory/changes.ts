@@ -15,30 +15,35 @@ export type Review = {
 
 // Start with the latest saved fields. Keep independent edits and require a decision
 // only where both writers changed the same value in different ways.
-export function compareFields<T extends Record<string, string>>(
+export function compareFields<T extends Record<string, unknown>>(
   original: T,
   local: T,
   latest: T,
   label: (key: keyof T & string) => string,
-  accept: (draft: T) => void
+  accept: (draft: T) => void,
+  display: (key: keyof T & string, values: T) => string = (key, values) => String(values[key])
 ): Review {
   const differences: Difference[] = [];
   const merged = { ...latest };
   const conflicts: (keyof T & string)[] = [];
   for (const key in original) {
-    if (local[key] === latest[key]) continue;
-    if (latest[key] === original[key]) {
+    // A field may be a group of dependent settings, e.g. a VAT mode and its VAT ID.
+    const savedValue = JSON.stringify(original[key]);
+    const localValue = JSON.stringify(local[key]);
+    const latestValue = JSON.stringify(latest[key]);
+    if (localValue === latestValue) continue;
+    if (latestValue === savedValue) {
       merged[key] = local[key];
       continue;
     }
-    const conflict = local[key] !== original[key];
+    const conflict = localValue !== savedValue;
     if (conflict) conflicts.push(key);
     differences.push({
       key,
       label: label(key),
-      original: original[key],
-      local: local[key],
-      latest: latest[key],
+      original: display(key, original),
+      local: display(key, local),
+      latest: display(key, latest),
       conflict,
     });
   }

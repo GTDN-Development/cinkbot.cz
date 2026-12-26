@@ -24,9 +24,14 @@ import { setInvoiceLock } from "../src/invoice-review-operations.ts";
 import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
-import { readSupplierSettings, updateSupplierSettings } from "../src/supplier-operations.ts";
+import {
+  readBillingProfile,
+  patchBillingProfile,
+  readSupplierSettings,
+  updateSupplierSettings,
+} from "../src/supplier-operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
-import { db, fixture } from "./profile-fixture.ts";
+import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
 const conflict = { code: "conflict" };
 const invalid = { code: "invalid_input" };
@@ -94,6 +99,68 @@ async function example() {
   };
   return { ...profile, period, selection, write, issue, move, review };
 }
+
+it("keeps supplier defaults, drafts and history separate from a delegated profile change", async () => {
+  const profile = await example();
+  const { actor, organizationId, issue, write, selection, review } = profile;
+  const agent = await delegateGrant(profile, ["supplier:read", "supplier:write"]);
+  const initial = await issue();
+  const draft = await execute(db, actor, saveInvoiceDraft, write());
+  const before = await execute(db, agent, readBillingProfile, { organizationId });
+  expect(before).not.toHaveProperty("bankAccount");
+  expect(before).not.toHaveProperty("emailTemplate");
+  const input = {
+    organizationId,
+    version: before.version,
+    changes: { name: "Nová firma", city: " Brno ", ico: "00345678", dic: "cz00345678" },
+  };
+  const changed = await execute(db, agent, patchBillingProfile, input);
+  expect(changed).toEqual({
+    ...before,
+    ...input.changes,
+    dic: "CZ00345678",
+    city: "Brno",
+    version: before.version + 1,
+  });
+  await expect(execute(db, agent, patchBillingProfile, input)).rejects.toMatchObject(conflict);
+  expect(
+    await execute(db, agent, patchBillingProfile, { ...input, version: changed.version })
+  ).toEqual(changed);
+  const fields = { name: "Nová firma", city: "Brno", bankAccount: "1234567/0100" };
+  expect(await execute(db, actor, prepareInvoice, { organizationId })).toMatchObject({
+    supplier: { fields },
+  });
+  for (const { id } of [initial, draft])
+    expect(await execute(db, actor, readInvoice, { organizationId, id })).toMatchObject({
+      invoice: { version: 1, supplier: { fields: { name: "Původní firma", city: "Písek" } } },
+    });
+  const reviewer = await delegateGrant(profile, ["invoice:read", "supplier:read"]);
+  const corrector = await delegateGrant(profile, [
+    "invoice:read",
+    "invoice:corrections:write",
+    "supplier:read",
+  ]);
+  const { result, approval } = await review();
+  expect(await execute(db, reviewer, previewBulkCorrections, { ...selection, offset: 0 })).toEqual(
+    result
+  );
+  for (const limited of [
+    agent,
+    reviewer,
+    await delegateGrant(profile, ["invoice:read", "invoice:corrections:write"]),
+  ])
+    await expect(execute(db, limited, applyBulkCorrections, approval)).rejects.toMatchObject(
+      denied
+    );
+  await expect(execute(db, corrector, patchBillingProfile, input)).rejects.toMatchObject(denied);
+  expect(await execute(db, corrector, applyBulkCorrections, approval)).toEqual({ updated: 1 });
+  expect(await execute(db, actor, readInvoice, { organizationId, id: initial.id })).toMatchObject({
+    invoice: { version: 2, supplier: { fields: { ...fields, name: "Původní firma" } } },
+  });
+  expect(
+    await execute(db, actor, readInvoice, { organizationId, id: initial.id, version: 1 })
+  ).toMatchObject({ invoice: { supplier: { fields: { city: "Písek" } } } });
+});
 
 it("stores profile preferences only for owners and exposes only the format in export previews", async () => {
   const { actor, organizationId, other, memberId } = await fixture();

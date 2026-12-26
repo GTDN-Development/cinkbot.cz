@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.91" } });
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.91" } });
 
 test("personal details and password belong to the signed-in user across businesses", async ({
   page,
@@ -25,6 +25,10 @@ test("personal details and password belong to the signed-in user across business
   const name = page.getByLabel("Jméno a příjmení");
   await expect(name).toHaveValue("Eva Testová");
   const save = page.getByRole("button", { name: "Uložit profil" });
+  await name.fill("   ");
+  await save.click();
+  await expect(name).toHaveAccessibleDescription("Zadejte jméno do 100 znaků.");
+  await expect(name).toBeFocused();
   const file = page.locator("#avatar");
   const png = await page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 72 } });
   await file.setInputFiles({
@@ -32,11 +36,18 @@ test("personal details and password belong to the signed-in user across business
     mimeType: "image/png",
     buffer: Buffer.from("invalid"),
   });
-  await expect(page.getByRole("alert")).toContainText("Fotku se nepodařilo načíst");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Fotku se nepodařilo načíst" })
+  ).toBeVisible();
   await name.fill("  Eva Nová  ");
   // A file larger than the server's 2 MB limit must be resized before the POST.
   const large = Buffer.concat([png, Buffer.alloc(3 * 1024 * 1024)]);
   await file.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: large });
+  await page.route(/\/saveProfile$/, (route) => route.abort(), { times: 1 });
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("Uložení profilu se nepodařilo potvrdit");
+  await expect(name).toHaveValue("  Eva Nová  ");
+  await expect(page.locator('img[src^="blob:"]')).toBeVisible();
   const upload = page.waitForRequest(
     (req) => req.method() === "POST" && req.url().includes("?/saveProfile")
   );
@@ -88,8 +99,12 @@ test("personal details and password belong to the signed-in user across business
   const newPassword = randomUUID();
   await current.fill(randomUUID());
   await next.fill(newPassword);
+  await page.route(/\/changePassword$/, (route) => route.abort(), { times: 1 });
+  await change.click();
+  await expect(page.getByRole("alert")).toContainText("Změnu hesla se nepodařilo potvrdit");
   await change.click();
   await expect(page.getByText("Současné heslo nesouhlasí.")).toBeVisible();
+  await expect(current).toBeFocused();
   await current.fill(password);
   await next.fill(newPassword);
   await change.click();

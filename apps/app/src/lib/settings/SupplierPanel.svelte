@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import UnsavedChanges from "../components/UnsavedChanges.svelte";
   import { CircleAlert } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Alert from "@cinkbot/ui/alert";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
   import type { SupplierView } from "../navigation.ts";
-  import type { WorkspaceData } from "../workspace.ts";
+  import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { saveErrors } from "../supplier-form.ts";
+  import ReviewDialog from "../directory/ReviewDialog.svelte";
   import { SupplierEditor } from "./editor.svelte.ts";
   import ProfileSetup from "./ProfileSetup.svelte";
   import BulkCorrections from "./BulkCorrections.svelte";
@@ -40,22 +41,75 @@
       form?.address
     );
   });
+  let review = $state.raw<ReturnType<SupplierEditor["compare"]>>();
+  function compare() {
+    review = editor.compare(data.year);
+  }
+  const workspace = getWorkspace();
+  let refreshFailed = $state(false);
+  let refreshNeeded = $state(false);
+  let refreshing = $state(false);
+  function refresh() {
+    refreshNeeded = true;
+  }
+  // Keep the user's version until they save, compare or discard their changes.
+  // A second agent update while this request runs queues one more fresh read.
+  $effect(() => {
+    if (!refreshNeeded || refreshing || !editor.canRefresh) return;
+    refreshNeeded = false;
+    refreshing = true;
+    refreshFailed = false;
+    void untrack(() => editor.refresh())
+      .then(() => {
+        if (!editor.canRefresh) refreshNeeded = true;
+      })
+      .catch(() => {
+        refreshFailed = true;
+      })
+      .finally(() => {
+        refreshing = false;
+      });
+  });
+  onMount(() => {
+    workspace.refresh = refresh;
+    return () => {
+      if (workspace.refresh === refresh) delete workspace.refresh;
+    };
+  });
 </script>
 
+{#if refreshFailed && !editor.problem && !editor.dirty}
+  <Alert.Root>
+    <CircleAlert />
+    <Alert.Description>
+      Novější údaje se nepodařilo načíst.
+      <Button size="sm" variant="outline" class="max-md:h-11" onclick={refresh}>
+        Zkusit znovu
+      </Button>
+    </Alert.Description>
+  </Alert.Root>
+{/if}
 {#if editor.problem}
   <Alert.Root
     variant="destructive"
     tabindex={-1}
     data-save-error
-    class="sticky top-[calc(var(--settings-offset,var(--header-height,4rem))+.5rem)] z-6 shadow-sm"
+    class="sticky top-[calc(var(--settings-offset,var(--header-height,4rem))+.5rem)] z-6 shadow-sm [@media(max-height:34rem)]:static"
   >
     <CircleAlert /><Alert.Title>Neuložené změny</Alert.Title>
     <Alert.Description>
-      {saveErrors[editor.problem]}
+      {editor.canCompare
+        ? "Údaje mezitím někdo změnil. Před uložením je porovnejte se svými úpravami."
+        : saveErrors[editor.problem]}
       {#if editor.retryable}
         <p>Vaše úpravy zůstaly ve formuláři.</p>
       {:else if editor.problem !== "invalid_logo"}
         <div class="mt-2 flex flex-wrap items-center gap-2">
+          {#if editor.canCompare}
+            <Button size="sm" class="max-md:h-11" disabled={editor.aresPending} onclick={compare}>
+              Porovnat změny
+            </Button>
+          {/if}
           <Button
             size="sm"
             class="max-md:h-11"
@@ -76,18 +130,29 @@
 {#if data.saved}<p role="status" class="hidden [@media(scripting:none)]:block">
     Změny byly uloženy.
   </p>{/if}
-{#if view === "setup"}
-  <ProfileSetup {editor} slug={data.profile.slug} />
-{:else}
-  <SupplierForm
-    {editor}
-    {view}
-    year={data.year}
-    fromAddress={data.fromAddress}
-    slug={data.profile.slug}
-    testTransactions={data.testTransactions}
+{#if review}
+  <ReviewDialog
+    request={review}
+    retry={compare}
+    onclose={() => {
+      review = undefined;
+    }}
   />
 {/if}
+{#key editor.revision}
+  {#if view === "setup"}
+    <ProfileSetup {editor} slug={data.profile.slug} />
+  {:else}
+    <SupplierForm
+      {editor}
+      {view}
+      year={data.year}
+      fromAddress={data.fromAddress}
+      slug={data.profile.slug}
+      testTransactions={data.testTransactions}
+    />
+  {/if}
+{/key}
 
 {#if view === "supplier"}
   <BulkCorrections

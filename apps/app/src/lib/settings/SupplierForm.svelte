@@ -117,7 +117,6 @@
   let customDays = $state(untrack(() => !duePresets.includes(draft.dueDays)));
   let editingNumber = $state(false);
   let submitted = $state(false);
-  let aresPending = $state(false);
   let previewing = $state(false);
   let previewError = $state("");
   const previewInput = $derived({ appearance: draft.appearance, ...editor.imageChanges });
@@ -152,7 +151,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (aresPending) return;
+    if (editor.aresPending) return;
     const form = event.currentTarget as HTMLFormElement;
     if (!editor.validation.value || editor.addressProblem) {
       submitted = true;
@@ -162,12 +161,14 @@
     }
     submitted = false;
     editor.save();
-    if (view !== "supplier" || !editor.pending) return;
+    if (!editor.pending) return;
     await editor.pending;
     await tick();
     if (!form.isConnected) return;
-    if (editor.addressProblem) form.querySelector<HTMLInputElement>("#profile-address")?.focus();
-    else if (editor.savedAddress !== slug && !editor.problem) {
+    if (editor.problem) document.querySelector<HTMLElement>("[data-save-error]")?.focus();
+    else if (editor.addressProblem)
+      form.querySelector<HTMLInputElement>("#profile-address")?.focus();
+    else if (view === "supplier" && editor.savedAddress !== slug) {
       await goto(viewHref(editor.savedAddress, "supplier"), { replace: true, refreshAll: true });
     }
   }
@@ -221,7 +222,7 @@
     {placeholder}
     {hint}
     error={errors[field]}
-    onloadingchange={(pending) => (aresPending = pending)}
+    onloadingchange={(pending) => (editor.aresPending = pending)}
   />
 {/snippet}
 
@@ -855,7 +856,7 @@
           "max-md:h-11",
           ready && !editor.dirty && !editor.pending && "@max-[28rem]/panel:hidden",
         ]}
-        disabled={ready && (!editor.canSave || aresPending)}
+        disabled={ready && !editor.canSave}
       >
         {#if editor.pending}
           <LoaderCircle

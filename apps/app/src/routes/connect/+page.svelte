@@ -6,7 +6,14 @@
   import { Button } from "@cinkbot/ui/button";
   import { ChevronDownIcon } from "@lucide/svelte";
   import { Checkbox } from "@cinkbot/ui/checkbox";
-  import { groups, summary, describe, labels, descriptions, type Scope } from "./permissions";
+  import {
+    groups,
+    summary,
+    describe,
+    labels,
+    descriptions,
+    type Scope,
+  } from "../../lib/integration-permissions.ts";
   import { Switch } from "@cinkbot/ui/switch";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import { roles } from "../../lib/roles.ts";
@@ -38,6 +45,8 @@
   const allowed = $derived(available.some((scope) => scope !== "offline_access" && enabled[scope]));
   const canAct = $derived(available.some((scope) => scope !== "offline_access"));
   const canRead = $derived(available.some((scope) => summary[scope][0] === "read"));
+  const editsProfile = $derived(available.includes("supplier:write") && enabled["supplier:write"]);
+  const needsProfileRead = $derived(editsProfile && !enabled["supplier:read"]);
   const sends = $derived(available.some((scope) => summary[scope][0] === "send" && enabled[scope]));
   const issues = $derived(available.includes("invoice:write") && enabled["invoice:write"]);
   const missing = $derived(missingImportReads(available.filter((scope) => enabled[scope])));
@@ -221,6 +230,40 @@
             {/if}
           </div>
         {/if}
+        {#if mounted && editsProfile}
+          {#if needsProfileRead}
+            <div class="rounded-lg border bg-muted/40 p-3 text-sm" role="status">
+              Pro úpravy fakturačního profilu je potřeba i jeho čtení.
+              {#if available.includes("supplier:read")}
+                <Button
+                  type="button"
+                  class="mt-2"
+                  size="sm"
+                  variant="outline"
+                  onclick={() => toggle(["supplier:read"], true)}
+                >
+                  Povolit čtení profilu
+                </Button>
+              {:else}
+                Aplikace o něj musí požádat při připojení.
+              {/if}
+              <Button
+                type="button"
+                class="mt-2"
+                size="sm"
+                variant="ghost"
+                onclick={() => toggle(["supplier:write"], false)}
+              >
+                Vypnout úpravy profilu
+              </Button>
+            </div>
+          {:else}
+            <p role="status" class="text-sm font-medium">
+              Aplikace může bez dalšího potvrzení měnit dodavatele pro nové faktury i adresu pro
+              odpovědi.
+            </p>
+          {/if}
+        {/if}
         {#if mounted && (issues || sends)}
           <p role="status" class="text-sm font-medium">
             Aplikace může vaším jménem bez dalšího potvrzení {issues && sends
@@ -228,6 +271,9 @@
               : issues
                 ? "vystavovat faktury"
                 : "odesílat e-maily"}.
+            {#if issues && sends}
+              Na importovaných dokladech přitom může být i účet mimo profil.
+            {/if}
           </p>
         {/if}
       </section>
@@ -276,7 +322,7 @@
           type="submit"
           name="decision"
           value="allow"
-          disabled={!canAct || (mounted && (!profile || !allowed))}
+          disabled={!canAct || (mounted && (!profile || !allowed || needsProfileRead))}
         >
           Povolit přístup
         </Button>{/if}

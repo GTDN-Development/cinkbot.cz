@@ -217,6 +217,8 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect((await resource.json()).scopes_supported).toEqual(
     expect.arrayContaining([
       "dashboard:read",
+      "supplier:read",
+      "supplier:write",
       "invoice:send",
       "invoice:remind",
       "invoice:emails:read",
@@ -228,6 +230,30 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     ])
   );
   const api = await response.json();
+  const profile = api.paths["/billing-profile"];
+  expect(profile.get).toMatchObject({
+    operationId: "read_billing_profile",
+    "x-required-scopes": ["supplier:read"],
+  });
+  expect(profile.patch).toMatchObject({
+    operationId: "update_billing_profile",
+    "x-required-scopes": ["supplier:write", "supplier:read"],
+  });
+  const patch = profile.patch.requestBody.content["application/json"].schema;
+  expect(patch.required).toEqual(["version", "changes"]);
+  expect(patch.properties.changes).toMatchObject({
+    additionalProperties: false,
+    properties: { ico: { type: "string" } },
+  });
+  expect(patch.properties.changes.properties).not.toHaveProperty("bankAccount");
+  expect(api.paths["/invoices/supplier-corrections/preview"].post).toMatchObject({
+    operationId: "preview_bulk_supplier_corrections",
+    "x-required-scopes": ["supplier:read", "invoice:read"],
+  });
+  expect(api.paths["/invoices/supplier-corrections/apply"].post).toMatchObject({
+    operationId: "apply_bulk_supplier_corrections",
+    "x-required-scopes": ["invoice:corrections:write", "invoice:read", "supplier:read"],
+  });
   const dashboard = api.paths["/dashboard"].get;
   expect(dashboard).toMatchObject({
     operationId: "read_dashboard",
@@ -287,6 +313,13 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(preview.responses["200"].content["application/pdf"]).toBeDefined();
   expect(preview.responses["200"].content["application/json"]).toBeDefined();
   expect(api.paths["/invoices/{id}/preview"].post["x-required-scope"]).toBe("invoice:write");
+  const importPreview = api.paths["/invoices/{id}/import/preview"].post;
+  expect(importPreview.operationId).toBe("preview_invoice_import");
+  expect(importPreview["x-required-scopes"].sort()).toEqual(["invoice:read", "invoice:write"]);
+  expect(importPreview.requestBody.content["application/json"].schema.required).not.toContain(
+    "requestId"
+  );
+  expect(importPreview.responses["200"].content["application/pdf"]).toBeDefined();
   expect(api.paths["/invoices/{id}/import"].post).toMatchObject({
     operationId: "import_invoice",
     "x-required-scope": "invoice:write",

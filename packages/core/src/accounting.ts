@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { invoiceListInput } from "./invoice.ts";
-import { supplierSettings } from "./supplier.ts";
+import { supplierBilling, supplierSettings } from "./supplier.ts";
 
 export const exportFormat = z.enum(["bundle", "pdf", "isdoc", "excel", "csv"]);
 export type ExportFormat = z.infer<typeof exportFormat>;
@@ -27,17 +27,11 @@ export type AccountingPreferences = z.output<typeof accountingPreferences>;
 // Only billing details can be refreshed in bulk. Changing a VAT regime or
 // payment destination requires reviewing the whole invoice in the editor.
 const supplier = supplierSettings.shape;
-export const billingDetails = z.strictObject({
-  name: supplier.name,
-  subtitle: supplier.subtitle,
+export const billingDetails = supplierBilling.extend({
   ico: supplier.ico.min(1),
-  dic: supplier.dic,
   street: supplier.street.min(1),
   postalCode: supplier.postalCode.min(1),
   city: supplier.city.min(1),
-  registry: supplier.registry,
-  email: supplier.email,
-  phone: supplier.phone,
 });
 export const billingField = billingDetails.keyof();
 export type BillingField = z.output<typeof billingField>;

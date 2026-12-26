@@ -19,6 +19,8 @@ export * from "./mcp-registration.ts";
 export * from "./operations.ts";
 export * from "./organizations.ts";
 export {
+  readBillingProfile,
+  patchBillingProfile,
   readSupplierSettings,
   updateBillingProfile,
   updateSupplierSettings,

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { enhance, type SubmitFunction } from "$app/forms";
+  import { tick } from "svelte";
+  import { applyAction, enhance, type SubmitFunction } from "$app/forms";
   import { Mail } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Field from "@cinkbot/ui/field";
@@ -38,6 +39,22 @@
     return async ({ result, update }) => {
       try {
         if (!formElement.isConnected) return;
+        // A dropped response doesn't tell us whether the server saved the change.
+        // Keep the editor mounted and never retry a password change automatically.
+        if (result.type === "error" && !result.location) {
+          await applyAction({
+            type: "failure",
+            location: action.pathname,
+            status: 503,
+            data: {
+              action: password ? "changePassword" : "saveProfile",
+              error: password
+                ? "Změnu hesla se nepodařilo potvrdit. Při dalším přihlášení zkuste nejdřív nové heslo."
+                : "Uložení profilu se nepodařilo potvrdit. Zkontrolujte připojení. Vaše úpravy zůstaly ve formuláři.",
+            },
+          });
+          return;
+        }
         await update({ navigate: false, reset: false });
         if (result.type === "success" && formElement.isConnected) discardPersonal();
         else if (result.type === "redirect") formElement.reset();
@@ -45,6 +62,11 @@
         pending = false;
         savingProfile = null;
         finish?.();
+      }
+      if (result.type === "failure") {
+        await tick();
+        if (formElement.isConnected)
+          formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       }
     };
   };
@@ -82,8 +104,11 @@
         readonly={pending}
         class="max-md:h-11"
         aria-invalid={feedback?.field === "name"}
+        aria-describedby={feedback?.field === "name" ? "name-error" : undefined}
       />
-      {#if feedback?.field === "name"}<Field.Error>{feedback.error}</Field.Error>{/if}
+      {#if feedback?.field === "name"}<Field.Error id="name-error">
+          {feedback.error}
+        </Field.Error>{/if}
     </Field.Field>
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="min-w-0 text-sm">

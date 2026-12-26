@@ -85,13 +85,15 @@
   }
 
   const keywords: Partial<Record<View, string>> = {
-    supplier: "fakturační údaje adresa profilu obrázek IČO DPH hromadná oprava",
+    invoices: "faktura faktury doklady koncepty štítky",
+    customers: "odběratel odběratelé adresář zákazník",
+    supplier: "dodavatel fakturační údaje adresa profilu obrázek IČO DIČ DPH hromadná oprava",
     accounting: "evidence paušální daň export podklady pro účetní",
     defaults:
       "nastavení faktur splatnost číselné řady šablony e-mailů upomínka jednotka způsob úhrady",
     team: "uživatelé a oprávnění účetní",
     notifications: "ranní souhrn nepřečtené",
-    integrations: "propojené aplikace",
+    integrations: "propojené aplikace integrace MCP WebMCP OAuth agent",
     account: "můj profil heslo fotka",
   };
   const matches = $derived(
@@ -248,6 +250,8 @@
               ? "Pro hledání v záznamech zadejte alespoň dva znaky."
               : "Nic jsme nenašli. Zkuste kratší název nebo jiné číslo."}
         </p>
+      {:else if query.trim()}
+        <p role="status" class="sr-only">Počet výsledků {matches.length + hits.length}</p>
       {/if}
     </nav>
     <Dialog.Close

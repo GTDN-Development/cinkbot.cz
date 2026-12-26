@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
-import { member, operationEvent } from "@cinkbot/db";
+import { member, oauthClient, operationEvent } from "@cinkbot/db";
 import { fixture, db, delegateGrant } from "./profile-fixture.ts";
 import { execute, listPermissions } from "../src/operations.ts";
 import { listGrants, revokeGrant } from "../src/oauth.ts";
@@ -286,11 +286,17 @@ it("checks a grant against current roles and the original membership on every ca
   expect(await listPermissions(db, delegate, organizationId)).toEqual(["directory:read"]);
   expect(await execute(db, actor, listGrants, { organizationId })).toMatchObject({
     canWrite: false,
-    grants: [{ id: grantId, scopes }],
+    grants: [{ id: grantId, disabled: false, scopes, activeScopes: ["directory:read"] }],
   });
   await expect(
     execute(db, delegate, createCustomer, { organizationId, name: "Denied" })
   ).rejects.toMatchObject(denied);
+  await db.update(oauthClient).set({ disabled: true }).where(eq(oauthClient.clientId, clientId));
+  await expect(listPermissions(db, delegate, organizationId)).rejects.toMatchObject(denied);
+  expect((await execute(db, actor, listGrants, { organizationId })).grants).toMatchObject([
+    { id: grantId, scopes, disabled: true, activeScopes: [] },
+  ]);
+  await db.update(oauthClient).set({ disabled: false }).where(eq(oauthClient.clientId, clientId));
   await db.delete(member).where(eq(member.id, memberId));
   await db
     .insert(member)

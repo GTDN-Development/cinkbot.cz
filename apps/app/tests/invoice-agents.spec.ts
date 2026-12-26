@@ -21,6 +21,19 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { invoke } from "./webmcp.ts";
 
+async function checkConnections(page: Page, name: string, count: number, ...permissions: string[]) {
+  const grants = page.getByRole("listitem").filter({ hasText: "Invoice " + name });
+  await expect(grants).toHaveCount(count);
+  for (const grant of await grants.all()) {
+    await grant.getByRole("button", { name: /Zobrazit oprávnění/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Oprávnění aplikace Invoice " + name });
+    await expect(dialog).toBeVisible();
+    for (const text of permissions) await expect(dialog).toContainText(text);
+    await dialog.getByRole("button", { name: "Zavřít" }).click();
+    await expect(dialog).toBeHidden();
+  }
+}
+
 const invoiceClient = { "x-test-client": "127.0.0.9" };
 test.use({ extraHTTPHeaders: invoiceClient });
 
@@ -39,6 +52,7 @@ async function invoiceConsent(
   const consent = await page.context().newPage();
   const grants = {
     dashboard: "dashboard:read",
+    supplier: "supplier:read supplier:write",
     read: "invoice:read",
     history: "invoice:emails:read",
     payments: "invoice:payments:read",
@@ -139,7 +153,10 @@ async function invoiceConsent(
       await lock.click();
       await notes.click();
     }
+    if (access === "supplier")
+      await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
     const choices = {
+      supplier: consent.getByRole("switch", { name: /Měnit údaje dodavatele/ }),
       dashboard,
       read,
       history,
@@ -221,6 +238,13 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   });
   expect(rejected.status()).toBe(409);
   const pdfHeaders = { ...headers, accept: "application/pdf" };
+  const importPreview = await request.post("/api/v1/invoices/" + randomUUID() + "/import/preview", {
+    headers: pdfHeaders,
+    data: { number: "HIST-01", source: "archive", externalId: "A", invoice },
+  });
+  expect(importPreview.status()).toBe(200);
+  expect(importPreview.headers()["content-type"]).toBe("application/pdf");
+  expect(importPreview.headers()["content-disposition"]).toContain("nahled-faktura-HIST-01");
   const preview = await request.post(url + "/preview", {
     headers: pdfHeaders,
     data: { version: 1, invoice },
@@ -556,10 +580,9 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     await sender.close();
   }
   await page.goto(path + "/nastaveni/propojene-aplikace");
-  await expect(page.getByText("Odesílání faktur e-mailem", { exact: false })).toHaveCount(2);
-  await expect(
-    page.getByText("Čtení historie e-mailů s fakturami a upomínkami", { exact: false })
-  ).toHaveCount(1);
+  await checkConnections(page, "send", 2, "Odesílat faktury e-mailem");
+  await checkConnections(page, "history", 1, "Číst historii e-mailů s fakturami a upomínkami");
+  await checkConnections(page, "issue", 1, "Pro kontrolu importu chybí čtení úhrad, přehledu.");
 });
 
 test.describe("customer billing", () => {
@@ -919,7 +942,7 @@ test.describe("overdue payment reminders", () => {
       items: [{ id: delivery.id, kind: "reminder", message: data.message }],
     });
     await page.goto(path + "/nastaveni/propojene-aplikace");
-    await expect(page.getByText("Odesílání upomínek e-mailem")).toHaveCount(2);
+    await checkConnections(page, "remind", 2, "Odesílat upomínky e-mailem");
   });
 });
 
@@ -1079,8 +1102,8 @@ test.describe("manual invoice payments", () => {
     }
 
     await page.goto(path + "/nastaveni/propojene-aplikace");
-    await expect(page.getByText("Čtení jednotlivých úhrad faktur")).toHaveCount(1);
-    await expect(page.getByText("Zápis a rušení úhrad faktur")).toHaveCount(2);
+    await checkConnections(page, "payments", 1, "Číst jednotlivé úhrady faktur");
+    await checkConnections(page, "record", 2, "Zapisovat a rušit úhrady faktur");
   });
 });
 
@@ -1170,7 +1193,7 @@ test.describe("dashboard access", () => {
       await client.close();
     }
     await page.goto(path + "/nastaveni/propojene-aplikace");
-    await expect(page.getByText("Čtení přehledu fakturace")).toHaveCount(2);
+    await checkConnections(page, "dashboard", 2, "Číst přehled fakturace");
   });
 });
 
@@ -1317,7 +1340,55 @@ test.describe("invoice review permissions", () => {
     }
     expect((await correct()).ok()).toBe(true);
     await page.goto(path + "/nastaveni/propojene-aplikace");
-    await expect(page.getByText("Zamykání a odemykání dokladů")).toHaveCount(2);
-    await expect(page.getByText("Čtení interních poznámek u dokladů")).toHaveCount(2);
+    await checkConnections(
+      page,
+      "review",
+      2,
+      "Zamykat a odemykat vystavené doklady",
+      "Číst interní poznámky u dokladů"
+    );
+  });
+});
+
+test.describe("delegated supplier", () => {
+  const supplierClient = { "x-test-client": "127.0.0.99" };
+  test.use({ extraHTTPHeaders: supplierClient });
+  test("REST limits billing profile updates to the explicitly delegated fields and checks the current version", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { organizationId, bankAccount } = await prepareInvoiceProfile(page);
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, supplierClient);
+    const api = baseURL + "/api/v1";
+    const url = api + "/billing-profile";
+    const headers = { authorization: "Bearer " + (await connect(api, "supplier")) };
+    const get = await request.get(url, { headers });
+    expect(get.status()).toBe(200);
+    const profile = await get.json();
+    expect(profile).toMatchObject({ organizationId, city: "Plzeň" });
+    expect(profile).not.toHaveProperty("bankAccount");
+    const data = { version: profile.version, changes: { name: "Zkušební dílna", city: "Brno" } };
+    const old = { authorization: "Bearer " + (await connect(api, "issue")) };
+    expect((await request.patch(url, { headers: old, data })).status()).toBe(403);
+    expect(
+      (await request.patch(url, { headers, data: { ...data, changes: { bankAccount } } })).status()
+    ).toBe(400);
+    const patch = await request.patch(url, { headers, data });
+    expect(patch.status()).toBe(200);
+    expect(await patch.json()).toEqual({
+      ...profile,
+      ...data.changes,
+      version: profile.version + 1,
+    });
+    expect((await request.patch(url, { headers, data })).status()).toBe(409);
+    expect(await invoke(page, "read_billing_profile")).toMatchObject({
+      ...data.changes,
+      version: profile.version + 1,
+    });
+    expect(await invoke(page, "prepare_invoice")).toMatchObject({
+      supplier: { fields: { ...data.changes, bankAccount } },
+    });
   });
 });

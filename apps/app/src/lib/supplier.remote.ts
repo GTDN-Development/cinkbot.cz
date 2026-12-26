@@ -10,7 +10,7 @@ import {
 } from "@cinkbot/core";
 import { LogoError } from "@cinkbot/core/logos";
 import { normalizeAvatar } from "@cinkbot/core/personal-profile";
-import { supplierSettings } from "@cinkbot/core/supplier";
+import { supplierWrite } from "@cinkbot/core/supplier";
 import { identity, services } from "./server/services.ts";
 
 async function actor() {
@@ -29,7 +29,7 @@ export const getSupplierSettings = query(readSupplierSettings.input, async (inpu
 });
 
 const billingProfile = z.strictObject({
-  settings: supplierSettings,
+  settings: supplierWrite,
   userId: z.string(),
   expectedSlug: z.string(),
   slug: z.string(),

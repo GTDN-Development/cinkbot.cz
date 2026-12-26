@@ -1,8 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { billingProfile } from "@cinkbot/core/supplier";
+import { bulkPreview } from "@cinkbot/core/accounting";
 import { renumberPreview } from "@cinkbot/core/invoice";
 import { customerCorrectionPreview } from "@cinkbot/core/customer-corrections";
+import { connectionAccess } from "../src/lib/integration-permissions.ts";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
@@ -10,10 +13,63 @@ import { currentProfile } from "./profile.ts";
 const headers = { "x-test-client": "127.0.0.88" };
 test.use({ extraHTTPHeaders: headers });
 
+test("a reduced role shows only effective access and warns about reconnecting", () => {
+  const scopes = ["invoice:read", "supplier:read", "supplier:write", "offline_access"];
+  const reduced = connectionAccess({
+    scopes,
+    activeScopes: ["invoice:read", "offline_access"],
+    disabled: false,
+  });
+  expect(reduced.sections).toEqual([{ id: "read", title: "Čtení", scopes: ["invoice:read"] }]);
+  expect(reduced.needsReconnect).toBe(true);
+  expect(new Set(reduced.restricted)).toEqual(new Set(["supplier:read", "supplier:write"]));
+  const blocked = connectionAccess({ scopes, activeScopes: [], disabled: true });
+  expect(blocked.sections).toEqual([]);
+  expect(blocked.needsReconnect).toBe(false);
+});
+
 function submittedScopes(page: Page) {
   return page
     .locator("form")
     .evaluate((form: HTMLFormElement) => new FormData(form).getAll("scope").map(String).sort());
+}
+
+async function submitConsent(page: Page, redirect_uri: string, state: string) {
+  // Submit the real form but stop at the redirect. Never send test codes to external sites.
+  const form = await page.getByRole("button", { name: "Povolit přístup" }).evaluate((button) => {
+    if (!(button instanceof HTMLButtonElement) || !button.form)
+      throw new Error("Missing consent form");
+    const values = new FormData(button.form, button);
+    const fields = new URLSearchParams();
+    values.forEach((value, key) => fields.append(key, String(value)));
+    return fields.toString();
+  });
+  const consent = await page.request.post(page.url(), {
+    headers: {
+      origin: new URL(page.url()).origin,
+      accept: "text/html",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    data: form,
+    maxRedirects: 0,
+  });
+  expect(consent.status()).toBe(303);
+  const callback = new URL(consent.headers().location);
+  expect(callback.origin + callback.pathname).toBe(redirect_uri);
+  const result = callback.searchParams;
+  expect(result.get("state")).toBe(state);
+  return result;
+}
+
+function requestCatalog(request: APIRequestContext, resource: string, access: string) {
+  return request.post(resource, {
+    headers: {
+      ...headers,
+      authorization: "Bearer " + access,
+      accept: "application/json, text/event-stream",
+    },
+    data: { jsonrpc: "2.0", method: "tools/list", id: 1 },
+  });
 }
 
 test("MCP clients use independent grants and only the checked permissions", async ({
@@ -54,21 +110,53 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   ];
   test.setTimeout(60_000);
   const business = await prepareInvoiceProfile(page);
+  // Compare exact catalogs, including tools with multiple required scopes. A count
+  // alone misses an operation disappearing when another is added at the same time.
+  type Contract = { operationId: string; "x-required-scopes": string[] };
+  const schema = await request.get("/api/v1/openapi.json");
+  expect(schema.ok()).toBe(true);
+  const { paths }: { paths: Record<string, Record<string, Contract>> } = await schema.json();
+  const operations = Object.values(paths).flatMap((methods) => Object.values(methods));
+  const namesFor = (allowed: string[]) =>
+    operations
+      .filter((op) => op["x-required-scopes"].every((scope) => allowed.includes(scope)))
+      .map((op) => op.operationId)
+      .sort();
+  const fullCatalog = namesFor(scopes);
+  expect(new Set(fullCatalog).size).toBe(operations.length);
+  await expect
+    .poll(() => page.evaluate(() => [...window.testTools.keys()].sort()))
+    .toEqual(fullCatalog);
   const original = {
     id: business.id,
     requestId: randomUUID(),
     externalId: "12345",
     source: "archivace",
     number: "FB20250001",
+    expectedGrossHalere: 14958,
     variableSymbol: "0000000123",
     tags: [{ name: "archivace", color: "#cc00aa" }],
     invoice: {
       ...business.invoice,
+      items: [
+        ...business.invoice.items,
+        {
+          ...business.invoice.items[0],
+          id: randomUUID(),
+          name: "Zaokrouhlení",
+          quantity: "1",
+          priceHalere: -44,
+        },
+      ],
       issueDate: "2025-01-02",
       dueDate: "2025-01-16",
       supplier: {
         ...business.invoice.supplier,
-        fields: { ...business.invoice.supplier.fields, name: "Původní jméno" },
+        fields: {
+          ...business.invoice.supplier.fields,
+          name: "Původní jméno",
+          bankAccount: "111222/0800",
+        },
       },
       customer: {
         ...business.invoice.customer,
@@ -76,7 +164,7 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       },
     },
   };
-  async function checkMigration(access: string, initial: boolean) {
+  async function checkCatalog(access: string, migration?: "start" | "resume") {
     const client = new Client({ name: "migration", version: "1.0" });
     try {
       await client.connect(
@@ -85,11 +173,21 @@ test("MCP clients use independent grants and only the checked permissions", asyn
         })
       );
       const names = (await client.listTools()).tools.map((t) => t.name).sort();
+      if (!migration) return names;
       const call = async (name: string, args: Record<string, unknown> = {}) => {
         const result = await client.callTool({ name, arguments: args });
         expect(result.isError, name + " failed").toBeFalsy();
         return result.structuredContent;
       };
+      if (migration === "start") {
+        expect(await call("preview_invoice_import", original)).toMatchObject({
+          number: original.number,
+          symbol: original.variableSymbol,
+          totals: { grossHalere: original.expectedGrossHalere },
+          invoice: { supplier: { fields: { bankAccount: "111222/0800" } } },
+        });
+        expect(await call("list_invoices")).toMatchObject({ total: 0 });
+      }
       // Replay the identical import across refresh. It must not recreate or retag the invoice.
       expect(await call("import_invoice", original)).toMatchObject({
         number: original.number,
@@ -108,15 +206,41 @@ test("MCP clients use independent grants and only the checked permissions", asyn
         if (name === "read_invoice")
           expect(result).toMatchObject({
             invoice: {
-              supplier: { fields: { name: "Původní jméno" } },
+              supplier: { fields: { name: "Původní jméno", bankAccount: "111222/0800" } },
               customer: { fields: { city: "Praha", dic: "" } },
             },
             tags: [{ name: "archivace" }],
           });
+        if (name === "list_invoices")
+          expect(result).toMatchObject({
+            issuedSummary: {
+              count: 1,
+              paymentCount: 0,
+              refundCount: 0,
+              grossHalere: "14958",
+              paidHalere: "0",
+              outstandingHalere: "14958",
+            },
+          });
+        if (name === "export_invoices")
+          expect(result).toMatchObject({
+            items: [{ supplier: { fields: { bankAccount: "111222/0800" } } }],
+          });
         if (name === "list_invoices" || name === "export_invoices")
           expect(result).toMatchObject({ total: 1, items: [{ id: business.id }] });
       }
-      if (!initial) {
+      const rawProfile = await call("read_billing_profile");
+      const profile = billingProfile.parse(rawProfile);
+      expect(rawProfile).not.toHaveProperty("bankAccount");
+      if (migration === "start") {
+        expect(
+          await call("update_billing_profile", {
+            version: profile.version,
+            changes: { name: "Nový dodavatel", city: "Kolín" },
+          })
+        ).toMatchObject({ name: "Nový dodavatel", city: "Kolín" });
+      } else {
+        expect(profile).toMatchObject({ name: "Nový dodavatel", city: "Kolín" });
         expect(
           await call("correct_invoice_billing", {
             id: business.id,
@@ -178,6 +302,32 @@ test("MCP clients use independent grants and only the checked permissions", asyn
             customer: { fields: { city: business.customer.city } },
           },
           tags: expect.arrayContaining([expect.objectContaining({ name: "archivace" })]),
+        });
+        const filter = { from: "2025-01-01", tag: "archiv", fields: ["city"] };
+        const preview = bulkPreview.parse(
+          await call("preview_bulk_supplier_corrections", { ...filter, offset: 0 })
+        );
+        expect(preview).toMatchObject({
+          invoices: 1,
+          supplierVersion: profile.version,
+          items: [
+            {
+              id: business.id,
+              version: 4,
+              excluded: null,
+              changes: [{ field: "city", before: "Plzeň", after: "Kolín" }],
+            },
+          ],
+        });
+        expect(
+          await call("apply_bulk_supplier_corrections", {
+            ...filter,
+            supplierVersion: preview.supplierVersion,
+            selected: [{ id: business.id, version: 4, lockVersion: 0 }],
+          })
+        ).toEqual({ updated: 1 });
+        expect(await call("read_invoice", { id: business.id })).toMatchObject({
+          invoice: { version: 5, supplier: { fields: { city: "Kolín", name: "Opravené jméno" } } },
         });
         expect(await call("read_invoice", { id: business.id, version: 1 })).toMatchObject({
           invoice: {
@@ -258,6 +408,9 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     }
     if (name === "Grok Bot / Cursor") {
       await page.getByRole("checkbox", { name: "Zápis" }).click();
+      await expect(page.getByRole("button", { name: "Povolit přístup" })).toBeDisabled();
+      await page.getByRole("button", { name: "Povolit čtení profilu" }).click();
+      await expect(page.getByText(/měnit dodavatele pro nové faktury/)).toBeVisible();
       const missing = page.getByText(
         /Pro kontrolu importu chybí čtení faktur a exportů, úhrad, přehledu/
       );
@@ -271,34 +424,13 @@ test("MCP clients use independent grants and only the checked permissions", asyn
           "invoice:read",
           "invoice:payments:read",
           "dashboard:read",
+          "supplier:read",
         ].sort()
       );
       await page.getByRole("button", { name: "Zapnout vše" }).click();
     }
     if (name === "Claude") await page.getByRole("checkbox", { name: "Zápis" }).click();
-    // Submit the real form but stop at the redirect. Never send test codes to external sites.
-    const form = await page.getByRole("button", { name: "Povolit přístup" }).evaluate((button) => {
-      if (!(button instanceof HTMLButtonElement) || !button.form)
-        throw new Error("Missing consent form");
-      const values = new FormData(button.form, button);
-      const fields = new URLSearchParams();
-      values.forEach((value, key) => fields.append(key, String(value)));
-      return fields.toString();
-    });
-    const consent = await page.request.post(page.url(), {
-      headers: {
-        origin: baseURL!,
-        accept: "text/html",
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      data: form,
-      maxRedirects: 0,
-    });
-    expect(consent.status()).toBe(303);
-    const callback = new URL(consent.headers().location);
-    expect(callback.origin + callback.pathname).toBe(redirect_uri);
-    const result = callback.searchParams;
-    expect(result.get("state")).toBe(state);
+    const result = await submitConsent(page, redirect_uri, state);
     expect(result.get("iss")).toBe(metadata.issuer);
     const token = await request.post(metadata.token_endpoint, {
       headers,
@@ -315,22 +447,33 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     expect(token.status()).toBe(200);
     const body = await token.json();
     if (name === "Grok Bot / Cursor") {
-      const before = await checkMigration(body.access_token, true);
-      expect(before).toHaveLength(51);
+      const before = await checkCatalog(body.access_token, "start");
+      expect(before).toEqual(fullCatalog);
+      expect(before).toEqual(
+        expect.arrayContaining([
+          "read_billing_profile",
+          "update_billing_profile",
+          "preview_bulk_supplier_corrections",
+          "apply_bulk_supplier_corrections",
+        ])
+      );
       const renewed = await refresh(client_id, body.refresh_token);
       expect(renewed.status()).toBe(200);
       const rotated = await renewed.json();
       expect(rotated.scope).toBe(body.scope);
-      expect(await checkMigration(rotated.access_token, false)).toEqual(before);
+      expect(await checkCatalog(rotated.access_token, "resume")).toEqual(before);
       clients.set(name, rotated.access_token);
       continue;
     }
     if (name === "Codex") {
       expect(body.scope.split(" ")).toEqual([...readScopes, "offline_access"]);
+      const before = await checkCatalog(body.access_token);
+      expect(before).toEqual(namesFor(readScopes));
       const renewed = await refresh(client_id, body.refresh_token);
       expect(renewed.status()).toBe(200);
       const rotated = await renewed.json();
       expect(rotated.scope).toBe(body.scope);
+      expect(await checkCatalog(rotated.access_token)).toEqual(before);
       expect(rotated.refresh_token).toBeTruthy();
       expect(rotated.refresh_token).not.toBe(body.refresh_token);
       codexRefresh = [client_id, rotated.refresh_token];
@@ -343,21 +486,55 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     expect(body.refresh_token).toBeUndefined();
     clients.set(name, body.access_token);
   }
-  const tools = (access: string) =>
-    request.post(resource, {
-      headers: {
-        ...headers,
-        authorization: "Bearer " + access,
-        accept: "application/json, text/event-stream",
-      },
-      data: { jsonrpc: "2.0", method: "tools/list", id: 1 },
-    });
   await page.goto(business.path + "/faktury/" + business.id);
+  // MCP binds the profile automatically. Even after MCP discovery the browser
+  // must still supply the displayed profile in every tool call.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          [...window.testTools.values()].filter((tool) =>
+            tool.naturalLanguageProperties.inputSchema.required.includes("organizationId")
+          ).length
+      )
+    )
+    .toBe(fullCatalog.length);
   await expect(page.getByText(/Import z archivace · ID 12345/)).toBeVisible();
   await expect(page.getByText("Faktura importována")).toBeVisible();
   await page.goto(business.path + "/nastaveni/propojene-aplikace");
   const grants = page.getByRole("listitem").filter({ hasText: "MCP" });
   await expect(grants).toHaveCount(callbacks.length);
+  const full = grants.filter({ hasText: "Grok Bot / Cursor" });
+  const codex = grants.filter({ hasText: "Codex" });
+  for (const name of ["Čtení", "Zápis", "Odesílání", "Na pozadí"])
+    await expect(full.getByText(name, { exact: true })).toBeVisible();
+  await expect(codex).not.toContainText("Zápis");
+  await expect(full).not.toContainText("Měnit údaje dodavatele");
+  const info = full.getByRole("button", { name: /Zobrazit oprávnění.*#[A-Z0-9]{6}/ });
+  await page.setViewportSize({ width: 320, height: 550 });
+  await info.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Měnit údaje dodavatele");
+  await expect(dialog).toContainText("Obnovovat přístup");
+  await expect(dialog).not.toContainText("Pro kontrolu importu chybí");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(
+    await dialog.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().bottom <= innerHeight
+    )
+  ).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(info).toBeFocused();
+  await codex.getByRole("button", { name: /Zobrazit oprávnění/ }).click();
+  await expect(dialog).toContainText("Číst fakturační profil");
+  await expect(dialog).not.toContainText("Měnit údaje dodavatele");
+  await dialog.getByRole("button", { name: "Zavřít" }).click();
+  await expect(dialog).toBeHidden();
+  const readOnly = await (await requestCatalog(request, resource, clients.get("Codex")!)).text();
+  expect(readOnly).toContain('"name":"read_billing_profile"');
+  expect(readOnly).toContain('"name":"preview_bulk_supplier_corrections"');
+  expect(readOnly).not.toContain('"name":"update_billing_profile"');
+  expect(readOnly).not.toContain('"name":"apply_bulk_supplier_corrections"');
   await grants
     .filter({ hasText: "Codex" })
     .getByRole("button", { name: "Odebrat přístup" })
@@ -367,7 +544,7 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   if (!codexRefresh) throw new Error("Missing Codex refresh token");
   expect((await refresh(...codexRefresh)).status()).toBe(400);
   for (const [name, access] of clients) {
-    const res = await tools(access);
+    const res = await requestCatalog(request, resource, access);
     expect(res.status()).toBe(name === "Codex" ? 401 : 200);
     if (res.status() === 200) {
       const body = await res.text();
@@ -380,8 +557,9 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   }
 });
 
-test("select all grants only the requested operations available to an accountant", async ({
+test("accountant consent and refresh respect a change of role", async ({
   page,
+  browser,
   request,
   baseURL,
 }) => {
@@ -397,6 +575,7 @@ test("select all grants only the requested operations available to an accountant
   await page.getByRole("combobox", { name: "Role v profilu" }).selectOption("accountant");
   await page.getByRole("button", { name: "Odeslat pozvánku" }).click();
   const invite = await page.getByLabel("Odkaz na pozvánku").inputValue();
+  const ownerSession = await page.context().storageState();
   await page.context().clearCookies();
   await page.goto(invite);
   await page.getByRole("link", { name: "Vytvořit účet" }).click();
@@ -406,9 +585,17 @@ test("select all grants only the requested operations available to an accountant
 
   const redirect_uri = "http://127.0.0.1:51312/callback";
   const scope = "directory:read directory:write invoice:locks:write invoice:send";
+  const resource = baseURL + "/mcp";
+  const code_verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(code_verifier).digest("base64url");
   const registration = await request.post("/api/auth/oauth2/register", {
     headers: { "x-test-client": "127.0.0.90" },
-    data: { redirect_uris: [redirect_uri], scope, token_endpoint_auth_method: "none" },
+    data: {
+      redirect_uris: [redirect_uri],
+      scope: scope + " offline_access",
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+    },
   });
   expect(registration.status()).toBe(201);
   const { client_id } = await registration.json();
@@ -416,11 +603,11 @@ test("select all grants only the requested operations available to an accountant
     client_id,
     redirect_uri,
     scope,
-    resource: baseURL + "/mcp",
+    resource,
     response_type: "code",
     state: randomUUID(),
     code_challenge_method: "S256",
-    code_challenge: randomBytes(32).toString("base64url"),
+    code_challenge: challenge,
   });
   await page.goto("/api/auth/oauth2/authorize?" + query);
   await page.getByRole("button", { name: "Zapnout vše" }).click();
@@ -430,4 +617,64 @@ test("select all grants only the requested operations available to an accountant
   await expect(page.getByRole("switch", { name: /archivovat kontakty/ })).toBeDisabled();
   await expect(page.getByRole("switch", { name: /Zamykat a odemykat/ })).toBeChecked();
   expect(await submittedScopes(page)).toEqual(["directory:read", "invoice:locks:write"]);
+  // The same client can ask for background access on its next authorization.
+  const state = randomUUID();
+  query.set("scope", scope + " offline_access");
+  query.set("state", state);
+  await page.goto("/api/auth/oauth2/authorize?" + query);
+  await page.getByRole("button", { name: "Zapnout vše" }).click();
+  const result = await submitConsent(page, redirect_uri, state);
+  const token = await request.post("/api/auth/oauth2/token", {
+    headers,
+    form: {
+      grant_type: "authorization_code",
+      code: result.get("code")!,
+      client_id,
+      resource,
+      redirect_uri,
+      code_verifier,
+    },
+  });
+  expect(token.status()).toBe(200);
+  const { access_token, refresh_token } = await token.json();
+  expect(refresh_token).toBeTruthy();
+  const catalog = async () => {
+    const response = await requestCatalog(request, resource, access_token);
+    expect(response.status()).toBe(200);
+    return response.text();
+  };
+  expect(await catalog()).toContain('"name":"set_invoice_lock"');
+
+  const owner = await browser.newPage({ storageState: ownerSession });
+  try {
+    await owner.goto(business.path + "/nastaveni/tym");
+    const teammate = owner.getByRole("listitem").filter({ hasText: invitee });
+    await teammate.getByRole("combobox").selectOption("clerk");
+    await teammate.getByRole("button", { name: "Uložit" }).click();
+    await expect(owner.getByRole("status")).toContainText("Role byla změněna");
+  } finally {
+    await owner.close();
+  }
+
+  // Existing access is narrowed immediately. Refreshing obsolete scopes needs new consent.
+  const reduced = await catalog();
+  expect(reduced).not.toContain('"name":"set_invoice_lock"');
+  expect(reduced).toContain('"name":"list_customers"');
+  expect(reduced).not.toContain('"name":"create_customer"');
+  const renewal = await request.post("/api/auth/oauth2/token", {
+    headers,
+    form: { grant_type: "refresh_token", client_id, refresh_token, resource },
+  });
+  expect(renewal.status()).toBe(400);
+  await page.goto(business.path + "/nastaveni/propojene-aplikace");
+  const grant = page.getByRole("listitem").filter({ hasText: "MCP" });
+  await expect(grant.getByText("Čtení", { exact: true })).toBeVisible();
+  for (const name of ["Zápis", "Na pozadí"]) {
+    await expect(grant.getByText(name, { exact: true })).toHaveCount(0);
+  }
+  await grant.getByRole("button", { name: /Zobrazit oprávnění/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Omezeno vaší rolí");
+  await expect(dialog).toContainText("Zamykat a odemykat vystavené doklady");
+  await expect(dialog).toContainText("připojte ji znovu");
 });

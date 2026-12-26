@@ -3,7 +3,8 @@ import { invalidate } from "$app/navigation";
 import type { SupplierSettings } from "@cinkbot/core/supplier";
 import { addressError, saveErrors, validateSupplier } from "../supplier-form.ts";
 import type AvatarField from "../components/AvatarField.svelte";
-import { saveSupplierSettings } from "../supplier.remote.ts";
+import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
+import { compareSupplier } from "./compare-supplier.ts";
 
 function copyDraft(settings: SupplierSettings) {
   return {
@@ -45,6 +46,8 @@ export class SupplierEditor {
     stampChange: imageData(this.images.stamp),
   });
   readingImage = $state<ImageKind | null>(null);
+  aresPending = $state(false);
+  revision = $state(0);
   minimumNumber = $derived(this.saved.nextNumber);
   validation = $derived(validateSupplier(this.draft, this.minimumNumber));
   dirty = $derived(
@@ -56,11 +59,29 @@ export class SupplierEditor {
       JSON.stringify(this.draft) !== JSON.stringify(this.saved)
   );
   retryable = $derived(
-    this.problem === "network" || this.problem === "storage" || this.problem === "invalid_avatar"
+    this.problem === "network" ||
+      this.problem === "storage" ||
+      this.problem === "invalid_avatar" ||
+      this.problem === "rate_limited"
+  );
+  canRefresh = $derived(!this.dirty && !this.pending && !this.aresPending && !this.problem);
+  // The supplier record alone cannot reconcile a URL change, avatar or image upload.
+  canCompare = $derived(
+    this.problem === "conflict" &&
+      !this.pending &&
+      this.draft.version === this.saved.version &&
+      !this.addressChanged &&
+      !this.avatar?.hasChanges() &&
+      !this.avatar?.busy() &&
+      !this.readingImage &&
+      this.images.logo === undefined &&
+      this.images.stamp === undefined &&
+      JSON.stringify(this.draft.appearance) === JSON.stringify(this.saved.appearance)
   );
   canSave = $derived(
     this.dirty &&
       !this.pending &&
+      !this.aresPending &&
       !this.readingImage &&
       !this.avatar?.busy() &&
       (!this.problem || this.retryable)
@@ -82,6 +103,39 @@ export class SupplierEditor {
     this.address = submittedAddress ?? this.savedAddress;
     this.draft = copyDraft(
       submitted?.organizationId === initial.organizationId ? submitted : initial
+    );
+  }
+
+  private async latestSettings() {
+    const request = getSupplierSettings({ organizationId: this.saved.organizationId });
+    if (request.ready || request.error) await request.refresh();
+    return await request;
+  }
+
+  private restore(latest: SupplierSettings, draft: SupplierSettings) {
+    this.saved = latest;
+    this.draft = copyDraft(draft);
+    this.savedAt = "";
+    this.problem = null;
+    this.revision++;
+  }
+
+  async refresh() {
+    // A user can start editing or save while a tool's refresh is in flight.
+    const saved = this.saved;
+    const latest = await this.latestSettings();
+    if (
+      this.canRefresh &&
+      this.saved === saved &&
+      (saved.version !== latest.version || saved.nextNumber !== latest.nextNumber)
+    )
+      this.restore(latest, latest);
+  }
+
+  async compare(year: number) {
+    const latest = await this.latestSettings();
+    return compareSupplier(this.saved, this.draft, latest, year, (draft) =>
+      this.restore(latest, draft)
     );
   }
 
@@ -132,6 +186,8 @@ export class SupplierEditor {
       if (JSON.stringify(this.draft) === submitted) this.draft = copyDraft(settings);
       else {
         this.draft.version = settings.version;
+        // Saving a different series can advance the counter past imported invoices.
+        if (this.draft.nextNumber === input.nextNumber) this.draft.nextNumber = settings.nextNumber;
         const { template, color, qrPayment } = this.draft.appearance;
         this.draft.appearance = { ...settings.appearance, template, color, qrPayment };
       }

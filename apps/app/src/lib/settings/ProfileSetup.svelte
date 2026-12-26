@@ -25,7 +25,6 @@
   const missing = $derived(missingSupplierFields(draft));
   let step = $state(untrack(() => (missing.length ? "vatStatus" : "bankAccount")));
   let attempted = $state(false);
-  let aresPending = $state(false);
   let form = $state<HTMLFormElement | null>(null);
   let submitting = $state(false);
   let leaving = false;
@@ -51,6 +50,16 @@
     }
     return result;
   });
+  const billingError = $derived(
+    missing.length > 0 ||
+      errors.ico ||
+      errors.name ||
+      errors.street ||
+      errors.city ||
+      errors.postalCode ||
+      errors.dic ||
+      errors.email
+  );
   const accountError = $derived(
     errors.bankAccount ||
       (errors.additionalBankAccounts ? "Tento účet už máte mezi dalšími účty v nastavení." : "")
@@ -63,18 +72,10 @@
   }
 
   function goToStep(next: string) {
-    if (disabled || aresPending) return;
+    if (disabled || editor.aresPending) return;
     if (next === "bankAccount") {
       attempted = true;
-      if (
-        errors.ico ||
-        errors.name ||
-        errors.street ||
-        errors.city ||
-        errors.postalCode ||
-        errors.dic ||
-        errors.email
-      ) {
+      if (billingError) {
         focusError();
         return;
       }
@@ -85,9 +86,10 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (disabled || aresPending) return;
+    if (disabled || editor.aresPending) return;
     if (step === "vatStatus") return goToStep("bankAccount");
-    if (missing.length) {
+    if (billingError) {
+      attempted = true;
       goToStep("vatStatus");
       focusError();
       return;
@@ -137,7 +139,7 @@
   bind:ref={form}
   method="post"
   class="mx-auto max-w-2xl scroll-mt-24 noscript:hidden [&_:is(input,button)]:scroll-my-24"
-  aria-busy={disabled || aresPending}
+  aria-busy={disabled || editor.aresPending}
   {items}
   bind:item={() => step, goToStep}
   onSubmit={submit}
@@ -175,7 +177,7 @@
           placeholder="8 číslic"
           required
           error={errors.ico}
-          onloadingchange={(value) => (aresPending = value)}
+          onloadingchange={(value) => (editor.aresPending = value)}
         />
         <SupplierField
           bind:draft={editor.draft}
@@ -318,7 +320,7 @@
           <Button class="max-md:h-11 max-sm:px-1" variant="ghost" href={viewHref(slug, "overview")}>
             Nastavit později
           </Button>
-          <Questionnaire.Next disabled={aresPending || disabled}>
+          <Questionnaire.Next disabled={editor.aresPending || disabled}>
             Pokračovat <ArrowRight />
           </Questionnaire.Next>
         {:else}

@@ -46,6 +46,8 @@ export type Permission =
   | "business:read"
   | "team:manage"
   | "supplier:manage"
+  | "supplier:read"
+  | "supplier:write"
   | "bank:manage"
   | "integration:manage"
   | "directory:read"
@@ -71,6 +73,7 @@ export function directoryPermissions(current: z.output<typeof role>): Permission
 export function delegatedPermissions(current: z.output<typeof role>): Permission[] {
   return [
     ...directoryPermissions(current),
+    ...(current === "owner" ? (["supplier:read", "supplier:write"] as const) : []),
     "dashboard:read",
     "invoice:read",
     "invoice:emails:read",

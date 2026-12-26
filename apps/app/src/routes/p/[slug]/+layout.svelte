@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { invalidate } from "$app/navigation";
   import { CircleAlert, CircleCheck } from "@lucide/svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import AppShell from "#lib/components/AppShell.svelte";
@@ -64,7 +65,12 @@
       return !!pending?.departing;
     },
   });
-  $effect(() => connectWebMcp(userId, profileId, () => workspace.refresh?.()));
+  $effect(() =>
+    connectWebMcp(userId, profileId, (name) => {
+      workspace.refresh?.();
+      if (name === "update_billing_profile") void invalidate("app:profiles", true);
+    })
+  );
 </script>
 
 <svelte:head>

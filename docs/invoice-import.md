@@ -4,15 +4,17 @@
 
 1. V klientovi připoj `https://app.cinkbot.cz/mcp` a vyber správný fakturační profil. Zkontroluj IČO. Pokud chceš oddělené přehledy pro více dodavatelů, použij pro každého vlastní profil. Změna údajů na dokladu ho do jiného profilu nepřesune.
 2. Pro založení dokladů povol vystavování faktur a čtení kontaktů. Pro zakládání odběratelů nebo zápis úhrad povol i příslušné zápisy. **Doplnit čtení pro import** přidá chybějící čtení faktur, úhrad a přehledu. K opravě už vystavené faktury je třeba oprávnění **Opravovat vystavené faktury**. Pro delší dávky lze povolit **Přístup na pozadí**. Odesílání e-mailů může zůstat vypnuté.
-3. Po změně oprávnění obnov v klientovi seznam nástrojů. Pokud chybí `list_invoices`, `read_invoice`, `export_invoices`, `list_invoice_payments` nebo `read_dashboard`, zkontroluj dané připojení v **Nastavení → Moje propojení** a připoj aplikaci znovu s potřebnými právy. Samotný zápis čtení nezahrnuje.
+3. Po změně oprávnění obnov v klientovi seznam nástrojů. Pokud chybí `list_invoices`, `read_invoice`, `export_invoices`, `list_invoice_payments` nebo `read_dashboard`, zkontroluj dané připojení v **Nastavení → Moje propojení** přes ikonu **Zobrazit oprávnění**. Podle potřeby připoj aplikaci znovu s potřebnými právy. Samotný zápis čtení nezahrnuje.
 4. Nejdřív porovnej dosavadní faktury s původním exportem. Doklady dříve založené přes `issue_invoice` nemají zdrojové ID. Zkontroluj je podle odběratele, data, částky a VS, i když se číslo změnilo. Už přenesené doklady znovu nezakládej.
 
 ## Postup pro agenta
 
 - Před zápisem vyhledej fakturu přes `list_invoices` se stejnou dvojicí `source` a `externalId`. Pro více účtů v jednom profilu zvol pro každý účet stálé vlastní označení zdroje.
 - Vezmi kostru z `prepare_invoice` a vazbu na odběratele z `read_invoice_sources`. Zachovej identifikátory a verze v Cinkbotu. Do `invoice.customer.fields` a `invoice.supplier.fields` zapiš skutečné historické údaje. Vyplň původní data, způsob platby a položky. Ruční položky mají vlastní UUID a obě vazby na ceník nastavené na `null`.
-- Pro dřívější bankovní účet nejprve ověř `list_invoice_bank_accounts`. Chybějící účet může vlastník přidat jako další účet v profilu. Při nejasnostech fakturu odlož. Zástupná hodnota `SKUPINOVE_DPH` u odběratele se na dokladu nezobrazí jako DIČ.
-- Zavolej `import_invoice` pro každý doklad zvlášť. Příklad předpokládá připravený objekt `invoice`, který obsahuje také ID profilu. Ulož si oba vygenerované identifikátory před odesláním požadavku.
+- Účet vytištěný na původní faktuře ulož do `invoice.supplier.fields.bankAccount` ve tvaru `123456/0800` nebo s předčíslím. Nastav `invoice.bankAccountOverride: null`. Při importu může být účet mimo dnešní profil. Zůstane jen na dokladu. Pokud účet neznáš, u převodu ho nejprve ověř v originálu. Nová faktura i duplikát začnou s výchozím účtem profilu.
+- Slevu nebo zaokrouhlení přenes jako samostatnou položku s původním popisem, kladným množstvím a záporným `priceHalere`. Při zaokrouhlení −0,44 Kč použij `quantity: "1"`, `priceHalere: -44` a původní sazbu DPH. U procentní slevy předej její skutečnou částku v haléřích. Po odečtení musí zůstat kladná částka bez daně a celková DPH alespoň nula. Doklady se záporným řádkem lze opravit, ale zatím k nim nelze vydat dobropis ani storno.
+- Zástupná hodnota `SKUPINOVE_DPH` u odběratele se na dokladu nezobrazí jako DIČ.
+- Připrav samostatný požadavek pro každý doklad. Příklad předpokládá objekt `invoice`, který obsahuje také ID profilu. Ulož si oba vygenerované identifikátory před odesláním požadavku.
 
 ```js
 const request = {
@@ -29,14 +31,36 @@ const request = {
 };
 ```
 
+Nejdřív zavolej `preview_invoice_import(request)` s oprávněními `invoice:read` a `invoice:write`. Ověř v náhledu číslo, VS (`symbol`), účet a součet `totals.grossHalere`. Náhled kontroluje i duplicity, žádné číslo nerezervuje a nevytváří doklad ani štítky. Po kontrole pošli stejný požadavek do `import_invoice`. Při automatickém číslování se číslo může do té doby změnit.
+
 - Při `original` je povinné původní číslo. Číselné mezery zůstanou zachované. Bez VS se uloží prázdný symbol. Číslo ve stejném formátu jako aktivní řada posune její další číslo za nejvyšší shodné pořadí.
 - Při `automatic` vynech pole `number`. Vynechaný VS se řídí profilem. V obou režimech lze zadat řetězec s 1 až 10 číslicemi nebo výslovně `null`.
 - Částka `expectedGrossHalere` je volitelná kontrola celkového součtu v haléřích. Při rozdílu se nic neuloží. Při přerušeném spojení opakuj přesně stejný požadavek. Při konfliktu nebo duplicitě ověř již uložený doklad.
 - Import neodesílá e-mail a sám nezapisuje úhrady. Pro zaplacené faktury porovnej `list_invoice_payments` s historií plateb a přes `record_invoice_payment` přenes jen chybějící platby se skutečným datem. Nakonec porovnej počty a součty přes `export_invoices` s filtry `from`, `to` a `tag`.
 
+## Kontrola přenosu
+
+U `list_invoices` použij `status: "issued"` a filtr `tag` společný všem dávkám. Výsledek `issuedSummary` zahrnuje všechny stránky. Stačí si vyžádat jednu položku přes `limit: 1`. Pokud první část vznikla běžným vystavením, filtr `source` ji nezahrne.
+
+- `count` počítá vystavené doklady včetně storen a dobropisů.
+- `grossHalere` je částka včetně daně. Dobropisy a storna ve výběru ji snižují.
+- `paymentCount` počítá příchozí platby a `refundCount` vratky u původních faktur ve výběru. Zrušené záznamy se do počtů nezahrnou.
+- `paidHalere` je součet úhrad po odečtení vratek. Zrušené záznamy se nezapočítají.
+- `outstandingHalere` počítá zbývající dluh po zohlednění úhrad i dobropisů. Přeplatek na jedné faktuře nesnižuje dluh na druhé.
+
+Částky jsou přesné řetězce v haléřích. Ve webovém přehledu rozbal **Součty** pod seznamem. Při nesrovnalosti zkontroluj jednotlivé platby na dané faktuře přes `list_invoice_payments`. Při opakování importu vždy použij stejné identifikátory a stejné hodnoty.
+
+## Profil pro nové faktury
+
+Vlastník může přes `read_billing_profile` načíst současné údaje a `version`. Po kontrole použij `update_billing_profile` s touto verzí a pouze měněnými poli, například `changes: { city: "Plzeň" }`. Oprávnění `supplier:read` i `supplier:write` musí být výslovně povolená. Staré připojení je samo nezíská. Pokud se verze změnila, znovu načti stav a porovnej ho s požadovanými změnami.
+
+Změna platí i pro další pravidelné faktury. Po změně režimu DPH ověř šablony. E-mail dodavatele slouží i pro odpovědi. Bankovní účty a číselné řady spravuj na webu. Koncepty a vystavené doklady se při změně profilu nepřepíšou.
+
 ## Opravy a štítky
 
 V detailu faktury vyber **Dodavatel → Opravit údaje dodavatele**. Pro více dokladů otevři **Nastavení → Fakturační profil → Hromadná oprava faktur**, zvol období, číslo nebo štítek a možnost **Vlastní údaje**. Zkontroluj **Náhled změn**, vyber až 50 faktur a potvrď. Oprava zachová profil, adresář, čísla, VS, bankovní účet, režim DPH i předchozí verze. Uzamčené doklady, dobropisy, storna a doklady s navázaným dobropisem nebo stornem se přeskočí.
+
+Hromadnou opravu dodavatele může vlastník zkontrolovat přes `preview_bulk_supplier_corrections` s oprávněními `supplier:read` a `invoice:read`. Začni například s `{ from: "2025-01-01", tag: "migrace", fields: ["city"], offset: 0 }`. Vynech položky s vyplněným `excluded`. Po kontrole pošli do `apply_bulk_supplier_corrections` stejný výběr bez `offset`, hodnotu `supplierVersion` z náhledu a pole `selected` s `id`, `version` a `lockVersion` každého schváleného dokladu. Zápis navíc vyžaduje `invoice:corrections:write`.
 
 Pro jeden doklad lze použít i `correct_invoice_billing` s `id`, `version`, novým `requestId` a pouze měněnými poli, například `supplier: { ico: "12345678" }` nebo `customer: { street: "Původní 12" }`.
 

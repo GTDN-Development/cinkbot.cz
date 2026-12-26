@@ -1,15 +1,10 @@
-import {
-  exportInvoices,
-  previewInvoice,
-  previewInvoiceCorrection,
-  readInvoice,
-} from "@cinkbot/core";
+import { exportInvoices, readInvoice } from "@cinkbot/core";
 import { downloadInvoices } from "#lib/server/invoice-export.ts";
 import { renderInvoicePdf } from "#lib/server/invoice-pdf.ts";
 import { json } from "@sveltejs/kit";
-import { withBearer } from "../../../../lib/server/oauth.ts";
-import { openApi, prefersPdf, resolveRequest } from "../../../../lib/server/rest.ts";
-import { failure, useTool } from "../../../../lib/server/tools.ts";
+import { withBearer } from "#lib/server/oauth.ts";
+import { isInvoicePreview, openApi, prefersPdf, resolveRequest } from "#lib/server/rest.ts";
+import { failure, useTool } from "#lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
 
 const handle: RequestHandler = ({ request, url, params }) => {
@@ -41,7 +36,7 @@ const handle: RequestHandler = ({ request, url, params }) => {
             true
           );
         }
-        if (operation === previewInvoice || operation === previewInvoiceCorrection) {
+        if (isInvoicePreview(operation)) {
           const preview = operation.output.parse(result);
           return await renderInvoicePdf({
             ...preview,

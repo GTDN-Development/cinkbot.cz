@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.2" } });
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.2" } });
 
 async function createBusiness(page: Page, name: string) {
   await page.getByLabel("Jméno nebo název firmy").fill(name);
@@ -51,6 +51,14 @@ async function checkNavigation(page: Page) {
   await retry.press("Enter");
   await expect(search).toBeFocused();
   await expect(dialog.getByRole("status")).toContainText("Nic jsme nenašli.");
+  await search.fill("faktury");
+  await expect(dialog.getByRole("link").first()).toHaveAttribute("href", path + "/faktury");
+  await search.fill("MCP");
+  await expect(dialog.getByRole("link").first()).toHaveAttribute(
+    "href",
+    path + "/nastaveni/propojene-aplikace"
+  );
+  await expect(dialog.getByRole("status")).toContainText("Počet výsledků 1");
   await search.fill("prehled faktur");
   await search.press("ArrowDown");
   await expect(dialog.getByRole("link", { name: "Přehled faktur" })).toBeFocused();
@@ -255,6 +263,7 @@ test("settings keep the active section across profile switches on desktop and mo
   await profileButton(page, "Ateliér").click();
   await page.getByRole("button", { name: /Dílna.*Vlastník/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Zůstat" }).click();
+  await expect(page.getByRole("dialog", { name: "Fakturační profily" })).toHaveCount(0);
   await expect(address).toHaveValue("rozpracovano");
   await page.getByRole("button", { name: "Zrušit změny" }).click();
   await page.getByLabel("DIČ (nepovinné)").scrollIntoViewIfNeeded();

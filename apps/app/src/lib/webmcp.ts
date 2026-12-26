@@ -36,7 +36,11 @@ function manager() {
   };
 }
 
-export function connectWebMcp(userId: string, organizationId: string, changed: () => void) {
+export function connectWebMcp(
+  userId: string,
+  organizationId: string,
+  changed: (name: string) => void
+) {
   const { current, api } = manager();
   if (!api) return;
   const lifetime = new AbortController();
@@ -76,7 +80,7 @@ export function connectWebMcp(userId: string, organizationId: string, changed: (
         issues: body.error?.issues,
       });
     }
-    if (!tool.readOnly && !lifetime.signal.aborted) changed();
+    if (!tool.readOnly && !lifetime.signal.aborted) changed(tool.name);
     return body.result;
   }
 

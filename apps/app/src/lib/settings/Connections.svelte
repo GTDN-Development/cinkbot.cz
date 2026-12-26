@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { missingImportReads, importReadNames } from "../import-access.ts";
+  import { connectionAccess } from "../integration-permissions.ts";
+  import { Badge } from "@cinkbot/ui/badge";
+  import ConnectionPermissions from "./ConnectionPermissions.svelte";
   import { page } from "$app/state";
   import { onMount } from "svelte";
   import { LoaderCircle, Plug, Unplug } from "@lucide/svelte";
@@ -81,40 +83,7 @@
   {:else if connections.current}
     <ul class="grid gap-3">
       {#each connections.current.grants as grant (grant.id)}
-        {@const scopes = grant.activeScopes}
-        {@const missing = missingImportReads(scopes)}
-        {@const blocked = scopes.length !== grant.scopes.length}
-        {@const read = scopes.includes("directory:read")}
-        {@const write = scopes.includes("directory:write")}
-        {@const dashboard = scopes.includes("dashboard:read")}
-        {@const invoices = scopes.includes("invoice:read")}
-        {@const emails = scopes.includes("invoice:emails:read")}
-        {@const payments = scopes.includes("invoice:payments:read")}
-        {@const recordPayments = scopes.includes("invoice:payments:write")}
-        {@const issue = scopes.includes("invoice:write")}
-        {@const correct = scopes.includes("invoice:corrections:write")}
-        {@const recurring = scopes.includes("invoice:recurring:write")}
-        {@const credits = scopes.includes("invoice:credits:write")}
-        {@const send = scopes.includes("invoice:send")}
-        {@const remind = scopes.includes("invoice:remind")}
-        {@const billingPermissions = [
-          dashboard && "Čtení přehledu fakturace",
-          invoices && "Čtení faktur, konceptů a štítků, export vystavených faktur",
-          emails && "Čtení historie e-mailů s fakturami a upomínkami",
-          payments && "Čtení jednotlivých úhrad faktur",
-          recordPayments && "Zápis a rušení úhrad faktur",
-          scopes.includes("invoice:locks:write") && "Zamykání a odemykání dokladů",
-          scopes.includes("invoice:notes:read") && "Čtení interních poznámek u dokladů",
-          scopes.includes("invoice:notes:write") && "Psaní a úpravy vlastních interních poznámek",
-          issue && "Správa konceptů, vystavování faktur, import a štítky",
-          correct && "Opravy vystavených faktur",
-          recurring && "Správa pravidelných faktur",
-          credits && "Vystavování dobropisů a storno faktur",
-          send && "Odesílání faktur e-mailem",
-          remind && "Odesílání upomínek e-mailem",
-        ]
-          .filter(Boolean)
-          .join(" · ")}
+        {@const access = connectionAccess(grant)}
         {@const channel = grant.resource.endsWith("/mcp") ? "MCP" : "REST API"}
         {@const detail =
           channel +
@@ -122,46 +91,54 @@
           date.format(new Date(grant.createdAt)) +
           " · #" +
           grant.id.slice(0, 6).toUpperCase()}
-        <li>
-          <Item.Root variant="outline">
-            <Item.Media variant="icon"><Plug /></Item.Media>
-            <Item.Content class="min-w-36">
-              <Item.Title class="max-w-full">{grant.name}</Item.Title>
-              <Item.Description class="line-clamp-none">
-                {detail}<br />
-                {#if read || write}
-                  {read && write ? "Čtení a úpravy" : read ? "Čtení" : "Úpravy"} kontaktů a ceníku
-                {/if}
-                {#if billingPermissions}
-                  {#if read || write}<br />{/if}
-                  {billingPermissions}
-                {/if}
-                {#if read || write || billingPermissions}
-                  {scopes.includes("offline_access") ? " · i bez vaší přítomnosti" : ""}
-                {:else}
-                  Aktuálně bez přístupu
-                {/if}
-                {#if missing.length}
-                  <br />Pro kontrolu importu chybí čtení {missing
-                    .map((scope) => importReadNames[scope])
-                    .join(", ")}. Pokud ho potřebujete, připojte aplikaci znovu a doplňte čtení pro
-                  import.
-                {/if}
-                {#if blocked}
-                  <br />Vaše současná role některá udělená oprávnění omezuje.
-                {/if}
-              </Item.Description>
+        <li class="@container/grant min-w-0">
+          <Item.Root
+            variant="outline"
+            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 @min-[32rem]/grant:grid-cols-[auto_minmax(0,1fr)_auto]"
+          >
+            <Item.Media variant="icon" class="hidden self-start pt-0.5 @min-[32rem]/grant:flex">
+              <Plug />
+            </Item.Media>
+            <Item.Content class="min-w-0">
+              <Item.Title class="line-clamp-none max-w-full">{grant.name}</Item.Title>
+              <Item.Description class="line-clamp-none text-[13px]">{detail}</Item.Description>
             </Item.Content>
-            <Item.Actions>
+            <div
+              class="col-span-full flex flex-wrap gap-1.5 @min-[32rem]/grant:col-span-1 @min-[32rem]/grant:col-start-2"
+            >
+              {#each access.sections as group (group.id)}
+                <Badge variant="secondary">
+                  {group.id === "background" ? "Na pozadí" : group.title}
+                </Badge>
+              {:else}
+                <Badge variant="outline">
+                  {access.disabled ? "Aplikace je zakázaná" : "Aktuálně bez přístupu"}
+                </Badge>
+              {/each}
+              {#if access.restricted.length && !access.disabled}
+                <Badge variant="outline">Omezeno rolí</Badge>
+              {/if}
+            </div>
+            <Item.Actions
+              class="col-start-2 row-start-1 gap-1 @min-[32rem]/grant:col-start-3 @min-[32rem]/grant:row-span-2 @min-[32rem]/grant:row-start-1"
+            >
+              <ConnectionPermissions name={grant.name} {detail} {access} />
               <AlertDialog.Root>
                 <AlertDialog.Trigger
                   disabled={!!revoking}
                   aria-busy={revoking === grant.id}
-                  class={buttonVariants({ variant: "outline", size: "sm", class: "max-md:h-11" })}
+                  title="Odebrat přístup"
+                  class={buttonVariants({
+                    variant: "outline",
+                    size: "sm",
+                    class: "max-md:h-11 @max-[32rem]/grant:size-11 @max-[32rem]/grant:px-0",
+                  })}
                 >
                   {#if revoking === grant.id}<LoaderCircle
                       class="animate-spin motion-reduce:animate-none"
-                    />{:else}<Unplug />{/if}Odebrat přístup
+                    />{:else}<Unplug />{/if}<span class="@max-[32rem]/grant:sr-only">
+                    Odebrat přístup
+                  </span>
                 </AlertDialog.Trigger>
                 <AlertDialog.Content
                   class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto wrap-anywhere"

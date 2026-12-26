@@ -6,9 +6,17 @@ import {
   readInvoice,
   previewInvoice,
   previewInvoiceCorrection,
+  previewInvoiceImport,
 } from "@cinkbot/core";
 import { jsonFields, routes, schema } from "./tools.ts";
 import { exportFormat } from "../invoices/export.ts";
+
+// Keep the advertised PDF previews and the renderer on the same list.
+export function isInvoicePreview(
+  op: (typeof routes)[number][2]
+): op is typeof previewInvoice | typeof previewInvoiceCorrection | typeof previewInvoiceImport {
+  return op === previewInvoice || op === previewInvoiceCorrection || op === previewInvoiceImport;
+}
 
 // JSON is the default. Honor explicit PDF requests even when a client lists
 // multiple representations or supplies quality weights in the Accept header.
@@ -140,7 +148,7 @@ export function openApi() {
                   "text/csv": { schema: { type: "string", format: "binary" } },
                 }
               : {}),
-            ...(op === readInvoice || op === previewInvoice || op === previewInvoiceCorrection
+            ...(op === readInvoice || isInvoicePreview(op)
               ? { "application/pdf": { schema: { type: "string", format: "binary" } } }
               : {}),
           },

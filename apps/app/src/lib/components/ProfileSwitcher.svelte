@@ -23,10 +23,12 @@
   const formId = $props.id();
   let ready = $state(false);
   let open = $state(false);
-  $effect(() => {
-    // The error is rendered in the page behind the popover.
-    if (!switchingTo && page.form?.action === "switchBusiness" && page.form.error) open = false;
-  });
+  const switchProfile: SubmitFunction = (input) => {
+    // Close before the unsaved-changes dialog opens. Cancelling must return
+    // to the editor without leaving the profile picker over the form.
+    open = false;
+    return submit(input);
+  };
   onMount(() => {
     ready = true;
   });
@@ -106,7 +108,13 @@
 <!-- Keep a queued switch alive when saving a new slug for this same profile.
      The shell itself is keyed by user and profile ID. -->
 {#key data.view === "supplier" ? data.view : page.url.href}
-  <form hidden id={formId} method="POST" action="?/switchBusiness" use:enhance={submit}></form>
+  <form
+    hidden
+    id={formId}
+    method="POST"
+    action="?/switchBusiness"
+    use:enhance={switchProfile}
+  ></form>
 {/key}
 
 {#if ready}
@@ -116,6 +124,7 @@
       {title}
       aria-label={switchingTo ? "Přepínám profil…" : title}
       aria-busy={!!switchingTo}
+      disabled={!!switchingTo}
     >
       {@render currentProfile()}
     </Popover.Trigger>

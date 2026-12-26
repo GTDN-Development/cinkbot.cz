@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { invoiceRecord } from "@cinkbot/core/invoice";
+import { invoiceRecord, renumberPreview } from "@cinkbot/core/invoice";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { expectTools, invoke } from "./webmcp.ts";
 
@@ -40,6 +40,9 @@ test("owner hands off a period, reviews a billing change and sees the new revisi
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await page.setViewportSize({ width: 360, height: 740 });
   await button("Hromadná oprava faktur").click();
+  await expect(page.getByRole("checkbox", { name: "Ulice a číslo" })).toHaveAccessibleDescription(
+    "Nová adresa 42"
+  );
   await page.getByRole("checkbox", { name: "Ulice a číslo" }).check();
   await button("Náhled změn").click();
   const dialog = page.getByRole("dialog");
@@ -87,6 +90,7 @@ test("owner hands off a period, reviews a billing change and sees the new revisi
 test("owner corrects one historical supplier by number and tag on a phone without changing the saved profile", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   const { path, id, invoice } = await prepareInvoiceProfile(page);
   const issued = invoiceRecord.parse(
     await invoke(page, "issue_invoice", { id, version: 0, requestId: randomUUID(), invoice })
@@ -116,7 +120,7 @@ test("owner corrects one historical supplier by number and tag on a phone withou
   const ico = dialog.getByRole("textbox", { name: "IČO" });
   await ico.fill("123");
   await expect(button("Náhled změn")).toBeDisabled();
-  await expect(dialog).toContainText("IČO musí mít 8 číslic.");
+  await expect(ico).toHaveAccessibleDescription("IČO musí mít 8 číslic.");
   await ico.fill("01234567");
   await dialog.getByRole("checkbox", { name: "Název" }).check();
   await dialog.getByRole("textbox", { name: "Název" }).fill("Jan Novák");
@@ -148,12 +152,32 @@ test("owner corrects one historical supplier by number and tag on a phone withou
 
   // The invoice action starts with the saved historical details, not the current company.
   await page.goto(path + "/faktury/" + id);
+  await expectTools(page, true);
   await page.getByRole("link", { name: "Opravit údaje dodavatele" }).click();
+  await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
   await expect(dialog).toContainText("Faktura " + issued.number);
   await expect(dialog.getByLabel("Číslo faktury")).toHaveCount(0);
   await dialog.getByRole("checkbox", { name: "IČO" }).check();
   await expect(ico).toHaveValue("01234567");
   await ico.fill("01234568");
+  // The number may have been reassigned while this correction form was open.
+  await expectTools(page, true);
+  const changes = [
+    { id, number: second.number },
+    { id: second.id, number: issued.number },
+  ];
+  const { approval } = renumberPreview.parse(
+    await invoke(page, "preview_invoice_renumbering", { changes })
+  );
+  expect(await invoke(page, "apply_invoice_renumbering", { changes, approval })).toEqual({
+    updated: 2,
+  });
+  await button("Náhled změn").click();
+  await expect(dialog.getByRole("alert")).toContainText("Číslo faktury se mezitím změnilo");
+  await expect(button("Potvrdit opravu")).toHaveCount(0);
+  await button("Načíst fakturu znovu").click();
+  await expect(dialog).toContainText("Faktura " + second.number);
+  await expect(ico).toHaveValue("01234568");
   await button("Náhled změn").click();
   await expect(dialog).toContainText("01234567");
   await expect(dialog).toContainText("01234568");
@@ -161,6 +185,9 @@ test("owner corrects one historical supplier by number and tag on a phone withou
   await dialog.getByRole("link", { name: "Zpět na fakturu" }).click();
   await expect(page).toHaveURL(path + "/faktury/" + id);
   await expect(page.getByText("01234568", { exact: false }).first()).toBeVisible();
+  expect(await invoke(page, "read_invoice", { id: second.id })).toMatchObject({
+    invoice: { number: issued.number, supplier: second.supplier },
+  });
 });
 
 test("native accounting form preserves the saved choices and clears a band when switching methods", async ({

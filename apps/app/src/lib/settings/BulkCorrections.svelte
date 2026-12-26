@@ -113,37 +113,52 @@
     );
     if (!disabled && id.success) {
       replaceState(page.url.pathname + page.url.search, page.state);
-      void openSingle(id.data);
+      toggle(true);
+      target = id.data;
+      source = "custom";
+      void loadSingle();
     }
   });
-  async function openSingle(id: string) {
-    toggle(true);
-    target = id;
+  async function loadSingle() {
+    if (pending || !target) return;
     pending = true;
-    source = "custom";
+    problem = "";
     try {
-      const request = getInvoice({ organizationId: settings.organizationId, id });
+      const request = getInvoice({ organizationId: settings.organizationId, id: target });
       if (request.ready || request.error) await request.refresh();
       const { invoice } = await request;
-      if (!invoice.number) throw new Error("Missing invoice number");
+      if (!invoice.number || invoice.id !== target) throw new Error("Expected the issued invoice");
       number = invoice.number;
       custom = Object.fromEntries(
-        billingField.options.map((key) => [key, invoice.supplier.fields[key]])
+        billingField.options.map((key) => [
+          key,
+          fields.includes(key) ? custom[key] : invoice.supplier.fields[key],
+        ])
       );
     } catch {
-      problem = "Vystavenou fakturu se nepodařilo načíst. Otevřete ji znovu.";
+      problem = "Vystavenou fakturu se nepodařilo načíst. Zkuste to znovu.";
     } finally {
       pending = false;
     }
   }
   async function review(start: number) {
-    if (pending || !valid) return;
+    if (pending || !valid || (target && !number)) return;
     problem = "";
     pending = true;
     try {
       const response = await previewCorrections({ ...selection, offset: start });
       if (!response.ok) problem = saveErrors[response.reason];
-      else if (response.record.supplierVersion !== settings.version)
+      else if (
+        target &&
+        (response.record.items.length !== 1 || response.record.items[0].id !== target)
+      ) {
+        // A renumbering can give the same number to a different invoice. Never
+        // present its details as the one that the user started correcting.
+        reset();
+        number = "";
+        problem =
+          "Číslo faktury se mezitím změnilo. Načtěte fakturu znovu a zkontrolujte své úpravy.";
+      } else if (response.record.supplierVersion !== settings.version)
         problem = "Profil se mezitím změnil. Obnovte stránku a zkontrolujte údaje dodavatele.";
       else {
         completed = 0;
@@ -160,7 +175,7 @@
     }
   }
   async function apply() {
-    if (pending || !result || !selected.length) return;
+    if (pending || problem || !result || !selected.length) return;
     pending = true;
     problem = "";
     try {
@@ -250,7 +265,7 @@
             </div>
           </div>
         {:else if target && !number}
-          {#if pending}<LoaderCircle class="animate-spin" />{/if}
+          {#if pending}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{/if}
         {:else if !result}
           {#if !target}
             <fieldset class="grid min-w-0 gap-3 sm:grid-cols-2" disabled={pending}>
@@ -350,11 +365,12 @@
                       value={key}
                       bind:group={fields}
                       aria-label={fieldLabels[key]}
+                      aria-describedby={source === "profile" ? "supplier-value-" + key : undefined}
                     />
                     <span class="grid min-w-0 gap-0.5">
                       <span class="font-medium">{fieldLabels[key]}</span>
                       {#if source === "profile"}
-                        <span class="text-xs text-muted-foreground">
+                        <span id={"supplier-value-" + key} class="text-xs text-muted-foreground">
                           {settings[key] || "Vymazat údaj"}
                         </span>
                       {/if}
@@ -362,17 +378,21 @@
                   </label>
                   {#if editing}
                     {@const invalid = !billingDetails.shape[key].safeParse(custom[key]).success}
+                    {@const hint =
+                      invalid || !custom[key]?.trim() ? "supplier-hint-" + key : undefined}
                     <div class="grid min-w-0 gap-1 px-3 pb-3">
                       {#if key === "registry"}
                         <Textarea
                           aria-label={fieldLabels[key]}
                           bind:value={custom[key]}
                           aria-invalid={invalid}
+                          aria-describedby={hint}
                         />
                       {:else}
                         <Input
                           aria-label={fieldLabels[key]}
                           aria-invalid={invalid}
+                          aria-describedby={hint}
                           autocomplete="off"
                           inputmode={key === "ico" || key === "postalCode" ? "numeric" : undefined}
                           class="bg-background max-md:h-11"
@@ -380,12 +400,12 @@
                         />
                       {/if}
                       {#if invalid}
-                        <Field.Error>
+                        <Field.Error id={hint}>
                           {errors[key] ??
                             (custom[key]?.trim() ? "Zkontrolujte hodnotu." : "Vyplňte tento údaj.")}
                         </Field.Error>
                       {:else if !custom[key]?.trim()}
-                        <p class="text-xs text-muted-foreground">Tento údaj se vymaže.</p>
+                        <p id={hint} class="text-xs text-muted-foreground">Tento údaj se vymaže.</p>
                       {/if}
                     </div>
                   {/if}
@@ -466,9 +486,15 @@
             >
               Zrušit
             </Button>
-            <Button class="max-md:h-11" disabled={pending || !valid} onclick={() => review(0)}>
-              {#if pending}<LoaderCircle class="animate-spin" />{/if}Náhled změn
-            </Button>
+            {#if target && !number}
+              <Button class="max-md:h-11" disabled={pending} onclick={loadSingle}>
+                {pending ? "Načítám…" : "Načíst fakturu znovu"}
+              </Button>
+            {:else}
+              <Button class="max-md:h-11" disabled={pending || !valid} onclick={() => review(0)}>
+                {#if pending}<LoaderCircle class="animate-spin" />{/if}Náhled změn
+              </Button>
+            {/if}
           {/if}
         </Dialog.Footer>
       </div>

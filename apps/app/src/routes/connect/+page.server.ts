@@ -70,6 +70,8 @@ export const actions: Actions = {
     if (submitted.size !== scopes.length) invalidRequest();
     if (!info.businesses.some((b) => b.id === organizationId))
       return fail(400, { message: "Vyberte fakturační profil." });
+    if (scopes.includes("supplier:write") && !scopes.includes("supplier:read"))
+      return fail(400, { message: "Pro úpravy fakturačního profilu je potřeba i jeho čtení." });
     if (!scopes.some((scope) => scope !== "offline_access"))
       return fail(400, { message: "Vyberte alespoň jednu činnost." });
     try {
