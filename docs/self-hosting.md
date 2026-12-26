@@ -20,6 +20,8 @@ Open [Cinkbot](http://127.0.0.1:5180) and create an account. Enter the six-digit
 - `up` waits for PostgreSQL and RustFS, applies Drizzle and Graphile Worker migrations, initializes the private bucket and starts the app and worker after Gotenberg is healthy. An exited migration service with code 0 is expected. The app health check reads the invoice table. Check `./deploy/cinkbot logs --tail 50 migrate app worker` for startup or delivery errors.
 - `./deploy/cinkbot stop` stops containers and preserves both named volumes. Use `up` to resume. Never delete volumes to fix a migration error.
 
+Gotenberg starts Chromium with the service to reduce the wait for the first PDF. If deploying the renderer separately, set [`CHROMIUM_AUTO_START=true`](https://gotenberg.dev/docs/configuration#chromium-auto-start) and retain `CHROMIUM_DISABLE_JAVASCRIPT=true`. Allow memory for the idle browser. Invoice issuance does not wait for PDF rendering.
+
 The default project is `cinkbot-standalone`. Its volumes are `cinkbot-standalone_pgdata` and `cinkbot-standalone_assets`. To customize the project, configuration file or local image tag, export `CINKBOT_PROJECT`, `CINKBOT_ENV` (absolute path) or `CINKBOT_IMAGE` in the shell before running the helper. Keep these values consistent across commands and scheduled jobs. The default image is `cinkbot-local:standalone`. Avoid printing resolved Compose configuration in logs because it contains secrets.
 
 ## HTTPS and outgoing mail

@@ -87,7 +87,7 @@ services:
 
   gotenberg:
     image: gotenberg/gotenberg:9.13.1-chromium
-    command: ["gotenberg", "--chromium-disable-javascript"]
+    command: ["gotenberg", "--chromium-disable-javascript", "--chromium-auto-start"]
     restart: unless-stopped
     networks: [private]
     healthcheck:

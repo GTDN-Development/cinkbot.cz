@@ -90,7 +90,8 @@ try {
       "127.0.0.1::3000",
       "gotenberg/gotenberg:9.13.1-chromium",
       "gotenberg",
-      "--chromium-disable-javascript"
+      "--chromium-disable-javascript",
+      "--chromium-auto-start"
     );
     env.GOTENBERG_URL =
       "http://127.0.0.1:" + docker("port", renderer, "3000/tcp").split(":").at(-1);

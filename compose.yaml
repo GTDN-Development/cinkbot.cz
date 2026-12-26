@@ -28,7 +28,7 @@ services:
       retries: 20
   gotenberg:
     image: gotenberg/gotenberg:9.13.1-chromium
-    command: ["gotenberg", "--chromium-disable-javascript"]
+    command: ["gotenberg", "--chromium-disable-javascript", "--chromium-auto-start"]
     ports:
       - "127.0.0.1:3017:3000"
   db:
