@@ -1,6 +1,7 @@
 import { command, query } from "$app/server";
 import {
   prepareInvoiceEditor,
+  prepareInvoiceCopy,
   readInvoice,
   listInvoices,
   readCustomerBilling,
@@ -37,6 +38,9 @@ export const getExportSummary = query(previewAccountingExport.input, (input) =>
   read(previewAccountingExport, input)
 );
 export const getInvoice = query(readInvoice.input, (input) => read(readInvoice, input));
+export const getInvoiceCopy = query(prepareInvoiceCopy.input, (input) =>
+  read(prepareInvoiceCopy, input)
+);
 export const getInvoiceDefaults = query(prepareInvoiceEditor.input, (input) =>
   read(prepareInvoiceEditor, input)
 );

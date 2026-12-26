@@ -46,6 +46,7 @@
       updatedAt: string;
       warning: string;
       copy: boolean;
+      vatChanged?: boolean;
     };
   } = $props();
 
@@ -404,6 +405,11 @@
             </Alert.Description>
           {/if}
         </Alert.Root>
+      {/if}
+      {#if start.vatChanged}
+        <p role="status" class="mb-4 text-muted-foreground">
+          Oproti původní faktuře se změnilo plátcovství DPH. Zkontrolujte sazby na položkách.
+        </p>
       {/if}
       {#if start.copy && hasNegativeLines(values)}
         <p role="status" class="mb-4 text-muted-foreground">

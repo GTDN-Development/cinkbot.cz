@@ -2,16 +2,21 @@ import { randomUUID } from "node:crypto";
 import { error, isHttpError, redirect } from "@sveltejs/kit";
 import { z } from "zod";
 import { copyCustomer, type Invoice, type InvoiceInput } from "@cinkbot/core/invoice";
-import { getInvoice, getInvoiceDefaults, getInvoicePayments } from "../invoices.remote.ts";
+import {
+  getInvoice,
+  getInvoiceCopy,
+  getInvoiceDefaults,
+  getInvoicePayments,
+} from "../invoices.remote.ts";
 import { openCustomer } from "../directory.remote.ts";
 import { invoiceHref, viewHref } from "../navigation.ts";
 import type { WorkspaceData } from "../workspace.ts";
 
 type Page = { parent: () => Promise<WorkspaceData>; params: { id?: string; slug: string } };
 
-async function detail(organizationId: string, id?: string) {
+function invoiceKey(organizationId: string, id?: string) {
   if (!id || !z.uuid().safeParse(id).success) error(404, "Faktura nebyla nalezena.");
-  return getInvoice({ organizationId, id });
+  return { organizationId, id };
 }
 
 export async function invoiceDetailPage({
@@ -21,7 +26,7 @@ export async function invoiceDetailPage({
 }: Page & { depends: (key: string) => void }) {
   depends("app:invoice");
   const { profile } = await parent();
-  const data = await detail(profile.id, params.id);
+  const data = await getInvoice(invoiceKey(profile.id, params.id));
   if (data.invoice.credit || !data.settlement?.paymentVersion)
     return { detail: data, payments: [] };
   const history = await getInvoicePayments({ organizationId: profile.id, id: data.invoice.id });
@@ -77,22 +82,19 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         params.id ? invoiceHref(profile.slug, params.id) : viewHref(profile.slug, "invoices")
       );
     }
-    const saved = mode === "new" ? null : await detail(organizationId, params.id);
-    const source = saved?.invoice;
-    if (
-      source &&
-      (source.credit || (mode === "edit" && (saved?.lockedAt || saved?.settlement?.creditedHalere)))
-    ) {
-      redirect(303, invoiceHref(profile.slug, source.id));
-    }
-    const defaults = await getInvoiceDefaults({ organizationId });
-    if (source && mode === "edit") {
+    if (mode === "edit") {
+      const saved = await getInvoice(invoiceKey(organizationId, params.id));
+      const source = saved.invoice;
+      if (source.credit || saved.lockedAt || saved.settlement?.creditedHalere) {
+        redirect(303, invoiceHref(profile.slug, source.id));
+      }
+      const defaults = await getInvoiceDefaults({ organizationId });
       return {
         id: source.id,
         version: source.version,
         updatedAt: source.updatedAt,
         issued: source.status === "issued" ? source : null,
-        paidHalere: saved?.settlement?.paidHalere ?? 0,
+        paidHalere: saved.settlement?.paidHalere ?? 0,
         draft: editable(source),
         // A changed profile image is an option, never an automatic edit to the saved document.
         profileStampId: defaults.draft.appearance?.stampId,
@@ -101,24 +103,20 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         warning: "",
       };
     }
+    const copy =
+      mode === "copy"
+        ? await getInvoiceCopy(invoiceKey(organizationId, params.id)).catch((cause) => {
+            // A credit note can only be viewed.
+            if (isHttpError(cause, 403)) redirect(303, invoiceHref(profile.slug, params.id!));
+            throw cause;
+          })
+        : null;
+    const defaults = copy ?? (await getInvoiceDefaults({ organizationId }));
     const draft: InvoiceInput = { ...defaults.draft };
-    let warning = "";
-    if (source) {
-      // Copy agreed prices as manual lines. A new customer selection uses current directory data.
-      const payer = draft.supplier.fields.vatStatus === "payer";
-      draft.items = source.items.map((item) => ({
-        ...item,
-        id: randomUUID(),
-        sourceId: null,
-        sourceVersion: null,
-        vatRate: payer ? item.vatRate : 0,
-      }));
-      draft.note = source.note;
-      draft.intro = source.intro;
-      draft.paymentMethod = source.paymentMethod;
-    }
-    const customerId =
-      mode === "new" ? url.searchParams.get("customer") : source?.customer?.sourceId;
+    let warning = copy?.warnings.includes("customer_unavailable")
+      ? "Původní odběratel je v archivu nebo není dostupný. Vyberte jiného."
+      : "";
+    const customerId = mode === "new" ? url.searchParams.get("customer") : null;
     if (customerId) {
       const customer = z.uuid().safeParse(customerId).success
         ? await openCustomer({ organizationId, id: customerId }).catch((cause) => {
@@ -139,7 +137,8 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       draft,
       profileStampId: draft.appearance?.stampId,
       defaultUnit: defaults.defaultUnit,
-      copy: !!source,
+      copy: !!copy,
+      vatChanged: copy?.warnings.includes("vat_changed"),
       warning,
     };
   };

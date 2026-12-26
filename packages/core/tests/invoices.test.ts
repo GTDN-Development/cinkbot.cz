@@ -47,6 +47,7 @@ import {
   type InvoiceWrite,
 } from "../src/invoice.ts";
 import { setInvoiceLock } from "../src/invoice-review-operations.ts";
+import { prepareInvoiceCopy } from "../src/invoice-copy.ts";
 import { listInvoicePayments, recordInvoicePayment } from "../src/invoice-payment-operations.ts";
 import { previewInvoiceRenumbering, applyInvoiceRenumbering } from "../src/renumber-operations.ts";
 import { updateInvoiceTags } from "../src/invoice-tag-operations.ts";
@@ -129,6 +130,80 @@ async function example() {
   };
   return { ...profile, invoice, customer, item, settings, base };
 }
+
+it("copies agreed prices with fresh references and live defaults, without creating a draft", async () => {
+  const profile = await example();
+  const { actor, organizationId, invoice, settings, item, customer } = profile;
+  const original = await execute(
+    db,
+    actor,
+    issueInvoice,
+    write({
+      ...invoice,
+      paymentMethod: "cash",
+      orderNumber: "OLD",
+      intro: "Služby",
+      note: "Děkujeme",
+    })
+  );
+  const key = { organizationId, id: original.id };
+  await expect(
+    execute(db, actor, prepareInvoiceCopy, {
+      ...key,
+      organizationId: profile.other,
+    })
+  ).rejects.toMatchObject(missing);
+  const scopes = ["invoice:write", "invoice:read", "directory:read"];
+  for (const omitted of scopes) {
+    const limited = await delegateGrant(
+      profile,
+      scopes.filter((scope) => scope !== omitted)
+    );
+    await expect(execute(db, limited, prepareInvoiceCopy, key)).rejects.toMatchObject(denied);
+  }
+  const agent = await delegateGrant(profile, scopes);
+  const { archived: _, ...contact } = customer;
+  const changed = await execute(db, actor, updateCustomer, { ...contact, name: "Nová pekárna" });
+  await execute(db, actor, setCatalogItemArchived, {
+    organizationId,
+    id: item.id,
+    version: item.version,
+    archived: true,
+  });
+  const current = await execute(db, actor, readSupplierSettings, { organizationId });
+  await execute(db, actor, updateSupplierSettings, {
+    ...current,
+    bankAccount: "123456/0300",
+    dueDays: settings.dueDays + 1,
+    vatStatus: "payer",
+    dic: "CZ01234567",
+  });
+  const defaults = await execute(db, actor, prepareInvoice, { organizationId });
+  const copy = await execute(db, agent, prepareInvoiceCopy, key);
+  expect(copy.warnings).toEqual(["vat_changed"]);
+  expect(copy.sourceVersion).toBe(original.version);
+  expect(copy.draft).toEqual({
+    ...defaults,
+    customer: copyCustomer(organizationId, changed),
+    intro: original.intro,
+    note: original.note,
+    paymentMethod: "cash",
+    items: [{ ...invoice.items[0], id: expect.any(String), sourceId: null, sourceVersion: null }],
+  });
+  expect(copy.draft.items[0].id).not.toBe(original.items[0].id);
+  expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(1);
+  expect((await execute(db, actor, readInvoice, key)).invoice).toEqual(original);
+  const saved = await execute(db, agent, saveInvoiceDraft, write(copy.draft));
+  await execute(db, actor, setCustomerArchived, {
+    organizationId,
+    id: customer.id,
+    version: changed.version,
+    archived: true,
+  });
+  expect(
+    await execute(db, agent, prepareInvoiceCopy, { organizationId, id: saved.id })
+  ).toMatchObject({ warnings: ["customer_unavailable"], draft: { customer: null } });
+});
 
 it("previews unsaved edits, leaves incomplete drafts unnumbered and cannot recreate a deleted draft on retry", async () => {
   const { actor, organizationId, invoice, base } = await example();
@@ -476,6 +551,9 @@ it("keeps invoices issued before versioned templates on the original renderer", 
     lines: [{ id: revised.items[0].id, netHalere: 100 }],
   });
   expect(credit.appearance).toEqual({ template: "classic-v1", color: "plum", qrPayment: false });
+  await expect(
+    execute(db, actor, prepareInvoiceCopy, { organizationId, id: credit.id })
+  ).rejects.toMatchObject(invalid);
 });
 
 it("shows invoice readers only the count and latest send time of successful reminders across revisions", async () => {
