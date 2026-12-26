@@ -1,6 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, between, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  between,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import {
   catalogItem,
@@ -138,22 +150,29 @@ async function mailSummaries(tx: Transaction, organizationId: string, ids: strin
   if (!ids.length) return summaries;
   const mail = invoiceDelivery;
   const group = sql`partition by ${mail.invoiceId}, ${mail.kind}`;
-  const latest = await tx
+  const latestPerKind = tx
     .selectDistinctOn([mail.invoiceId, mail.kind], {
       id: mail.invoiceId,
+      deliveryId: mail.id,
+      createdAt: mail.createdAt,
       kind: mail.kind,
       status: mail.status,
-      count:
-        sql`count(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.mapWith(
-          Number
-        ),
-      last: sql`max(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.mapWith(
-        mail.sentAt
-      ),
+      count: sql`count(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`
+        .mapWith(Number)
+        .as("sent_count"),
+      last: sql`max(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`
+        .mapWith(mail.sentAt)
+        .as("last_sent_at"),
     })
     .from(mail)
     .where(and(eq(mail.organizationId, organizationId), inArray(mail.invoiceId, ids)))
-    .orderBy(mail.invoiceId, mail.kind, desc(mail.createdAt), desc(mail.id));
+    .orderBy(mail.invoiceId, mail.kind, desc(mail.createdAt), desc(mail.id))
+    .as("latest_per_kind");
+  // When both kinds failed, let the newer attempt overwrite the older warning.
+  const latest = await tx
+    .select()
+    .from(latestPerKind)
+    .orderBy(latestPerKind.createdAt, latestPerKind.deliveryId);
   for (const { id, kind, status, count, last } of latest) {
     const summary: Summary = summaries.get(id) ?? { reminderCount: 0, lastReminderAt: null };
     if (kind === "reminder") {
@@ -845,6 +864,19 @@ async function persist(
       totals.grossHalere
     ),
   };
+  // A new format may reproduce a number from another year. Draft updates
+  // lack INSERT's ON CONFLICT, so check the same key under the profile lock.
+  const numberAvailable =
+    version && issuance
+      ? notExists(
+          tx
+            .select({ id: invoice.id })
+            .from(invoice)
+            .where(
+              and(eq(invoice.organizationId, organizationId), eq(invoice.number, issuance.number))
+            )
+        )
+      : undefined;
   const [saved] = version
     ? await tx
         .update(invoice)
@@ -854,6 +886,7 @@ async function persist(
             key(input),
             eq(invoice.version, version),
             isNull(invoice.lockedAt),
+            numberAvailable,
             mode === "correct" ? isNotNull(invoice.number) : isNull(invoice.number)
           )
         )

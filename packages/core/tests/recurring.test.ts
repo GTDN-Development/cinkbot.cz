@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { invoiceDelivery, member, operationEvent } from "@cinkbot/db";
+import { invoiceDelivery, member, operationEvent, recurringInvoice } from "@cinkbot/db";
 import {
   createCatalogItem,
   setCatalogItemArchived,
@@ -240,6 +240,37 @@ it("skips paused dates, reports an inclusive forecast and rejects stale commands
   await runRecurringInvoices(db, "2032-05-01");
   const list = await execute(db, actor, listInvoices, { organizationId });
   expect(list.items.map((row) => row.issueDate)).toEqual(["2032-03-31"]);
+});
+
+it("reports unexpected template errors without starving other profiles or duplicating successful issues on retry", async () => {
+  const first = await example();
+  const second = await example();
+  for (const [profile, date] of [
+    [first, "2032-02-01"],
+    [second, "2032-02-02"],
+  ] as const) {
+    await execute(db, profile.actor, saveRecurringInvoice, {
+      ...profile.input,
+      nextDate: date,
+      endDate: date,
+    });
+  }
+  const where = eq(recurringInvoice.id, first.key.id);
+  const [saved] = await db.select().from(recurringInvoice).where(where);
+  const invoices = async ({ actor, organizationId }: typeof first) =>
+    (await execute(db, actor, listInvoices, { organizationId })).items;
+  // Simulate a persisted template no longer readable by the current schema.
+  await db.update(recurringInvoice).set({ terms: {} }).where(where);
+  try {
+    await expect(runRecurringInvoices(db, "2032-02-02")).rejects.toThrow();
+    expect(await invoices(first)).toHaveLength(0);
+    expect(await invoices(second)).toHaveLength(1);
+  } finally {
+    await db.update(recurringInvoice).set({ terms: saved.terms }).where(where);
+  }
+  await runRecurringInvoices(db, "2032-02-02");
+  expect(await invoices(first)).toHaveLength(1);
+  expect(await invoices(second)).toHaveLength(1);
 });
 
 it("blocks an archived contact or changed VAT status without consuming a number or stopping other schedules", async () => {

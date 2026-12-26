@@ -552,6 +552,26 @@ it("isolates reminder access by profile and scope, and never retries a reminder 
   await expect(execute(db, reminder, sendInvoiceReminder, request)).rejects.toMatchObject(denied);
 });
 
+it("shows the most recent unresolved delivery problem across invoice emails and reminders", async () => {
+  const { actor, key, command, organizationId } = await example();
+  const request = reminderRequest(key, await execute(db, actor, prepareInvoiceReminder, key));
+  const reminder = await execute(db, actor, sendInvoiceReminder, request);
+  await db
+    .update(invoiceDelivery)
+    .set({ status: "failed", createdAt: new Date("2002-04-01T10:00:00Z") })
+    .where(eq(invoiceDelivery.id, reminder.id));
+  const invoice = await execute(db, actor, sendInvoiceEmail, command);
+  await db
+    .update(invoiceDelivery)
+    .set({ status: "unknown" })
+    .where(eq(invoiceDelivery.id, invoice.id));
+  const list = async () => (await execute(db, actor, listInvoices, { organizationId })).items[0];
+  expect((await list()).emailProblem).toEqual({ kind: "invoice", status: "unknown" });
+
+  await execute(db, actor, sendInvoiceEmail, { ...command, requestId: randomUUID() });
+  expect((await list()).emailProblem).toEqual({ kind: "reminder", status: "failed" });
+});
+
 it("records verified permanent bounces once, preserves handoff and clears the list warning on a new send", async () => {
   const { actor, key, command, organizationId } = await example();
   const first = await execute(db, actor, sendInvoiceEmail, command);

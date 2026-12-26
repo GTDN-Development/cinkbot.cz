@@ -126,6 +126,43 @@ it("stores profile preferences only for owners and exposes only the format in ex
   expect(preview).not.toHaveProperty("method");
 });
 
+it("treats client UUID casing consistently when retrying locks and approving supplier changes", async () => {
+  const { actor, organizationId, write, move, review } = await example();
+  const id = "A1234567-89AB-4DEF-9ABC-0123456789AB";
+  const issued = await execute(db, actor, issueInvoice, { ...write(), id });
+  const lock = {
+    organizationId,
+    id,
+    version: issued.version,
+    lockVersion: 0,
+    locked: true,
+    requestId: randomUUID(),
+  };
+  const first = await execute(db, actor, setInvoiceLock, lock);
+  expect(await execute(db, actor, setInvoiceLock, lock)).toEqual(first);
+  await execute(db, actor, setInvoiceLock, {
+    ...lock,
+    lockVersion: first.lockVersion,
+    locked: false,
+    requestId: randomUUID(),
+  });
+  await move();
+  const { approval } = await review();
+  const selected = { ...approval.selected[0], id };
+  await expect(
+    execute(db, actor, applyBulkCorrections, {
+      ...approval,
+      selected: [...approval.selected, selected],
+    })
+  ).rejects.toMatchObject(invalid);
+  expect(
+    await execute(db, actor, applyBulkCorrections, {
+      ...approval,
+      selected: [selected],
+    })
+  ).toEqual({ updated: 1 });
+});
+
 it("corrects only selected supplier fields, preserves prior revisions and skips credits, locks and drafts", async () => {
   const { actor, organizationId, issue, review, move, write } = await example();
   await issue("2026-02-28");

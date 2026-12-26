@@ -3,7 +3,9 @@ import { z } from "zod";
 import { invoice, invoiceInternalNote as note, invoiceLockEvent, user } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 
-const key = businessInput.extend({ id: z.uuid().describe("ID of an issued document.") });
+const key = businessInput.extend({
+  id: z.uuid().toLowerCase().describe("ID of an issued document."),
+});
 const counter = z.int().nonnegative().max(2147483647);
 const revision = counter.positive();
 const noteText = z

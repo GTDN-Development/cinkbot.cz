@@ -50,7 +50,8 @@ export const bulkSelection = z.strictObject({
     .refine((fields) => new Set(fields).size === fields.length),
 });
 const reviewed = z.strictObject({
-  id: z.uuid(),
+  // Match PostgreSQL's UUID representation for both duplicate checks and lookups.
+  id: z.uuid().toLowerCase(),
   version: z.int().positive(),
   lockVersion: z.int().nonnegative(),
 });

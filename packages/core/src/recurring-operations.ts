@@ -430,30 +430,38 @@ export async function runRecurringInvoices(db: Database, today = pragueToday()) 
     .orderBy(template.nextDate, template.organizationId, template.id)
     .limit(50);
   let issued = 0;
+  const errors: unknown[] = [];
   for (const candidate of due) {
-    const result = await db.transaction(async (tx) => {
-      const [business] = await tx
-        .select({ id: organization.id, name: organization.name })
-        .from(organization)
-        .where(eq(organization.id, candidate.organizationId))
-        .for("no key update");
-      if (!business) return;
-      const [current] = await tx
-        .select({ row: template, buyer: customer })
-        .from(template)
-        .innerJoin(customer, buyerJoin)
-        .where(
-          and(
-            key(candidate),
-            eq(template.status, "active"),
-            eq(template.version, candidate.version),
-            lte(template.nextDate, today)
-          )
-        );
-      if (!current) return;
-      return issueDue(tx, business, current.row, current.buyer);
-    });
-    if (result?.status === "active" || result?.status === "ended") issued++;
+    try {
+      const result = await db.transaction(async (tx) => {
+        const [business] = await tx
+          .select({ id: organization.id, name: organization.name })
+          .from(organization)
+          .where(eq(organization.id, candidate.organizationId))
+          .for("no key update");
+        if (!business) return;
+        const [current] = await tx
+          .select({ row: template, buyer: customer })
+          .from(template)
+          .innerJoin(customer, buyerJoin)
+          .where(
+            and(
+              key(candidate),
+              eq(template.status, "active"),
+              eq(template.version, candidate.version),
+              lte(template.nextDate, today)
+            )
+          );
+        if (!current) return;
+        return issueDue(tx, business, current.row, current.buyer);
+      });
+      if (result?.status === "active" || result?.status === "ended") issued++;
+    } catch (cause) {
+      // The failed occurrence rolled back. Finish the batch before notifying
+      // the worker so one broken template cannot starve the other profiles.
+      errors.push(cause);
+    }
   }
+  if (errors.length) throw new AggregateError(errors, "Failed to process recurring invoices");
   return issued;
 }

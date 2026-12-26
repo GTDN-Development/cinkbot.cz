@@ -432,6 +432,44 @@ it("shows invoice readers only the count and latest send time of successful remi
   expect(list.total).toBe(2);
 });
 
+it("preserves an unissued draft when its formatted number collides with an earlier series", async () => {
+  const { actor, organizationId, invoice, settings } = await example();
+  const year = invoice.issueDate.slice(0, 4);
+  const custom = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    numberFormat: "custom",
+    numberPrefix: year,
+    numberSeparator: "",
+    numberDigits: 1,
+  });
+  const earlier = await execute(
+    db,
+    actor,
+    issueInvoice,
+    write({
+      ...invoice,
+      supplier: copySupplier(organizationId, custom),
+      issueDate: "2001-01-01",
+      dueDate: "2001-01-15",
+    })
+  );
+  expect(earlier.number).toBe(year + "20011");
+  const current = await execute(db, actor, updateSupplierSettings, {
+    ...custom,
+    numberFormat: "year",
+    numberPrefix: "",
+    nextNumber: 20011,
+  });
+  const form = { ...invoice, supplier: copySupplier(organizationId, current) };
+  const draft = await execute(db, actor, saveInvoiceDraft, write(form));
+  await expect(
+    execute(db, actor, issueInvoice, write(form, draft.id, draft.version))
+  ).rejects.toMatchObject(conflict);
+  expect((await execute(db, actor, readInvoice, { organizationId, id: draft.id })).invoice).toEqual(
+    draft
+  );
+});
+
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {
   const { actor, organizationId, invoice, settings } = await example();
   const year = invoice.issueDate.slice(0, 4);
