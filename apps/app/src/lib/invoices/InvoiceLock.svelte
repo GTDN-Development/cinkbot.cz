@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invalidate } from "$app/navigation";
   import { LoaderCircle, LockKeyhole, LockKeyholeOpen } from "@lucide/svelte";
   import type { InvoiceDetail } from "@cinkbot/core/invoice";
@@ -9,6 +10,10 @@
   let { detail, canLock }: { detail: InvoiceDetail; canLock: boolean } = $props();
 
   let pending = $state(false);
+  let ready = $state(false);
+  onMount(() => {
+    ready = true;
+  });
   let problem = $state("");
   const fixed = $derived(!!(detail.invoice.credit || detail.settlement?.creditedHalere));
   const help = $derived(
@@ -56,7 +61,7 @@
     variant="ghost"
     size="sm"
     class="gap-1.5 text-muted-foreground max-md:h-11 noscript:hidden"
-    disabled={pending}
+    disabled={!ready || pending}
     aria-busy={pending}
     title={help}
     onclick={toggle}

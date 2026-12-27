@@ -4,7 +4,7 @@ import { invoiceRecord } from "@cinkbot/core/invoice";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { expectTools, invoke } from "./webmcp.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.86" } });
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.86" } });
 
 test("locks an invoice against an open editor and saves private notes on a phone", async ({
   page,
@@ -20,8 +20,23 @@ test("locks an invoice against an open editor and saves private notes on a phone
   await editor.getByLabel("Poznámka").fill("Rozpracováno");
 
   await page.setViewportSize({ width: 375, height: 720 });
-  await page.goto(url);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  // The detail arrives in HTML before the lock button can handle a click.
+  const scripts = Promise.withResolvers<void>();
+  await page.route(
+    /\/_app\/immutable\/entry\/app\..+\.js$/,
+    async (route) => {
+      await scripts.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await page.goto(url, { waitUntil: "commit" });
+    await expect(button("Zamknout doklad")).toBeDisabled();
+  } finally {
+    scripts.resolve();
+  }
   const edit = page.getByRole("link", { name: "Upravit", exact: true });
   await expect(edit).toBeVisible();
   await button("Zamknout doklad").click();
