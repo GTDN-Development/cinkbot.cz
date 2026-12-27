@@ -61,9 +61,10 @@ function profilePalette(color: ProfileColor) {
   const isPlum = key === "plum";
   const day = isPlum ? lightPlum : base;
   const detail = key === "green" || key === "lime" ? greens[key] : undefined;
+  const lightChart = isPlum ? "#704080" : detail?.light.chart;
   return {
     light: {
-      ...scale(day, isPlum ? day : ink, false, isPlum ? 12 : 16, detail?.light.chart),
+      ...scale(day, isPlum ? day : ink, false, isPlum ? 12 : 16, lightChart),
       "--fruit-pair": pair.light,
       "--fruit-symbol": key === "lime" ? mix(day, ink, 0.7) : day,
     },

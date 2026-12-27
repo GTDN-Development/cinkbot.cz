@@ -15,7 +15,7 @@
 | Logo                | `brand-symbol` vybarvuje původní masku s průhlednými výřezy očí. U světlé Limetky má zvonek trochu tmavší odstín, u tmavé Švestky zůstává limetkový.                                                                 |
 | Vzorky a štítky     | V tabulce a filtru určuje místní `primary` barvu tečky. `secondary` a `secondary-foreground` obarví podklad a text. Jablko a Limetka mají pro malé značky samostatné odstíny. Vzorky a uložený HEX zůstávají stejné. |
 
-Ve světlém režimu používá Švestka pro tlačítka, symbol loga, grafy a vzorky odstín `#351F3F`. Základní text, uložený HEX štítku a tiskový odstín zůstávají `#2A1832`. Podklad aktivní položky a zvýraznění v rozbalovací nabídce (`accent`) obsahují 12 % Švestky. U ostatních světlých motivů je podíl 16 %, ve tmě vždy 18 %.
+Ve světlém režimu používá Švestka pro tlačítka, symbol loga a vzorky odstín `#351F3F`. První řada grafů (`chart-1`) má původní světlejší fialovou `#704080`. Základní text, uložený HEX štítku a tiskový odstín zůstávají `#2A1832`. Podklad aktivní položky a zvýraznění v rozbalovací nabídce (`accent`) obsahují 12 % Švestky. U ostatních světlých motivů je podíl 16 %, ve tmě vždy 18 %.
 
 Vedlejší text, pole a dělicí linky přebírají v prostoru OKLCH odstín motivu a malou část jeho sytosti. Jejich světlost zůstává v každém režimu stejná. Při vynucených systémových barvách si vzorky zachovávají výplň, fokus používá systémovou barvu.
 

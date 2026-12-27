@@ -207,7 +207,7 @@ test("all profile colors preview in both modes, with readable initials and a rev
         second.foreground
       );
       if (original && scheme === "dark") expect(second.foreground).toBe(lime);
-      if (original && scheme === "light") expect(first.foreground).toBe(sample.background);
+      if (original && scheme === "light") expect(first.foreground).toBe("rgb(112, 64, 128)");
       chartPairs.add(first.foreground + second.foreground);
       await expect(preview.locator(".bg-chart-1").first()).toHaveCSS("box-shadow", "none");
       expect(
