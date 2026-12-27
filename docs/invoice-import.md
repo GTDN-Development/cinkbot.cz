@@ -68,7 +68,7 @@ V seznamu faktur otevři **Všechny štítky**. Napiš název a zvol **Nový št
 
 Pro přiřazení klikni na štítek ve sloupci nebo otevři **… → Štítky**. Pro více dokladů je označ na stránce a vyber **Hromadné akce → Štítky**. Zaškrtnutí se ukládá hned. Pomlčka s počtem znamená, že štítek má jen část výběru. Prvním kliknutím ho přidáš všem vybraným dokladům, dalším ho všem odebereš. Ostatní štítky zůstanou beze změny. Štítky lze použít i jako filtr pro export. Nemění verzi faktury a netisknou se na PDF.
 
-Přes MCP načti štítky pomocí `list_invoice_tags`. Pomocí `update_invoice_tags` přiřaď nebo odeber štítky přes pole `ids` (až 100 dokladů), `add` (názvy a volitelně barvy) a `remove` (názvy). Pro samostatné založení použij `save_invoice_tag` s polem `tag: {name, color}`. Pro přejmenování nebo přebarvení přidej `previous` s původním názvem a barvou. Nepoužitý štítek smaž přes `delete_invoice_tag` s přesnou hodnotou `tag`. Správa štítků v celém profilu vyžaduje čtení i zápis faktur.
+Přes MCP načti štítky pomocí `list_invoice_tags`. Pomocí `update_invoice_tags` přiřaď nebo odeber štítky přes pole `ids` (až 100 dokladů), `add` (názvy a volitelně barvy) a `remove` (názvy). Pro samostatné založení použij `save_invoice_tag` s polem `tag: {name, color}`. Pro přejmenování nebo přebarvení předej v `previous` celý původní štítek ze seznamu včetně případného `paletteKey`. Nepoužitý štítek smaž přes `delete_invoice_tag` s přesnou hodnotou `tag`. Správa štítků v celém profilu vyžaduje čtení i zápis faktur.
 
 ## Hromadné akce a export výběru
 

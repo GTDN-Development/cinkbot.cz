@@ -155,6 +155,32 @@ it("passes export cancellation to both revision images and stops before PDF conv
   }
 });
 
+it.each(templates)(
+  "limits fruit colors to the rule and amount without restyling saved %s invoices",
+  async (template) => {
+    const doc = issued();
+    for (const [color, rule, ink] of [
+      ["fruit-lime", "#578900", "#3c6300"],
+      ["fruit-mono", "#000000", "#000000"],
+    ] as const) {
+      doc.invoice.appearance = { ...defaultAppearance, template, color };
+      const html = await renderInvoiceHtml(doc);
+      expect(html).toContain(`--rule:${rule};--amount:${ink}`);
+      expect(html).toContain("color: var(--amount)");
+      expect(html).toContain("border-bottom-color: var(--rule)");
+      expect(html).not.toContain("#bcf92f");
+    }
+    doc.invoice.appearance = { ...defaultAppearance, template, color: "orange" };
+    const old = await renderInvoiceHtml(doc);
+    const accent = current.some((id) => template === id)
+      ? "#ea580c"
+      : "color-mix(in srgb, #ea580c 78%, black)";
+    expect(old).toContain("--accent: " + accent);
+    expect(old).not.toContain("--amount");
+    expect(old).not.toContain("--rule");
+  }
+);
+
 it("renders an escaped intro above the first line in every template", async () => {
   const doc = issued();
   doc.invoice.intro = "Školení <týmu>";

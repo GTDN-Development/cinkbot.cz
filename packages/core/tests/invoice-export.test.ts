@@ -302,6 +302,41 @@ it("moves every link atomically without merging tags, revising invoices or overw
   });
 });
 
+it("keeps a custom HEX distinct from an adaptive preset on reads, exports and reviewed writes", async () => {
+  const { actor, organizationId, issue, period } = await example();
+  const { id } = await issue();
+  const batch = { organizationId, ids: [id] };
+  const fixed = { name: "Tisk", color: "#000000" };
+  const preset = { ...fixed, paletteKey: "mono" };
+  const list = async () => (await execute(db, actor, listInvoiceTags, { organizationId })).tags;
+  await execute(db, actor, updateInvoiceTags, {
+    ...batch,
+    add: [{ name: fixed.name, paletteKey: "mono" }],
+  });
+  expect(await list()).toStrictEqual([preset]);
+  expect((await execute(db, actor, readInvoice, { organizationId, id })).tags).toStrictEqual([
+    preset,
+  ]);
+  expect((await execute(db, actor, exportInvoices, period)).items[0]!.tags).toStrictEqual([preset]);
+  await expect(
+    execute(db, actor, assignInvoiceTag, { ...batch, tag: fixed, action: "remove" })
+  ).rejects.toMatchObject(conflict);
+  await expect(
+    execute(db, actor, saveInvoiceTag, { organizationId, previous: fixed, tag: fixed })
+  ).rejects.toMatchObject(conflict);
+  await execute(db, actor, saveInvoiceTag, { organizationId, previous: preset, tag: fixed });
+  expect(await list()).toStrictEqual([fixed]);
+  expect((await execute(db, actor, readInvoice, { organizationId, id })).tags).toStrictEqual([
+    fixed,
+  ]);
+  await execute(db, actor, updateInvoiceTags, { ...batch, remove: [fixed.name] });
+  await expect(
+    execute(db, actor, deleteInvoiceTag, { organizationId, tag: preset })
+  ).rejects.toMatchObject(conflict);
+  await execute(db, actor, saveInvoiceTag, { organizationId, previous: fixed, tag: preset });
+  expect(await list()).toStrictEqual([preset]);
+});
+
 it("validates the entire tag change and keeps assignments within one profile", async () => {
   const { actor, organizationId, other, issue } = await example();
   const first = await issue();
@@ -312,6 +347,8 @@ it("validates the entire tag change and keeps assignments within one profile", a
     { add: [] },
     { add: [{ name: " " }] },
     { add: [{ name: "a", color: "red" }] },
+    { add: [{ name: "a", paletteKey: "unknown" }] },
+    { add: [{ name: "a", paletteKey: "mono", color: "#abcdef" }] },
     { add: [{ name: "a" }, { name: "A" }] },
     { add: [{ name: "a" }], remove: [" A "] },
     { ids: [first.id, first.id.toUpperCase()], remove: ["X"] },

@@ -31,6 +31,10 @@ Plum on lime has a contrast ratio of 13.7 to 1. Lime on white has a ratio of onl
 
 Use the shared [color tokens](../../packages/ui/src/styles/tokens.css) and [Tailwind theme](../../packages/ui/src/styles/tailwind.css).
 
+### App palette
+
+The [Czech design notes](ovocna-paleta.md) and [interactive preview](ovocna-paleta.html) show the prototype for the shared picker. The [palette](../../packages/core/src/profile-colors.ts) defines the shared swatches and print colors. The [Tailwind plugin](../../apps/app/src/lib/profile-theme.ts) generates light and dark scales. [App CSS](../../apps/app/src/app.css) maps them to shadcn tokens. The app keeps the original logo mask, solid charts and button variants. Open the preview locally to compare both modes and try a profile photo. Run `node docs/brand/overit-paletu.mjs` with Playwright Chromium installed to check the prototype’s color pairs.
+
 ## Czech product copy
 
 Address customers formally. Keep success messages short, such as “Cink! Máte zaplaceno.” When an action fails, say what happened and what the customer can do next. For example, “Faktura je uložená. E-mail se nepodařilo odeslat. Zkuste to znovu.”

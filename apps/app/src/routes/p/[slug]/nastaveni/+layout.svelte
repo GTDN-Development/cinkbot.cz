@@ -32,7 +32,7 @@
 
 {#snippet menu()}
   <div class="grid gap-0.5">
-    <div class="flex items-center gap-2.5 px-2.5 pb-2 text-sm font-semibold">
+    <div class="flex items-center gap-2.5 px-2.5 pt-1 pb-2 text-sm font-semibold">
       <ProfileAvatar business name={profile.name} src={businessAvatarUrl(profile.avatarId)} />
       <span>{profile.name}</span>
     </div>

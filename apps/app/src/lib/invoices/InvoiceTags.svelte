@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { InvoiceTag } from "@cinkbot/core/invoice";
-  import { Badge, badgeVariants } from "@cinkbot/ui/badge";
+  import { badgeVariants } from "@cinkbot/ui/badge";
+  import InvoiceTagBadge from "./InvoiceTagBadge.svelte";
 
   let {
     tags,
@@ -14,23 +15,6 @@
 {#if tags.length}
   <div class="flex min-w-0 flex-wrap items-center gap-1">
     {#each shown as tag (tag.name)}
-      {#snippet chip()}
-        <Badge
-          variant="outline"
-          title={tag.name}
-          class={[
-            "max-w-full gap-1.5 border-transparent",
-            !compact && "h-auto min-h-5 rounded-xl whitespace-normal",
-          ]}
-          style="background-color:color-mix(in srgb,{tag.color} 12%,transparent)"
-        >
-          <span
-            class="size-2 shrink-0 rounded-full ring-1 ring-foreground/15"
-            style:background-color={tag.color}
-          ></span>
-          <span class={compact ? "truncate" : "wrap-anywhere"}>{tag.name}</span>
-        </Badge>
-      {/snippet}
       {#if onedit}
         <button
           type="button"
@@ -39,10 +23,10 @@
           title="Upravit štítky"
           onclick={(e) => onedit(e.currentTarget)}
         >
-          {@render chip()}
+          <InvoiceTagBadge {tag} {compact} />
         </button>
       {:else}
-        {@render chip()}
+        <InvoiceTagBadge {tag} {compact} />
       {/if}
     {/each}
     {#if compact && tags.length > 2}

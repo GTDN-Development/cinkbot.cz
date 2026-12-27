@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { invoiceTagKey, invoiceTagMaxLength, invoiceTagPattern } from "./invoice-tag-names.ts";
+import { palette, paletteKeys, type PaletteKey } from "./profile-colors.ts";
 import { invoiceSettlement } from "./invoice-payment.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
 import { calculateDraftTotals, maxUnitPriceHalere } from "./draft-totals.ts";
@@ -343,19 +344,31 @@ export const invoiceTagName = z
   .min(1)
   .max(invoiceTagMaxLength)
   .regex(invoiceTagPattern);
-export const invoiceTag = z.strictObject({
+const tagFields = z.strictObject({
   name: invoiceTagName,
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  paletteKey: z
+    .enum(paletteKeys)
+    .optional()
+    .describe(
+      "Adaptive color preset. Omit for a fixed custom HEX, even if it matches a preset. With a preset, color is its light-mode HEX."
+    ),
 });
+function matchesPreset({ color, paletteKey }: { color?: string; paletteKey?: PaletteKey }) {
+  return !paletteKey || !color || color.toLowerCase() === palette[paletteKey];
+}
+export const invoiceTag = tagFields.refine(matchesPreset, { path: ["color"] });
 export type InvoiceTag = z.output<typeof invoiceTag>;
-export const invoiceTagInput = invoiceTag.partial({ color: true });
+export const invoiceTagInput = tagFields
+  .partial({ color: true })
+  .refine(matchesPreset, { path: ["color"] });
 export const invoiceTagLimit = 20;
 export const invoiceTagsInput = z
   .array(invoiceTagInput)
   .max(invoiceTagLimit)
   .refine((tags) => new Set(tags.map((tag) => invoiceTagKey(tag.name))).size === tags.length)
   .describe(
-    "Profile tags. Names are case-insensitive. Optional hex color applies only to new tags."
+    "Profile tags. Names are case-insensitive. Optional HEX or paletteKey applies only to new tags."
   );
 const assignedTags = z.array(invoiceTag).max(invoiceTagLimit);
 

@@ -1,8 +1,15 @@
 import { expect, it } from "vitest";
-import { palette, paletteKeys, profileColors } from "@cinkbot/core/profile-colors";
+import {
+  legacyPalette,
+  palette,
+  paletteKeys,
+  profileColors,
+  profileColorFor,
+} from "@cinkbot/core/profile-colors";
 import {
   appearanceColors,
-  invoiceAccent,
+  fruitInkFor,
+  invoicePrintColors,
   defaultAppearance,
   defaultSupplierSettings,
   formatInvoiceNumber,
@@ -47,7 +54,7 @@ it.each(["", "42", "2026-0", "FA-2026-0000000", "FA-2026-999999", "FB20250042", 
 
 it("accepts only known PDF templates, palette colors and a boolean QR setting", () => {
   const { appearance, ...legacy } = initial;
-  expect(appearance).toEqual({ template: "classic-v3", color: "plum", qrPayment: true });
+  expect(appearance).toEqual({ template: "classic-v3", color: "fruit-plum", qrPayment: true });
   expect(supplierSettings.parse(legacy).appearance).toEqual(defaultAppearance);
   for (const template of [
     "classic-v1",
@@ -64,6 +71,7 @@ it("accepts only known PDF templates, palette colors and a boolean QR setting", 
   for (const invalid of [
     { template: "unknown" },
     { color: "#123456" },
+    { color: "fruit-slate" },
     { qrPayment: "false" },
     { qrPayload: "custom" },
   ]) {
@@ -75,11 +83,8 @@ it("accepts only known PDF templates, palette colors and a boolean QR setting", 
   }
 });
 
-it("darkens only new accents on older layouts with reversed text", () => {
-  expect(invoiceAccent("bold-v1", "plum")).toBe(appearanceColors.plum);
-  expect(invoiceAccent("compact-v1", "orange")).toContain("color-mix");
-  expect(invoiceAccent("bold-v2", "orange")).toBe(tagColors.orange);
-});
+const previous = ["classic-v1", "classic-v2", "compact-v1", "bold-v1"] as const;
+const current = ["classic-v3", "compact-v2", "bold-v2"] as const;
 
 it("keeps the original and extended inks of issued invoices stable", () => {
   const original = {
@@ -97,39 +102,67 @@ it("keeps the original and extended inks of issued invoices stable", () => {
     orange: "#ea580c",
     green: "#059669",
     slate: "#64748b",
+    burgundy: "#74243e",
+    teal: "#00859c",
+    amber: "#bd7300",
+    tomato: "#e54d2e",
+    raspberry: "#bb1153",
+    indigo: "#5149cf",
   };
-  expect(appearanceColors).toMatchObject({ ...original, ...extended });
-  for (const template of ["classic-v1", "classic-v2", "compact-v1", "bold-v1"] as const) {
-    for (const key of Object.keys(original) as (keyof typeof original)[]) {
-      expect(invoiceAccent(template, key)).toBe(original[key]);
+  const saved = { ...original, ...extended };
+  expect(appearanceColors).toMatchObject(saved);
+  for (const key of Object.keys(saved) as (keyof typeof saved)[]) {
+    const accent = saved[key];
+    const darker = "color-mix(in srgb, " + accent + " 78%, black)";
+    for (const template of previous) {
+      const ink = key in original ? accent : darker;
+      expect(invoicePrintColors(template, key)).toEqual({ ink, rule: ink, legacy: true });
     }
-    for (const key of Object.keys(extended) as (keyof typeof extended)[]) {
-      expect(invoiceAccent(template, key)).toBe(
-        "color-mix(in srgb, " + extended[key] + " 78%, black)"
-      );
+    for (const template of current) {
+      expect(invoicePrintColors(template, key)).toEqual({
+        ink: darker,
+        rule: accent,
+        legacy: true,
+      });
+    }
+  }
+});
+
+it("keeps issued fruit inks and rules independent of UI swatch changes in every template", () => {
+  const print = {
+    "fruit-plum": ["#2a1832", "#683472"],
+    "fruit-violet": ["#792249", "#a53c74"],
+    "fruit-indigo": ["#41216d", "#623db2"],
+    "fruit-blue": ["#26437e", "#365db0"],
+    "fruit-teal": ["#005d4b", "#008970"],
+    "fruit-green": ["#375d00", "#528600"],
+    "fruit-lime": ["#3c6300", "#578900"],
+    "fruit-amber": ["#804900", "#bd7900"],
+    "fruit-orange": ["#9e3500", "#e45500"],
+    "fruit-tomato": ["#9f0712", "#e70022"],
+    "fruit-raspberry": ["#a50042", "#d60055"],
+    "fruit-pink": ["#92045d", "#d20982"],
+    "fruit-mono": ["#000000", "#000000"],
+  };
+  expect(paletteKeys.map(fruitInkFor)).toEqual(Object.keys(print));
+  for (const key of paletteKeys) {
+    const color = fruitInkFor(key);
+    const [ink, rule] = print[color];
+    expect(appearanceColors[color]).toBe(ink);
+    for (const template of [...current, ...previous]) {
+      expect(invoicePrintColors(template, color)).toEqual({ ink, rule, legacy: false });
     }
   }
 });
 
 it("shares the base palette across profiles, tags and documents with independent IDs", () => {
-  expect(profileColors).toEqual([
-    "default",
-    "blue",
-    "teal",
-    "green",
-    "amber",
-    "orange",
-    "tomato",
-    "raspberry",
-    "rose",
-    "violet",
-    "indigo",
-    "slate",
-  ]);
+  expect(profileColors).toEqual([...paletteKeys.map(profileColorFor), "slate"]);
+  expect(profileColorFor("plum")).toBe("default");
+  expect(profileColorFor("pink")).toBe("rose");
   expect(new Set(Object.values(palette)).size).toBe(paletteKeys.length);
-  expect(tagColors).toMatchObject(palette);
+  expect(tagColors).toMatchObject(legacyPalette);
   expect(appearanceColors).toMatchObject(tagColors);
-  expect(defaultAppearance.color).toBe("plum");
+  expect(defaultAppearance.color).toBe("fruit-plum");
   expect(tagColors).toMatchObject({
     tomato: "#e54d2e",
     raspberry: "#bb1153",

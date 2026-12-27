@@ -35,3 +35,19 @@ test("the date field remains usable when the calendar is slow or unavailable", a
   await date.blur();
   await expect(date).toHaveValue("1. 3. 2028");
 });
+
+test("a selected day keeps the primary text color on hover in both themes", async ({ page }) => {
+  const { path } = await prepareInvoiceProfile(page);
+  await page.goto(path + "/faktury/nova");
+  await expectTools(page, true);
+  await page.getByRole("button", { name: "Vybrat datum vystavení" }).click();
+  const selected = page.locator("[data-bits-day][data-selected]");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.mouse.move(0, 0);
+    await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+    const color = await selected.evaluate((el) => getComputedStyle(el).color);
+    await selected.hover();
+    await expect(selected).toHaveCSS("color", color);
+  }
+});

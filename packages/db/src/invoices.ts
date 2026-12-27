@@ -210,6 +210,8 @@ export const invoiceTag = pgTable(
     key: text("key").notNull(),
     name: text("name").notNull(),
     color: text("color").notNull(),
+    // A custom color can share its exact HEX value with a palette swatch.
+    paletteKey: text("palette_key"),
   },
   (table) => [
     primaryKey({ columns: [table.organizationId, table.key] }),

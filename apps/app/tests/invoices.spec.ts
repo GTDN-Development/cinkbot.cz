@@ -1,6 +1,6 @@
 import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
 import { invoiceRecord } from "@cinkbot/core/invoice";
-import { appearanceColors } from "@cinkbot/core/supplier";
+import { paletteKeys } from "@cinkbot/core/profile-colors";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
@@ -437,17 +437,25 @@ test("preview a template before saving and override it for one invoice on a phon
   const templates = page.getByRole("radiogroup", { name: "Šablona faktury" });
   await expect(templates.getByRole("radio")).toHaveCount(3);
   const swatches = page.getByRole("radiogroup", { name: "Barva" });
-  await expect(swatches.getByRole("radio")).toHaveCount(Object.keys(appearanceColors).length);
-  await expect(radio("Švestková")).toBeChecked();
+  await expect(swatches.getByRole("radio")).toHaveCount(paletteKeys.length);
+  await expect(radio("Švestka")).toBeChecked();
+  await expect(radio("Švestková")).toHaveCount(0);
   await expect(radio("Klasická – původní")).toHaveCount(0);
   await expect(qr).toBeChecked();
   await radio("Úsporná").click();
   await expect(radio("Úsporná")).toBeChecked();
-  await radio("Tmavě modrá").click();
-  await expect(radio("Tmavě modrá")).toBeChecked();
-  await radio("Rajčatová").click();
-  await expect(radio("Rajčatová")).toHaveCSS("background-color", "rgb(229, 77, 46)");
-  await expect(radio("Rajčatová")).toHaveCSS("outline-style", "solid");
+  await radio("Mono").click();
+  await expect(radio("Mono")).toBeChecked();
+  await expect(templates.locator('text[fill="#000000"]').first()).toHaveText("12 500 Kč");
+  await radio("Limetka").click();
+  const lime = swatches.locator('input[value="fruit-lime"] + span');
+  await expect(lime).toHaveCSS("background-color", "rgb(188, 249, 47)");
+  await expect(lime).toHaveCSS("outline-style", "solid");
+  await expect(templates.locator('rect[fill="#578900"]')).toHaveCount(3);
+  await expect(templates.locator('text[fill="#3c6300"]')).toHaveCount(3);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(lime).toHaveCSS("background-color", "rgb(187, 251, 60)");
+  await expect(templates.locator('text[fill="#3c6300"]')).toHaveCount(3);
   await qr.click();
   const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
   const preview = page.waitForEvent("popup");
@@ -457,7 +465,7 @@ test("preview a template before saving and override it for one invoice on a phon
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   await (await preview).close();
   expect(await invoke(page, "prepare_invoice")).toMatchObject({
-    appearance: { template: "classic-v3", color: "plum", qrPayment: true },
+    appearance: { template: "classic-v3", color: "fruit-plum", qrPayment: true },
   });
   expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
   await button("Zrušit změny").click();
@@ -467,7 +475,7 @@ test("preview a template before saving and override it for one invoice on a phon
   expect(await templates.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await swatches.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await radio("Výrazná").click();
-  await radio("Modrá").click();
+  await radio("Borůvka").click();
   await qr.click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await button("Uložit změny").click();
@@ -478,11 +486,11 @@ test("preview a template before saving and override it for one invoice on a phon
   const template = page.getByLabel("Šablona faktury", { exact: true });
   await expect(template).toHaveValue("bold-v2");
   await expect(template.locator("option")).toHaveText(["Klasická", "Úsporná", "Výrazná"]);
-  await expect(radio("Modrá")).toBeChecked();
+  await expect(radio("Borůvka")).toBeChecked();
   await expect(qr).not.toBeChecked();
   await qr.click();
   await template.selectOption("compact-v2");
-  await radio("Malinová").click();
+  await radio("Malina").click();
   await page.getByLabel("Způsob úhrady").selectOption("cash");
   await expect(qr).toHaveCount(0);
   await page.getByLabel("Způsob úhrady").selectOption("bank");
@@ -494,10 +502,10 @@ test("preview a template before saving and override it for one invoice on a phon
   await expectTools(page, true);
   await page.getByText("Další možnosti", { exact: true }).click();
   await expect(template).toHaveValue("compact-v2");
-  await expect(radio("Malinová")).toBeChecked();
+  await expect(radio("Malina")).toBeChecked();
   await expect(qr).toBeChecked();
   expect(await invoke(page, "prepare_invoice")).toMatchObject({
-    appearance: { template: "bold-v2", color: "blue", qrPayment: false },
+    appearance: { template: "bold-v2", color: "fruit-blue", qrPayment: false },
   });
 });
 
@@ -527,11 +535,15 @@ test("keeps the original classic template available only on older invoices and n
   await expect(template).toHaveValue("classic-v1");
   await expect(template.locator("option:checked")).toHaveText("Klasická – původní");
   await expect(template.locator("option")).toHaveCount(4);
+  const forest = page.getByRole("radio", { name: "Tmavě zelená", exact: true });
+  await expect(forest).toBeChecked();
+  await page.getByRole("radio", { name: "Fík", exact: true }).click();
+  await forest.click();
   await template.selectOption("compact-v2");
   await template.selectOption("classic-v1");
   await expect(save).toBeDisabled();
   await template.selectOption("classic-v3");
-  await page.getByRole("radio", { name: "Fialová", exact: true }).click();
+  await page.getByRole("radio", { name: "Fík", exact: true }).click();
   await save.click();
   await expect(page).toHaveURL(url);
   await page.getByRole("button", { name: "Zobrazit změny" }).click();
@@ -539,16 +551,18 @@ test("keeps the original classic template available only on older invoices and n
   await expect(changes.getByText("Klasická – původní", { exact: true })).toBeVisible();
   await expect(changes.getByText("Klasická", { exact: true })).toBeVisible();
   await expect(changes.getByText("Tmavě zelená", { exact: true })).toBeVisible();
-  await expect(changes.getByText("Fialová", { exact: true })).toBeVisible();
+  await expect(changes.getByText("Fík", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   expect(await invoke(page, "read_invoice", { id, version: 1 })).toMatchObject({
-    invoice: { appearance: { template: "classic-v1" } },
+    invoice: { appearance: { template: "classic-v1", color: "forest" } },
   });
   await page.goto(url + "/upravit");
   await expectTools(page, true);
   await page.getByText("Další možnosti", { exact: true }).click();
   await expect(template).toHaveValue("classic-v3");
   await expect(template.locator("option[value=classic-v1]")).toHaveCount(0);
+  await expect(forest).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Fík", exact: true })).toBeChecked();
 });
 
 test("preview, replace and remove a private logo and stamp without changing an issued invoice", async ({

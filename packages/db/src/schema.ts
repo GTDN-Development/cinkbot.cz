@@ -111,7 +111,7 @@ export const organization = pgTable(
   (table) => [
     check(
       "organization_profile_color",
-      sql`${table.profileColor} in ('default', 'blue', 'teal', 'green', 'amber', 'orange', 'tomato', 'raspberry', 'rose', 'violet', 'indigo', 'slate')`
+      sql`${table.profileColor} in ('default', 'blue', 'teal', 'green', 'amber', 'orange', 'tomato', 'raspberry', 'rose', 'violet', 'indigo', 'lime', 'mono', 'slate')`
     ),
   ]
 );
@@ -186,7 +186,7 @@ export const supplierSettings = pgTable(
     additionalBankAccounts: text("additional_bank_accounts").array().notNull().default([]),
     appearance: jsonb("appearance")
       .notNull()
-      .default({ template: "classic-v3", color: "plum", qrPayment: true }),
+      .default({ template: "classic-v3", color: "fruit-plum", qrPayment: true }),
   },
   (table) => [
     check("supplier_version", sql`${table.version} > 0`),

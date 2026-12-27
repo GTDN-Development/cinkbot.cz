@@ -1,6 +1,12 @@
 <script lang="ts">
-  import { Check, ExternalLink } from "@lucide/svelte";
-  import { appearanceColors, invoiceAccent, type InvoiceAppearance } from "@cinkbot/core/supplier";
+  import { ExternalLink } from "@lucide/svelte";
+  import { paletteKeys } from "@cinkbot/core/profile-colors";
+  import {
+    appearanceColors,
+    fruitInkFor,
+    isFruitInk,
+    type InvoiceAppearance,
+  } from "@cinkbot/core/supplier";
   import { czechIban } from "@cinkbot/core/invoice";
   import * as Field from "@cinkbot/ui/field";
   import * as NativeSelect from "@cinkbot/ui/native-select";
@@ -8,7 +14,8 @@
   import { Switch } from "@cinkbot/ui/switch";
 
   import TemplatePreview from "./TemplatePreview.svelte";
-  import { checkColor, colorLabels } from "../colors.ts";
+  import ColorPicker from "../components/ColorPicker.svelte";
+  import { colorLabels, type ColorOption } from "../colors.ts";
   import { currentTemplates, templateLabels } from "./templates.ts";
 
   let {
@@ -18,7 +25,7 @@
     bankHref,
     transfer = true,
     compact = false,
-    savedTemplate,
+    savedAppearance,
     ready = true,
     logo = null,
     stamp = null,
@@ -30,7 +37,7 @@
     bankHref?: string;
     transfer?: boolean;
     compact?: boolean;
-    savedTemplate?: InvoiceAppearance["template"];
+    savedAppearance?: InvoiceAppearance;
     ready?: boolean;
     logo?: string | null;
     stamp?: string | null;
@@ -44,19 +51,31 @@
     "classic-v3": "Platební údaje a termíny vedle sebe.",
     "compact-v2": "Více položek na jedné stránce.",
     "bold-v2": "Celková částka hned v záhlaví.",
-    "classic-v2": "Platba a termíny ve zvýrazněném bloku.",
-    "compact-v1": "Částka v barevném pruhu pod položkami.",
-    "bold-v1": "Částka v barevném záhlaví.",
+    "classic-v2": "Platba a termíny v jednom bloku.",
+    "compact-v1": "Částka na konci faktury.",
+    "bold-v1": "Velká částka v záhlaví.",
     "classic-v1": "Původní rozvržení s částkou pod položkami.",
   } satisfies Record<Template, string>;
   const templateIds = Object.keys(templateLabels) as Template[];
   // Keep the saved choice available if the user tries a different layout before saving.
   const templates = $derived(
     templateIds.filter(
-      (id) => id in currentTemplates || savedTemplate === id || value.template === id
+      (id) => id in currentTemplates || savedAppearance?.template === id || value.template === id
     )
   );
-  const swatches = Object.keys(appearanceColors) as InvoiceAppearance["color"][];
+  type Color = InvoiceAppearance["color"];
+  const swatches = $derived.by(() => {
+    const options: (ColorOption & { value: Color })[] = paletteKeys.map((key) => ({
+      key,
+      value: fruitInkFor(key),
+    }));
+    for (const color of new Set([savedAppearance?.color, value.color])) {
+      if (color && !isFruitInk(color)) {
+        options.push({ value: color, label: colorLabels[color], hex: appearanceColors[color] });
+      }
+    }
+    return options;
+  });
 
   function chooseTemplate(template: string) {
     const choice = templates.find((item) => item === template);
@@ -64,8 +83,8 @@
   }
 
   function chooseColor(color: string) {
-    const choice = swatches.find((item) => item === color);
-    if (choice) onchange({ ...value, color: choice });
+    const choice = swatches.find((item) => item.value === color);
+    if (choice) onchange({ ...value, color: choice.value });
   }
 </script>
 
@@ -93,7 +112,7 @@
           >
             <TemplatePreview
               {template}
-              accent={invoiceAccent(template, value.color)}
+              color={value.color}
               {logo}
               {stamp}
               qrPayment={value.qrPayment}
@@ -140,38 +159,26 @@
   </Field.Field>
 {/if}
 
-<Field.Field class="@container/palette min-w-0 gap-2">
+<Field.Field class="min-w-0 gap-2">
   <Field.Title class="noscript:hidden">
     Barva <span class="font-normal text-muted-foreground">{colorLabels[value.color]}</span>
   </Field.Title>
-  <RadioGroup.Root
-    name={ready ? "color" : undefined}
-    disabled={!ready}
-    aria-label={ready ? "Barva" : undefined}
-    class="-ml-1.5 max-w-66 grid-cols-6 gap-0 @min-[24.75rem]/palette:max-w-99 @min-[24.75rem]/palette:grid-cols-9 noscript:hidden"
-    value={value.color}
-    onValueChange={chooseColor}
-  >
-    {#each swatches as color (color)}
-      <span class="relative grid h-11 place-items-center">
-        <RadioGroup.Item
-          value={color}
-          title={colorLabels[color]}
-          aria-label={colorLabels[color]}
-          style={"background-color: " + appearanceColors[color]}
-          class="size-7 border-foreground/15 after:-inset-1 disabled:opacity-100 aria-checked:outline-2 aria-checked:outline-offset-2 aria-checked:outline-foreground aria-checked:outline-solid @min-[16.5rem]/palette:size-8 @min-[16.5rem]/palette:after:-inset-1.5 [&>div]:hidden"
-        />
-        {#if color === value.color}
-          <Check
-            aria-hidden="true"
-            strokeWidth={3}
-            color={checkColor(color)}
-            class="pointer-events-none absolute size-4"
-          />
-        {/if}
-      </span>
-    {/each}
-  </RadioGroup.Root>
+  <div class="noscript:hidden">
+    <ColorPicker
+      name="color"
+      label="Barva"
+      value={value.color}
+      options={swatches}
+      onchange={chooseColor}
+      disabled={!ready}
+    />
+  </div>
+  {#if !isFruitInk(value.color)}
+    <Field.Description>
+      Uložená barva zachovává původní vzhled faktury. Nové odstíny zvýrazní jen částku a jednu
+      linku.
+    </Field.Description>
+  {/if}
   {#if !ready}
     <Field.Label for="color" class="hidden noscript:flex">Barva</Field.Label>
     <NativeSelect.Root
@@ -179,7 +186,7 @@
       name="color"
       class="hidden w-full noscript:block max-md:[&_select]:h-11"
     >
-      {#each swatches as color}
+      {#each swatches as { value: color }}
         <NativeSelect.Option value={color} selected={value.color === color}>
           {colorLabels[color]}
         </NativeSelect.Option>

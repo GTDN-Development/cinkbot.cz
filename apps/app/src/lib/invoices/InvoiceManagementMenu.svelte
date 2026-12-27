@@ -27,6 +27,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import { canRenumber } from "./InvoiceNumberDialog.svelte";
+  import InvoiceTagBadge from "./InvoiceTagBadge.svelte";
   import { tagCounts } from "./tag-actions.ts";
 
   let {
@@ -103,10 +104,7 @@
             }
             bind:indeterminate={() => mixed, () => {}}
           >
-            <span
-              class="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/15"
-              style:background-color={tag.color}
-            ></span>
+            <InvoiceTagBadge {tag} dotOnly />
             <span class="truncate" title={tag.name}>{tag.name}</span>
             {#if mixed}<span class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                 {assigned} z {targets.length}

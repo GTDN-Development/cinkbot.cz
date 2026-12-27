@@ -7,14 +7,20 @@ import {
   type Invoice,
   type InvoiceInput,
 } from "@cinkbot/core/invoice";
-import { defaultAppearance, type InvoiceAppearance } from "@cinkbot/core/supplier";
+import {
+  defaultAppearance,
+  invoicePrintColors,
+  type InvoiceAppearance,
+} from "@cinkbot/core/supplier";
 import { loadLogo } from "@cinkbot/core/logos";
 // Keep the mark that was part of the issued v1 templates as the site identity evolves.
 import mark from "./v1/mark.svg?inline";
+import markSvg from "./v1/mark.svg?raw";
 import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?inline";
 import Legacy from "./legacy/Invoice.svelte";
 import legacyStyles from "./legacy/style.css?raw";
 import printStyles from "./print.css?raw";
+import fruitStyles from "./fruit.css?raw";
 import type { Component } from "svelte";
 import V2 from "./v2/Invoice.svelte";
 import v2Styles from "./v2/style.css?raw";
@@ -51,7 +57,11 @@ export type TemplateProps = InvoiceDocument & {
   qr: string | null;
   placeholder: boolean;
   appearance: InvoiceAppearance;
+  accent: string | undefined;
 };
+
+const neutralMark =
+  "data:image/svg+xml," + encodeURIComponent(markSvg.replace("#2A1832", "#525252"));
 
 // Each stored version keeps its layout, including old revisions and drafts.
 const light = { component: V2, css: v2Styles + lightStyles };
@@ -86,11 +96,15 @@ async function template(doc: InvoiceDocument) {
         encodeURIComponent(renderSVG(payment, { ecc: "M", boostEcc: false, border: 4 }))
       : null;
   const placeholder = (!number || !!doc.preview) && (sample ? showQr : !!payment);
-  const props = { ...doc, appearance, qr, placeholder };
+  const { legacy, rule, ink } = invoicePrintColors(appearance.template, appearance.color);
+  const props = { ...doc, appearance, qr, placeholder, accent: legacy ? rule : undefined };
   const { component, css } = templates[appearance.template];
+  // Keep the entire stylesheet for stored revisions. Only the new inks use
+  // a neutral page, one colored rule and a colored amount.
+  const palette = legacy ? "" : `:root{--rule:${rule};--amount:${ink}}${fruitStyles}`;
   return {
     ...(await render(component, { props })),
-    styles: `:root{--mark:url("${mark}")}${printStyles}${css}`,
+    styles: `:root{--mark:url("${legacy ? mark : neutralMark}")}${printStyles}${css}${palette}`,
   };
 }
 

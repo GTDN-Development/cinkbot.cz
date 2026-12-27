@@ -1,10 +1,10 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { Check } from "@lucide/svelte";
-  import { paletteKeys, profileColorFor } from "@cinkbot/core/profile-colors";
+  import { fruitPalette, paletteKeys, profileColorFor } from "@cinkbot/core/profile-colors";
   import * as Field from "@cinkbot/ui/field";
   import * as InputGroup from "@cinkbot/ui/input-group";
-  import { colorLabels } from "../colors.ts";
+  import { colorLabels, legacySlate } from "../colors.ts";
+  import ColorPicker from "../components/ColorPicker.svelte";
   import AvatarField from "../components/AvatarField.svelte";
   import { businessAvatarUrl, viewHref } from "../navigation.ts";
   import { getWorkspace } from "../workspace.ts";
@@ -19,11 +19,19 @@
   } = $props();
   const error = $derived(editor.addressProblem);
   const workspace = getWorkspace();
-  const choices = paletteKeys.map((key) => ({
-    color: profileColorFor(key),
-    label: key === "plum" ? colorLabels[key] + " (výchozí)" : colorLabels[key],
+  const presets = paletteKeys.map((key) => ({
+    key,
+    value: profileColorFor(key),
+    label: fruitPalette[key].name + (key === "plum" ? " (výchozí)" : ""),
   }));
-  const selected = $derived(choices.find((choice) => choice.color === editor.profileColor));
+  const slate = {
+    value: "slate",
+    label: colorLabels.slate,
+    hex: legacySlate.day,
+    nightHex: legacySlate.night,
+  } as const;
+  const choices = $derived(editor.savedProfileColor === "slate" ? [...presets, slate] : presets);
+  const selected = $derived(choices.find((choice) => choice.value === editor.profileColor));
 
   $effect(() => {
     if (!editor.colorChanged) return;
@@ -64,7 +72,7 @@
     pending={!!editor.pending}
   />
   <input type="hidden" name="originalProfileColor" value={editor.savedProfileColor} />
-  <Field.Set class="@container/palette min-w-0 gap-1" disabled={!!editor.pending}>
+  <Field.Set class="min-w-0 gap-1" disabled={!!editor.pending}>
     <Field.Legend variant="label" class="mb-1">
       Barva profilu
       <span
@@ -82,28 +90,17 @@
         </span>
       </span>
     </Field.Legend>
-    <div
-      class="-mx-1.5 grid max-w-66 grid-cols-6 @min-[33rem]/palette:max-w-[33rem] @min-[33rem]/palette:grid-cols-12"
-    >
-      {#each choices as { color, label } (color)}
-        <label class="relative grid h-11 place-items-center" title={label}>
-          <input
-            type="radio"
-            name="profileColor"
-            value={color}
-            bind:group={editor.profileColor}
-            aria-label={label}
-            class="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-wait"
-          />
-          <span
-            data-profile-swatch={color}
-            class="dark:bg-primary dark:text-primary-foreground pointer-events-none grid size-8 place-items-center rounded-full bg-(--profile-swatch) text-plum peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-foreground peer-focus-visible:ring-offset-4 peer-focus-visible:ring-offset-background max-[23rem]:size-7 peer-not-checked:[&>svg]:hidden"
-          >
-            <Check aria-hidden="true" class="size-4" strokeWidth={3} />
-          </span>
-        </label>
-      {/each}
-    </div>
+    <ColorPicker
+      name="profileColor"
+      label="Barva profilu"
+      value={editor.profileColor}
+      options={choices}
+      disabled={!!editor.pending}
+      onchange={(value) => {
+        const choice = choices.find((item) => item.value === value);
+        if (choice) editor.profileColor = choice.value;
+      }}
+    />
   </Field.Set>
   <Field.Field data-invalid={!!error} class="min-w-0 gap-2">
     <Field.Label for="profile-address">Adresa profilu</Field.Label>

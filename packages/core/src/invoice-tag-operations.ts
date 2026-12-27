@@ -1,4 +1,4 @@
-import { and, count, eq, gt, inArray, notExists, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { invoice, invoiceTag as tag, invoiceTagLink as link } from "@cinkbot/db";
 import {
@@ -11,6 +11,7 @@ import {
 } from "./invoice.ts";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { tagColors } from "./supplier.ts";
+import { palette } from "./profile-colors.ts";
 
 export function invoiceTagFilter(tx: Transaction, organizationId: string, name?: string) {
   if (!name) return undefined;
@@ -23,11 +24,15 @@ export function invoiceTagFilter(tx: Transaction, organizationId: string, name?:
   );
 }
 
+// Omit the nullable key for legacy and custom tags, including in exports.
+const tagValue = sql<InvoiceTag>`jsonb_strip_nulls(jsonb_build_object(
+  'name', ${tag.name}, 'color', ${tag.color}, 'paletteKey', ${tag.paletteKey}
+))`;
+
 // Aggregate within each document so multiple labels never multiply invoice
 // totals. Stable order also lets exports detect changes between pages.
 export const assignedInvoiceTags = sql<InvoiceTag[]>`(
-  select coalesce(jsonb_agg(jsonb_build_object('name', ${tag.name}, 'color', ${tag.color})
-    order by ${tag.key}), '[]'::jsonb)
+  select coalesce(jsonb_agg(${tagValue} order by ${tag.key}), '[]'::jsonb)
   from ${link} join ${tag}
     on ${link.organizationId} = ${tag.organizationId} and ${link.tagKey} = ${tag.key}
   where ${link.organizationId} = ${invoice.organizationId} and ${link.invoiceId} = ${invoice.id}
@@ -57,13 +62,13 @@ export const listInvoiceTags = defineOperation({
   }),
   async run({ tx }, { organizationId }) {
     const rows = await tx
-      .select({ name: tag.name, color: tag.color, unused: unusedTag(tx, organizationId) })
+      .select({ value: tagValue, unused: unusedTag(tx, organizationId) })
       .from(tag)
       .where(eq(tag.organizationId, organizationId))
       .orderBy(tag.key);
     return {
-      tags: rows.map(({ name, color }) => ({ name, color })),
-      unused: rows.filter((row) => row.unused).map((row) => row.name),
+      tags: rows.map((row) => row.value),
+      unused: rows.filter((row) => row.unused).map((row) => row.value.name),
     };
   },
 });
@@ -75,7 +80,8 @@ function reviewedTag(organizationId: string, previous: InvoiceTag) {
     eq(tag.organizationId, organizationId),
     eq(tag.key, invoiceTagKey(previous.name)),
     eq(tag.name, previous.name),
-    eq(tag.color, previous.color)
+    eq(tag.color, previous.color),
+    previous.paletteKey ? eq(tag.paletteKey, previous.paletteKey) : isNull(tag.paletteKey)
   );
 }
 
@@ -99,13 +105,16 @@ export const saveInvoiceTag = defineOperation({
     tag: invoiceTag,
     previous: invoiceTag
       .optional()
-      .describe("Exact previous name and color. Omit only when creating."),
+      .describe("Exact previous tag including paletteKey if present. Omit only when creating."),
   }),
   output: invoiceTag,
   async run({ tx }, { organizationId, tag: next, previous }) {
     const key = invoiceTagKey(next.name);
     if (previous && (await reviewedKey(tx, organizationId, previous)) === key) {
-      await tx.update(tag).set(next).where(reviewedTag(organizationId, previous));
+      await tx
+        .update(tag)
+        .set({ ...next, paletteKey: next.paletteKey ?? null })
+        .where(reviewedTag(organizationId, previous));
       return next;
     }
 
@@ -136,7 +145,7 @@ export const saveInvoiceTag = defineOperation({
 export const deleteInvoiceTag = defineOperation({
   name: "delete_invoice_tag",
   description:
-    "Remove one unused tag from this profile. Use the exact name and color from list_invoice_tags. Fails if the tag changed or is still assigned to any invoice or draft.",
+    "Remove one unused tag from this profile. Use the exact tag from list_invoice_tags, including paletteKey if present. Fails if the tag changed or is still assigned to any invoice or draft.",
   permission: "invoice:write",
   additionalPermissions: ["invoice:read"],
   kind: "write",
@@ -182,11 +191,12 @@ export async function changeInvoiceTags(
     for (const { id } of removed) changed.add(id);
   }
   if (add.length) {
-    const labels = add.map(({ name, color }) => ({
+    const labels = add.map(({ name, color, paletteKey }) => ({
       organizationId,
       key: invoiceTagKey(name),
       name,
-      color: color ?? tagColors.slate,
+      color: color ?? (paletteKey ? palette[paletteKey] : tagColors.slate),
+      paletteKey,
     }));
     await tx.insert(tag).values(labels).onConflictDoNothing();
     const added = await tx

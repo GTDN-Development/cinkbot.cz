@@ -1,0 +1,59 @@
+/* Only for fruit-* inks. All seven layouts use the same neutral typography. */
+@page {
+  @bottom-left {
+    color: #595959;
+  }
+  @bottom-right {
+    color: #595959;
+  }
+}
+main {
+  --accent: #202020;
+  --ink: var(--accent);
+  --secondary: #595959;
+  --line: #d7d7d7;
+  --wash: transparent;
+  color: var(--ink);
+}
+aside {
+  color: #2020200b;
+}
+.bold h1,
+h1 span {
+  color: inherit;
+}
+h2,
+.bold h2,
+.bold .sum,
+th,
+.settlement .total {
+  border-color: var(--line);
+}
+.title > div:not(.total),
+.total span,
+figcaption {
+  color: var(--secondary);
+}
+.bold header,
+.compact .total {
+  background: none;
+  color: var(--ink);
+}
+/* Classic v1 has its rule above the title. Later classics use the whole header. */
+.title {
+  border-top-color: var(--rule);
+}
+header {
+  border-bottom-color: var(--rule);
+}
+.bold header {
+  border-bottom: 0.7mm solid var(--rule);
+}
+.compact table:not(.recap) th {
+  border-bottom-color: var(--rule);
+}
+/* In bold layouts the total is repeated below the items. Emphasize it only once. */
+main:not(.bold) .total strong,
+.bold header .total strong {
+  color: var(--amount);
+}

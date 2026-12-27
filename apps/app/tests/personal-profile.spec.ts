@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
+import { lightPlum } from "./palette.ts";
 import { currentProfile } from "./profile.ts";
 
 test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.91" } });
@@ -171,19 +172,25 @@ test("each billing profile has its own optimized switcher icon and address", asy
   expect(
     await image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
   ).toEqual([192, 192]);
+  const preview = section.locator('[data-slot="avatar"]:has(img[src^="blob:"])');
+  await expect(preview).toHaveCSS("outline-width", "2px");
+  await expect(preview).toHaveCSS("outline-offset", "1px");
+  await expect(preview).toHaveCSS("outline-color", lightPlum);
   const city = section.getByLabel("Obec");
   await city.fill("Praha");
-  await section.getByRole("radio", { name: "Růžová", exact: true }).check();
+  await section.getByRole("radio", { name: "Dračí ovoce", exact: true }).check();
   await section.getByLabel("Adresa profilu").fill("prvni-" + first.slug);
   await save.click();
   const renamed = "/p/prvni-" + first.slug + "/nastaveni/fakturacni-udaje";
   await expect(page).toHaveURL(renamed);
   const icon = toggle.locator("img");
   await expect(icon).toBeVisible();
-  const rose = await page
-    .locator('header nav a[aria-current="page"]')
-    .evaluate((el) => getComputedStyle(el).color);
-  await expect(toggle.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", rose);
+  const rose = await section.locator('[data-palette="pink"]').evaluate((el) => {
+    const { backgroundColor, borderTopColor } = getComputedStyle(el);
+    return { fill: backgroundColor, edge: borderTopColor };
+  });
+  await expect(toggle.locator('[data-slot="avatar"]')).toHaveCSS("outline-width", "2px");
+  await expect(toggle.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", rose.edge);
   const src = (await icon.getAttribute("src"))!;
   expect(src).toMatch(/^\/profil\/firma\//);
   expect((await request.get(src)).status()).toBe(404);
@@ -191,6 +198,9 @@ test("each billing profile has its own optimized switcher icon and address", asy
   expect(own.headers()["content-type"]).toBe("image/webp");
   expect(own.headers()["cache-control"]).toContain("no-store");
   await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toContainText("IN");
+  await section.getByRole("radio", { name: "Švestka (výchozí)" }).check();
+  await expect(toggle.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", lightPlum);
+  await section.getByRole("radio", { name: "Dračí ovoce", exact: true }).check();
   await page.goto("/novy-profil/prvni-" + first.slug);
   await page.getByLabel("Jméno nebo název firmy").fill("Druhá firma");
   await page.getByRole("button", { name: /^(Pokračovat|Vytvořit profil)$/ }).click();
@@ -201,22 +211,22 @@ test("each billing profile has its own optimized switcher icon and address", asy
   await expect(city).toHaveValue("");
   await expect(section.getByLabel("Adresa profilu")).toHaveValue(other.slug);
   await expect(
-    section.getByRole("radio", { name: "Švestková (výchozí)", exact: true })
+    section.getByRole("radio", { name: "Švestka (výchozí)", exact: true })
   ).toBeChecked();
   const original = await toggle
     .locator('[data-slot="avatar-fallback"]')
     .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(original).not.toBe(rose);
+  expect(original).not.toBe(rose.fill);
   await expect(section.getByRole("button", { name: "Odebrat obrázek" })).toHaveCount(0);
   await toggle.click();
   const select = page.getByRole("button", { name: /První firma.*Vlastník/ });
   await expect(select.locator("img")).toHaveAttribute("src", src);
-  await expect(select.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", rose);
+  await expect(select.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", rose.edge);
   await select.click();
   await expect(page).toHaveURL(renamed);
   await expect(city).toHaveValue("Praha");
   await expect(icon).toHaveAttribute("src", src);
-  await expect(section.getByRole("radio", { name: "Růžová", exact: true })).toBeChecked();
+  await expect(section.getByRole("radio", { name: "Dračí ovoce", exact: true })).toBeChecked();
   await toggle.click();
   const second = page.getByRole("button", { name: /Druhá firma.*Vlastník/ });
   await expect(second.locator('[data-slot="avatar-fallback"]')).toHaveCSS(
@@ -235,7 +245,10 @@ test("each billing profile has its own optimized switcher icon and address", asy
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await expect(icon).toHaveCount(0);
   await expect(toggle).toContainText("PF");
-  await expect(toggle.locator('[data-slot="avatar-fallback"]')).toHaveCSS("background-color", rose);
+  await expect(toggle.locator('[data-slot="avatar-fallback"]')).toHaveCSS(
+    "background-color",
+    rose.fill
+  );
   expect((await page.request.get(src)).status()).toBe(404);
 });
 
@@ -252,7 +265,7 @@ test.describe("native profile forms", () => {
     const business = page.getByRole("main");
     const file = business.locator('input[type="file"]');
     const save = business.getByRole("button", { name: "Uložit fakturační profil" });
-    const teal = business.getByRole("radio", { name: "Tyrkysová" });
+    const teal = business.getByRole("radio", { name: "Máta" });
     await teal.check();
     await file.setInputFiles({
       name: "fake.png",

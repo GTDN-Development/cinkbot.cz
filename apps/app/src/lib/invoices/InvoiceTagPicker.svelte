@@ -19,6 +19,7 @@
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
   import { documents } from "../dashboard/format.ts";
   import { assignTag, tagCounts, type TagTarget } from "./tag-actions.ts";
+  import InvoiceTagBadge from "./InvoiceTagBadge.svelte";
   import InvoiceTagEditor from "./InvoiceTagEditor.svelte";
 
   let {
@@ -130,12 +131,6 @@
   }
 </script>
 
-{#snippet dot(tag: InvoiceTag)}
-  <span
-    class="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/15"
-    style:background-color={tag.color}
-  ></span>
-{/snippet}
 <Popover.Root
   bind:open={
     () => open,
@@ -162,7 +157,7 @@
           aria-label={"Filtrovat podle štítku · " + (filter || "Všechny štítky")}
           class="w-full min-w-0 justify-start font-normal max-md:h-11 max-[23rem]:gap-1 max-[23rem]:px-2 max-[23rem]:text-[13px]"
         >
-          {#if selected}{@render dot(selected)}{/if}
+          {#if selected}<InvoiceTagBadge tag={selected} dotOnly />{/if}
           <span class="truncate">{filter || "Všechny štítky"}</span><ChevronDown
             class="ml-auto text-muted-foreground"
           />
@@ -289,7 +284,9 @@
                     aria-pressed={filter === tag.name}
                     onclick={() => select(tag.name)}
                   >
-                    {@render dot(tag)}<span class="truncate" title={tag.name}>{tag.name}</span>
+                    <InvoiceTagBadge {tag} dotOnly /><span class="truncate" title={tag.name}>
+                      {tag.name}
+                    </span>
                     {#if filter === tag.name}<Check class="ml-auto" />{/if}
                   </Button>
                 {:else}
@@ -302,7 +299,9 @@
                       bind:checked={() => count === targets.length, (value) => toggle(tag, value)}
                       bind:indeterminate={() => mixed, () => {}}
                     />
-                    {@render dot(tag)}<span class="truncate" title={tag.name}>{tag.name}</span>
+                    <InvoiceTagBadge {tag} dotOnly /><span class="truncate" title={tag.name}>
+                      {tag.name}
+                    </span>
                     {#if mixed}<span
                         class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
                       >

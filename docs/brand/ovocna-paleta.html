@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ovocná paleta · Cinkbot</title>
+  <style>
+    body { margin: 0; background: #f7f6f8; color: #2a1832; font: 480 15px/1.5 Instrument, sans-serif }
+    main { max-width: 1160px; margin: auto; padding: 32px 20px 56px }
+    h1 { font-size: 30px; letter-spacing: -.04em; margin: 0 }
+    main > p { margin: 4px 0 24px; color: #685f6d; max-width: 80ch }
+    main > details { margin-top: 20px; font-size: 14px }
+    main > details > summary { cursor: pointer; font-weight: 650; padding: 10px 0 }
+    .spec { overflow-x: auto }
+    .spec table { background: white; width: 100%; text-align: left; border-collapse: collapse }
+    .spec th, .spec td { padding: 10px 12px; border-bottom: 1px solid #e7e4e9; white-space: nowrap }
+    .spec td { font: 13px ui-monospace, monospace }
+    .spec i { display: inline-block; vertical-align: middle; width: 16px; height: 16px; border-radius: 100%; margin-right: 7px; box-shadow: inset 0 0 0 1px #2a183244 }
+    .photo-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 20px }
+    .photo-choice input { font: inherit; max-width: 100%; accent-color: #2a1832 }
+    @media (max-width: 600px) { main { padding: 18px 8px } }
+  </style>
+</head>
+<body>
+<main>
+<h1>Ovocná paleta</h1>
+<p>Ukázka začíná volbou Limetka. „Vše“ sladí profil, štítek Design a fakturu. V nabídce „Dnes“ najdete barvy aplikace, v „Předchozí“ první návrh.</p>
+<div id="cinkbot-fruit" lang="cs" aria-label="Barvy Cinkbotu" role="group">
+  <style>
+    @font-face { font-family: Instrument; font-weight: 400 700; font-display: swap; src: url("../../packages/ui/src/fonts/InstrumentSans.woff2") format("woff2") }
+    #cinkbot-fruit {
+      container: lab / inline-size;
+      font: 480 14px/1.4 Instrument, Arial, sans-serif;
+      font-variant-numeric: tabular-nums;
+      color: #2a1832;
+      background: #f7f6f8;
+      border-radius: 16px;
+      color-scheme: light;
+    }
+    #cinkbot-fruit * { box-sizing: border-box }
+    #cinkbot-fruit :is(button,input,select) { font: inherit; color: inherit; margin: 0; cursor: pointer }
+    #cinkbot-fruit button { background: none; padding: 0; border: 0; line-height: 1.3 }
+    #cinkbot-fruit [hidden] { display: none !important }
+    #cinkbot-fruit :is(h2,h3,fieldset) { border: 0; margin: 0; padding: 0; min-width: 0; color: inherit; font: inherit }
+    #cinkbot-fruit strong { font-weight: 650 }
+    #cinkbot-fruit .cb-tools, #cinkbot-fruit .cb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
+    #cinkbot-fruit .cb-tools { justify-content: space-between; padding: 12px 12px 14px; gap: 10px; font-weight: 560 }
+    #cinkbot-fruit .cb-tools select { background: white; border: 1px solid #8e8295; border-radius: 8px; padding: 7px; min-height: 36px }
+    #cinkbot-fruit .cb-vision { position: absolute; width: 0; height: 0; overflow: hidden }
+    #cinkbot-fruit .cb-group { display: flex; background: #eae7ed; padding: 3px; border-radius: 10px }
+    #cinkbot-fruit .cb-group button { padding: 8px 11px; border-radius: 7px; color: #5e5263 }
+    #cinkbot-fruit .cb-group button[aria-pressed=true] { color: #2a1832; background: #fff; box-shadow: 0 1px 3px #2a18321a; font-weight: 650 }
+    #cinkbot-fruit :is(button,.cb-photo input):focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+    #cinkbot-fruit .cb-photo { gap: 7px; display: flex; align-items: center; min-height: 36px; cursor: pointer }
+    #cinkbot-fruit .cb-photo input { width: 17px; height: 17px; accent-color: #2a1832 }
+    #cinkbot-fruit .cb-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px }
+    #cinkbot-fruit .cb-panel { container: pane / inline-size; min-width: 0; background: var(--surface); color: var(--type); border: 1px solid var(--divider); border-radius: 14px; overflow: hidden }
+    #cinkbot-fruit .cb-bar { display: flex; align-items: center; gap: 18px; padding: 15px 20px; border-bottom: 1px solid var(--divider); background: var(--base) }
+    #cinkbot-fruit .cb-logo { display: block; width: 112px; height: 24px; overflow: hidden }
+    #cinkbot-fruit .cb-logo svg { width: 112px; max-width: none; height: 24px; display: block }
+    #cinkbot-fruit .cb-logo svg > g:first-child path { stroke: var(--bell-edge); stroke-width: 5; stroke-linejoin: round }
+    #cinkbot-fruit .cb-person { display:flex; align-items:center; gap: 10px; padding-left: 4px; margin-left: auto; font-weight: 650; white-space: nowrap }
+    #cinkbot-fruit .cb-avatar { display: grid; place-items: center; flex: none; height: 24px; width: 24px; color: var(--on-action); background: var(--action); border-radius: 6px; font-size: 12px; line-height: 1 }
+    #cinkbot-fruit .cb-avatar.is-photo { background: #2a1832; outline: var(--frame-width) solid var(--frame); outline-offset: 1px }
+    #cinkbot-fruit .cb-avatar img { width: 24px; height: 24px; object-fit: cover; border-radius: inherit; display: block }
+    #cinkbot-fruit .cb-nav { display: flex; align-items: center; gap: 2px; color: var(--sub) }
+    #cinkbot-fruit .cb-nav button { padding: 8px 10px; border-radius: 7px; font-weight: 560 }
+    #cinkbot-fruit .cb-nav button[aria-pressed=true] { color: var(--active-type); background: var(--active); font-weight: 650; box-shadow: inset 0 -2px var(--active-mark) }
+    #cinkbot-fruit .cb-nav button[aria-pressed=false]:hover { color: var(--type); background: var(--soft) }
+    #cinkbot-fruit .cb-intro { padding: 20px 20px 16px; background: var(--base); border-bottom: 1px solid var(--divider) }
+    #cinkbot-fruit .cb-label { display: flex; align-items:center; flex-wrap:wrap; gap: 7px; font-size: 14px; margin-bottom: 12px }
+    #cinkbot-fruit .cb-mode { margin-left: auto; display: flex; align-items:center; gap: 5px; font-size: 12px; color: var(--sub) }
+    #cinkbot-fruit .cb-mode svg { width: 15px; height: 15px }
+    #cinkbot-fruit .cb-choice { color: var(--sub); font-size: 13px }
+    #cinkbot-fruit .cb-palette { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 9px 0; margin-inline: -7px }
+    #cinkbot-fruit .cb-pick { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-block: 5px 1px; min-height: 60px; font-size: 12px; letter-spacing: -.015em; color: var(--sub); white-space: nowrap }
+    #cinkbot-fruit .cb-pick input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0 }
+    #cinkbot-fruit .cb-disc { display: grid; place-items: center; border-radius: 100%; width: 32px; height: 32px; background: var(--sample); color: var(--tick); box-shadow: inset 0 0 0 1px var(--rim) }
+    #cinkbot-fruit .cb-disc svg { visibility: hidden; width: 17px; height: 17px }
+    #cinkbot-fruit .cb-pick:has(:checked) { color: var(--type); font-weight: 680 }
+    #cinkbot-fruit input:checked + .cb-disc { outline: 2px solid var(--type); outline-offset: 2px }
+    #cinkbot-fruit input:checked + .cb-disc svg { visibility: visible }
+    #cinkbot-fruit .cb-pick:hover .cb-name { text-decoration: underline; text-underline-offset: 3px }
+    #cinkbot-fruit input:focus-visible + .cb-disc { outline: 2px dashed var(--type); outline-offset: 3px }
+    #cinkbot-fruit .cb-contents { padding: 18px 20px 20px }
+    #cinkbot-fruit .cb-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+    #cinkbot-fruit .cb-heading h2 { font-size: 22px; letter-spacing: -.04em; font-weight: 650 }
+    #cinkbot-fruit .cb-action { background: var(--action); color: var(--on-action); font-weight: 620; font-size: 13px; border-radius: 8px; padding: 8px 11px; display: inline-flex; gap: 6px; align-items: center; box-shadow: inset 0 0 0 1px var(--action-rim) }
+    #cinkbot-fruit .cb-contents .cb-action:focus-visible { outline-color: var(--type) }
+    #cinkbot-fruit .cb-action svg { width: 16px; height: 16px }
+    #cinkbot-fruit .cb-action:hover { background: var(--hover) }
+    #cinkbot-fruit .cb-data { margin-top: 12px }
+    #cinkbot-fruit .cb-item { display: grid; grid-template-columns: minmax(0,1fr) max-content max-content; align-items: center; column-gap: 16px; border-bottom: 1px solid var(--divider); min-height: 52px; padding-block: 9px }
+    #cinkbot-fruit .cb-client { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; font-size: 14px; font-weight: 560 }
+    #cinkbot-fruit .cb-tag, #cinkbot-fruit .cb-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 560; line-height: 1; padding: 5px 8px; border-radius: 30px; white-space: nowrap }
+    #cinkbot-fruit .cb-tag { background: var(--chip); color: var(--chip-ink) }
+    #cinkbot-fruit .cb-tag i { width: 9px; height: 9px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 1px var(--dot-edge) }
+    #cinkbot-fruit .cb-status svg { width: 13px; height: 13px }
+    #cinkbot-fruit .cb-paid { background: var(--paid); color: var(--on-paid) }
+    #cinkbot-fruit .cb-paid svg { color: var(--paid-check) }
+    #cinkbot-fruit .cb-fresh .cb-paid { padding: 3px 8px 3px 4px }
+    #cinkbot-fruit .cb-fresh .cb-paid svg { background: #d9f849; border-radius: 50%; width: 16px; height: 16px; padding: 1.5px }
+    #cinkbot-fruit .cb-late { background: var(--late); color: var(--on-late) }
+    #cinkbot-fruit .cb-amount { white-space: nowrap; text-align: right; min-width: 76px }
+    #cinkbot-fruit .cb-paper { color-scheme: light; margin-top: 16px; padding: 16px 18px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px #2a183224, 0 3px 6px #2a183209; color: #201f25; font-size: 13px }
+    #cinkbot-fruit .cb-paper-top { display:flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding-bottom: 10px; border-bottom: 2px solid var(--print-rule); color: var(--print); font-size: 18px; letter-spacing: -.02em }
+    #cinkbot-fruit .cb-paper-top small { color:#585860; font-weight: 560; font-size: 12px; letter-spacing: 0 }
+    #cinkbot-fruit .cb-paper-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 12px; align-items:center }
+    #cinkbot-fruit .cb-paper-bottom span { display:block; font-size:12px; color:var(--print); font-weight: 560 }
+    #cinkbot-fruit .cb-total { text-align: right; color: var(--print); font-size: 20px; letter-spacing: -.02em; margin-left: auto; line-height: 1.3 }
+    #cinkbot-fruit .cb-legend { display: flex; flex-wrap: wrap; align-items:center; gap: 12px; margin: 14px 0; font-size: 13px }
+    #cinkbot-fruit .cb-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--first) }
+    #cinkbot-fruit .cb-legend span + span i { background: var(--second); border-radius: 50% }
+    #cinkbot-fruit .cb-bars i:first-child, #cinkbot-fruit .cb-legend span:first-child i { box-shadow: inset 0 0 0 1px var(--first-edge) }
+    #cinkbot-fruit .cb-plot { display: flex; gap: 8px; margin: 0 0 16px; min-height: 90px; border-bottom: 1px solid var(--divider) }
+    #cinkbot-fruit .cb-bars { flex: 1; display: flex; gap: 3px; justify-content: center; align-items: flex-end }
+    #cinkbot-fruit .cb-bars i { width: 30%; border-radius: 3px 3px 0 0; background: var(--first) }
+    #cinkbot-fruit .cb-bars i + i { background: var(--second); border-radius: 12px 12px 0 0 }
+    #cinkbot-fruit .cb-note { margin: 8px 0 0; color: var(--sub); font-size: 12px }
+    @container lab (width < 840px) {
+      #cinkbot-fruit .cb-pair { grid-template-columns: 1fr }
+      #cinkbot-fruit .cb-tools { justify-content: center; padding-inline: 5px }
+    }
+    @container pane (width < 485px) {
+      #cinkbot-fruit .cb-pick { font-size: 11px }
+      #cinkbot-fruit .cb-bar { gap: 8px; padding-inline: 12px }
+      #cinkbot-fruit .cb-intro, #cinkbot-fruit .cb-contents { padding-inline: 12px }
+      #cinkbot-fruit .cb-item { column-gap: 7px }
+    }
+    @container pane (width < 435px) {
+      #cinkbot-fruit .cb-palette { grid-template-columns: repeat(5,minmax(0,1fr)) }
+      #cinkbot-fruit .cb-person strong { display: none }
+      #cinkbot-fruit .cb-client { flex-direction: column; align-items: start; font-size: 13px }
+      #cinkbot-fruit .cb-status { font-size: 11px; padding: 5px 6px }
+      #cinkbot-fruit .cb-amount { min-width: 0; font-size: 13px }
+      #cinkbot-fruit .cb-paper { padding: 12px }
+      #cinkbot-fruit .cb-paper-top { font-size: 16px }
+      #cinkbot-fruit .cb-total { font-size: 18px }
+    }
+    @container lab (width < 600px) {
+      #cinkbot-fruit .cb-tools { gap: 8px; padding: 8px 4px 12px; font-size: 13px }
+      #cinkbot-fruit .cb-row { gap: 8px; justify-content: center; width: 100% }
+      #cinkbot-fruit .cb-options { justify-content: space-between }
+      #cinkbot-fruit .cb-group button { padding: 10px }
+    }
+    @container pane (width < 348px) {
+      #cinkbot-fruit .cb-logo { width: 26px }
+      #cinkbot-fruit .cb-label { font-size: 13px }
+      #cinkbot-fruit .cb-palette { grid-template-columns: repeat(4,minmax(0,1fr)) }
+    }
+    @media (pointer:coarse) {
+      #cinkbot-fruit .cb-tools button, #cinkbot-fruit .cb-nav button, #cinkbot-fruit .cb-action, #cinkbot-fruit .cb-photo, #cinkbot-fruit .cb-tools select { min-height: 44px }
+    }
+    @media (forced-colors:active) {
+      #cinkbot-fruit .cb-disc, #cinkbot-fruit .cb-tag i, #cinkbot-fruit .cb-bars i { forced-color-adjust:none }
+      #cinkbot-fruit .cb-pick:has(:checked), #cinkbot-fruit button[aria-pressed=true] { text-decoration: underline }
+    }
+  </style>
+  <div class="cb-tools">
+    <div class="cb-group" role="group" aria-label="Změnit barvu v ukázce">
+      <button data-part="all">Vše</button>
+      <button data-part="profile">Profil</button>
+      <button data-part="tag">Štítek</button>
+      <button data-part="invoice">Faktura</button>
+    </div>
+    <div class="cb-group" role="group" aria-label="Verze palety">
+      <button data-version="old">Dnes</button>
+      <button data-version="previous">Předchozí</button>
+      <button data-version="new">Nová paleta</button>
+    </div>
+    <div class="cb-row cb-options">
+      <label class="cb-photo"><input type="checkbox" checked>Fotka profilu</label>
+      <select aria-label="Simulace barvocitu">
+        <option value="normal">Běžné vidění</option>
+        <option value="protan">Protanopie</option>
+        <option value="deutan">Deuteranopie</option>
+        <option value="tritan">Tritanopie</option>
+        <option value="gray">Bez barev</option>
+      </select>
+    </div>
+  </div>
+  <!-- Machado, Oliveira & Fernandes (2009), severity 1, applied in linear RGB. -->
+  <svg class="cb-vision" aria-hidden="true" focusable="false">
+    <defs>
+      <filter id="cb-protan" color-interpolation-filters="linearRGB"><feColorMatrix values="
+        0.152286 1.052583 -0.204868 0 0
+        0.114503 0.786281 0.099216 0 0
+        -0.003882 -0.048116 1.051998 0 0
+        0 0 0 1 0"/></filter>
+      <filter id="cb-deutan" color-interpolation-filters="linearRGB"><feColorMatrix values="
+        0.367322 0.860646 -0.227968 0 0
+        0.280085 0.672501 0.047413 0 0
+        -0.011820 0.042940 0.968881 0 0
+        0 0 0 1 0"/></filter>
+      <filter id="cb-tritan" color-interpolation-filters="linearRGB"><feColorMatrix values="
+        1.255528 -0.076749 -0.178779 0 0
+        -0.078411 0.930809 0.147602 0 0
+        0.004733 0.691367 0.303900 0 0
+        0 0 0 1 0"/></filter>
+    </defs>
+  </svg>
+  <div class="cb-pair"></div>
+  <template>
+    <section class="cb-panel">
+      <div class="cb-bar">
+        <span class="cb-logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4950 1032.5" role="img" aria-label="Cinkbot"><g transform="scale(8.75)"><rect x="36" y="43" width="56" height="37" fill="var(--eyes)"/><path fill="var(--bell)" fill-rule="evenodd" d="M51 0H77a6 6 0 0 1 0 12h-7v6.3C98.1 21.3 120 45.3 120 75v6q0 8-8 8H16q-8 0-8-8v-6c0-29.7 21.9-53.7 50-56.7V12h-7a6 6 0 0 1 0-12ZM40 54.5a7.5 7.5 0 0 1 15 0v12a7.5 7.5 0 0 1-15 0ZM73 54.5a7.5 7.5 0 0 1 15 0v12a7.5 7.5 0 0 1-15 0ZM15 97h98q7 0 10 6l4 8q3.5 7-5 7H6q-8.5 0-5-7l4-8q3-6 10-6Z"/></g><g transform="translate(1300 140.25)"><g transform="translate(0 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M664 277H493C480 198 430 153 348 153C239 153 176 233 176 379S239 605 348 605C433 605 483 559 496 476H664C650 648 527 752 346 752C135 752 0 611 0 379S135 6 346 6C527 6 649 110 664 277Z"/></g><g transform="translate(712 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M5 213H167V740H5Z M75 0H97A75 75 0 0 1 97 150H75A75 75 0 0 1 75 0Z"/></g><g transform="translate(948 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M0 740V213H157V294C184 236 248 201 328 201C448 201 515 274 515 403V740H352V436C352 366 321 332 261 332C201 332 163 376 163 449V740Z"/></g><g transform="translate(1531 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M0 740V20H163V414L328 213H515L309 447C373 464 406 493 438 560L525 740H342L285 611C261 558 233 538 185 538H163V740Z"/></g><g transform="translate(2113 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M0 20H163V282C194 229 250 201 319 201C452 201 546 305 546 476S452 752 318 752C244 752 189 720 159 667V740H0ZM157 476C157 568 200 622 269 622S380 568 380 476S338 331 269 331S157 384 157 476Z"/></g><g transform="translate(2697 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M276 201C444 201 552 311 552 476S444 752 276 752S0 641 0 476S108 201 276 201Z M276 331C207 331 166 383 166 476S207 622 276 622S386 569 386 476S345 331 276 331Z"/></g><g transform="translate(3270 0) scale(1)"><path fill="currentColor" fill-rule="evenodd" d="M83 338H0V213H83V75H246V213H377V338H246V545C246 596 267 615 316 615C340 615 361 612 380 607V734C356 744 317 750 275 750C145 750 83 693 83 569Z"/></g></g></svg></span>
+        <div class="cb-nav" role="group" aria-label="Obsah ukázky">
+          <button data-view="chart">Přehled</button>
+          <button data-view="list">Faktury</button>
+        </div>
+        <div class="cb-person" role="img" aria-label="Studio Les">
+          <span class="cb-avatar"><img src="../../apps/web/src/assets/cinkbot.webp" alt=""><span>SL</span></span>
+          <strong>Studio Les</strong>
+        </div>
+      </div>
+      <div class="cb-intro">
+        <div class="cb-label">
+          <strong class="cb-caption">Barva</strong>
+          <span class="cb-choice"></span>
+          <span class="cb-mode"></span>
+        </div>
+        <fieldset class="cb-palette"></fieldset>
+        <p class="cb-note" hidden></p>
+      </div>
+      <div class="cb-contents">
+        <div class="cb-heading">
+          <h2>Faktury</h2>
+          <button class="cb-action">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>
+            <span>Náhled faktury</span>
+          </button>
+        </div>
+        <div class="cb-chart" hidden>
+          <div class="cb-legend"><span><i></i>Vyfakturováno</span><span><i></i>Uhrazeno</span></div>
+          <div class="cb-plot" role="img" aria-label="Ukázka šesti dvojic sloupců. Vlevo vyfakturováno, vpravo uhrazeno."></div>
+        </div>
+        <div class="cb-data">
+          <div class="cb-item">
+            <div class="cb-client">Ateliér Kruh <span class="cb-tag"><i></i>Design</span></div>
+            <span class="cb-status cb-paid"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>Uhrazeno</span>
+            <strong class="cb-amount">24 800 Kč</strong>
+          </div>
+          <div class="cb-item">
+            <div class="cb-client">Forma s.r.o. <span class="cb-tag"><i></i>Servis</span></div>
+            <span class="cb-status cb-late"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>Po splatnosti</span>
+            <strong class="cb-amount">8 500 Kč</strong>
+          </div>
+        </div>
+        <div class="cb-paper">
+          <div class="cb-paper-top"><small>Studio Les</small><span>Faktura <strong>2026-042</strong></span></div>
+          <div class="cb-paper-bottom">
+            <div><span>Odběratel</span><strong>Ateliér Kruh</strong></div>
+            <div class="cb-total"><span>Celkem k úhradě</span><strong>24 800 Kč</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </template>
+  <script>
+    (() => {
+      const root = document.getElementById("cinkbot-fruit");
+      const brand = "#2a1832",
+        paid = "#d9f849",
+        black = "#000000",
+        white = "#ffffff";
+      // Profile key, Czech name, day and night swatches, document text and rule,
+      // nearest Tailwind neutral, then the second graph series in light and dark.
+      // The new design uses the swatch itself for the bell, action and first series.
+      // prettier-ignore
+      const families = [
+        ["plum",      "Švestka",     "2a1832", "b373d0", "2a1832", "683472", "mauve",  "7d9500","d9f849"],
+        ["violet",    "Fík",         "932d67", "d5859e", "792249", "a53c74", "mauve",  "029888","bdfbd9"],
+        ["indigo",    "Ostružina",   "422f80", "7e6efd", "41216d", "623db2", "slate",  "d17014","ffd063"],
+        ["blue",      "Borůvka",     "2756a3", "5698f1", "26437e", "365db0", "slate",  "cf7120","ffe894"],
+        ["teal",      "Máta",        "00bd9a", "2addae", "005d4b", "008970", "mist",   "77406a","b25788"],
+        ["green",     "Jablko",      "6bb734", "7cc946", "375d00", "528600", "olive",  "583484","915ac3"],
+        ["lime",      "Limetka",     "bcf92f", "bbfb3c", "3c6300", "578900", "olive",  "763ed2","ae62f2"],
+        ["amber",     "Banán",       "fac700", "f7cc0e", "804900", "bd7900", "olive",  "2563c5","5382e1"],
+        ["orange",    "Mandarinka",  "ff8008", "ff9d00", "9e3500", "e45500", "taupe",  "155387","157ba6"],
+        ["tomato",    "Jahoda",      "f83623", "f9694e", "9f0712", "e70022", "taupe",  "004344","9ff5ec"],
+        ["raspberry", "Malina",      "ce0a4e", "ff3278", "a50042", "d60055", "mauve",  "11370d","a7ed8a"],
+        ["pink",      "Dračí ovoce", "fa32b6", "ff76cf", "92045d", "d20982", "mauve",  "084130","0c806b"],
+        ["mono",      "Mono",        "000000", "ffffff", "000000", "000000", "plain",  "757575","808080"],
+      ].map(([id, name, day, night, ink, rule, neutral, second, secondDark]) => ({
+        id, name, day: "#"+day, night: "#"+night, ink: "#"+ink, rule: "#"+rule,
+        neutral, second: "#"+second, secondDark: "#"+secondDark
+      }));
+      // Original proposal values are frozen for the side-by-side review.
+      // prettier-ignore
+      const previous = {
+        plum:      ["2a1832", "d18be3", "2a1832", "2a1832", "683472", "mauve", "7d9500", "d9f849"],
+        violet:    ["893974", "ce73ad", "893974", "77295f", "a34785", "mauve", "ad8700", "976f00"],
+        indigo:    ["4b307c", "a184fc", "4b307c", "422569", "6841a8", "slate", "ce7724", "ae601b"],
+        blue:      ["3d6bc8", "689df9", "315ac0", "22458f", "315ac0", "slate", "ce741a", "ac6118"],
+        teal:      ["13b893", "2addae", "00745f", "005d4b", "008970", "mist", "d86b53", "c35b4b"],
+        green:     ["54b42d", "75da3c", "367c0e", "2f600c", "4e8d1d", "olive", "b075c0", "995ab4"],
+        lime:      ["bbf451", "bbf451", "bbf451", "3c6300", "579600", "olive", "aa77d2", "ab60d4"],
+        amber:     ["ffda22", "ffdf20", "ffda22", "804900", "bd7900", "olive", "468ddd", "447ac9"],
+        orange:    ["ff811c", "ff912a", "ff811c", "9e3500", "e45500", "taupe", "1c95cf", "157ba6"],
+        tomato:    ["f72d3d", "ff6461", "d90d20", "9f0712", "e70022", "taupe", "0099aa", "008386"],
+        raspberry: ["d50b4d", "ff5082", "c30053", "a50042", "d60055", "mauve", "5f9a49", "48824b"],
+        pink:      ["f12a9e", "ff58bc", "bd0b78", "92045d", "d20982", "mauve", "229e83", "118677"],
+        mono:      ["000000", "ffffff", "000000", "000000", "000000", "plain", "757575", "808080"],
+      };
+      // Existing colors in fec5af4. Only common presets are shown for comparison.
+      // prettier-ignore
+      const originals = {
+          plum: ["Švestková","9a86a8","2a1832","ebdcf1","2b1936","829900","d9f849"],
+          blue: ["Modrá","4c8bff","1746cc","93baff","2563eb","d87b1c","b0681c"],
+          teal: ["Tyrkysová","12b6bc","005d69","5edbd9","00859c","dc7057","c35b4b"],
+          green: ["Zelená","28b878","14603f","80dfae","059669","b67ac5","995ab4"],
+          amber: ["Jantarová","f6b426","8f4706","ffcc71","bd7300","5093e5","447ac9"],
+          orange: ["Oranžová","ff8a39","953706","ffaf72","ea580c","2099d3","157ba6"],
+          tomato: ["Rajčatová","ff6b4c","a52c18","ff9a85","e54d2e","009daf","008386"],
+          raspberry: ["Malinová","f54f7d","a41147","ff90b5","bb1153","5f9a49","48824b"],
+          pink: ["Růžová","f873b4","a21c6d","ff96d2","db2777","229e83","118677"],
+          violet: ["Fialová","9f74ff","6932b9","c0a3ff","7c3aed","b28d0c","926e0b"],
+          indigo: ["Indigová","7c80f6","4037af","abaaff","5149cf","ce7724","aa6218"],
+          slate: ["Šedá","94a3b8","414f66","c3cfdf","64748b","0d9baf","138d9f"]
+        };
+      // Tailwind 100 and 800 approximated in sRGB.
+      const gray = {
+        mauve: ["#f3f1f3", "#2a212c"],
+        slate: ["#f1f5f9", "#1d293d"],
+        mist: ["#f1f3f3", "#22292b"],
+        olive: ["#f4f4f0", "#2b2b22"],
+        taupe: ["#f3f1f1", "#2b2422"],
+        plain: ["#f5f5f5", "#262626"],
+      };
+      const toRGB = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      function mix(a, b, share) {
+        const other = toRGB(b);
+        return (
+          "#" +
+          toRGB(a)
+            .map((v, i) =>
+              Math.round(v * share + other[i] * (1 - share))
+                .toString(16)
+                .padStart(2, "0")
+            )
+            .join("")
+        );
+      }
+      function luminance(hex) {
+        return toRGB(hex).reduce((sum, v, i) => {
+          const c = v / 255;
+          return (
+            sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+          );
+        }, 0);
+      }
+      function contrast(a, b) {
+        const first = luminance(a),
+          second = luminance(b);
+        return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+      }
+      const check = (color) => (contrast(white, color) > contrast(black, color) ? white : black);
+      const edge = (color, bg, ink) => (contrast(color, bg) >= 3.2 ? "transparent" : ink);
+      let tint = true;
+      const state = {
+        profile: "lime",
+        tag: "lime",
+        invoice: "lime",
+        part: "all",
+        version: "new",
+        photo: true,
+        view: "chart",
+        vision: "normal",
+        paper: true,
+      };
+      const captions = {
+        all: "Barva",
+        profile: "Barva profilu",
+        tag: "Barva štítku",
+        invoice: "Barva faktury",
+      };
+      const ids = families.map((item) => item.id);
+      function preset(key, night, old) {
+        if (old) {
+          const id = key === "mono" ? "slate" : key === "lime" ? "plum" : key;
+          const [name, day, light, dark, doc, second, secondDark] = originals[id];
+          const action = "#" + (night ? dark : light),
+            sample = night ? action : "#" + day;
+          const card = night ? "#171717" : white;
+          return {
+            id,
+            name,
+            sample,
+            action,
+            day: "#" + day,
+            dot: "#" + doc,
+            rule: "#" + doc,
+            ink: mix("#" + doc, black, 0.78),
+            onAction: night ? card : white,
+            hover: mix(action, night ? "#0a0a0a" : white, 0.8),
+            neutral: "plain",
+            first: night && id === "plum" ? "#b48ec3" : action,
+            second: "#" + (night ? secondDark : second),
+            active: mix(night ? action : sample, card, night ? 0.16 : 0.2),
+            activeType: action,
+            frame: id === "plum" ? "transparent" : action,
+          };
+        }
+        const fresh = state.version === "new";
+        let f = families.find((item) => item.id === key);
+        if (!fresh) {
+          const [day, dark, primary, ink, rule, neutral, second, secondDark] = previous[key];
+          f = {
+            ...f, day: "#"+day, night: "#"+dark, action: "#"+primary, ink: "#"+ink,
+            rule: "#"+rule, neutral, second: "#"+second, secondDark: "#"+secondDark,
+          };
+        }
+        const sample = night ? f.night : f.day,
+          action = fresh || night ? sample : f.action;
+        const onAction =
+          contrast(brand, action) >= 4.75 ? brand : contrast(white, action) >= 4.75 ? white : "#0c0810";
+        return {
+          ...f,
+          sample,
+          action,
+          onAction,
+          dot: sample,
+          hover: mix(action, onAction === white ? black : white, 0.89),
+          first: fresh ? sample : night ? (key === "plum" ? "#b35bca" : mix(sample, white, 0.69)) : f.ink,
+          second: night ? f.secondDark : f.second,
+          activeType: night ? mix(sample, white, 0.82) : f.ink,
+          frame: night ? sample : contrast(sample, white) >= 3.2 ? sample : f.rule,
+        };
+      }
+      function variables(node, values) {
+        for (const [k, v] of Object.entries(values)) node.style.setProperty("--" + k, v);
+      }
+      const checker =
+        '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>';
+      const panels = [false, true].map((night) => {
+        const pane = root.querySelector("template").content.firstElementChild.cloneNode(true);
+        const label = night ? "Tmavý" : "Světlý";
+        pane.style.colorScheme = night ? "dark" : "light";
+        if (!night) pane.querySelector(".cb-choice").setAttribute("aria-live", "polite");
+        pane.setAttribute("aria-label", label + " režim");
+        pane.querySelector(".cb-mode").innerHTML =
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          (night
+            ? '<path d="M20.9 13A9 9 0 1 1 11 3a7 7 0 0 0 9.9 10Z"/>'
+            : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>') +
+          "</svg>" +
+          label;
+        const bars = pane.querySelector(".cb-plot");
+        for (const [a, b] of [
+          [53, 31],
+          [68, 51],
+          [46, 38],
+          [81, 58],
+          [71, 66],
+          [88, 70],
+        ]) {
+          const pair = document.createElement("span");
+          pair.className = "cb-bars";
+          pair.innerHTML = '<i style="height:' + a + 'px"></i><i style="height:' + b + 'px"></i>';
+          bars.append(pair);
+        }
+        const field = pane.querySelector("fieldset");
+        for (const id of ids) {
+          const option = document.createElement("label");
+          option.className = "cb-pick";
+          option.innerHTML =
+            '<input type="radio"><span class="cb-disc">' + checker + '</span><span class="cb-name"></span>';
+          const input = option.querySelector("input");
+          input.name = "cb-" + (night ? "dark" : "light");
+          input.value = id;
+          field.append(option);
+        }
+        root.querySelector(".cb-pair").append(pane);
+        return pane;
+      });
+      function draw(pane, night) {
+        const find = (q) => pane.querySelector(q);
+        const old = state.version === "old";
+        const fresh = state.version === "new";
+        pane.classList.toggle("cb-fresh", fresh);
+        const pick = (id) => preset(id, night, old);
+        const f = pick(state.profile),
+          doc = pick(state.invoice);
+        const base = night ? "#0a0a0a" : white;
+        const neutral = gray[tint ? f.neutral : "plain"][night ? 1 : 0];
+        const surface = old ? base : mix(neutral, night ? "#171717" : white, night ? 0.52 : 0.53);
+        const type = night ? "#fafafa" : brand;
+        const soft = old
+          ? night
+            ? "#262626"
+            : "#f3f1f4"
+          : mix(neutral, night ? "#383838" : "#eeeeee", 0.68);
+        const sub = night ? "#bcb8c0" : "#685f6d";
+        const active = f.active || mix(f.sample, base, night ? 0.18 : 0.125);
+        const rim = edge(f.action, surface, night ? type : f.ink);
+        // The default inverse logo keeps the signature lime bell.
+        const bell = night && f.id === "plum" ? paid : fresh ? f.sample : f.activeType;
+        variables(pane, {
+          base,
+          surface,
+          type,
+          soft,
+          sub,
+          active,
+          divider: mix(type, surface, night ? 0.14 : 0.12),
+          "active-type": f.activeType,
+          "active-mark": old ? "transparent" : f.activeType,
+          action: f.action,
+          "on-action": f.onAction,
+          "action-rim": rim,
+          hover: f.hover,
+          bell,
+          "bell-edge": fresh ? edge(bell, base, f.rule) : "transparent",
+          eyes: fresh && !night && contrast(bell, base) < 3.2 ? brand : "transparent",
+          frame: f.frame,
+          "frame-width": "2px",
+          first: f.first,
+          "first-edge": fresh ? edge(f.first, surface, f.rule) : "transparent",
+          second: f.second,
+          print: doc.ink,
+          "print-rule": doc.rule,
+          paid: fresh ? (night ? "#292d21" : "#f1f8d7") : night ? "#29292b" : paid,
+          "on-paid": night ? white : brand,
+          "paid-check": night && !fresh ? paid : brand,
+          late: old
+            ? mix(night ? "#ff6467" : "#dc2626", surface, night ? 0.2 : 0.1)
+            : night
+              ? "#441a20"
+              : "#ffebeb",
+          "on-late": old ? (night ? "#ff6467" : "#dc2626") : night ? "#ff999a" : "#ae1020",
+        });
+        const avatar = find(".cb-avatar");
+        avatar.classList.toggle("is-photo", state.photo);
+        avatar.querySelector("img").hidden = !state.photo;
+        avatar.querySelector("span").hidden = state.photo;
+        const linked = state.part === "all";
+        const chosen = linked ? state.profile : state[state.part];
+        const selection = pick(chosen);
+        const caption = captions[state.part];
+        find(".cb-caption").textContent = caption;
+        const noLime = old && [state.profile, state.tag, state.invoice].includes("lime");
+        const monochrome = !old && state.invoice === "mono" && (linked || state.part === "invoice");
+        find(".cb-note").hidden = !noLime && !monochrome;
+        find(".cb-note").textContent = noLime
+          ? "Volba „Limetka“ zatím chybí. Ukázka používá výchozí barvu."
+          : "Na faktuře se vždy použije černá.";
+        find("fieldset").setAttribute("aria-label", caption);
+        find(".cb-choice").textContent =
+          selection.name +
+          (selection.id === "plum" && ["all", "profile"].includes(state.part) ? " (výchozí)" : "");
+        for (const option of pane.querySelectorAll(".cb-pick")) {
+          const input = option.querySelector("input"),
+            key = input.value;
+          const swatch = pick(key);
+          option.hidden = old && key === "lime";
+          input.disabled = option.hidden;
+          input.checked = key === (old && chosen === "lime" ? "plum" : chosen);
+          input.setAttribute(
+            "aria-label",
+            swatch.name + (key === "plum" && ["all", "profile"].includes(state.part) ? " (výchozí)" : "")
+          );
+          option.querySelector(".cb-name").textContent = swatch.name;
+          const asDocument = old && ["invoice", "tag"].includes(state.part);
+          const sample = asDocument ? swatch.rule : swatch.sample;
+          const tick = old
+            ? asDocument
+              ? ["teal", "green", "amber", "orange", "tomato"].includes(key)
+                ? black
+                : white
+              : night
+                ? "#171717"
+                : brand
+            : check(sample);
+          variables(option, { sample, tick, rim: old ? "transparent" : edge(sample, base, swatch.ink) });
+        }
+        for (const [i, tag] of [...pane.querySelectorAll(".cb-tag")].entries()) {
+          const t = pick(i === 0 ? state.tag : "blue");
+          const chip = mix(t.dot, surface, old ? 0.12 : night ? 0.17 : 0.11);
+          const ink = old ? type : night ? mix(t.dot, white, 0.74) : t.ink;
+          variables(tag, {
+            chip,
+            "chip-ink": ink,
+            dot: t.dot,
+            "dot-edge": old ? mix(type, t.dot, 0.15) : edge(t.dot, chip, ink),
+          });
+        }
+        const chart = state.view === "chart";
+        find("h2").textContent = chart ? "Přehled" : "Faktury";
+        find(".cb-chart").hidden = !chart;
+        // Leave the paid row in view to compare it to the primary button.
+        find(".cb-item:last-child").hidden = chart;
+        find(".cb-paper").hidden = !state.paper;
+        find(".cb-action").setAttribute("aria-expanded", state.paper);
+        find(".cb-action span").textContent = state.paper ? "Skrýt náhled" : "Náhled faktury";
+      }
+      function render() {
+        for (const key of ["version", "part", "view"]) {
+          for (const button of root.querySelectorAll("[data-" + key + "]")) {
+            button.setAttribute("aria-pressed", button.dataset[key] === state[key]);
+          }
+        }
+        root.querySelector(".cb-photo input").checked = state.photo;
+        root.querySelector("select").value = state.vision;
+        root.querySelector(".cb-pair").style.filter =
+          state.vision === "normal" ? "none" :
+          state.vision === "gray" ? "grayscale(1)" : "url(#cb-" + state.vision + ")";
+        panels.forEach((pane, i) => draw(pane, !!i));
+      }
+      function select(id) {
+        if (state.part === "all") state.profile = state.tag = state.invoice = id;
+        else state[state.part] = id;
+      }
+      root.addEventListener("change", (event) => {
+        if (event.target.type === "radio") select(event.target.value);
+        else if (event.target.type === "checkbox") state.photo = event.target.checked;
+        else if (event.target.matches("select")) state.vision = event.target.value;
+        else return;
+        render();
+      });
+      root.addEventListener("click", (event) => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        if (button.dataset.part) {
+          state.part = button.dataset.part;
+          if (state.part === "all") select(state.profile);
+          if (state.part === "tag") state.view = "list";
+          if (state.part === "invoice") state.paper = true;
+        }
+        if (button.dataset.version) state.version = button.dataset.version;
+        if (button.dataset.view) state.view = button.dataset.view;
+        if (button.classList.contains("cb-action")) state.paper = !state.paper;
+        render();
+      });
+      render();
+      // These controls only affect the local preview.
+      window.addEventListener("DOMContentLoaded", () => {
+        document.getElementById("try-tint").addEventListener("change", (event) => {
+          tint = event.target.checked;
+          render();
+        });
+        const table = document.querySelector(".spec tbody");
+        for (const f of families) {
+          const row = table.insertRow();
+          const label = document.createElement("th");
+          label.textContent = f.name;
+          row.append(label);
+          for (const color of [f.day, f.night, f.second, f.secondDark, f.rule, f.ink]) {
+            const cell = row.insertCell();
+            const sample = document.createElement("i");
+            sample.style.backgroundColor = color;
+            cell.append(sample, color.toUpperCase());
+          }
+          row.insertCell().textContent = contrast(f.ink, white).toFixed(2).replace(".", ",") + " : 1";
+        }
+        document.getElementById("try-photo").addEventListener("change", (event) => {
+          const file = event.target.files?.[0];
+          if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            for (const pane of panels) pane.querySelector("img").src = reader.result;
+            state.photo = true;
+            render();
+          };
+          reader.readAsDataURL(file);
+        });
+      });
+    })();
+  </script>
+</div>
+<div class="photo-choice">
+  <label><input id="try-tint" checked type="checkbox"> Tónovat neutrální plochy</label>
+  <label for="try-photo">Vyzkoušet vlastní fotku</label>
+  <input id="try-photo" type="file" accept="image/png,image/jpeg,image/webp">
+  <span>Fotka zůstane jen v tomto okně.</span>
+</div>
+<details open>
+  <summary>Odstíny návrhu v sRGB</summary>
+  <p>Vzorek v nové paletě určuje i barvu tlačítka a první řady grafu. Druhá řada má vlastní odstín. Údaj o kontrastu se vztahuje k textu na bílém papíře.</p>
+  <div class="spec">
+    <table>
+      <thead><tr><th>Název</th><th>Vzorek ☀</th><th>Vzorek ☾</th><th>2. řada ☀</th><th>2. řada ☾</th><th>Linka</th><th>Text na papíře</th><th>Kontrast</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</details>
+</main>
+</body>
+</html>

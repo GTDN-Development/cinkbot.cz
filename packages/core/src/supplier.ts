@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { palette } from "./profile-colors.ts";
+import { fruitPalette, legacyPalette, paletteKeys, type PaletteKey } from "./profile-colors.ts";
 
 const line = (max: number) =>
   z
@@ -30,9 +30,16 @@ const imageId = z
   .optional();
 
 export const tagColors = {
-  ...palette,
+  ...legacyPalette,
   red: "#dc2626",
 } as const;
+
+// Invoices store a color ID, not a rendered PDF. Keep the original IDs and their
+// rendering rules intact, even when a current template is used to reprint one.
+export type FruitInk = `fruit-${PaletteKey}`;
+export function fruitInkFor(key: PaletteKey): FruitInk {
+  return `fruit-${key}`;
+}
 
 export const appearanceColors = {
   ...tagColors,
@@ -41,6 +48,9 @@ export const appearanceColors = {
   forest: "#1e4d3b",
   navy: "#1e3a5f",
   graphite: "#262629",
+  ...(Object.fromEntries(
+    paletteKeys.map((key) => [fruitInkFor(key), fruitPalette[key].ink])
+  ) as Record<FruitInk, string>),
 } as const;
 
 export const invoiceAppearance = z.strictObject({
@@ -57,7 +67,11 @@ export const invoiceAppearance = z.strictObject({
     .describe(
       "Keep the saved template on edits unless the user asks for a new layout. New invoices use the profile preference from prepare_invoice."
     ),
-  color: z.enum(Object.keys(appearanceColors) as (keyof typeof appearanceColors)[]),
+  color: z
+    .enum(Object.keys(appearanceColors) as (keyof typeof appearanceColors)[])
+    .describe(
+      "Keep the saved ink on edits. For new selections use a fruit- ID, or omit appearance to use the profile preference."
+    ),
   logoId: imageId.describe(
     "Use the profile logo from prepare_invoice or keep the saved reference. Null hides the logo on this invoice."
   ),
@@ -72,23 +86,31 @@ export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
 // of the tag picker so reprinting an old document never changes its colors.
 const originalInks = new Set(["plum", "graphite", "navy", "forest", "rust"]);
 
-export function invoiceAccent(
+export function isFruitInk(color: InvoiceAppearance["color"]): color is FruitInk {
+  return color.startsWith("fruit-");
+}
+
+export function invoicePrintColors(
   template: InvoiceAppearance["template"],
   color: InvoiceAppearance["color"]
 ) {
-  const accent = appearanceColors[color];
-  if (
-    !originalInks.has(color) &&
-    ["classic-v1", "classic-v2", "compact-v1", "bold-v1"].includes(template)
-  ) {
-    return "color-mix(in srgb, " + accent + " 78%, black)";
+  if (isFruitInk(color)) {
+    const { ink, rule } = fruitPalette[color.slice("fruit-".length) as PaletteKey];
+    return { ink, rule, legacy: false };
   }
-  return accent;
+  const accent = appearanceColors[color];
+  const darker = "color-mix(in srgb, " + accent + " 78%, black)";
+  if (["classic-v1", "classic-v2", "compact-v1", "bold-v1"].includes(template)) {
+    const ink = originalInks.has(color) ? accent : darker;
+    return { ink, rule: ink, legacy: true };
+  }
+  // v2/light.css applies this same mix to type, keeping the rule at full strength.
+  return { ink: darker, rule: accent, legacy: true };
 }
 
 export const defaultAppearance: InvoiceAppearance = {
   template: "classic-v3",
-  color: "plum",
+  color: "fruit-plum",
   qrPayment: true,
 };
 

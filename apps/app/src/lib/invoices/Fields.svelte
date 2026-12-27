@@ -40,7 +40,7 @@
     profile,
     accounts,
     savedAccount,
-    savedTemplate,
+    savedAppearance,
     stampOptions,
     recurring,
     itemHelp,
@@ -52,7 +52,7 @@
     profile: WorkspaceData["profile"];
     accounts: ReturnType<typeof getInvoiceBankAccounts>;
     savedAccount?: string | null;
-    savedTemplate?: InvoiceAppearance["template"];
+    savedAppearance?: InvoiceAppearance;
     stampOptions?: { saved?: string | null; profile?: string | null };
     recurring?: Snippet;
     itemHelp?: Snippet;
@@ -406,7 +406,7 @@
         {:else}
           <Appearance
             compact
-            {savedTemplate}
+            {savedAppearance}
             {stampOptions}
             value={draft.appearance ?? defaultAppearance}
             {account}

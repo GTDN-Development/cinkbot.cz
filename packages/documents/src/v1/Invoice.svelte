@@ -1,6 +1,5 @@
 <script lang="ts">
   import { creditTitle, invoiceBankAccount, type InvoiceInput } from "@cinkbot/core/invoice";
-  import { invoiceAccent } from "@cinkbot/core/supplier";
   import Items from "../Items.svelte";
   import PaymentCode from "../PaymentCode.svelte";
   import { date, money } from "../format.ts";
@@ -18,6 +17,7 @@
     qr,
     placeholder,
     appearance,
+    accent,
   }: TemplateProps = $props();
 
   const supplier = $derived(invoice.supplier.fields);
@@ -57,7 +57,7 @@
   </div>
 {/snippet}
 
-<main class:bold style:--accent={invoiceAccent(appearance.template, appearance.color)}>
+<main class:bold style:--accent={accent}>
   {#if !number || preview}<aside>NÁHLED</aside>{/if}
   <header class:branded={!!logoPng}>
     {#if logoPng}

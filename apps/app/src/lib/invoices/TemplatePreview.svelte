@@ -1,17 +1,17 @@
 <script lang="ts">
-  import type { InvoiceAppearance } from "@cinkbot/core/supplier";
+  import { invoicePrintColors, type InvoiceAppearance } from "@cinkbot/core/supplier";
   import { QrCode } from "@lucide/svelte";
   import { currentTemplates } from "./templates.ts";
 
   let {
     template,
-    accent,
+    color,
     logo,
     stamp,
     qrPayment,
   }: {
     template: InvoiceAppearance["template"];
-    accent: string;
+    color: InvoiceAppearance["color"];
     logo: string | null;
     stamp: string | null;
     qrPayment: boolean;
@@ -35,7 +35,9 @@
       "classic-v1": { parties: 32, details: 64, items: 83, qr: [9, 114] },
     }[template]
   );
-  const ink = "#222329";
+  const ink = "#202020";
+  const print = $derived(invoicePrintColors(template, color));
+  const reversed = $derived(!current && print.legacy);
 </script>
 
 <div
@@ -45,7 +47,7 @@
   <svg
     viewBox="0 0 120 170"
     class="w-full max-w-28 rounded-[3px] bg-white scheme-light shadow-sm ring-1 ring-black/5"
-    style:color={accent}
+    style:color={print.legacy ? print.ink : ink}
     fill="currentColor"
     font-family="Arial, sans-serif"
     font-weight="700"
@@ -58,20 +60,24 @@
       <g transform={logo ? "translate(9 19)" : "translate(9 13)"}>
         <text font-size="5" fill={ink}>Faktura 2026-001</text>
         <rect y="3" width="20" height="1.5" fill={ink} opacity=".6" />
-        <text y="13" font-size="9">12 500 Kč</text>
+        <text y="13" font-size="9" fill={print.ink}>12 500 Kč</text>
         <rect y="16" width="26" height="1.5" fill={ink} opacity=".45" />
       </g>
-      <rect x="9" y="40" width="102" height="2" />
+      <rect x="9" y="40" width="102" height="1.5" fill={print.rule} />
     {:else if bold}
-      <rect width="120" height="45" />
+      {#if reversed}
+        <rect width="120" height="45" />
+      {:else}
+        <rect x="9" y="44" width="102" height="1.5" fill={print.rule} />
+      {/if}
       {#if logo}
         <rect x="7" y="15" width="25" height="15" fill="white" rx="1" />
         <image href={logo} x="8" y="16" width="23" height="13" />
       {/if}
-      <g transform={logo ? "translate(37 0)" : "translate(9 0)"} fill="white">
+      <g transform={logo ? "translate(37 0)" : "translate(9 0)"} fill={reversed ? "white" : ink}>
         <text y="13" font-size="5">Faktura 2026-001</text>
         <rect y="20" width="20" height="1.5" opacity=".8" />
-        <text y="30" font-size="7.5">12 500 Kč</text>
+        <text y="30" font-size="7.5" fill={reversed ? "white" : print.ink}>12 500 Kč</text>
         <rect y="35" width="28" height="1.5" opacity=".8" />
       </g>
     {:else}
@@ -90,9 +96,9 @@
       {:else}
         <text x="111" text-anchor="end" y="17" font-size="7">Faktura 2026-001</text>
         {#if classic}
-          <rect x="9" y="25" width="102" height="1.5" />
+          <rect x="9" y="25" width="102" height="1.5" fill={print.rule} />
         {:else}
-          <rect x="55" y="6" width="56" height="1.5" />
+          <rect x="55" y="6" width="56" height="1.5" fill={print.rule} />
         {/if}
       {/if}
     {/if}
@@ -100,7 +106,12 @@
     <g transform={"translate(9 " + layout.parties + ")"}>
       {#each [0, 55] as x}
         <g transform={"translate(" + x + " 0)"}>
-          {#if classic}<rect y="-1" width="1" height="4.5" />{/if}
+          {#if classic}<rect
+              y="-1"
+              width="1"
+              height="4.5"
+              fill={print.legacy ? print.rule : "#d7d7d7"}
+            />{/if}
           <rect x={classic ? 3 : 0} width="17" height="2.5" />
           {#if compact}<rect y="4" width="47" height=".6" opacity=".3" />{/if}
           <path fill={ink} opacity=".7" d="M0 6h32v2H0z" />
@@ -120,7 +131,7 @@
         stroke-opacity=".22"
         stroke-width=".6"
       />
-    {:else if classic}
+    {:else if classic && print.legacy}
       <rect x="9" y="59" width="102" height="22" opacity=".09" rx="1.5" />
     {/if}
     <g transform={"translate(9 " + layout.details + ")"} fill={ink}>
@@ -134,9 +145,18 @@
     </g>
 
     <g transform={"translate(9 " + layout.items + ")"}>
-      {#if template === "classic-v2"}<rect width="102" height="8" opacity=".065" />{/if}
+      {#if template === "classic-v2" && print.legacy}<rect
+          width="102"
+          height="8"
+          opacity=".065"
+        />{/if}
       <path d="M2 3h16v1.8H2zm50 0h8v1.8H52zm15 0h10v1.8H67zm19 0h14v1.8H86z" />
-      <rect y="7" width="102" height=".8" opacity=".55" />
+      <rect
+        y="7"
+        width="102"
+        height=".8"
+        fill={compact || (current && print.legacy) ? print.rule : "#d7d7d7"}
+      />
       {#each compact ? [32, 24, 39, 20, 33] : [32, 24] as width, index}
         <g
           transform={"translate(0 " + (index * (compact ? 5 : 8) + (compact ? 10 : 11)) + ")"}
@@ -162,26 +182,28 @@
           <rect y="4" width="21" height="2" />
         </g>
       {/each}
-      {#if !current}
+      {#if reversed}
         <rect x={qrPayment ? 9 : 54} y="125" width={qrPayment ? 77 : 57} height="13" />
       {/if}
-      <rect x={qrPayment ? 13 : 58} y="131" width="18" height="2" fill={current ? ink : "white"} />
+      <rect x={qrPayment ? 13 : 58} y="131" width="18" height="2" fill={reversed ? "white" : ink} />
       <text
         x={totalRight - 4}
         y="134"
         text-anchor="end"
-        fill={current ? accent : "white"}
+        fill={reversed ? "white" : print.ink}
         font-size="6"
       >
         12 500 Kč
       </text>
     {:else if template === "bold-v2"}
-      <rect x="60" y="128" width="51" height="1" />
+      <rect x="60" y="128" width="51" height="1" fill={print.legacy ? print.rule : "#d7d7d7"} />
       <rect x="60" y="133" width="15" height="1.5" opacity=".8" />
       <text x="111" y="135" text-anchor="end" font-size="6">12 500 Kč</text>
     {:else if !bold}
       <rect x="89" y={classic ? 120 : 115} width="22" height="2" opacity=".65" />
-      <text x="111" y={classic ? 132 : 127} text-anchor="end" font-size="9">12 500 Kč</text>
+      <text x="111" y={classic ? 132 : 127} text-anchor="end" font-size="9" fill={print.ink}>
+        12 500 Kč
+      </text>
     {/if}
 
     {#if qrPayment}

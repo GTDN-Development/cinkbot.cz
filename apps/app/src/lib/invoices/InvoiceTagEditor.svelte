@@ -3,13 +3,19 @@
   import { ArrowLeft, Check, LoaderCircle, Trash2 } from "@lucide/svelte";
   import { invoiceTagMaxLength } from "@cinkbot/core/invoice-tag-names";
   import { invoiceTag, invoiceTagKey, type InvoiceTag } from "@cinkbot/core/invoice";
-  import { tagColors } from "@cinkbot/core/supplier";
+  import {
+    fruitPalette,
+    palette,
+    paletteKeys,
+    type PaletteKey,
+  } from "@cinkbot/core/profile-colors";
   import { Button } from "@cinkbot/ui/button";
   import { Input } from "@cinkbot/ui/input";
   import * as Field from "@cinkbot/ui/field";
   import { deleteInvoiceTag, saveInvoiceTag } from "../invoice-tags.remote.ts";
   import { assignTag, type TagTarget } from "./tag-actions.ts";
-  import { checkColor, colorLabels } from "../colors.ts";
+  import { checkColor, paletteOptions } from "../colors.ts";
+  import ColorPicker from "../components/ColorPicker.svelte";
 
   let {
     organizationId,
@@ -33,20 +39,23 @@
     onsaved: (next?: InvoiceTag) => Promise<void>;
   } = $props();
 
-  const palette = Object.keys(tagColors) as (keyof typeof tagColors)[];
   const spectrum = [
-    tagColors.raspberry,
-    tagColors.orange,
-    tagColors.green,
-    tagColors.blue,
-    tagColors.violet,
-    tagColors.raspberry,
+    palette.raspberry,
+    palette.orange,
+    palette.lime,
+    palette.teal,
+    palette.blue,
+    palette.violet,
+    palette.raspberry,
   ];
   const id = $props.id();
   let name = $state(untrack(() => previous?.name ?? initial));
-  // The color input uses lowercase. Keep the original tag intact for the server's version check.
-  let color = $state(untrack(() => previous?.color.toLowerCase() ?? tagColors.blue));
-  const selected = $derived(palette.find((key) => tagColors[key] === color));
+  // A fixed color can have the same HEX as a preset. Only the key opts into adaptive colors.
+  let selected = $state<PaletteKey | undefined>(
+    untrack(() => (previous ? previous.paletteKey : "blue"))
+  );
+  let custom = $state(untrack(() => previous?.color ?? palette.blue));
+  const color = $derived(selected ? palette[selected] : custom);
   let input = $state<HTMLInputElement>(null!);
   let problem = $state("");
   let deleting = $state(false);
@@ -64,9 +73,14 @@
       (tag) => tag.name !== previous?.name && invoiceTagKey(tag.name) === invoiceTagKey(name)
     )
   );
-  const parsed = $derived(invoiceTag.safeParse({ name, color }));
+  const parsed = $derived(
+    invoiceTag.safeParse({ name, color, ...(selected && { paletteKey: selected }) })
+  );
   const unchanged = $derived(
-    previous && previous.name === name.trim() && previous.color.toLowerCase() === color
+    previous &&
+      previous.name === name.trim() &&
+      previous.paletteKey === selected &&
+      previous.color.toLowerCase() === color.toLowerCase()
   );
   onMount(() => {
     input.focus({ preventScroll: true });
@@ -171,57 +185,51 @@
       <legend class="mb-1 text-sm font-medium">
         Barva
         <span aria-hidden="true" class="ml-1 font-normal text-muted-foreground">
-          {selected ? colorLabels[selected] : color.toUpperCase()}
+          {selected ? fruitPalette[selected].name : color.toUpperCase()}
         </span>
       </legend>
-      <div class="-mx-1.5 grid grid-cols-7">
-        {#each palette as key (key)}
-          {@const value = tagColors[key]}
-          {@const label = colorLabels[key]}
+      <ColorPicker
+        compact
+        name="color"
+        label="Barva"
+        value={selected}
+        options={paletteOptions}
+        disabled={pending}
+        onchange={(value) => (selected = paletteKeys.find((key) => key === value))}
+      >
+        {#snippet extra()}
           <label
+            title="Vlastní barva"
             class="relative grid h-10 cursor-pointer place-items-center max-md:h-11"
-            title={label}
           >
             <input
-              type="radio"
+              type="color"
+              aria-label="Vlastní barva"
               class="peer absolute inset-0 size-full cursor-pointer opacity-0"
-              aria-label={label}
-              {value}
-              bind:group={color}
-              name="color"
+              value={color.toLowerCase()}
+              oninput={(event) => {
+                custom = event.currentTarget.value;
+                selected = undefined;
+              }}
             />
             <span
-              class="pointer-events-none grid size-7 place-items-center rounded-full border border-foreground/15 peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-foreground peer-focus-visible:ring-offset-4 peer-focus-visible:ring-offset-background"
-              style:background-color={value}
+              data-color-sample
+              class={[
+                "pointer-events-none grid size-7 place-items-center rounded-full border border-foreground/15 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-foreground peer-focus-visible:outline-dashed",
+                !selected && "outline-2 outline-offset-2 outline-foreground",
+              ]}
+              style:background={selected ? "conic-gradient(" + spectrum.join(",") + ")" : color}
             >
-              {#if color === value}<Check
+              {#if !selected}<Check
                   aria-hidden="true"
-                  color={checkColor(key)}
+                  color={checkColor(color)}
                   class="size-4"
                   strokeWidth={3}
                 />{/if}
             </span>
           </label>
-        {/each}
-        <label
-          title="Vlastní barva"
-          class="relative grid h-10 cursor-pointer place-items-center max-md:h-11"
-        >
-          <input
-            type="color"
-            aria-label="Vlastní barva"
-            class="peer absolute inset-0 size-full cursor-pointer opacity-0"
-            bind:value={color}
-          />
-          <span
-            class={[
-              "pointer-events-none size-7 rounded-full border border-foreground/15 peer-focus-visible:ring-2 peer-focus-visible:ring-foreground peer-focus-visible:ring-offset-4 peer-focus-visible:ring-offset-background",
-              !selected && "outline-2 outline-offset-2 outline-foreground",
-            ]}
-            style:background={selected ? "conic-gradient(" + spectrum.join(",") + ")" : color}
-          ></span>
-        </label>
-      </div>
+        {/snippet}
+      </ColorPicker>
     </fieldset>
     {#if previous}<p class="text-xs text-muted-foreground">
         {unused
