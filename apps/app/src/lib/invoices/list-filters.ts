@@ -1,4 +1,5 @@
-import { invoiceTagName, type InvoiceListInput } from "@cinkbot/core/invoice";
+import { invoiceTagFilterName } from "@cinkbot/core/invoice-tag-names";
+import type { InvoiceListInput } from "@cinkbot/core/invoice";
 import { readPagination } from "../pagination.ts";
 import { newestIssued, readOrder, sortColumns, type InvoiceOrder } from "./invoice-sorting.ts";
 
@@ -18,7 +19,7 @@ export function invoiceFilters(params: Pick<URLSearchParams, "get" | "getAll">, 
   const sortFields = sortColumns(status === "draft", customer);
   const order = readOrder(params, sortFields);
   const search = (params.get("search") ?? "").slice(0, 200).trim();
-  const tag = invoiceTagName.safeParse(params.get("tag")).data;
+  const tag = invoiceTagFilterName(params.get("tag"));
   // Search prioritizes exact invoice numbers unless an explicit sort was requested.
   const defaultOrder: InvoiceOrder = search
     ? null

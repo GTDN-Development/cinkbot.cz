@@ -1,4 +1,4 @@
-import { invoiceSort, invoiceSortDirection, type InvoiceListInput } from "@cinkbot/core/invoice";
+import type { InvoiceListInput } from "@cinkbot/core/invoice";
 
 export type SortColumn = NonNullable<InvoiceListInput["sort"]>;
 export type InvoiceOrder = {
@@ -35,11 +35,10 @@ export function readOrder(
   fields: SortColumn[]
 ): InvoiceOrder {
   if (params.getAll("sort").length !== 1 || params.getAll("direction").length !== 1) return null;
-  const sort = invoiceSort.safeParse(params.get("sort"));
-  const direction = invoiceSortDirection.safeParse(params.get("direction"));
-  return sort.success && direction.success && fields.includes(sort.data)
-    ? { sort: sort.data, direction: direction.data }
-    : null;
+  const requested = params.get("sort");
+  const sort = fields.find((field) => field === requested);
+  const direction = params.get("direction");
+  return sort && (direction === "asc" || direction === "desc") ? { sort, direction } : null;
 }
 
 export function nextOrder(sort: SortColumn, current: InvoiceOrder): InvoiceOrder {

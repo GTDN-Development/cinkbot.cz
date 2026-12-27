@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { ArrowLeft, Check, LoaderCircle, Trash2 } from "@lucide/svelte";
+  import { invoiceTagMaxLength } from "@cinkbot/core/invoice-tag-names";
   import { invoiceTag, invoiceTagKey, type InvoiceTag } from "@cinkbot/core/invoice";
   import { tagColors } from "@cinkbot/core/supplier";
   import { Button } from "@cinkbot/ui/button";
@@ -147,7 +148,7 @@
         {id}
         bind:ref={input}
         bind:value={name}
-        maxlength={40}
+        maxlength={invoiceTagMaxLength}
         placeholder="Např. Servis"
         autocomplete="off"
         disabled={pending}

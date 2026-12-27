@@ -10,8 +10,15 @@ export default defineConfig({
         rolldownOptions: {
           output: {
             codeSplitting: {
-              // Keep shared icons in one client chunk instead of dozens of tiny requests.
-              groups: [{ name: "icons", test: /@lucide\/svelte\// }],
+              // The workspace preloads both lists. Keep their URL parsers together
+              // without pulling the form validators into the first request.
+              groups: [
+                { name: "icons", test: /@lucide\/svelte\// },
+                {
+                  name: "filters",
+                  test: /\/lib\/(?:directory\/filters|invoices\/list-filters)\.ts$/,
+                },
+              ],
             },
           },
         },

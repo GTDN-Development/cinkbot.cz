@@ -10,6 +10,7 @@
     Search,
     X,
   } from "@lucide/svelte";
+  import { invoiceTagMaxLength } from "@cinkbot/core/invoice-tag-names";
   import { invoiceTagKey, type InvoiceTag } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import { Checkbox } from "@cinkbot/ui/checkbox";
@@ -159,7 +160,7 @@
           bind:ref={trigger}
           variant="outline"
           aria-label={"Filtrovat podle štítku · " + (filter || "Všechny štítky")}
-          class="w-full min-w-0 justify-start font-normal max-md:h-11"
+          class="w-full min-w-0 justify-start font-normal max-md:h-11 max-[23rem]:gap-1 max-[23rem]:px-2 max-[23rem]:text-[13px]"
         >
           {#if selected}{@render dot(selected)}{/if}
           <span class="truncate">{filter || "Všechny štítky"}</span><ChevronDown
@@ -239,7 +240,7 @@
               aria-label="Hledat štítek"
               placeholder={editable ? "Hledat nebo vytvořit štítek" : "Hledat štítek"}
               autocomplete="off"
-              maxlength={40}
+              maxlength={invoiceTagMaxLength}
               bind:value={search}
               bind:ref={searchInput}
             />

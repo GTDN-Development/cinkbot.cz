@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { invoiceTagKey, invoiceTagMaxLength, invoiceTagPattern } from "./invoice-tag-names.ts";
 import { invoiceSettlement } from "./invoice-payment.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
 import { calculateDraftTotals, maxUnitPriceHalere } from "./draft-totals.ts";
 import { catalogRecord } from "./directory.ts";
 import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./supplier.ts";
 
+export { invoiceTagKey } from "./invoice-tag-names.ts";
 export * from "./draft-snapshots.ts";
 export * from "./draft-totals.ts";
 export { invoiceChanges } from "./invoice-changes.ts";
@@ -339,11 +341,8 @@ export const invoiceTagName = z
   .trim()
   .normalize()
   .min(1)
-  .max(40)
-  .regex(/^[^\x00-\x1f\x7f]+$/);
-export function invoiceTagKey(name: string) {
-  return name.trim().normalize().toLowerCase();
-}
+  .max(invoiceTagMaxLength)
+  .regex(invoiceTagPattern);
 export const invoiceTag = z.strictObject({
   name: invoiceTagName,
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),

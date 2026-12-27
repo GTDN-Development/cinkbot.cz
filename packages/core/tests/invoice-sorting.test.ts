@@ -12,7 +12,8 @@ import {
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment } from "../src/invoice-payment-operations.ts";
-import { copyCustomer, type InvoiceListInput } from "../src/invoice.ts";
+import { invoiceTagFilterName } from "../src/invoice-tag-names.ts";
+import { copyCustomer, invoiceTagName, type InvoiceListInput } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { recurringSearch } from "../src/recurring.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
@@ -326,4 +327,21 @@ it("orders by payment badges including overdue partials, return balances and can
   expect(first.items.map(({ id }) => id).sort()).toEqual(notes.map(({ id }) => id).sort());
   const last = await list({ sort: "dueDate", direction: "desc", status: "issued", offset: 6 });
   expect(last.items.map(({ id }) => id).sort()).toEqual(notes.map(({ id }) => id).sort());
+});
+
+it("normalizes the lightweight tag URL filter like the invoice schema", () => {
+  for (const value of [
+    null,
+    "",
+    "  ",
+    " Dovoz ",
+    "pla\u0301n",
+    "a".repeat(40),
+    "ž".repeat(41),
+    "skryté\x7fznaky",
+    "a\u0000b",
+    "řádek\ndalší",
+  ]) {
+    expect(invoiceTagFilterName(value)).toEqual(invoiceTagName.safeParse(value).data);
+  }
 });

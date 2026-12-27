@@ -1,7 +1,7 @@
 import type { RemoteQuery } from "$app/server";
 import { navigating } from "$app/state";
 import { untrack } from "svelte";
-import { z } from "zod";
+import { regexes } from "zod/v4/core";
 import { findCatalogItems, findCustomers } from "./directory.remote.ts";
 import { directoryFilters } from "./directory/filters.ts";
 import { getInvoices } from "./invoices.remote.ts";
@@ -9,6 +9,8 @@ import { getInvoiceTags } from "./invoice-tags.remote.ts";
 import { invoiceFilters } from "./invoices/list-filters.ts";
 import { viewRouteId } from "./navigation.ts";
 import type { WorkspaceData } from "./workspace.ts";
+
+const uuid = regexes.uuid();
 
 type ListRequest = Pick<RemoteQuery<unknown>, "refresh">;
 
@@ -49,7 +51,7 @@ export function preloadLists(data: () => WorkspaceData) {
       } else if (route === viewRouteId("invoices") || route === "/p/[slug]/kontakty/[id]") {
         // PostgreSQL returns UUIDs in lowercase, including for uppercase bookmarks.
         const customerId = to.params?.id?.toLowerCase();
-        if (customerId !== undefined && !z.uuid().safeParse(customerId).success) return;
+        if (customerId !== undefined && !uuid.test(customerId)) return;
         const { status, sort, direction, tag, search, offset, limit } = invoiceFilters(
           params,
           !!customerId
