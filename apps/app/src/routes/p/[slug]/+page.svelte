@@ -6,6 +6,7 @@
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import Activity from "#lib/dashboard/Activity.svelte";
+  import BankBalances from "#lib/dashboard/BankBalances.svelte";
   import Customers from "#lib/dashboard/Customers.svelte";
   import GettingStarted from "#lib/dashboard/GettingStarted.svelte";
   import OverviewCards from "#lib/dashboard/OverviewCards.svelte";
@@ -20,6 +21,7 @@
   const workspace = getWorkspace();
   const profile = $derived(data.profile);
   const dashboard = $derived(data.dashboard);
+  const bankBalances = $derived(data.bankMail ? data.bankBalances : []);
   const invoices = $derived(viewHref(profile.slug, "invoices"));
   const incomplete = $derived(data.settings && missingSupplierFields(data.settings).length > 0);
   let stale = $state(false);
@@ -100,6 +102,14 @@
     <GettingStarted {profile} settings={data.settings} year={Number(dashboard.today.slice(0, 4))} />
   {/if}
   <OverviewCards data={dashboard} href={invoices} />
+  {#if data.bankMatching && profile.role === "owner" && (data.bankPending > 0 || bankBalances.length)}
+    <BankBalances
+      balances={bankBalances}
+      pending={data.bankPending}
+      today={dashboard.today}
+      slug={profile.slug}
+    />
+  {/if}
   {#if dashboard.recent.length}
     <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Trend data={dashboard} />

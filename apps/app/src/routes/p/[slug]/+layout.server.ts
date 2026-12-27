@@ -1,5 +1,5 @@
 import { error, redirect } from "@sveltejs/kit";
-import { listBusinesses, testTransactionsEnabled } from "@cinkbot/core";
+import { bankMailDomain, listBusinesses, testTransactionsEnabled } from "@cinkbot/core";
 import { measureRead, readIdentity } from "#lib/server/read-request.ts";
 import { resolveView, routeView, viewHref } from "#lib/navigation.ts";
 import { resolveBusiness, requireSignIn } from "#lib/server/profiles.ts";
@@ -25,12 +25,16 @@ export const load = (async ({ request, route, url, params, depends }) => {
   const view =
     routeId === "/p/[slug]/nastaveni" ? resolveView(null, role === "owner") : routeView(routeId);
   const testTransactions = role === "owner" && testTransactionsEnabled();
-  if (!view || (view === "matching" && !testTransactions)) error(404, "Stránka nebyla nalezena.");
+  const bankMail = role === "owner" && !!bankMailDomain();
+  const bankMatching = testTransactions || bankMail;
+  if (!view || (view === "matching" && !bankMatching)) error(404, "Stránka nebyla nalezena.");
   const allowed = resolveView(view, role === "owner");
   if (view !== allowed) redirect(303, viewHref(selected.slug, allowed));
   return {
     user: current.user,
     testTransactions,
+    bankMail,
+    bankMatching,
     // Render one set of rows. The hint is only for the first HTML response,
     // matchMedia takes over on hydration and when the viewport changes.
     compactHint:

@@ -1,13 +1,18 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { invalidate } from "$app/navigation";
   import UnsavedChanges from "../components/UnsavedChanges.svelte";
-  import { CircleAlert } from "@lucide/svelte";
+  import { CircleAlert, RefreshCw } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as Alert from "@cinkbot/ui/alert";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
+  import { bankForAccount, mailBanks } from "@cinkbot/core/bank";
   import type { ProfileColor } from "@cinkbot/core/profile-colors";
   import type { SupplierView } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import type { getBankConnections } from "../bank.remote.ts";
+  import BankConnection from "./BankConnection.svelte";
+  import { onResume } from "../refresh.svelte.ts";
   import { saveErrors } from "../supplier-form.ts";
   import ReviewDialog from "../directory/ReviewDialog.svelte";
   import { SupplierEditor } from "./editor.svelte.ts";
@@ -20,8 +25,9 @@
     form,
     view,
   }: {
-    data: Pick<WorkspaceData, "profile" | "user" | "testTransactions"> & {
+    data: Pick<WorkspaceData, "profile" | "user" | "bankMatching"> & {
       settings: SupplierSettings;
+      bankConnections: Awaited<ReturnType<typeof getBankConnections>> | null;
       fromAddress: string;
       saved: boolean;
     };
@@ -47,11 +53,33 @@
     review = editor.compare();
   }
   const workspace = getWorkspace();
+  const accounts = $derived(
+    [data.settings.bankAccount, ...data.settings.additionalBankAccounts].filter(bankForAccount)
+  );
+  let ready = $state(false);
   let refreshFailed = $state(false);
   let refreshNeeded = $state(false);
   let refreshing = $state(false);
   function refresh() {
     refreshNeeded = true;
+  }
+  async function reload() {
+    if (data.bankConnections) {
+      await invalidate("app:bank", true);
+      const { version, seriesYear, nextNumber } = data.settings;
+      if (
+        version === editor.draft.version &&
+        seriesYear === editor.draft.seriesYear &&
+        nextNumber === editor.draft.nextNumber
+      )
+        return;
+    }
+    await editor.refresh();
+  }
+  if (untrack(() => view === "bank")) {
+    onResume(() => {
+      if (data.bankConnections) refresh();
+    });
   }
   // Keep the user's version until they save, compare or discard their changes.
   // A second agent update while this request runs queues one more fresh read.
@@ -60,7 +88,7 @@
     refreshNeeded = false;
     refreshing = true;
     refreshFailed = false;
-    void untrack(() => editor.refresh())
+    void untrack(reload)
       .then(() => {
         if (!editor.canRefresh) refreshNeeded = true;
       })
@@ -72,6 +100,7 @@
       });
   });
   onMount(() => {
+    ready = true;
     workspace.refresh = refresh;
     return () => {
       if (workspace.refresh === refresh) delete workspace.refresh;
@@ -149,10 +178,60 @@
       {view}
       fromAddress={data.fromAddress}
       slug={data.profile.slug}
-      testTransactions={data.testTransactions}
+      bankMatching={data.bankMatching}
+      connectedAccounts={data.bankConnections?.map((connection) => connection.account)}
+      onAccountsSaved={data.bankConnections ? refresh : undefined}
     />
   {/if}
 {/key}
+
+{#if data.bankConnections}
+  <section
+    id="aviza"
+    aria-labelledby="bank-notices-title"
+    class="grid min-w-0 scroll-mt-[var(--settings-offset,6rem)] gap-4 border-t pt-5"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="bank-notices-title" class="text-lg font-semibold tracking-tight">Bankovní avíza</h2>
+      {#if data.bankConnections.length}
+        <Button
+          variant="outline"
+          size="sm"
+          class="max-md:h-11 noscript:hidden"
+          aria-busy={refreshing}
+          disabled={!ready || refreshing || !editor.canRefresh}
+          onclick={refresh}
+        >
+          <RefreshCw class={refreshing ? "animate-spin motion-reduce:animate-none" : ""} /> Obnovit
+        </Button>
+      {/if}
+    </div>
+    <p class="-mt-2 text-sm text-muted-foreground">
+      Z e-mailových avíz můžete automaticky párovat příchozí platby s fakturami a zobrazit poslední
+      známý zůstatek na přehledu. Obě volby zapínáte pro každý účet zvlášť.
+    </p>
+    {#if editor.dirty}
+      <p class="text-sm font-medium">Před nastavením avíz uložte nebo zrušte změny účtů.</p>
+    {/if}
+    <div class="divide-y rounded-xl border">
+      {#each accounts as account (account)}
+        <BankConnection
+          organizationId={data.profile.id}
+          {account}
+          connection={data.bankConnections?.find((item) => item.account === account)}
+          disabled={!ready || refreshing || refreshFailed || !editor.canRefresh}
+        />
+      {:else}
+        <p class="p-4 text-sm">
+          Pro příjem avíz nejdřív uložte korunový účet u podporované banky.
+          <span class="mt-1 block font-medium">
+            {mailBanks.map((bank) => bank.name + " (" + bank.code + ")").join(", ")}
+          </span>
+        </p>
+      {/each}
+    </div>
+  </section>
+{/if}
 
 {#if view === "supplier"}
   <BulkCorrections

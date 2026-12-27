@@ -4,7 +4,9 @@
   import {
     Check,
     ChevronDown,
+    CircleAlert,
     ExternalLink,
+    History,
     Landmark,
     LoaderCircle,
     Plus,
@@ -41,15 +43,26 @@
     view,
     fromAddress,
     slug,
-    testTransactions,
+    bankMatching,
+    connectedAccounts,
+    onAccountsSaved,
   }: {
     editor: SupplierEditor;
     view: SupplierView;
-    testTransactions: boolean;
+    bankMatching: boolean;
+    connectedAccounts?: string[];
+    onAccountsSaved?: () => void;
     fromAddress: string;
     slug: string;
   } = $props();
   const draft = $derived(editor.draft);
+  const removedConnections = $derived.by(() => {
+    if (!connectedAccounts?.length || !editor.dirty) return [];
+    const accounts = [draft.bankAccount, ...draft.additionalBankAccounts].map((value) =>
+      value.trim()
+    );
+    return connectedAccounts.filter((account) => !accounts.includes(account));
+  });
   const year = $derived(draft.seriesYear);
   function imagePreview(change: string | null | undefined, path: string, id?: string | null) {
     if (change !== undefined) return change;
@@ -173,7 +186,7 @@
       form.querySelector<HTMLInputElement>("#profile-address")?.focus();
     else if (view === "supplier" && editor.savedAddress !== slug) {
       await goto(viewHref(editor.savedAddress, "supplier"), { replace: true, refreshAll: true });
-    }
+    } else if (view === "bank") onAccountsSaved?.();
   }
 
   async function addAccount() {
@@ -373,18 +386,21 @@
       </div>
     {/key}
   {:else if view === "bank"}
-    <div>
-      <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
-        Banka a platby
-      </h2>
-      <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
-      {#if testTransactions}
-        <a
-          class="mt-2 inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4 max-md:min-h-11"
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
+          Banka a platby
+        </h2>
+        <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
+      </div>
+      {#if bankMatching}
+        <Button
+          variant="outline"
+          class="max-md:h-11 @max-[28rem]/panel:w-full"
           href={viewHref(slug, "matching")}
         >
-          Párování testovacích plateb
-        </a>
+          <History />Historie plateb
+        </Button>
       {/if}
     </div>
     <Field.Set class="min-w-0 gap-4">
@@ -497,6 +513,18 @@
         </Field.Field>
       {/if}
     </Field.Set>
+    {#if removedConnections.length}
+      <div
+        role="alert"
+        class="flex gap-2 rounded-lg border p-3 text-sm text-amber-800 dark:text-amber-200"
+      >
+        <CircleAlert class="mt-0.5 size-4 shrink-0" />
+        <p>
+          Uložením změn vypnete příjem avíz pro <strong>{removedConnections.join(", ")}</strong>
+          a smažete uložený zůstatek. Historie plateb zůstane zachovaná.
+        </p>
+      </div>
+    {/if}
   {:else if view === "supplier"}
     {#if editor.profile}<BusinessProfile {editor} profile={editor.profile()} />{/if}
     <Separator />

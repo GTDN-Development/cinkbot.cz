@@ -63,6 +63,7 @@ try {
   const browser = process.argv.includes("--browser");
   if (browser) {
     env.CINKBOT_TEST_TRANSACTIONS = "1";
+    env.CINKBOT_BANK_MAIL_DOMAIN = "aviza.example.test";
     env.CINKBOT_MCP_REGISTRATION = "1";
     mailbox = docker(
       "run",

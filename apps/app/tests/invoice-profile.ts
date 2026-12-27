@@ -6,7 +6,11 @@ import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
-export async function prepareInvoiceProfile(page: Page, mailbox?: string) {
+export async function prepareInvoiceProfile(
+  page: Page,
+  mailbox?: string,
+  bankAccount = "123457/0710"
+) {
   await installToolManager(page);
   await page.goto("/registrace");
   await register(page, "Test faktur", `invoice-tools-${randomUUID()}@example.test`, mailbox);
@@ -16,7 +20,6 @@ export async function prepareInvoiceProfile(page: Page, mailbox?: string) {
   await page.getByLabel("PSČ").fill("301 00");
   await page.getByLabel("Obec").fill("Plzeň");
   await page.getByRole("button", { name: "Pokračovat" }).click();
-  const bankAccount = "123457/0710";
   await page.getByLabel("Číslo účtu a kód banky").fill(bankAccount);
   await page.getByRole("button", { name: "Uložit profil" }).click();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();

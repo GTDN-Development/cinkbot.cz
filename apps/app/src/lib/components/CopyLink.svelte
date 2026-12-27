@@ -8,11 +8,13 @@
     label,
     action,
     focusOnMount = false,
+    email = false,
   }: {
     value: string;
     label: string;
     action: string;
     focusOnMount?: boolean;
+    email?: boolean;
   } = $props();
 
   let field = $state<HTMLInputElement | null>(null);
@@ -71,6 +73,9 @@
       ? "text-sm md:sr-only"
       : "text-sm"}
 >
-  {#if copyState === "copied"}Odkaz zkopírován.{:else if copyState === "manual"}Zkopírujte označený
-    odkaz ručně.{/if}
+  {#if copyState === "copied"}
+    {email ? "Adresa zkopírována." : "Odkaz zkopírován."}
+  {:else if copyState === "manual"}
+    {email ? "Zkopírujte označenou adresu ručně." : "Zkopírujte označený odkaz ručně."}
+  {/if}
 </p>
