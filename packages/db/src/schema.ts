@@ -111,7 +111,7 @@ export const organization = pgTable(
   (table) => [
     check(
       "organization_profile_color",
-      sql`${table.profileColor} in ('default', 'blue', 'teal', 'green', 'amber', 'rose', 'violet')`
+      sql`${table.profileColor} in ('default', 'blue', 'teal', 'green', 'amber', 'orange', 'tomato', 'raspberry', 'rose', 'violet', 'indigo', 'slate')`
     ),
   ]
 );

@@ -190,6 +190,13 @@
       "when": 1798384652692,
       "tag": "0026_profile_color",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798387325661,
+      "tag": "0027_expand_profile_colors",
+      "breakpoints": true
     }
   ]
 }

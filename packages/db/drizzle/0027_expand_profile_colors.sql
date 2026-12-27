@@ -1,0 +1,2 @@
+ALTER TABLE "organization" DROP CONSTRAINT "organization_profile_color";--> statement-breakpoint
+ALTER TABLE "organization" ADD CONSTRAINT "organization_profile_color" CHECK ("organization"."profile_color" in ('default', 'blue', 'teal', 'green', 'amber', 'orange', 'tomato', 'raspberry', 'rose', 'violet', 'indigo', 'slate'));
