@@ -1,9 +1,10 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { Check } from "@lucide/svelte";
-  import { profileColors, type ProfileColor } from "@cinkbot/core/profile-colors";
+  import { paletteKeys, profileColorFor } from "@cinkbot/core/profile-colors";
   import * as Field from "@cinkbot/ui/field";
   import * as InputGroup from "@cinkbot/ui/input-group";
+  import { colorLabels } from "../colors.ts";
   import AvatarField from "../components/AvatarField.svelte";
   import { businessAvatarUrl, viewHref } from "../navigation.ts";
   import { getWorkspace } from "../workspace.ts";
@@ -18,15 +19,11 @@
   } = $props();
   const error = $derived(editor.addressProblem);
   const workspace = getWorkspace();
-  const colorNames: Record<ProfileColor, string> = {
-    default: "Švestková (výchozí)",
-    blue: "Modrá",
-    teal: "Tyrkysová",
-    green: "Zelená",
-    amber: "Jantarová",
-    rose: "Růžová",
-    violet: "Fialová",
-  };
+  const choices = paletteKeys.map((key) => ({
+    color: profileColorFor(key),
+    label: key === "plum" ? colorLabels[key] + " (výchozí)" : colorLabels[key],
+  }));
+  const selected = $derived(choices.find((choice) => choice.color === editor.profileColor));
 
   $effect(() => {
     if (!editor.colorChanged) return;
@@ -67,22 +64,35 @@
     pending={!!editor.pending}
   />
   <input type="hidden" name="originalProfileColor" value={editor.savedProfileColor} />
-  <Field.Set class="min-w-0 gap-1" disabled={!!editor.pending}>
+  <Field.Set class="@container/palette min-w-0 gap-1" disabled={!!editor.pending}>
     <Field.Legend variant="label" class="mb-1">
       Barva profilu
-      <span aria-hidden="true" class="ml-1 font-normal text-muted-foreground noscript:hidden">
-        {colorNames[editor.profileColor]}
+      <span
+        aria-hidden="true"
+        class="ml-1 inline-flex min-w-[13.25em] items-center justify-between gap-2 font-normal text-muted-foreground noscript:hidden"
+      >
+        {selected?.label}
+        <span class="flex h-4 items-end gap-1" title="Barvy grafů">
+          {#each [[10, 7], [14, 11], [12, 9], [16, 13]] as pair}
+            <span class="flex items-end gap-px">
+              <span class="bg-chart-1 w-1 rounded-[1px]" style:height={pair[0] + "px"}></span>
+              <span class="bg-chart-2 w-1 rounded-[1px]" style:height={pair[1] + "px"}></span>
+            </span>
+          {/each}
+        </span>
       </span>
     </Field.Legend>
-    <div class="-mx-1.5 grid max-w-[19.25rem] grid-cols-7">
-      {#each profileColors as color (color)}
-        <label class="relative grid h-11 place-items-center" title={colorNames[color]}>
+    <div
+      class="-mx-1.5 grid max-w-66 grid-cols-6 @min-[33rem]/palette:max-w-[33rem] @min-[33rem]/palette:grid-cols-12"
+    >
+      {#each choices as { color, label } (color)}
+        <label class="relative grid h-11 place-items-center" title={label}>
           <input
             type="radio"
             name="profileColor"
             value={color}
             bind:group={editor.profileColor}
-            aria-label={colorNames[color]}
+            aria-label={label}
             class="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-wait"
           />
           <span

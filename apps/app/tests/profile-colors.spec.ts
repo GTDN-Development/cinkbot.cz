@@ -65,14 +65,25 @@ async function colors(element: Locator, chartSeries?: 1 | 2) {
 test("all profile colors preview in both modes, with readable initials and a reversible selection", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await setup(page);
   const palette = page.getByRole("group", { name: "Barva profilu" });
   const choices = palette.getByRole("radio");
-  await expect(choices).toHaveCount(7);
+  await expect(choices).toHaveCount(profileColors.length);
   const rendered = new Set<string>();
   const swatches = new Set<string>();
   const activeSurfaces = new Set<string>();
   const chartPairs = new Set<string>();
+  const marks = page.locator('header a[aria-label="Cinkbot, na přehled"] [role="img"]');
+  // Both the full and compact versions keep the same mask and dimensions.
+  const geometry = () =>
+    marks.evaluateAll((elements) =>
+      elements.map((el) => {
+        const style = getComputedStyle(el);
+        return [style.maskImage, style.maskSize, style.width, style.height];
+      })
+    );
+  const originalGeometry = await geometry();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: scheme === "light" ? 1280 : 320, height: 720 });
@@ -112,11 +123,27 @@ test("all profile colors preview in both modes, with readable initials and a rev
         await page.keyboard.press("Escape");
         await expect(page.getByRole("dialog", { name: "Nabídka" })).toBeHidden();
       }
-      const mark = page.locator('header a[aria-label="Cinkbot, na přehled"] [role="img"]:visible');
-      await expect(mark).toHaveCSS("background-color", ui.background);
+      const mark = marks.filter({ visible: true });
+      expect(await geometry()).toEqual(originalGeometry);
+      const original = color === "default";
+      const lime = "rgb(217, 248, 73)";
+      const plum = "rgb(42, 24, 50)";
+      const symbol = original ? (scheme === "dark" ? lime : plum) : ui.background;
+      await expect(mark).toHaveCSS("background-color", symbol);
       await expect(mark).not.toHaveCSS("mask-image", "none");
       const first = await colors(page.locator("body"), 1);
       const second = await colors(page.locator("body"), 2);
+      const preview = palette.locator('[title="Barvy grafů"]');
+      await expect(preview.locator(".bg-chart-1").first()).toHaveCSS(
+        "background-color",
+        first.foreground
+      );
+      await expect(preview.locator(".bg-chart-2").first()).toHaveCSS(
+        "background-color",
+        second.foreground
+      );
+      if (original && scheme === "dark") expect(second.foreground).toBe(lime);
+      if (original && scheme === "light") expect(first.foreground).toBe(plum);
       chartPairs.add(first.foreground + second.foreground);
       expect(Math.min(first.contrast, second.contrast)).toBeGreaterThanOrEqual(3);
       const [darker, lighter] = [first.textLuminance, second.textLuminance].sort((a, b) => a - b);
@@ -145,10 +172,9 @@ test("all profile colors preview in both modes, with readable initials and a rev
     await page.getByRole("button", { name: "Zrušit změny" }).click();
     await expect(choices.first()).toBeChecked();
   }
-  expect(rendered.size).toBe(14);
-  expect(swatches.size).toBe(14);
-  expect(activeSurfaces.size).toBe(14);
-  expect(chartPairs.size).toBe(14);
+  for (const samples of [rendered, swatches, activeSurfaces, chartPairs]) {
+    expect(samples.size).toBe(2 * profileColors.length);
+  }
   await choices.first().press("ArrowRight");
   await expect(palette.getByRole("radio", { name: "Modrá" })).toBeChecked();
   await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
@@ -182,13 +208,13 @@ test("discarding a preview, concurrent saves and returning to the default keep t
   const stale = await context.newPage();
   await stale.goto(settings);
   await choose(stale, "Zelená");
-  await choose(page, "Fialová");
+  await choose(page, "Malinová");
   await save(page);
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await save(stale);
   await expect(stale.getByRole("alert")).toContainText("Neuložené změny");
   await stale.getByRole("button", { name: "Načíst znovu" }).click();
-  await expect(stale.getByRole("radio", { name: "Fialová", exact: true })).toBeChecked();
+  await expect(stale.getByRole("radio", { name: "Malinová", exact: true })).toBeChecked();
   await stale.close();
   await page.goto(path + "/nastaveni/vzhled-faktur");
   await expect(

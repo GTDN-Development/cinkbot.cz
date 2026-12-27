@@ -16,7 +16,7 @@
   <span
     role={alt ? "img" : "presentation"}
     aria-label={alt || undefined}
-    class="bg-primary block"
+    class="block"
     class:wordmark={!compact}
     style:width={width + "px"}
     style:height={height + "px"}
@@ -29,6 +29,7 @@
 
 <style>
   span {
+    background-color: var(--brand-symbol, var(--primary));
     mask-size: contain;
     mask-position: center;
     mask-repeat: no-repeat;
@@ -36,7 +37,11 @@
 
   /* The gap between the bell and the lettering spans 22.6–26.3% of logo.svg. */
   .wordmark {
-    background-image: linear-gradient(to right, var(--primary) 24%, var(--foreground) 24%);
+    background-image: linear-gradient(
+      to right,
+      var(--brand-symbol, var(--primary)) 24%,
+      var(--brand-wordmark, var(--foreground)) 24%
+    );
   }
 
   @media (forced-colors: active) {

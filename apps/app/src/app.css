@@ -50,57 +50,94 @@ body:has([data-profile-color]) {
   --chart-1: var(--primary);
 }
 
-/* The switcher and picker resolve each profile's own colors within the active one.
-   Each chart pair keeps a visible lightness difference even in grayscale. */
+/* The picker and switcher each show their own preset. Use lighter swatches than
+   printed inks. Pair each chart hue with a contrasting hue and lightness. */
 body:has([data-profile-color="default"]),
 [data-profile-swatch="default"] {
   --primary: light-dark(var(--plum), #ebdcf1);
   --profile-swatch: #9a86a8;
   --profile-outline: transparent;
-  --chart-1: light-dark(#704080, var(--primary));
-  --chart-2: light-dark(#829900, #7f9d24);
+  --brand-symbol: light-dark(var(--plum), var(--lime));
+  --brand-wordmark: light-dark(var(--plum), white);
+  --chart-1: light-dark(var(--plum), #b48ec3);
+  --chart-2: light-dark(#829900, var(--lime));
 }
 
 body:has([data-profile-color="blue"]),
 [data-profile-swatch="blue"] {
   --primary: light-dark(#1746cc, #93baff);
   --profile-swatch: #4c8bff;
-  --chart-2: light-dark(#0099b8, #0487ab);
+  --chart-2: light-dark(#d87b1c, #b0681c);
 }
 
 body:has([data-profile-color="teal"]),
 [data-profile-swatch="teal"] {
   --primary: light-dark(#005d69, #5edbd9);
-  --profile-swatch: #14b8ac;
-  --chart-2: light-dark(#4291e4, #447dc8);
+  --profile-swatch: #12b6bc;
+  --chart-2: light-dark(#dc7057, #c35b4b);
 }
 
 body:has([data-profile-color="green"]),
 [data-profile-swatch="green"] {
-  --primary: light-dark(#176035, #8adb91);
-  --profile-swatch: #30b75f;
-  --chart-2: light-dark(#0399a6, #008a99);
+  --primary: light-dark(#14603f, #80dfae);
+  --profile-swatch: #28b878;
+  --chart-2: light-dark(#b67ac5, #995ab4);
 }
 
 body:has([data-profile-color="amber"]),
 [data-profile-swatch="amber"] {
-  --primary: light-dark(#8f3c06, #ffc268);
-  --profile-swatch: #f6a219;
-  --chart-2: light-dark(#dd7600, #c46419);
+  --primary: light-dark(#8f4706, #ffcc71);
+  --profile-swatch: #f6b426;
+  --chart-2: light-dark(#5093e5, #447ac9);
+}
+
+body:has([data-profile-color="orange"]),
+[data-profile-swatch="orange"] {
+  --primary: light-dark(#953706, #ffaf72);
+  --profile-swatch: #ff8a39;
+  --chart-2: light-dark(#2099d3, #157ba6);
+}
+
+body:has([data-profile-color="tomato"]),
+[data-profile-swatch="tomato"] {
+  --primary: light-dark(#a52c18, #ff9a85);
+  --profile-swatch: #ff6b4c;
+  --chart-2: light-dark(#009daf, #008386);
+}
+
+body:has([data-profile-color="raspberry"]),
+[data-profile-swatch="raspberry"] {
+  --primary: light-dark(#a41147, #ff90b5);
+  --profile-swatch: #f54f7d;
+  --chart-2: light-dark(#5f9a49, #48824b);
 }
 
 body:has([data-profile-color="rose"]),
 [data-profile-swatch="rose"] {
-  --primary: light-dark(#aa174b, #ff93b9);
-  --profile-swatch: #f9608a;
-  --chart-2: light-dark(#e86857, #c3553f);
+  --primary: light-dark(#a21c6d, #ff96d2);
+  --profile-swatch: #f873b4;
+  --chart-2: light-dark(#229e83, #118677);
 }
 
 body:has([data-profile-color="violet"]),
 [data-profile-swatch="violet"] {
   --primary: light-dark(#6932b9, #c0a3ff);
   --profile-swatch: #9f74ff;
-  --chart-2: light-dark(#6b89ef, #586fbd);
+  --chart-2: light-dark(#b28d0c, #926e0b);
+}
+
+body:has([data-profile-color="indigo"]),
+[data-profile-swatch="indigo"] {
+  --primary: light-dark(#4037af, #abaaff);
+  --profile-swatch: #7c80f6;
+  --chart-2: light-dark(#ce7724, #aa6218);
+}
+
+body:has([data-profile-color="slate"]),
+[data-profile-swatch="slate"] {
+  --primary: light-dark(#414f66, #c3cfdf);
+  --profile-swatch: #94a3b8;
+  --chart-2: light-dark(#0d9baf, #138d9f);
 }
 
 body:has([data-profile-color]:not([data-profile-color="default"])),
