@@ -1,11 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { currentProfile } from "./profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
+
+async function pauseAppScripts(page: Page) {
+  const scripts = Promise.withResolvers<void>();
+  await page.route(
+    /\/_app\/immutable\/entry\/app\..+\.js$/,
+    async (route) => {
+      await scripts.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  return scripts.resolve;
+}
 
 test("reuses server lists on hydration, coalesces tab wake-ups and refreshes on back", async ({
   page,
@@ -59,15 +72,7 @@ test("contact and invoice rows arrive with HTML even when the JS bundle is slow"
   const { path, customer, id, invoice } = await prepareInvoiceProfile(page);
   await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() });
   for (const section of ["kontakty", "faktury", "kontakty/" + customer.id]) {
-    const scripts = Promise.withResolvers<void>();
-    await page.route(
-      /\/_app\/immutable\/entry\/app\..+\.js$/,
-      async (route) => {
-        await scripts.promise;
-        await route.continue();
-      },
-      { times: 1 }
-    );
+    const resume = await pauseAppScripts(page);
     try {
       const response = await page.goto(path + "/" + section, { waitUntil: "commit" });
       const timing = await response?.headerValue("server-timing");
@@ -82,10 +87,51 @@ test("contact and invoice rows arrive with HTML even when the JS bundle is slow"
         );
       }
     } finally {
-      scripts.resolve();
+      resume();
     }
     await expectTools(page, true);
     await expect(page.locator("main tbody tr")).toHaveCount(1);
+  }
+});
+
+test("the workspace header keeps its controls in place while scripts load", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.144" });
+  const { path } = await prepareInvoiceProfile(page);
+  // A fresh cache makes WebKit request the entry script even after signing in.
+  const storageState = await page.context().storageState();
+  for (const width of [390, 320, 768, 1280]) {
+    const tab = await browser.newPage({ baseURL, storageState, viewport: { width, height: 844 } });
+    const header = tab.locator("[data-app-shell] > header");
+    const profile = header.locator('[aria-label$="Přepnout fakturační profil"]');
+    const bell = header.getByRole("link", { name: /^Upozornění/ });
+    const logout = header.getByRole("button", { name: "Odhlásit se", exact: true });
+    const search = header.getByRole("button", { name: "Hledat v aplikaci" });
+    const bounds = async () => ({
+      profile: await profile.boundingBox(),
+      bell: await bell.boundingBox(),
+      search: await search.boundingBox(),
+    });
+    const resume = await pauseAppScripts(tab);
+    try {
+      await tab.goto(path + "/nastaveni/fakturacni-udaje", { waitUntil: "commit" });
+      await expect(bell).toBeVisible();
+      await expect(search).toBeVisible();
+      await expect(logout).toBeHidden();
+      await tab.evaluate(() => document.fonts.ready);
+      const before = await bounds();
+      await expect(profile.and(header.locator("summary"))).toBeVisible();
+      resume();
+      await expect(profile.and(header.locator("button"))).toBeVisible();
+      await expect(logout).toBeHidden();
+      expect(await bounds(), "header at " + width + "px").toEqual(before);
+    } finally {
+      resume();
+      await tab.close();
+    }
   }
 });
 
@@ -105,22 +151,14 @@ test("tab counters and controls stay in place during slow list requests", async 
     ["cenik", "findCatalogItems", "Archiv", /Aktivní\s*0/],
   ] as const) {
     const list = path + "/" + section;
-    const scripts = Promise.withResolvers<void>();
-    await page.route(
-      /\/_app\/immutable\/entry\/app\..+\.js$/,
-      async (route) => {
-        await scripts.promise;
-        await route.continue();
-      },
-      { times: 1 }
-    );
+    const resume = await pauseAppScripts(page);
     const search = page.getByRole("searchbox");
     try {
       await page.goto(list + "?search=Javor", { waitUntil: "commit" });
       await expect(search).toHaveValue("Javor");
       await search.clear();
     } finally {
-      scripts.resolve();
+      resume();
     }
     await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
     await expect(page).toHaveURL(list);

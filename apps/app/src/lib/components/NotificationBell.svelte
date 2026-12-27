@@ -11,14 +11,16 @@
   let { organizationId, slug, active }: { organizationId: string; slug: string; active: boolean } =
     $props();
   const workspace = getWorkspace();
-  const request = $derived(getUnreadCount({ organizationId }));
-  const count = $derived(request.error ? undefined : request.current);
+  // The link is part of the server header. Only the badge needs a client request.
+  let mounted = $state(false);
+  const request = $derived(mounted ? getUnreadCount({ organizationId }) : undefined);
+  const count = $derived(request?.error ? undefined : request?.current);
   const title = $derived(count ? "Upozornění · Nepřečteno " + count : "Upozornění");
 
   function sync(includeList = true) {
     if (document.hidden || !navigator.onLine) return;
     if (includeList && active && workspace.refresh) workspace.refresh();
-    else if (!request.loading) void request.refresh().catch(() => {});
+    else if (request && !request.loading) void request.refresh().catch(() => {});
   }
 
   // Pagination, sorting and filters stay on the same page. Entering the
@@ -28,6 +30,7 @@
   });
   onResume(sync);
   onMount(() => {
+    mounted = true;
     const timer = setInterval(sync, 60_000);
     return () => clearInterval(timer);
   });
@@ -40,7 +43,7 @@
   aria-current={active ? "page" : undefined}
   aria-label={title}
   {title}
-  class="relative text-muted-foreground max-lg:size-11"
+  class="relative text-muted-foreground max-lg:size-11 noscript:hidden"
 >
   <Bell class="max-lg:size-5" />
   {#if count}

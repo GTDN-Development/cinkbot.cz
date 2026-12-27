@@ -618,7 +618,13 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
     const password = await register(page, "Test přihlášení", email);
     await createBusiness(page, "Zahradnictví Test");
     await checkNativeSettings(page);
-    await page.getByRole("button", { name: "Odhlásit se" }).click();
+    const logout = page.getByRole("button", { name: "Odhlásit se" });
+    await expect(logout).toBeVisible();
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(logout).toBeInViewport();
+    await logout.click();
+    await page.setViewportSize(desktop);
     await page.getByLabel("E-mail").fill(email);
     await page.getByLabel("Heslo").fill(randomUUID());
     await page.getByRole("button", { name: "Přihlásit se" }).click();

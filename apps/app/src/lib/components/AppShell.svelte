@@ -190,9 +190,7 @@
 
       <div class="ml-auto flex items-center gap-1">
         <QuickSearch {profileId} {slug} {view} {owner} testTransactions={data.testTransactions} />
-        {#if mounted}
-          <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
-        {/if}
+        <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
         <Separator
           orientation="vertical"
           class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
@@ -216,7 +214,7 @@
           action="?/signOut"
           use:enhance={submit}
           bind:this={logoutForm}
-          class={mounted ? "max-lg:hidden" : undefined}
+          class="hidden lg:block noscript:block"
         >
           {#if mounted && desktop.current && data.user}
             <DropdownMenu.Root>
@@ -283,11 +281,20 @@
             </DropdownMenu.Root>
           {:else if !mounted}
             <Button
+              href={viewHref(slug, "account")}
+              aria-label={labels.account}
+              variant="ghost"
+              size="icon"
+              class="rounded-full noscript:hidden"
+            >
+              <ProfileAvatar name={data.user.name} src={data.user.avatar} />
+            </Button>
+            <Button
               type="submit"
               variant="ghost"
               aria-label="Odhlásit se"
               title="Odhlásit se"
-              class="size-11 p-0 lg:size-9 sm:noscript:w-auto"
+              class="hidden size-11 p-0 lg:size-9 noscript:inline-flex sm:noscript:w-auto"
             >
               <LogOut /><span class="hidden sm:noscript:inline">Odhlásit se</span>
             </Button>
