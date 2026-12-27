@@ -157,7 +157,7 @@
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">
+        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere max-sm:basis-full">
           {draft
             ? "Koncept faktury"
             : (credit ? creditTitle(invoice) : "Faktura") + " " + invoice.number}
@@ -220,16 +220,21 @@
             <Button
               variant="ghost"
               size="sm"
+              title={detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
               class={[
                 "text-muted-foreground max-md:h-11 noscript:hidden",
-                !detail.tags.length && "-ml-2",
+                detail.tags.length ? "max-sm:w-11 max-sm:px-0" : "-ml-2",
               ]}
               onclick={(e) =>
                 (tagging = tagging ? undefined : { id: invoice.id, anchor: e.currentTarget })}
               aria-haspopup="dialog"
               aria-expanded={tagging?.id === invoice.id}
             >
-              <Tags />{detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
+              <Tags />{#if detail.tags.length}
+                <span class="max-sm:sr-only">Upravit štítky</span>
+              {:else}
+                Přidat štítek
+              {/if}
             </Button>
             {#if tagging?.id === invoice.id}
               <InvoiceTagPicker
@@ -252,28 +257,30 @@
       aria-busy={printing}
     >
       {#if !draft && editable && !credit}
-        {#if editHref}
-          <Button href={editHref} variant="outline" class="max-md:h-11">
-            <Pencil />Upravit
+        <div class="col-span-full grid auto-cols-fr grid-flow-col gap-2 sm:contents">
+          {#if editHref}
+            <Button href={editHref} variant="outline" class="max-md:h-11 max-sm:px-1">
+              <Pencil class="max-[26rem]:hidden" />Upravit
+            </Button>
+          {/if}
+          <Button
+            href={invoiceHref(profile.slug, invoice.id, "copy")}
+            variant="outline"
+            class="max-md:h-11 max-sm:px-1"
+          >
+            <Copy class="max-[26rem]:hidden" />Duplikovat
           </Button>
-        {/if}
-        <Button
-          href={invoiceHref(profile.slug, invoice.id, "copy")}
-          variant="outline"
-          class={["max-md:h-11 max-sm:flex-1", !editHref && "max-sm:col-span-2"]}
-        >
-          <Copy />Duplikovat
-        </Button>
-        {#if detail.settlement && detail.creditable?.some((line) => line.netHalere > 0)}
-          {#key invoice.id}
-            <CreditDialog
-              slug={profile.slug}
-              {invoice}
-              settlement={detail.settlement}
-              remaining={detail.creditable}
-            />
-          {/key}
-        {/if}
+          {#if detail.settlement && detail.creditable?.some((line) => line.netHalere > 0)}
+            {#key invoice.id}
+              <CreditDialog
+                slug={profile.slug}
+                {invoice}
+                settlement={detail.settlement}
+                remaining={detail.creditable}
+              />
+            {/key}
+          {/if}
+        </div>
       {/if}
       <Button
         variant={draft || editable ? "outline" : "default"}
@@ -443,7 +450,7 @@
           <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Odběratel</h2>
           {#if customer}
             <a
-              class="font-semibold underline underline-offset-2"
+              class="font-semibold underline underline-offset-2 max-md:relative max-md:inline-block max-md:max-w-full max-md:after:absolute max-md:after:-inset-2.5"
               href={customerHref(profile.slug, customer.sourceId)}
             >
               {customer.fields.name}

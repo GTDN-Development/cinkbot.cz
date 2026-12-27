@@ -42,7 +42,7 @@
   import SupplierNotice from "./SupplierNotice.svelte";
   import { date, money } from "./format.ts";
   import { emptyLine, isBlankLine } from "./line.ts";
-  import { reserveFooter } from "./footer.ts";
+  import { editorPanel, reserveFooter } from "./footer.ts";
   import { showPdf } from "./print.ts";
 
   let {
@@ -263,39 +263,24 @@
 <svelte:head><title>{title} · {profile.name} · Cinkbot</title></svelte:head>
 <noscript>Pro úpravu pravidelné faktury zapněte JavaScript.</noscript>
 
-<header class="mb-6">
-  <Button
-    href={editing ? detail : viewHref(profile.slug, "recurring")}
-    variant="ghost"
-    size="sm"
-    class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
-  >
-    <ArrowLeft />{editing ? "Detail pravidelné faktury" : "Pravidelné faktury"}
-  </Button>
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-      {#if dirty}
-        <p class="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
-          <span class="bg-primary size-1.5 rounded-full"></span>Neuložené změny
-        </p>
-      {/if}
-    </div>
+<header class="mb-4 sm:mb-6">
+  <div class="mb-1 flex items-center justify-between gap-2">
     <Button
-      variant="outline"
-      class="max-md:h-11 noscript:hidden"
-      disabled={pending}
-      aria-busy={action === "preview"}
-      onclick={() => submit("preview")}
+      href={editing ? detail : viewHref(profile.slug, "recurring")}
+      variant="ghost"
+      size="sm"
+      class="-ml-2 text-muted-foreground max-md:h-11"
     >
-      {#if action === "preview"}
-        <LoaderCircle class="animate-spin motion-reduce:animate-none" />
-      {:else}
-        <Eye />
-      {/if}
-      Náhled PDF
+      <ArrowLeft />{editing ? "Detail pravidelné faktury" : "Pravidelné faktury"}
     </Button>
+    <p
+      class="flex items-center gap-2 text-right text-[13px] text-muted-foreground max-sm:text-xs"
+      role="status"
+    >
+      {#if dirty}<span class="bg-primary size-1.5 shrink-0 rounded-full"></span>Neuložené změny{/if}
+    </p>
   </div>
+  <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
   <p class="mt-2 text-sm text-muted-foreground">
     Cinkbot vystaví faktury automaticky a ponechá je bez odeslání.
   </p>
@@ -336,7 +321,10 @@
     </NativeSelect.Root>
   </Field.Field>
 
-  <Field.Field class="min-w-0 gap-2" data-invalid={submitted && !!endError}>
+  <Field.Field
+    class="min-w-0 gap-2 @max-xl/editor:col-span-full"
+    data-invalid={submitted && !!endError}
+  >
     <Field.Label for="recurring-end">Kdy skončit</Field.Label>
     <DatePicker
       id="recurring-end"
@@ -390,13 +378,23 @@
     <div class="col-span-full grid gap-3">
       {#if unit === "months"}
         <Field.Field orientation="horizontal" class="min-h-7">
-          <Switch id="recurring-month-end" disabled={pending} bind:checked={monthEnd} />
+          <Switch
+            class="max-md:after:-inset-y-3"
+            id="recurring-month-end"
+            disabled={pending}
+            bind:checked={monthEnd}
+          />
           <Field.Label for="recurring-month-end">Vystavovat poslední den v měsíci</Field.Label>
         </Field.Field>
       {/if}
       {#if payer}
         <Field.Field orientation="horizontal" class="min-h-7">
-          <Switch id="recurring-tax" disabled={pending} bind:checked={previousMonthTax} />
+          <Switch
+            class="max-md:after:-inset-y-3"
+            id="recurring-tax"
+            disabled={pending}
+            bind:checked={previousMonthTax}
+          />
           <Field.Label for="recurring-tax" class="flex-wrap gap-x-2 gap-y-0.5">
             DUZP na konci předchozího měsíce
             {#if first && previousMonthTax}<span class="font-normal text-muted-foreground">
@@ -572,9 +570,9 @@
           šablony.
         </p>
       </Card.Content>
-      <Separator />
-      <Card.Content class="grid gap-4">
-        {#if totals && payer}
+      <Separator class="max-lg:hidden" />
+      {#if totals && payer}
+        <Card.Content>
           <dl
             class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
           >
@@ -585,38 +583,57 @@
               <dd>{money(group.vatHalere)}</dd>
             {/each}
           </dl>
-        {/if}
+        </Card.Content>
+      {/if}
+      <Card.Content
+        {@attach reserveFooter}
+        data-invoice-actions
+        class={[editorPanel, "sm:max-lg:grid-cols-[minmax(0,1fr)_auto] sm:max-lg:gap-x-5"]}
+      >
         <div
-          {@attach reserveFooter}
-          data-invoice-actions
-          class="grid gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:max-h-[42dvh] max-lg:gap-2 max-lg:overflow-y-auto max-lg:border-t max-lg:bg-background max-lg:px-4 max-lg:pt-3 max-lg:pb-[calc(env(safe-area-inset-bottom)+.75rem)]"
+          class="min-w-0 wrap-anywhere max-lg:flex max-lg:items-baseline max-lg:justify-between max-lg:gap-2"
         >
-          <div
-            class="min-w-0 wrap-anywhere max-lg:flex max-lg:items-baseline max-lg:justify-between max-lg:gap-2"
-          >
-            <p class="text-xs text-muted-foreground">Celkem za jednu fakturu</p>
-            <p class="text-xl font-semibold tracking-tight tabular-nums lg:mt-1 lg:text-3xl">
-              {totals ? money(totals.grossHalere) : "—"}
-            </p>
-          </div>
-          <p role="status" class="text-[13px]">
-            {#if paused}
-              Po uložení zůstane vystavování pozastavené.
-            {:else if dates[0] === today}
-              <strong>Uložením ihned vystavíte fakturu.</strong>
-            {:else if dates.length}
-              {editing ? "Další" : "První"} fakturu vystavíme <strong>{date(dates[0])}</strong>.
-            {:else}
-              Zkontrolujte termín vystavení.
-            {/if}
+          <p class="text-xs text-muted-foreground">Celkem za jednu fakturu</p>
+          <p class="text-xl font-semibold tracking-tight tabular-nums lg:mt-1 lg:text-3xl">
+            {totals ? money(totals.grossHalere) : "—"}
           </p>
+        </div>
+        <p role="status" class="text-[13px]">
+          {#if paused}
+            Po uložení zůstane vystavování pozastavené.
+          {:else if dates[0] === today}
+            <strong>Uložením ihned vystavíte fakturu.</strong>
+          {:else if dates.length}
+            {editing ? "Další" : "První"} fakturu vystavíme <strong>{date(dates[0])}</strong>.
+          {:else}
+            Zkontrolujte termín vystavení.
+          {/if}
+        </p>
+        <div
+          class="grid grid-cols-[auto_minmax(0,1fr)] gap-2 sm:max-lg:col-start-2 sm:max-lg:row-span-2 sm:max-lg:row-start-1 sm:max-lg:grid-cols-[auto_auto] sm:max-lg:self-center lg:grid-cols-1"
+        >
+          <Button
+            variant="outline"
+            class="max-lg:h-11 max-[24rem]:w-11 max-[24rem]:px-0"
+            title="Náhled PDF"
+            disabled={pending}
+            aria-busy={action === "preview"}
+            onclick={() => submit("preview")}
+          >
+            {#if action === "preview"}
+              <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+            {:else}
+              <Eye />
+            {/if}
+            <span class="max-[24rem]:sr-only">Náhled PDF</span>
+          </Button>
           <Button
             size="lg"
             class="h-11 max-sm:px-1.5"
             disabled={pending}
             onclick={() => submit("save")}
           >
-            <Repeat2 class="max-[23rem]:hidden" />
+            <Repeat2 class="max-[26rem]:hidden" />
             {action === "save"
               ? "Ukládám…"
               : editing

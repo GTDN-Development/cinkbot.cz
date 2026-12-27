@@ -181,10 +181,17 @@
   <Dialog.Trigger
     class={buttonVariants({
       variant: "outline",
-      class: "max-md:h-11 max-sm:col-span-2 noscript:hidden",
+      class: "max-md:h-11 max-sm:px-1 noscript:hidden",
     })}
+    aria-label={payer ? "Vystavit dobropis" : "Stornovat"}
   >
-    <FileMinus2 />{payer ? "Vystavit dobropis" : "Stornovat"}
+    <FileMinus2 class="max-[26rem]:hidden" />
+    {#if payer}
+      <span class="sm:hidden">Dobropis</span>
+      <span class="hidden sm:inline">Vystavit dobropis</span>
+    {:else}
+      Stornovat
+    {/if}
   </Dialog.Trigger>
   <Dialog.Content
     showCloseButton={false}
@@ -298,7 +305,7 @@
               {@const id = "credit-line-" + item.id}
               {@const empty = submitted && !invalid && !gross && !index}
               <li
-                class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(7rem,40%)] items-center gap-x-3 gap-y-1 py-2 last:pb-0 sm:grid-cols-[minmax(0,1fr)_10rem]"
+                class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(8rem,40%)] items-center gap-x-3 gap-y-1 py-2 last:pb-0 sm:grid-cols-[minmax(0,1fr)_10rem]"
               >
                 <div class="min-w-0 wrap-anywhere">
                   <Field.Label for={id}>{item.name}</Field.Label>
@@ -340,7 +347,9 @@
           </ul>
         </section>
       </div>
-      <div class="grid min-w-0 gap-3 border-t p-4 sm:px-6">
+      <div
+        class="grid min-w-0 gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6"
+      >
         <div aria-live="polite" class="grid gap-1 wrap-anywhere tabular-nums">
           {#if stale}
             <p role="alert" class="text-destructive">

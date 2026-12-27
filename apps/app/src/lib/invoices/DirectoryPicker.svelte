@@ -91,7 +91,9 @@
         {...props}
         type="button"
         variant={catalog ? "ghost" : "outline"}
-        class={catalog ? "max-md:h-11" : "w-full min-w-0 justify-between font-normal max-md:h-11"}
+        class={catalog
+          ? "max-md:h-11 max-sm:px-1.5"
+          : "w-full min-w-0 justify-between font-normal max-md:h-11"}
         role={catalog ? "button" : "combobox"}
         aria-label={catalog ? "Vybrat z ceníku" : "Odběratel"}
         aria-expanded={open}
@@ -99,7 +101,7 @@
         aria-describedby={invalid ? "invoice-customer-error" : undefined}
       >
         {#if catalog}
-          <ListPlus />Vybrat z ceníku
+          <ListPlus class="max-[23rem]:hidden" />Vybrat z ceníku
         {:else}
           {#if customer}
             <span class="truncate">{customer.fields.name}</span>

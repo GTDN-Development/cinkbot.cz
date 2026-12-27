@@ -166,7 +166,7 @@
       </Field.Field>
     </Field.Group>
   </div>
-  <div class="grid gap-3 border-t p-4 sm:px-6">
+  <div class="grid gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
     {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
     <Dialog.Footer class="flex-row justify-end">
       <Dialog.Close

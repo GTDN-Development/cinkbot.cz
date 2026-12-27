@@ -84,7 +84,7 @@
   {@attach ref}
   data-dragging={isDragging.current}
   class={[
-    "relative grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,4fr)] items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
+    "relative grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(7.5rem,1.6fr)] items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
     "data-[dragging=true]:ring-border data-[dragging=true]:z-10 data-[dragging=true]:rounded-lg data-[dragging=true]:bg-background data-[dragging=true]:shadow-lg data-[dragging=true]:ring-1",
     lineColumns(vat),
   ]}
@@ -129,7 +129,7 @@
       aria-label={"Počet " + row}
       aria-invalid={report && check.quantity}
       aria-describedby={report && check.quantity ? errorId : undefined}
-      class="text-right tabular-nums max-md:h-11"
+      class="text-right tabular-nums max-md:h-11 @max-sm/lines:px-1.5"
       bind:value={item.quantity}
       onblur={() => (blurred = true)}
     />
@@ -140,12 +140,14 @@
       id={id + "-unit"}
       aria-label={"Jednotka " + row}
       maxlength={40}
-      class="max-md:h-11"
+      class="max-md:h-11 @max-sm/lines:px-1.5"
       bind:value={item.unit}
     />
   </Field.Field>
   <Field.Field class="min-w-0 gap-1.5">
-    <Field.Label for={id + "-price"} class={label}>Cena za j.</Field.Label>
+    <Field.Label for={id + "-price"} class={label}>
+      Cena za j.<span class="@sm/lines:hidden">(Kč)</span>
+    </Field.Label>
     <InputGroup.Root class="max-md:h-11">
       <InputGroup.Input
         id={id + "-price"}
@@ -158,7 +160,9 @@
         bind:value={() => price, setPrice}
         onblur={() => (blurred = true)}
       />
-      <InputGroup.Addon align="inline-end"><InputGroup.Text>Kč</InputGroup.Text></InputGroup.Addon>
+      <InputGroup.Addon align="inline-end" class="@max-sm/lines:hidden">
+        <InputGroup.Text>Kč</InputGroup.Text>
+      </InputGroup.Addon>
     </InputGroup.Root>
   </Field.Field>
 

@@ -101,11 +101,12 @@
       <Button
         size="sm"
         variant="outline"
+        aria-label="Přidat poznámku"
         class="max-md:h-11 noscript:hidden"
         disabled={!!editor}
         onclick={(event) => start(event.currentTarget)}
       >
-        <Plus />Přidat poznámku
+        <Plus />Přidat<span class="max-[24rem]:hidden">poznámku</span>
       </Button>
     </div>
     <Card.Description>

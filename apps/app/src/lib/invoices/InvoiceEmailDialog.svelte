@@ -584,7 +584,9 @@
           </Button>
         {/if}
       </div>
-      <div class="grid gap-3 border-t p-4 sm:px-6">
+      <div
+        class="grid gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6"
+      >
         {#if form && checkingHistory}
           <p role="status" class="flex items-center gap-2 text-muted-foreground">
             <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />Kontroluji

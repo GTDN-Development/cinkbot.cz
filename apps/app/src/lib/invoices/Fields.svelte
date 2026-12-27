@@ -249,7 +249,7 @@
 >
   <Field.Field class="min-w-0 gap-2" data-invalid={customerError}>
     <Field.Label for="invoice-customer">Odběratel</Field.Label>
-    <div class="grid min-w-0 items-center gap-2 @md/editor:grid-cols-[minmax(0,1fr)_auto]">
+    <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
       <DirectoryPicker
         organizationId={draft.organizationId}
         customer={draft.customer}
@@ -257,8 +257,13 @@
         invalid={customerError}
         onselect={select}
       />
-      <Button variant="outline" class="max-md:h-11" onclick={() => (newCustomer = true)}>
-        <UserPlus />Nový odběratel
+      <Button
+        variant="outline"
+        class="max-md:h-11 @max-md/editor:size-11 @max-md/editor:px-0"
+        title="Nový odběratel"
+        onclick={() => (newCustomer = true)}
+      >
+        <UserPlus /><span class="@max-md/editor:sr-only">Nový odběratel</span>
       </Button>
     </div>
     {#if customerError}
@@ -272,8 +277,7 @@
 
   <div
     class={[
-      "grid min-w-0 gap-4",
-      !recurring && "@min-[21rem]/editor:grid-cols-2",
+      "grid min-w-0 gap-4 @min-[21rem]/editor:grid-cols-2",
       vat && !recurring ? "@3xl/editor:grid-cols-4" : "@xl/editor:grid-cols-3",
     ]}
   >
@@ -319,7 +323,7 @@
         </Field.Field>
       {/if}
     {/if}
-    <Field.Field class="min-w-0 gap-2">
+    <Field.Field class={["min-w-0 gap-2", (!vat || recurring) && "@max-xl/editor:col-span-full"]}>
       <Field.Label for="invoice-payment">Způsob úhrady</Field.Label>
       <NativeSelect.Root
         id="invoice-payment"
@@ -336,11 +340,11 @@
         <NativeSelect.Option value="cash">Hotově</NativeSelect.Option>
       </NativeSelect.Root>
       {#if draft.paymentMethod === "bank"}
-        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
           {#if account}<span class="text-muted-foreground tabular-nums">{account}</span>{/if}
           <Button
             variant="link"
-            class="h-auto p-0 text-[13px] underline underline-offset-2"
+            class="h-auto p-0 text-[13px] underline underline-offset-2 max-md:-my-1 max-md:h-11 max-md:px-2"
             title={recurring
               ? "Změnit bankovní účet šablony"
               : "Změnit bankovní účet pro tuto fakturu"}
@@ -485,17 +489,17 @@
     {:else if issuing}
       <Field.Error id="invoice-items-error">Přidejte alespoň jednu položku.</Field.Error>
     {/if}
-    <div class="flex flex-wrap gap-2">
+    <div class="grid grid-cols-2 gap-2 @sm/lines:flex">
       <Button
         id="invoice-add-item"
         variant="outline"
-        class="max-md:h-11"
+        class="max-md:h-11 max-sm:px-1.5"
         disabled={limit}
         aria-invalid={issuing && !draft.items.length}
         aria-describedby={issuing && !draft.items.length ? "invoice-items-error" : undefined}
         onclick={addItem}
       >
-        <Plus />Přidat položku
+        <Plus class="max-[23rem]:hidden" />Přidat položku
       </Button>
       <DirectoryPicker
         organizationId={draft.organizationId}

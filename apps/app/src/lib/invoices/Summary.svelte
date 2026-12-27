@@ -15,7 +15,7 @@
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { money } from "./format.ts";
-  import { reserveFooter } from "./footer.ts";
+  import { editorPanel, reserveFooter } from "./footer.ts";
 
   let {
     profile,
@@ -122,7 +122,13 @@
     <Card.Content
       {@attach reserveFooter}
       data-invoice-actions
-      class="grid gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:max-h-[42dvh] max-lg:grid-cols-2 max-lg:items-center max-lg:gap-2 max-lg:overflow-y-auto max-lg:border-t max-lg:bg-background max-lg:pt-3 max-lg:pb-[calc(env(safe-area-inset-bottom)+.75rem)]"
+      class={[
+        editorPanel,
+        "max-lg:items-center max-sm:grid-cols-2",
+        issued
+          ? "sm:max-lg:grid-cols-[1fr_1fr_auto]"
+          : "sm:max-lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]",
+      ]}
     >
       {#if totals && payer}
         <dl
@@ -164,24 +170,27 @@
       </div>
       {#if paidHalere && totals}
         {@const remaining = totals.grossHalere - paidHalere}
-        <p class="text-sm tabular-nums max-lg:col-span-2" role="status">
+        <p class="text-sm tabular-nums max-lg:col-span-full" role="status">
           Uhrazeno {money(paidHalere)} ·
           <strong>{remaining < 0 ? "Přeplatek" : "Zbývá"} {money(Math.abs(remaining))}</strong>
         </p>
       {/if}
       {#if amountsChanged}
-        <p role="status" class="text-xs leading-relaxed text-muted-foreground max-lg:col-span-2">
+        <p role="status" class="text-xs leading-relaxed text-muted-foreground max-lg:col-span-full">
           Při změně částky nebo DPH může být potřeba opravný doklad.
         </p>
       {/if}
-      {#if !issued}
-        <Button size="lg" class="h-11 max-sm:px-1.5" disabled={!!pending} onclick={onissue}>
-          <FileCheck class="max-[23rem]:hidden" />{pending === "issue"
-            ? "Vystavuji…"
-            : "Vystavit fakturu"}
+      <div
+        class={[
+          "grid grid-cols-2 gap-2",
+          issued
+            ? "max-sm:col-span-2 sm:max-lg:col-start-3 sm:max-lg:row-start-1"
+            : "max-lg:contents",
+        ]}
+      >
+        <Button class="max-lg:h-11" variant="outline" onclick={onpreview} disabled={!!pending}>
+          {pending === "preview" ? "Připravuji…" : "Náhled"}<ExternalLink />
         </Button>
-      {/if}
-      <div class={["grid grid-cols-2 gap-2 max-lg:col-span-2", !issued && "lg:-mt-2"]}>
         <Button
           class="max-lg:h-11"
           variant={issued ? "default" : "outline"}
@@ -191,12 +200,21 @@
         >
           {pending === "save" ? "Ukládám…" : issued ? "Uložit změny" : "Uložit koncept"}
         </Button>
-        <Button class="max-lg:h-11" variant="outline" onclick={onpreview} disabled={!!pending}>
-          {pending === "preview" ? "Připravuji…" : "Náhled"}<ExternalLink />
-        </Button>
       </div>
+      {#if !issued}
+        <Button
+          size="lg"
+          class="h-11 max-sm:px-1.5 lg:-mt-2"
+          disabled={!!pending}
+          onclick={onissue}
+        >
+          <FileCheck class="max-[23rem]:hidden" />{pending === "issue"
+            ? "Vystavuji…"
+            : "Vystavit fakturu"}
+        </Button>
+      {/if}
       {#if qrUnavailable}
-        <p role="status" class="text-xs leading-relaxed max-lg:col-span-2">
+        <p role="status" class="text-xs leading-relaxed max-lg:col-span-full">
           Pro tento účet nebo částku nelze vytvořit QR kód.
         </p>
       {/if}

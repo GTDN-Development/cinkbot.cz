@@ -281,17 +281,21 @@
 <svelte:window onkeydown={shortcut} onfocus={() => void checkSources()} />
 <noscript>Pro úpravu faktury zapněte JavaScript.</noscript>
 
-<header class="mb-6">
-  <Button
-    href={issued ? detail : list}
-    variant="ghost"
-    size="sm"
-    class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
+<header class="mb-4 sm:mb-6">
+  <div
+    class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-3"
   >
-    <ArrowLeft />{issued ? "Detail faktury" : origin?.customer ? "Faktury kontaktu" : "Faktury"}
-  </Button>
-  <div class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[1fr_auto_auto]">
-    <div class="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+    <Button
+      href={issued ? detail : list}
+      variant="ghost"
+      size="sm"
+      class="-ml-2 justify-self-start text-muted-foreground max-md:h-11 sm:col-span-full"
+    >
+      <ArrowLeft />{issued ? "Detail faktury" : origin?.customer ? "Faktury kontaktu" : "Faktury"}
+    </Button>
+    <div
+      class="flex min-w-0 flex-wrap items-center gap-2 max-sm:col-span-full max-sm:row-start-2 sm:gap-3"
+    >
       <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
       {#if issued}
         <Badge variant="secondary">Vystavená</Badge>
@@ -300,12 +304,12 @@
       {/if}
     </div>
     <p
-      class="flex min-h-5 items-center gap-2 text-[13px] text-muted-foreground max-sm:order-last max-sm:col-span-2"
+      class="flex min-h-5 items-center gap-2 text-[13px] text-muted-foreground max-sm:justify-end max-sm:text-right max-sm:text-xs"
       role="status"
     >
       {#if pending === "save"}Ukládám…
       {:else if checking}Kontroluji údaje…
-      {:else if dirty}<span class="bg-primary size-1.5 rounded-full"></span>Neuložené změny
+      {:else if dirty}<span class="bg-primary size-1.5 shrink-0 rounded-full"></span>Neuložené změny
       {:else if savedAt && !issued}Koncept uložen v {time.format(new Date(savedAt))}{/if}
     </p>
     <DropdownMenu.Root>

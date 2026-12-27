@@ -70,7 +70,9 @@
       <Plus /> Přidat testovací platbu
     </Button>
   {:else}
-    <Button href={viewHref(profile.slug, "bank")}><Landmark /> Nastavit bankovní účet</Button>
+    <Button class="max-md:h-11 max-sm:w-full" href={viewHref(profile.slug, "bank")}>
+      <Landmark /> Nastavit bankovní účet
+    </Button>
   {/if}
 </header>
 
@@ -105,13 +107,16 @@
   </p>
 {/if}
 
-<nav class="mb-4 grid grid-cols-6 gap-1 sm:flex" aria-label="Stav platby">
+<nav
+  class="mb-4 grid grid-cols-6 gap-1 max-sm:rounded-xl max-sm:bg-muted/70 max-sm:p-1 sm:flex"
+  aria-label="Stav platby"
+>
   {#each filters as [status, label]}
     <Button
       variant={data.status === status ? "secondary" : "ghost"}
       size="sm"
       class={[
-        "max-sm:h-10 max-sm:gap-1 max-sm:px-1",
+        "max-md:h-11 max-sm:gap-1 max-sm:px-1 max-sm:aria-[current=page]:bg-background max-sm:aria-[current=page]:shadow-sm",
         status === "ignored" || status === "reversed" ? "col-span-3" : "col-span-2",
       ]}
       href={url(status)}
