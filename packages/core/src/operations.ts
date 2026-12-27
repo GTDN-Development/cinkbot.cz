@@ -29,7 +29,12 @@ export type OAuthActor = {
 };
 export type Actor = OAuthActor | { userId: string; sessionId: string; surface?: "ui" | "webmcp" };
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-type Context = { tx: Transaction; actor: Actor; business: z.output<typeof profile> };
+type Context = {
+  tx: Transaction;
+  actor: Actor;
+  memberId: string;
+  business: z.output<typeof profile>;
+};
 
 export class OperationError extends Error {
   readonly code:
@@ -214,7 +219,12 @@ async function authorize(
   organizationId: string,
   mode: AccessMode
 ) {
-  const fields = { id: organization.id, name: organization.name, role: member.role };
+  const fields = {
+    id: organization.id,
+    name: organization.name,
+    role: member.role,
+    memberId: member.id,
+  };
   const lookup = tx
     .select(fields)
     .from(member)
@@ -248,7 +258,7 @@ async function authorize(
   const [row] = await (mode === "snapshot" ? query : query.for(mode));
 
   const business = profile.safeParse(row);
-  if (!business.success) throw new OperationError("access_denied");
+  if (!row || !business.success) throw new OperationError("access_denied");
   if ("oauth" in actor) {
     const permissions = await grantPermissions(
       tx,
@@ -256,7 +266,7 @@ async function authorize(
       organizationId,
       mode === "snapshot" ? "snapshot" : "share"
     );
-    return { business: business.data, permissions };
+    return { business: business.data, memberId: row.memberId, permissions };
   }
   const permissions = delegatedPermissions(business.data.role);
   if (actor.surface !== "webmcp") {
@@ -264,7 +274,7 @@ async function authorize(
     if (business.data.role === "owner")
       permissions.push("team:manage", "supplier:manage", "bank:manage");
   }
-  return { business: business.data, permissions };
+  return { business: business.data, memberId: row.memberId, permissions };
 }
 
 export async function listPermissions(db: Database, actor: Actor, organizationId: string) {
@@ -317,13 +327,18 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
   // Recheck the session, membership and grant after network I/O, before returning or auditing.
   const run = async (tx: Transaction) => {
     began = performance.now();
-    const { business, permissions } = await authorize(tx, actor, input.data.organizationId, mode);
+    const { business, memberId, permissions } = await authorize(
+      tx,
+      actor,
+      input.data.organizationId,
+      mode
+    );
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     authorized = performance.now();
     const result = operation.output.parse(
       "fetchPublic" in operation
         ? fetched
-        : await operation.run({ tx, actor, business }, input.data)
+        : await operation.run({ tx, actor, business, memberId }, input.data)
     );
     if (audit) {
       performed = performance.now();

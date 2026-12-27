@@ -3,11 +3,10 @@ import { randomUUID } from "node:crypto";
 import { mcp } from "@better-auth/mcp";
 import type { OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import { APIError } from "better-auth/api";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   integrationGrant,
-  member,
   oauthClient,
   oauthConsent,
   operationEvent,
@@ -127,18 +126,14 @@ const prepareGrant = defineOperation({
   kind: "write",
   input: businessInput.extend({ scopes: z.array(z.enum(oauthScopes)).min(1) }),
   output: z.object({ id }),
-  async run({ tx, actor, business }, { scopes }) {
+  async run({ tx, memberId, business }, { scopes }) {
     const allowed: string[] = [...delegatedPermissions(business.role), "offline_access"];
     if (!scopes.some((s) => s !== "offline_access") || !scopes.every((s) => allowed.includes(s))) {
       throw new OperationError("access_denied");
     }
-    const [membership] = await tx
-      .select({ id: member.id })
-      .from(member)
-      .where(and(eq(member.userId, actor.userId), eq(member.organizationId, business.id)));
     const [grant] = await tx
       .insert(integrationGrant)
-      .values({ id: randomUUID(), memberId: membership.id })
+      .values({ id: randomUUID(), memberId })
       .returning({ id: integrationGrant.id });
     return grant;
   },
@@ -167,7 +162,7 @@ export async function approveIntegration(
   }
 }
 
-function ownGrants(tx: Transaction, userId: string, organizationId: string, grantId?: string) {
+function ownGrants(tx: Transaction, userId: string, memberId: string, grantId?: string) {
   return tx
     .select({
       id: integrationGrant.id,
@@ -185,13 +180,11 @@ function ownGrants(tx: Transaction, userId: string, organizationId: string, gran
         and ${operationEvent.clientId} is not null)`.mapWith(operationEvent.createdAt),
     })
     .from(integrationGrant)
-    .innerJoin(member, eq(integrationGrant.memberId, member.id))
     .innerJoin(oauthConsent, eq(oauthConsent.referenceId, integrationGrant.id))
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
     .where(
       and(
-        eq(member.userId, userId),
-        eq(member.organizationId, organizationId),
+        eq(integrationGrant.memberId, memberId),
         eq(oauthConsent.userId, userId),
         grantId ? eq(integrationGrant.id, grantId) : undefined
       )
@@ -221,10 +214,8 @@ export const listGrants = defineOperation({
       })
     ),
   }),
-  async run({ tx, actor, business }) {
-    const rows = await ownGrants(tx, actor.userId, business.id).orderBy(
-      desc(oauthConsent.createdAt)
-    );
+  async run({ tx, actor, business, memberId }) {
+    const rows = await ownGrants(tx, actor.userId, memberId).orderBy(desc(oauthConsent.createdAt));
     const allowed = new Set<string>([...delegatedPermissions(business.role), "offline_access"]);
     return {
       canWrite: allowed.has("directory:write"),
@@ -259,8 +250,8 @@ export const updateGrant = defineOperation({
     scopes: z.array(z.string().min(1).max(64)).min(1).max(oauthScopes.length),
   }),
   output: z.object({ id, version: z.int().positive() }),
-  async run({ tx, actor, business }, { grantId, version, scopes }) {
-    const [grant] = await ownGrants(tx, actor.userId, business.id, grantId).for("share");
+  async run({ tx, actor, business, memberId }, { grantId, version, scopes }) {
+    const [grant] = await ownGrants(tx, actor.userId, memberId, grantId).for("share");
     if (!grant) throw new OperationError("not_found");
     if (grant.disabled) throw new OperationError("access_denied");
     if (grant.version !== version) throw new OperationError("conflict");
@@ -295,16 +286,10 @@ export const revokeGrant = defineOperation({
   kind: "write",
   input: businessInput.extend({ grantId: id }),
   output: z.object({ revoked: z.literal(true) }),
-  async run({ tx, actor, business }, { grantId }) {
-    const ownMembership = tx
-      .select({ id: member.id })
-      .from(member)
-      .where(and(eq(member.userId, actor.userId), eq(member.organizationId, business.id)));
+  async run({ tx, memberId }, { grantId }) {
     const [grant] = await tx
       .delete(integrationGrant)
-      .where(
-        and(eq(integrationGrant.id, grantId), inArray(integrationGrant.memberId, ownMembership))
-      )
+      .where(and(eq(integrationGrant.id, grantId), eq(integrationGrant.memberId, memberId)))
       .returning({ id: integrationGrant.id });
     if (!grant) throw new OperationError("not_found");
     return { revoked: true as const };

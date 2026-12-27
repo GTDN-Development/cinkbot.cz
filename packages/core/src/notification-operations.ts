@@ -1,7 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { member, notificationPreferences, notificationReceipt } from "@cinkbot/db";
-import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
+import { notificationPreferences, notificationReceipt } from "@cinkbot/db";
+import { businessInput, defineOperation, OperationError } from "./operations.ts";
 import { availableKinds, notificationFeed } from "./notification-feed.ts";
 import {
   notificationFilter,
@@ -13,15 +13,6 @@ import {
 import { readBankTransaction } from "./bank-operations.ts";
 import { bankEntry } from "./bank.ts";
 
-async function membership(tx: Transaction, organizationId: string, userId: string) {
-  const [viewer] = await tx
-    .select({ memberId: member.id, organizationId: member.organizationId, role: member.role })
-    .from(member)
-    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
-  if (!viewer) throw new OperationError("access_denied");
-  return viewer;
-}
-
 export const countNotifications = defineOperation({
   name: "count_notifications",
   description: "Unread notifications for the signed-in member of this profile.",
@@ -29,10 +20,9 @@ export const countNotifications = defineOperation({
   kind: "read",
   input: businessInput,
   output: z.int().nonnegative(),
-  async run({ tx, actor, business }) {
-    const viewer = await membership(tx, business.id, actor.userId);
+  async run({ tx, memberId, business }) {
     const { rows } = await tx.execute<{ count: number }>(sql`
-      ${notificationFeed(viewer)}
+      ${notificationFeed({ organizationId: business.id, memberId, role: business.role })}
       select count(*)::integer as count from feed where opened_at is null
     `);
     return rows[0].count;
@@ -54,8 +44,7 @@ export const listNotifications = defineOperation({
     kinds: notificationKind.array(),
     digestKinds: notificationKind.array(),
   }),
-  async run({ tx, actor, business }, input) {
-    const viewer = await membership(tx, business.id, actor.userId);
+  async run({ tx, memberId, business }, input) {
     const filter =
       input.filter === "all"
         ? sql``
@@ -68,7 +57,7 @@ export const listNotifications = defineOperation({
       amountHalere: string | null;
     };
     const { rows } = await tx.execute<RawItem>(sql`
-      ${notificationFeed(viewer)}
+      ${notificationFeed({ organizationId: business.id, memberId, role: business.role })}
       select id, kind, target, reference, at, amount::text as "amountHalere", detail, opened_at as "openedAt"
       from feed ${filter} order by at desc, id desc
       limit ${notificationPageSize + 1} offset ${input.offset}
@@ -76,8 +65,8 @@ export const listNotifications = defineOperation({
     const [settings] = await tx
       .select()
       .from(notificationPreferences)
-      .where(eq(notificationPreferences.memberId, viewer.memberId));
-    const kinds = availableKinds(viewer.role);
+      .where(eq(notificationPreferences.memberId, memberId));
+    const kinds = availableKinds(business.role);
     return {
       items: rows.slice(0, notificationPageSize).map((row) => ({
         ...row,
@@ -111,12 +100,11 @@ export const openNotification = defineOperation({
     payment: bankEntry.nullable(),
   }),
   async run(context, { organizationId, id }) {
-    const { tx, actor } = context;
-    const viewer = await membership(tx, organizationId, actor.userId);
+    const { tx, memberId, business } = context;
     const {
       rows: [event],
     } = await tx.execute<Pick<NotificationItem, "kind" | "target">>(sql`
-      ${notificationFeed(viewer)}
+      ${notificationFeed({ organizationId: business.id, memberId, role: business.role })}
       select kind, target from feed where id = ${id}
     `);
     if (!event) throw new OperationError("not_found");
@@ -127,7 +115,7 @@ export const openNotification = defineOperation({
     const openedAt = new Date();
     await tx
       .insert(notificationReceipt)
-      .values({ memberId: viewer.memberId, eventId: id, openedAt })
+      .values({ memberId, eventId: id, openedAt })
       .onConflictDoUpdate({
         target: [notificationReceipt.memberId, notificationReceipt.eventId],
         set: { openedAt: sql`coalesce(${notificationReceipt.openedAt}, excluded.opened_at)` },
@@ -145,13 +133,12 @@ export const setNotificationDigest = defineOperation({
     kinds: notificationKind.array().max(notificationKind.options.length),
   }),
   output: notificationKind.array(),
-  async run({ tx, actor, business }, input) {
-    const viewer = await membership(tx, business.id, actor.userId);
-    const digestKinds = availableKinds(viewer.role).filter((kind) => input.kinds.includes(kind));
+  async run({ tx, memberId, business }, input) {
+    const digestKinds = availableKinds(business.role).filter((kind) => input.kinds.includes(kind));
     if (digestKinds.length !== input.kinds.length) throw new OperationError("invalid_input");
     await tx
       .insert(notificationPreferences)
-      .values({ memberId: viewer.memberId, digestKinds })
+      .values({ memberId, digestKinds })
       .onConflictDoUpdate({ target: notificationPreferences.memberId, set: { digestKinds } });
     return digestKinds;
   },
