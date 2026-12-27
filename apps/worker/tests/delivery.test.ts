@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
+import { runOnce, type Job } from "graphile-worker";
 import { invoiceDelivery } from "@cinkbot/db";
 import {
   applyInvoiceRenumbering,
@@ -31,6 +32,61 @@ import { deliverInvoice, recoverInterrupted, type Transport } from "../src/deliv
 import { mailTransport, smtpFailure, smtpSettings } from "../src/smtp.ts";
 
 const pdfBytes = (text = "") => Buffer.from("%PDF-1.7\n" + text + "\n%%EOF\n");
+
+async function readJob(deliveryId: string) {
+  const { rows } = await db.execute<
+    Pick<Job, "id" | "attempts" | "max_attempts" | "locked_by">
+  >(sql`
+    select id, attempts, max_attempts, locked_by from graphile_worker.jobs
+    where key = ${"invoice-email:" + deliveryId}
+  `);
+  return rows[0];
+}
+
+// Put just this job in the past. Graphile claims it with the simulated clock,
+// while recovery uses PostgreSQL time and sees an abandoned lock immediately.
+async function withStaleJob(
+  deliveryId: string,
+  attempts: number,
+  handle: (job: Job) => Promise<void>
+) {
+  const { id } = await readJob(deliveryId);
+  await db.execute(sql`
+    select graphile_worker.reschedule_jobs(
+      array[${id}::bigint], run_at := '2020-01-01'::timestamptz, attempts := ${attempts}
+    )
+  `);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2020-01-02T12:00:00Z"));
+  const tasks: Promise<void>[] = [];
+  try {
+    await runOnce({
+      pgPool: db.$client,
+      concurrency: 1,
+      noHandleSignals: true,
+      useNodeTime: true,
+      // Only the batched paths drain pending acknowledgements on shutdown.
+      preset: { worker: { completeJobBatchDelay: 0, failJobBatchDelay: 0 } },
+      taskList: {
+        async send_invoice_email(payload, { job }) {
+          async function check() {
+            expect(job.id).toBe(id);
+            expect(payload).toEqual({ deliveryId });
+            await handle(job);
+          }
+          const task = check();
+          tasks.push(task);
+          await task;
+        },
+      },
+    });
+    // Graphile handles task errors internally. Propagate them to Vitest too.
+    await Promise.all(tasks);
+    expect(tasks).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 async function queued(
   kind: "invoice" | "reminder" = "invoice",
@@ -124,7 +180,16 @@ async function queued(
   const render = vi.fn<Transport["render"]>(async () => pdfBytes());
   const send = vi.fn<Transport["send"]>(async () => "sent");
   const transport = { render, send, from: delivery.fromAddress };
-  const run = (last = false) => deliverInvoice(db, delivery.id, transport, last);
+  const run = async (last = false, via: Transport = transport) => {
+    const job = await readJob(delivery.id);
+    if (last) {
+      job.attempts = job.max_attempts;
+      await db.execute(sql`
+        select graphile_worker.reschedule_jobs(array[${job.id}::bigint], attempts := ${job.attempts})
+      `);
+    }
+    return deliverInvoice(db, delivery.id, via, job);
+  };
   const read = async () =>
     (await db.select().from(invoiceDelivery).where(eq(invoiceDelivery.id, delivery.id)))[0];
   return {
@@ -146,8 +211,8 @@ it.each(["invoice", "reminder"] as const)(
   "sends the %s from the invoice address with replies to the supplier",
   async (kind) => {
     const { commands, message } = await captureSmtp(async () => {
-      const { delivery, render } = await queued(kind);
-      await deliverInvoice(db, delivery.id, { ...mailTransport(process.env), render }, false);
+      const { run, render } = await queued(kind);
+      await run(false, { ...mailTransport(process.env), render });
     });
     expect(commands).toContain("MAIL FROM:<invoices@example.test>");
     expect(commands).toContain("RCPT TO:<customer@example.test>");
@@ -163,10 +228,10 @@ it.each(["invoice", "reminder"] as const)(
   "keeps import metadata out of the %s transport and uses a safe attachment name",
   async (kind) => {
     const { message } = await captureSmtp(async () => {
-      const { delivery, render } = await queued(kind, 0, "FB2002/001");
+      const { run, render } = await queued(kind, 0, "FB2002/001");
       const transport = mailTransport(process.env);
       const send = vi.fn(transport.send);
-      await deliverInvoice(db, delivery.id, { ...transport, send, render }, false);
+      await run(false, { ...transport, send, render });
       expect(send.mock.calls[0][1]).toMatchObject({
         number: "FB2002/001",
         variableSymbol: "0000123",
@@ -397,20 +462,84 @@ it("retries a refused connection but does not replay a socket failure during han
   expect(smtpFailure({ ...error, originalCode: "ECONNRESET" })).toBe("unknown");
 });
 
-it("recovers interrupted sends without replaying them or disturbing fresh handoffs", async () => {
-  const { delivery, run, read, send } = await queued();
-  const claim = (startedAt: Date) =>
+it("replaces a stale render once and prevents the slow worker from sending or resetting retries", async () => {
+  const { delivery, transport, render, send, read } = await queued();
+  render.mockImplementationOnce(async () => {
+    await Promise.all([recoverInterrupted(db), recoverInterrupted(db)]);
+    return pdfBytes();
+  });
+  await withStaleJob(delivery.id, 2, async (job) => {
+    await deliverInvoice(db, delivery.id, transport, job);
+    expect(await read()).toMatchObject({ status: "queued", startedAt: null });
+    expect(send).not.toHaveBeenCalled();
+    expect((await readJob(delivery.id)).id).not.toBe(job.id);
+  });
+  const replacement = await readJob(delivery.id);
+  expect(replacement).toMatchObject({ attempts: 0, max_attempts: 2, locked_by: null });
+  await recoverInterrupted(db);
+  expect(await readJob(delivery.id)).toEqual(replacement);
+  await withStaleJob(delivery.id, 0, async (job) => {
+    const replay = () => deliverInvoice(db, delivery.id, transport, job);
+    await Promise.all([replay(), replay()]);
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect((await read()).status).toBe("sent");
+});
+
+it("cannot acknowledge a newer worker's SMTP attempt when Graphile reuses the job ID", async () => {
+  const { delivery, render, transport, send, read } = await queued();
+  await withStaleJob(delivery.id, 1, async (current) => {
+    const previous = { ...current, attempts: current.attempts - 1, locked_by: "previous" };
+    render.mockImplementationOnce(async () => {
+      await db
+        .update(invoiceDelivery)
+        .set({ status: "sending", startedAt: sql`now()` })
+        .where(eq(invoiceDelivery.id, delivery.id));
+      return pdfBytes();
+    });
+    // The old renderer wakes up after another attempt has already claimed SMTP.
+    await expect(deliverInvoice(db, delivery.id, transport, previous)).rejects.toThrow();
+    await expect(deliverInvoice(db, delivery.id, transport, previous)).rejects.toThrow(
+      "ownership changed"
+    );
+    expect((await read()).status).toBe("sending");
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+it("releases a crashed final attempt before SMTP without creating another job", async () => {
+  const { delivery, transport, read, send } = await queued();
+  await db
+    .update(invoiceDelivery)
+    .set({ createdAt: sql`now() - interval '11 minutes'` })
+    .where(eq(invoiceDelivery.id, delivery.id));
+  await withStaleJob(delivery.id, 4, async (job) => {
+    await recoverInterrupted(db);
+    expect(await read()).toMatchObject({ status: "failed", startedAt: null, sentAt: null });
+    await deliverInvoice(db, delivery.id, transport, job);
+  });
+  expect(await readJob(delivery.id)).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("never replaces a job after claiming SMTP, even with an abandoned Graphile lock", async () => {
+  const { delivery, transport, read, send } = await queued();
+  const claim = (startedAt: SQL) =>
     db
       .update(invoiceDelivery)
       .set({ status: "sending", startedAt })
       .where(eq(invoiceDelivery.id, delivery.id));
-  await claim(new Date());
-  await recoverInterrupted(db);
-  expect((await read()).status).toBe("sending");
-  await claim(new Date(Date.now() - 11 * 60 * 1000));
-  await recoverInterrupted(db);
-  await run();
-  expect((await read()).status).toBe("unknown");
+  await withStaleJob(delivery.id, 0, async (job) => {
+    await claim(sql`now()`);
+    await recoverInterrupted(db);
+    expect((await read()).status).toBe("sending");
+    expect((await readJob(delivery.id)).id).toBe(job.id);
+    await claim(sql`now() - interval '11 minutes'`);
+    await recoverInterrupted(db);
+    await deliverInvoice(db, delivery.id, transport, job);
+    expect((await read()).status).toBe("unknown");
+  });
+  expect(await readJob(delivery.id)).toBeUndefined();
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -423,7 +552,7 @@ it("does not send if the configured sender changed since approval", async () => 
 });
 
 it("finishes a failed SMTP initialization on the last job attempt without claiming mail", async () => {
-  const { delivery, read, render, send } = await queued();
+  const { delivery, read, render, run, send } = await queued();
   const transport = {
     get from() {
       return mailTransport({ INVOICE_MAIL_FROM: delivery.fromAddress }).from;
@@ -431,11 +560,9 @@ it("finishes a failed SMTP initialization on the last job attempt without claimi
     render,
     send,
   };
-  await expect(deliverInvoice(db, delivery.id, transport, false)).rejects.toThrow(
-    "Invoice SMTP transport is unavailable."
-  );
+  await expect(run(false, transport)).rejects.toThrow("Invoice SMTP transport is unavailable.");
   expect((await read()).status).toBe("queued");
-  await deliverInvoice(db, delivery.id, transport, true);
+  await run(true, transport);
   expect(await read()).toMatchObject({ status: "failed", startedAt: null, sentAt: null });
   expect(render).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();

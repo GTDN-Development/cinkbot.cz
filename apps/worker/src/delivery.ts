@@ -1,4 +1,5 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import type { Job } from "graphile-worker";
 import { currentReminderInvoice, getIssuedRevision, type Transaction } from "@cinkbot/core";
 import type { Invoice } from "@cinkbot/core/invoice";
 import { invoiceDelivery, organization, type Database } from "@cinkbot/db";
@@ -6,6 +7,7 @@ import { isInvoicePdf } from "@cinkbot/documents";
 import type { DeliveryOutcome } from "./smtp.ts";
 
 export type Delivery = typeof invoiceDelivery.$inferSelect;
+type DeliveryJob = Pick<Job, "id" | "attempts" | "max_attempts" | "locked_by">;
 export type Transport = {
   from: string;
   render: (invoice: Invoice) => Promise<Buffer>;
@@ -14,6 +16,40 @@ export type Transport = {
 
 function withStatus(id: string, status: Delivery["status"]) {
   return and(eq(invoiceDelivery.id, id), eq(invoiceDelivery.status, status));
+}
+
+// Graphile normally keeps a crashed worker's lock for four hours. Only replace
+// a job still waiting for its SMTP claim, with the original attempts deducted.
+async function recoverQueued(db: Database) {
+  const interrupted = sql`
+    from ${invoiceDelivery} d
+    join graphile_worker.jobs j on j.key = 'invoice-email:' || d.id::text
+    where d.status = 'queued' and j.task_identifier = 'send_invoice_email'
+      and j.locked_at < now() - interval '10 minutes'
+      and j.attempts > 0 and j.attempts < j.max_attempts`;
+  await db.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ id: string }>(sql`
+      select j.id ${interrupted}
+      order by j.locked_at, j.id
+      limit 50 for update of d skip locked
+    `);
+    if (!rows.length) return;
+    // Take a new snapshot after locking the deliveries. Another recovery may
+    // have already replaced the job by the time we acquired a row lock.
+    await tx.execute(sql`
+      select graphile_worker.add_job(
+        'send_invoice_email',
+        json_build_object('deliveryId', d.id::text),
+        max_attempts := j.max_attempts - j.attempts,
+        job_key := j.key
+      )
+      ${interrupted}
+      and ${inArray(
+        sql`j.id`,
+        rows.map((row) => row.id)
+      )}
+    `);
+  });
 }
 
 // SMTP can accept a message just before the process dies. Do not send again
@@ -28,8 +64,9 @@ export async function recoverInterrupted(db: Database) {
         lt(invoiceDelivery.startedAt, sql`now() - interval '10 minutes'`)
       )
     );
-  // An exhausted job that never reached SMTP can safely be retried by the user.
-  // Include pending retries and active final attempts in the live job check.
+  await recoverQueued(db);
+  // Keep scheduled retries and a fresh final attempt. A crashed final attempt
+  // that never claimed SMTP can safely be retried by the user.
   await db
     .update(invoiceDelivery)
     .set({ status: "failed" })
@@ -38,19 +75,53 @@ export async function recoverInterrupted(db: Database) {
         eq(invoiceDelivery.status, "queued"),
         lt(invoiceDelivery.createdAt, sql`now() - interval '10 minutes'`),
         sql`not exists (
-      select 1 from graphile_worker.jobs j
-      where j.key = 'invoice-email:' || ${invoiceDelivery.id}::text
-        and (j.locked_at is not null or j.attempts < j.max_attempts)
-    )`
+          select 1 from graphile_worker.jobs j
+          where j.key = 'invoice-email:' || ${invoiceDelivery.id}::text
+            and (j.locked_at >= now() - interval '10 minutes' or j.attempts < j.max_attempts)
+        )`
       )
     );
 }
 
-// Only one worker can claim a queued delivery, even when a job is replayed.
-async function claim(db: Database | Transaction, id: string) {
-  const [claimed] = await db
+// A slow renderer can wake up after recovery. Lock first, then check ownership
+// in a fresh snapshot so a replaced job cannot claim or finish the new one.
+async function lockQueued(tx: Transaction, id: string, job: DeliveryJob) {
+  const [queued] = await tx
+    .select()
+    .from(invoiceDelivery)
+    .where(withStatus(id, "queued"))
+    .for("update");
+  // Even when another attempt is already sending, a stale success would
+  // tell Graphile to delete its replacement if the job ID was reused.
+  if (await ownsJob(tx, id, job)) return queued;
+}
+
+async function ownsJob(db: Database | Transaction, id: string, job: DeliveryJob) {
+  const {
+    rows: [current],
+  } = await db.execute<Pick<DeliveryJob, "attempts" | "locked_by">>(sql`
+    select attempts, locked_by from graphile_worker.jobs
+    where id = ${job.id}::bigint and key = ${"invoice-email:" + id}
+  `);
+  if (!current) return false;
+  // Graphile's own lock expiry can assign the same job ID to another worker.
+  // Do not acknowledge that worker's attempt as successfully completed.
+  if (current.attempts !== job.attempts || current.locked_by !== job.locked_by)
+    throw new Error("Invoice job ownership changed.");
+  return true;
+}
+
+async function failQueued(db: Database, id: string, job: DeliveryJob) {
+  await db.transaction(async (tx) => {
+    if (await lockQueued(tx, id, job))
+      await tx.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
+  });
+}
+
+async function claim(tx: Transaction, id: string) {
+  const [claimed] = await tx
     .update(invoiceDelivery)
-    .set({ status: "sending", startedAt: sql`now()` })
+    .set({ status: "sending", startedAt: sql`clock_timestamp()` })
     .where(withStatus(id, "queued"))
     .returning();
   return claimed;
@@ -62,7 +133,7 @@ function deliveryInvoice({ importedFrom: _, ...invoice }: Invoice) {
   return invoice;
 }
 
-async function claimReminder(db: Database, { id, organizationId }: Delivery) {
+async function claimReminder(db: Database, { id, organizationId }: Delivery, job: DeliveryJob) {
   return db.transaction(async (tx) => {
     // Take the same profile lock as execute(). Check the balance after acquiring
     // it so a payment or correction cannot slip between this check and the claim.
@@ -71,7 +142,7 @@ async function claimReminder(db: Database, { id, organizationId }: Delivery) {
       .from(organization)
       .where(eq(organization.id, organizationId))
       .for("no key update");
-    const [queued] = await tx.select().from(invoiceDelivery).where(withStatus(id, "queued"));
+    const queued = await lockQueued(tx, id, job);
     if (!queued) return;
     const invoice = await currentReminderInvoice(tx, queued);
     if (!invoice) {
@@ -85,7 +156,12 @@ async function claimReminder(db: Database, { id, organizationId }: Delivery) {
   });
 }
 
-async function claimInvoice(db: Database, queued: Delivery, transport: Transport) {
+async function claimInvoice(
+  db: Database,
+  queued: Delivery,
+  transport: Transport,
+  job: DeliveryJob
+) {
   const revision = await getIssuedRevision(db, {
     organizationId: queued.organizationId,
     id: queued.invoiceId,
@@ -94,7 +170,9 @@ async function claimInvoice(db: Database, queued: Delivery, transport: Transport
   const invoice = deliveryInvoice(revision);
   const pdf = await transport.render(invoice);
   if (!isInvoicePdf(pdf)) throw new Error("Invalid invoice PDF.");
-  const delivery = await claim(db, queued.id);
+  const delivery = await db.transaction(async (tx) => {
+    if (await lockQueued(tx, queued.id, job)) return claim(tx, queued.id);
+  });
   if (delivery) return { delivery, invoice, pdf };
 }
 
@@ -102,10 +180,14 @@ export async function deliverInvoice(
   db: Database,
   id: string,
   transport: Transport,
-  lastAttempt: boolean
+  job: DeliveryJob
 ) {
+  const lastAttempt = job.attempts >= job.max_attempts;
   const [delivery] = await db.select().from(invoiceDelivery).where(withStatus(id, "queued"));
-  if (!delivery) return;
+  if (!delivery) {
+    await ownsJob(db, id, job);
+    return;
+  }
   // The worker initializes SMTP lazily. Finish a configuration failure on
   // the last attempt instead of leaving the message queued until recovery.
   let sender: string | undefined;
@@ -115,7 +197,7 @@ export async function deliverInvoice(
     if (!lastAttempt) throw new Error("Invoice SMTP transport is unavailable.");
   }
   if (delivery.fromAddress !== sender) {
-    await db.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
+    await failQueued(db, id, job);
     return;
   }
 
@@ -123,8 +205,8 @@ export async function deliverInvoice(
   try {
     claimed =
       delivery.kind === "reminder"
-        ? await claimReminder(db, delivery)
-        : await claimInvoice(db, delivery, transport);
+        ? await claimReminder(db, delivery, job)
+        : await claimInvoice(db, delivery, transport, job);
   } catch {
     // Don't put customer data, renderer details or SMTP replies into job logs.
     if (!lastAttempt)
@@ -133,7 +215,7 @@ export async function deliverInvoice(
           ? "Reminder balance is unavailable."
           : "Invoice attachment is unavailable."
       );
-    await db.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
+    await failQueued(db, id, job);
     return;
   }
 

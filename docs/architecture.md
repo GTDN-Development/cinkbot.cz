@@ -241,6 +241,8 @@ Send the reviewed `version`, `recipient`, `subject`, plain-text `message`, `repl
 
 A 201 response means the request was queued. For invoice emails, the [worker](../apps/worker/src/delivery.ts) loads the exact revision and renders the attachment in memory with its saved logo and stamp. Only one worker can claim the SMTP handoff. Processing errors before handoff and explicit temporary rejections allow up to five attempts. A successful SMTP response sets `sent`. A definite failure sets `failed`. Retry with `deliveryId` and a new `requestId` to queue a new attempt using the same message and revision. An ambiguous handoff sets `unknown` and requires checking with the recipient before deliberately sending another message.
 
+Every five minutes the worker checks for interruptions. If the job has been locked for ten minutes and the delivery is still queued, it replaces the job with the remaining attempts or marks the delivery failed if none remain. Before claiming SMTP, a resumed worker verifies that it still owns the job. A stale delivery in `sending` becomes `unknown` and is never automatically repeated.
+
 A verified permanent failure after SMTP acceptance changes `sent` to `bounced` through the [operator command](self-hosting.md#record-a-returned-message). Keep the original `sentAt` and the time of recording in `bouncedAt`. The invoice list exposes only the latest warning per document, without message text or addresses. The detail shows the full history with `invoice:emails:read`. A new send to a corrected address creates another receipt. A message accepted by SMTP may still fail later.
 
 ### Overdue reminders

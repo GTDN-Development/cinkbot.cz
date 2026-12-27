@@ -62,7 +62,7 @@ try {
       },
       async send_invoice_email(payload, { job }) {
         const { deliveryId } = z.strictObject({ deliveryId: z.uuid() }).parse(payload);
-        await deliverInvoice(db, deliveryId, transport, job.attempts >= job.max_attempts);
+        await deliverInvoice(db, deliveryId, transport, job);
       },
       async recover_invoice_email() {
         await recoverInterrupted(db);
