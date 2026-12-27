@@ -1,11 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { Download, LoaderCircle, RefreshCw, X } from "@lucide/svelte";
-  import {
-    invoiceExportInput,
-    type InvoiceList,
-    type InvoiceListInput,
-  } from "@cinkbot/core/invoice";
+  import { invoiceExportInput, type InvoiceListInput } from "@cinkbot/core/invoice";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
@@ -26,6 +22,7 @@
   } from "./export.ts";
   import { today } from "./format.ts";
   import InvoiceSelection from "./InvoiceSelection.svelte";
+  import type { InvoiceRow } from "./list-rows.ts";
 
   let {
     profile,
@@ -37,7 +34,7 @@
     disabled = false,
   }: {
     profile: WorkspaceData["profile"];
-    targets?: InvoiceList["items"];
+    targets?: InvoiceRow[];
     onclose?: () => void;
     search?: string;
     tag?: string;

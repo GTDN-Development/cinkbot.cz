@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { Invoice, InvoiceSettlement, PaymentFields } from "@cinkbot/core/invoice";
+  import type { InvoiceSettlement, PaymentFields } from "@cinkbot/core/invoice";
   import * as Dialog from "@cinkbot/ui/dialog";
+  import type { ActionInvoice } from "./list-rows.ts";
   import { paymentTarget, submitPayment } from "./payment.ts";
   import PaymentForm from "./PaymentForm.svelte";
 
@@ -11,7 +12,7 @@
     onresult,
     onclose,
   }: {
-    invoice: Invoice;
+    invoice: ActionInvoice;
     settlement: InvoiceSettlement;
     onresult: (message: string) => Promise<void>;
     onclose: () => void;

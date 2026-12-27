@@ -4,7 +4,7 @@ import {
   prepareInvoiceCopy,
   readInvoice,
   readInvoiceForEdit,
-  listInvoices,
+  listInvoiceRows,
   readCustomerBilling,
   previewAccountingExport,
   listInvoiceBankAccounts,
@@ -33,7 +33,7 @@ import { read, write } from "./server/run.ts";
 export const getInvoiceBankAccounts = query(listInvoiceBankAccounts.input, (input) =>
   read(listInvoiceBankAccounts, input)
 );
-export const getInvoices = query(listInvoices.input, (input) => read(listInvoices, input));
+export const getInvoices = query(listInvoiceRows.input, (input) => read(listInvoiceRows, input));
 export const getCustomerBilling = query(readCustomerBilling.input, (input) =>
   read(readCustomerBilling, input)
 );

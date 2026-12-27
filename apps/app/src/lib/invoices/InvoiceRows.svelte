@@ -20,7 +20,6 @@
     Undo2,
   } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import type { Invoice, InvoiceList } from "@cinkbot/core/invoice";
   import * as ActionBar from "@cinkbot/ui/action-bar";
   import { Checkbox } from "@cinkbot/ui/checkbox";
   import { Button } from "@cinkbot/ui/button";
@@ -44,8 +43,7 @@
   import InvoiceManagementMenu, { type ManagementActions } from "./InvoiceManagementMenu.svelte";
   import InvoiceStatus, { isOverdue } from "./InvoiceStatus.svelte";
   import type { QuickAction } from "./InvoiceQuickActions.svelte";
-
-  type Row = InvoiceList["items"][number];
+  import type { InvoiceRow as Row } from "./list-rows.ts";
 
   let {
     rows,
@@ -112,7 +110,7 @@
     target?.focus({ preventScroll: !!event?.detail });
   }
 
-  function destination(invoice: Invoice) {
+  function destination(invoice: Row) {
     return invoiceHref(
       profile.slug,
       invoice.id,
@@ -120,7 +118,7 @@
     );
   }
 
-  function customer(invoice: Invoice) {
+  function customer(invoice: Row) {
     return invoice.customer?.fields.name || "Bez odběratele";
   }
 </script>
@@ -213,7 +211,7 @@
 
 {#snippet title(invoice: Row, mobile = false)}
   {@const label = customerName
-    ? invoice.items[0]?.name || (invoice.number ? "Faktura" : "Koncept")
+    ? invoice.firstItemName || (invoice.number ? "Faktura" : "Koncept")
     : customer(invoice)}
   <a
     href={destination(invoice)}
@@ -225,9 +223,9 @@
     {#if customerName !== customer(invoice)}
       <p class="truncate text-[13px] text-muted-foreground">{customer(invoice)}</p>
     {/if}
-  {:else if (mobile || columns.description) && invoice.items[0]?.name}
+  {:else if (mobile || columns.description) && invoice.firstItemName}
     <p class="truncate text-[13px] text-muted-foreground">
-      {invoice.items[0].name}
+      {invoice.firstItemName}
     </p>
   {/if}
   {#if mobile && invoice.tags.length}
@@ -564,7 +562,7 @@
             {/if}
             {#if drafts}
               {#if columns.itemCount}<Table.Cell class="text-right tabular-nums">
-                  {row.items.length}
+                  {row.itemCount}
                 </Table.Cell>{/if}
               {#if columns.saved}
                 <Table.Cell class="whitespace-normal">

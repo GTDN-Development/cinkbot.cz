@@ -1,8 +1,9 @@
 <script lang="ts" module>
-  import type { InvoiceList, InvoiceTag } from "@cinkbot/core/invoice";
+  import type { InvoiceTag } from "@cinkbot/core/invoice";
   import type { BatchAction } from "./InvoiceBatchDialog.svelte";
+  import type { InvoiceRow } from "./list-rows.ts";
 
-  type Rows = InvoiceList["items"];
+  type Rows = InvoiceRow[];
   export type ManageKind = "tags" | "new-tag" | "export" | "numbers" | BatchAction;
   export type ManagementActions = {
     tags: InvoiceTag[];

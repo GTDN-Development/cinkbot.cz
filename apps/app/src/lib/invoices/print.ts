@@ -11,7 +11,10 @@ type AppearancePreview = {
 };
 type RecurringPreview = { recurring: RecurringWrite };
 type Document =
-  { draft: DraftPreview } | RecurringPreview | AppearancePreview | { invoice: Invoice };
+  | { draft: DraftPreview }
+  | RecurringPreview
+  | AppearancePreview
+  | { invoice: Pick<Invoice, "id" | "status" | "version"> };
 
 export function invoiceDownloadHref(path: string, version: number) {
   return path + "/pdf?download=1&version=" + version;

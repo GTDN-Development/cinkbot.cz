@@ -3,7 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { BellRing, ExternalLink, LoaderCircle, RefreshCw, Send, X } from "@lucide/svelte";
-  import { creditTitle, type Invoice, type InvoiceSettlement } from "@cinkbot/core/invoice";
+  import { creditTitleForVatStatus, type InvoiceSettlement } from "@cinkbot/core/invoice";
   import { openCustomer } from "../directory.remote.ts";
   import { date, money } from "./format.ts";
   import {
@@ -29,6 +29,7 @@
   import type { WorkspaceData } from "../workspace.ts";
   import { emailError, isPending, uncertain } from "./InvoiceEmails.svelte";
   import InvoicePdfLink from "./InvoicePdfLink.svelte";
+  import type { ActionInvoice } from "./list-rows.ts";
 
   let {
     profile,
@@ -42,7 +43,7 @@
     disabled = false,
   }: {
     profile: WorkspaceData["profile"];
-    invoice: Invoice;
+    invoice: ActionInvoice;
     settlement: InvoiceSettlement | null;
     deliveries: InvoiceDelivery[];
     historyError: boolean;
@@ -326,7 +327,9 @@
                 : "Odeslat fakturu e-mailem"}
           </Dialog.Title>
           <Dialog.Description class="wrap-anywhere">
-            {invoice.credit ? creditTitle(invoice) : "Faktura"}
+            {invoice.credit
+              ? creditTitleForVatStatus(invoice.supplier.fields.vatStatus)
+              : "Faktura"}
             {invoice.number} · {invoice.customer?.fields.name}
           </Dialog.Description>
         </Dialog.Header>

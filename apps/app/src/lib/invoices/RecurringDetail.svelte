@@ -1,7 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { ArrowLeft, Check, CircleAlert, Copy, Pause, Pencil, Play, Trash2 } from "@lucide/svelte";
-  import type { InvoiceList } from "@cinkbot/core/invoice";
   import { firstOnOrAfter, periodLabel, type RecurringInvoice } from "@cinkbot/core/recurring";
   import * as Alert from "@cinkbot/ui/alert";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
@@ -18,6 +17,7 @@
   import InvoiceRows from "./InvoiceRows.svelte";
   import { sortColumns, type InvoiceOrder } from "./invoice-sorting.ts";
   import InvoiceSortMenu from "./InvoiceSortMenu.svelte";
+  import type { InvoiceRowList } from "./list-rows.ts";
   import { recurringUrl, watchRecurring } from "./recurring.ts";
   import RecurringPages from "./RecurringPages.svelte";
 
@@ -31,7 +31,7 @@
   }: {
     profile: WorkspaceData["profile"];
     template: RecurringInvoice;
-    invoices: InvoiceList;
+    invoices: InvoiceRowList;
     order: InvoiceOrder;
     offset: number;
     limit: number;

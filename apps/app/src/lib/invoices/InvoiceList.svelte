@@ -3,11 +3,7 @@
   import { goto, onNavigate } from "$app/navigation";
   import { navigating, page } from "$app/state";
   import { ChevronDown, FileText, LoaderCircle, Plus, Search, SearchX, X } from "@lucide/svelte";
-  import {
-    invoiceTagKey,
-    type InvoiceList as Results,
-    type InvoiceTag,
-  } from "@cinkbot/core/invoice";
+  import { invoiceTagKey, type InvoiceTag } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Empty from "@cinkbot/ui/empty";
   import * as InputGroup from "@cinkbot/ui/input-group";
@@ -23,6 +19,7 @@
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { trackInvoiceReturn } from "./list-context.ts";
+  import type { InvoiceRowList as Results } from "./list-rows.ts";
   import InvoiceColumns, { defaultColumns } from "./InvoiceColumns.svelte";
   import { addOrder, sortColumns, columnLabels, type InvoiceOrder } from "./invoice-sorting.ts";
   import { groups, tabs, invoiceFilters, type Group } from "./list-filters.ts";

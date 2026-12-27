@@ -5,12 +5,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { LoaderCircle } from "@lucide/svelte";
-  import type { InvoiceList } from "@cinkbot/core/invoice";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button } from "@cinkbot/ui/button";
   import { count, documents } from "../dashboard/format.ts";
   import { deleteDrafts, setLocks } from "../invoices.remote.ts";
   import InvoiceSelection from "./InvoiceSelection.svelte";
+  import type { InvoiceRow } from "./list-rows.ts";
 
   let {
     organizationId,
@@ -21,7 +21,7 @@
   }: {
     organizationId: string;
     action: BatchAction;
-    targets: InvoiceList["items"];
+    targets: InvoiceRow[];
     refresh: () => Promise<void>;
     onclose: () => void;
   } = $props();

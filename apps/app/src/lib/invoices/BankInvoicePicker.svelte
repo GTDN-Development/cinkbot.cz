@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { InvoiceList } from "@cinkbot/core/invoice";
   import { Input } from "@cinkbot/ui/input";
   import { Button } from "@cinkbot/ui/button";
   import { getInvoices } from "../invoices.remote.ts";
   import { money } from "./format.ts";
+  import type { InvoiceRow } from "./list-rows.ts";
 
   let {
     organizationId,
@@ -13,7 +13,7 @@
   }: {
     organizationId: string;
     symbol: string;
-    onselect: (item: InvoiceList["items"][number]) => void;
+    onselect: (item: InvoiceRow) => void;
   } = $props();
 
   let text = $state(untrack(() => symbol));

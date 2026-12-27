@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { LoaderCircle, X } from "@lucide/svelte";
-  import { paymentFields, type Invoice, type PaymentFields } from "@cinkbot/core/invoice";
+  import { paymentFields, type PaymentFields } from "@cinkbot/core/invoice";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
@@ -11,6 +11,7 @@
   import DatePicker from "../components/DatePicker.svelte";
   import { parsePrice, priceText } from "../directory/price.ts";
   import { money, today } from "./format.ts";
+  import type { ActionInvoice } from "./list-rows.ts";
 
   let {
     invoice,
@@ -20,7 +21,7 @@
     problem,
     onsave,
   }: {
-    invoice: Invoice;
+    invoice: ActionInvoice;
     outstanding: number;
     refund: boolean;
     pending: boolean;

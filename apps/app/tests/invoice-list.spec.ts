@@ -11,10 +11,11 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
 }) => {
   test.setTimeout(60_000);
   const { id, invoice } = await prepareInvoiceProfile(page);
+  const note = "detail-only-" + randomUUID();
   for (const invoiceId of [id, randomUUID()]) {
     await invoke(page, "issue_invoice", {
       id: invoiceId,
-      invoice,
+      invoice: { ...invoice, note },
       version: 0,
       requestId: randomUUID(),
     });
@@ -44,7 +45,13 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await expect(due).toHaveCount(0);
   await expect(vs).toBeVisible();
   await expect(table).not.toContainText("Oprava");
-  await page.reload();
+  // The list needs the first line's name, not the full document in its hydration data.
+  const response = await page.reload();
+  const html = await response!.text();
+  expect(html).toContain(id);
+  expect(html).toContain(invoice.items[0].name);
+  expect(html).not.toContain(invoice.items[0].id);
+  expect(html).not.toContain(note);
   await expectTools(page, true);
   await expect(vs).toBeVisible();
   await expect(tagColumn).toHaveCount(0);

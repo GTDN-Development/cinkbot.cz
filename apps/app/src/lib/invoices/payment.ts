@@ -2,7 +2,10 @@ import type { Invoice, InvoiceSettlement, PaymentFields } from "@cinkbot/core/in
 import { recordPayment, reversePayment } from "../invoices.remote.ts";
 
 // Keep both versions and the retry key fixed for the lifetime of the dialog.
-export function paymentTarget(invoice: Invoice, settlement: InvoiceSettlement) {
+export function paymentTarget(
+  invoice: Pick<Invoice, "organizationId" | "id" | "version">,
+  settlement: InvoiceSettlement
+) {
   return {
     organizationId: invoice.organizationId,
     id: invoice.id,

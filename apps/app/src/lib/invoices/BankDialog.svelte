@@ -2,7 +2,6 @@
   import { untrack } from "svelte";
   import { FileText, X } from "@lucide/svelte";
   import { transferFields, type BankEntry } from "@cinkbot/core/bank";
-  import { invoiceBankAccount, type InvoiceList } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
@@ -14,6 +13,7 @@
   import { parsePrice, priceText } from "../directory/price.ts";
   import { discrepancyLabel } from "./bank.ts";
   import BankInvoicePicker from "./BankInvoicePicker.svelte";
+  import type { InvoiceRow } from "./list-rows.ts";
   import { date, money, today } from "./format.ts";
 
   let {
@@ -30,7 +30,6 @@
     onclose: () => void;
   } = $props();
 
-  type Candidate = InvoiceList["items"][number];
   let open = $state(true);
   let busy = $state(false);
   let problem = $state("");
@@ -41,20 +40,19 @@
   let account = $state(untrack(() => accounts[0] ?? ""));
   let picking = $state(false);
   let ignoring = $state(false);
-  let selected = $state.raw<Candidate>();
+  let selected = $state.raw<InvoiceRow>();
   const difference = $derived(
     row && selected ? selected.settlement!.outstandingHalere - row.amountHalere : 0
   );
 
-  function choose(item: Candidate) {
+  function choose(item: InvoiceRow) {
     problem = "";
     if (row) {
       // Freeze the invoice and balance versions the owner will confirm.
       selected = item;
       return;
     }
-    const target = invoiceBankAccount(item);
-    if (accounts.includes(target)) account = target;
+    if (accounts.includes(item.bankAccount)) account = item.bankAccount;
     else if (item.paymentMethod === "bank")
       problem = "Účet z faktury už není v nastavení. Vyberte účet, na který platba přišla.";
     variableSymbol = item.variableSymbol ?? "";
@@ -187,13 +185,13 @@
                   <p>
                     {selected.variableSymbol ? "VS " + selected.variableSymbol : "Bez VS"} · {selected.paymentMethod ===
                     "bank"
-                      ? invoiceBankAccount(selected)
+                      ? selected.bankAccount
                       : "Hotově"} · {date(selected.issueDate)}
                   </p>
                   <p>
                     Zbývá uhradit <strong>{money(selected.settlement!.outstandingHalere)}</strong>
                   </p>
-                  {#if selected.variableSymbol !== row.variableSymbol || selected.paymentMethod !== "bank" || invoiceBankAccount(selected) !== row.account || row.paidOn < selected.issueDate}
+                  {#if selected.variableSymbol !== row.variableSymbol || selected.paymentMethod !== "bank" || selected.bankAccount !== row.account || row.paidOn < selected.issueDate}
                     <p class="text-amber-800 dark:text-amber-200">
                       Údaje platby se neshodují s fakturou. Před potvrzením je ověřte.
                     </p>

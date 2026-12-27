@@ -1,8 +1,9 @@
 <script lang="ts" module>
-  import type { Invoice, InvoiceSettlement } from "@cinkbot/core/invoice";
+  import type { InvoiceSettlement } from "@cinkbot/core/invoice";
   import { today } from "./format.ts";
+  import type { ActionInvoice } from "./list-rows.ts";
 
-  export function isOverdue(invoice: Invoice, settlement: InvoiceSettlement | null) {
+  export function isOverdue(invoice: ActionInvoice, settlement: InvoiceSettlement | null) {
     return (
       invoice.status === "issued" &&
       !invoice.credit &&
@@ -26,7 +27,7 @@
   } from "@lucide/svelte";
   import { Badge } from "@cinkbot/ui/badge";
 
-  let { invoice, settlement }: { invoice: Invoice; settlement: InvoiceSettlement | null } =
+  let { invoice, settlement }: { invoice: ActionInvoice; settlement: InvoiceSettlement | null } =
     $props();
 </script>
 

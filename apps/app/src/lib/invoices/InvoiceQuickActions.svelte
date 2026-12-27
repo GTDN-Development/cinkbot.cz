@@ -5,7 +5,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { LoaderCircle, X } from "@lucide/svelte";
-  import type { Invoice, InvoiceList, InvoiceSettlement } from "@cinkbot/core/invoice";
+  import type { InvoiceSettlement } from "@cinkbot/core/invoice";
   import type { InvoiceDelivery } from "@cinkbot/core/invoice-email";
   import { Button } from "@cinkbot/ui/button";
   import { getInvoice, getInvoiceEmails } from "../invoices.remote.ts";
@@ -14,6 +14,7 @@
   import InvoiceEmailDialog from "./InvoiceEmailDialog.svelte";
   import { emailStatus, isPending } from "./InvoiceEmails.svelte";
   import { isOverdue } from "./InvoiceStatus.svelte";
+  import type { ActionInvoice, InvoiceRow } from "./list-rows.ts";
   import PaymentDialog from "./PaymentDialog.svelte";
   import { showPdf } from "./print.ts";
 
@@ -27,10 +28,9 @@
     fallback: () => HTMLElement | null;
   } = $props();
 
-  type Row = InvoiceList["items"][number];
   let selection = $state.raw<{
     action: Exclude<QuickAction, "pdf">;
-    invoice: Invoice;
+    invoice: ActionInvoice;
     settlement: InvoiceSettlement;
   }>();
   let trigger: HTMLElement | null = null;
@@ -48,14 +48,18 @@
   const history = $derived(emails && !emails.error ? (emails.current?.items ?? []) : []);
 
   // Keep the dialog outside the rows. Paying the balance can remove its own row.
-  export async function show(action: QuickAction, source: Row | string, origin?: HTMLElement) {
+  export async function show(
+    action: QuickAction,
+    source: InvoiceRow | string,
+    origin?: HTMLElement
+  ) {
     if (selection || loading || (profile.role === "accountant" && action !== "pdf")) return;
     trigger =
       origin ?? document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
     notice = "";
     delivery = undefined;
     try {
-      let invoice: Invoice;
+      let invoice: ActionInvoice;
       let settlement: InvoiceSettlement | null;
       if (typeof source === "string") {
         // Dashboard entries only contain a summary. Read the current versions on demand.

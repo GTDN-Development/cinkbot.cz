@@ -1,7 +1,5 @@
 <script lang="ts" module>
-  import type { InvoiceList } from "@cinkbot/core/invoice";
-
-  type Row = InvoiceList["items"][number];
+  import type { InvoiceRow as Row } from "./list-rows.ts";
 
   export function canRenumber(row: Row): row is Row & { number: string } {
     return (
