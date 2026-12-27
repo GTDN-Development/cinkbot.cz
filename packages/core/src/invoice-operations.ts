@@ -165,49 +165,56 @@ export function searchText(
 
 // Keep addresses and message bodies behind the email-history permission.
 // A newer invoice delivery resolves its warning independently of reminders.
-async function mailSummaries(tx: Transaction, organizationId: string, ids: string[]) {
+function mailSummary(tx: Transaction) {
   type Summary = Pick<
     InvoiceList["items"][number],
     "reminderCount" | "lastReminderAt" | "emailProblem"
   >;
-  const summaries = new Map<string, Summary>();
-  if (!ids.length) return summaries;
+  type Attempt = Pick<typeof invoiceDelivery.$inferSelect, "kind" | "status"> & {
+    count: number;
+    last: string | null;
+  };
   const mail = invoiceDelivery;
-  const group = sql`partition by ${mail.invoiceId}, ${mail.kind}`;
-  const latestPerKind = tx
-    .selectDistinctOn([mail.invoiceId, mail.kind], {
-      id: mail.invoiceId,
+  const group = sql`partition by ${mail.kind}`;
+  const latest = tx
+    .selectDistinctOn([mail.kind], {
       deliveryId: mail.id,
       createdAt: mail.createdAt,
       kind: mail.kind,
       status: mail.status,
-      count: sql`count(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`
-        .mapWith(Number)
-        .as("sent_count"),
-      last: sql`max(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`
-        .mapWith(mail.sentAt)
-        .as("last_sent_at"),
+      count: sql`count(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.as(
+        "count"
+      ),
+      last: sql`max(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.as(
+        "last"
+      ),
     })
     .from(mail)
-    .where(and(eq(mail.organizationId, organizationId), inArray(mail.invoiceId, ids)))
-    .orderBy(mail.invoiceId, mail.kind, desc(mail.createdAt), desc(mail.id))
-    .as("latest_per_kind");
-  // When both kinds failed, let the newer attempt overwrite the older warning.
-  const latest = await tx
-    .select()
-    .from(latestPerKind)
-    .orderBy(latestPerKind.createdAt, latestPerKind.deliveryId);
-  for (const { id, kind, status, count, last } of latest) {
-    const summary: Summary = summaries.get(id) ?? { reminderCount: 0, lastReminderAt: null };
-    if (kind === "reminder") {
-      summary.reminderCount = count;
-      summary.lastReminderAt = last?.toISOString() ?? null;
+    .where(
+      and(
+        isNotNull(invoice.number),
+        eq(mail.organizationId, invoice.organizationId),
+        eq(mail.invoiceId, invoice.id)
+      )
+    )
+    .orderBy(mail.kind, desc(mail.createdAt), desc(mail.id))
+    .as("latest");
+  // At most two attempts per visible invoice. A newer failure wins over an older warning.
+  return sql`(
+    select coalesce(jsonb_agg(latest order by ${latest.createdAt}, ${latest.deliveryId}), '[]'::jsonb)
+    from ${latest}
+  )`.mapWith((attempts: Attempt[]) => {
+    const summary: Summary = { reminderCount: 0, lastReminderAt: null };
+    for (const { kind, status, count, last } of attempts) {
+      if (kind === "reminder") {
+        summary.reminderCount = count;
+        summary.lastReminderAt = last ? new Date(last).toISOString() : null;
+      }
+      if (status === "failed" || status === "bounced" || status === "unknown")
+        summary.emailProblem = { kind, status };
     }
-    if (status === "failed" || status === "bounced" || status === "unknown")
-      summary.emailProblem = { kind, status };
-    summaries.set(id, summary);
-  }
-  return summaries;
+    return summary;
+  });
 }
 
 function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
@@ -288,6 +295,46 @@ function invoiceListOrder(
   return [...by, ...order];
 }
 
+function invoicePage(
+  tx: Transaction,
+  input: z.output<typeof invoiceListInput>,
+  selection: ReturnType<typeof invoiceSelection>
+) {
+  const { matches, filter, source, totals } = selection;
+  const order = invoiceListOrder(input, selection);
+  const where = and(matches, filter);
+  const fields = { row: invoice, tags: assignedInvoiceTags, summary: mailSummary(tx) };
+  // Only payment filters and status ordering need the full payment aggregate to select a page.
+  if (input.sort === "status" || ["paid", "unpaid", "overdue"].includes(input.status)) {
+    return tx
+      .select({ ...fields, totals })
+      .from(invoice)
+      .leftJoin(source, eq(invoice.id, source.invoiceId))
+      .where(where)
+      .orderBy(...order)
+      .limit(input.limit)
+      .offset(input.offset);
+  }
+
+  // Sort just the IDs, then fetch the snapshots and indexed payment history
+  // for this page. Reapply the same order because joins do not preserve it.
+  const page = tx
+    .select({ id: invoice.id })
+    .from(invoice)
+    .where(where)
+    .orderBy(...order)
+    .limit(input.limit)
+    .offset(input.offset)
+    .as("page");
+  const payments = paymentTotals(tx, input.organizationId, invoice.id);
+  return tx
+    .select({ ...fields, totals: payments.fields })
+    .from(invoice)
+    .innerJoin(page, and(eq(invoice.id, page.id), eq(invoice.organizationId, input.organizationId)))
+    .leftJoinLateral(payments.source, sql`true`)
+    .orderBy(...order);
+}
+
 export const listInvoices = defineOperation({
   name: "list_invoices",
   description:
@@ -335,32 +382,18 @@ export const listInvoices = defineOperation({
       .from(invoice)
       .leftJoin(source, eq(invoice.id, source.invoiceId))
       .where(matches);
-    const rows = await tx
-      .select({ row: invoice, totals, tags: assignedInvoiceTags })
-      .from(invoice)
-      .leftJoin(source, eq(invoice.id, source.invoiceId))
-      .where(and(matches, filter))
-      .orderBy(...invoiceListOrder(input, selection))
-      .limit(input.limit)
-      .offset(input.offset);
-    const mail = await mailSummaries(
-      tx,
-      input.organizationId,
-      rows.filter(({ row }) => row.number).map(({ row }) => row.id)
-    );
+    if (input.offset >= counts.total) return { ...counts, items: [] };
+    const rows = await invoicePage(tx, input, selection);
     return {
       ...counts,
-      items: rows.map(({ row, totals, tags }) => {
-        const summary = mail.get(row.id);
-        return {
-          ...toRecord(row),
-          tags,
-          lockVersion: row.lockVersion,
-          ...(row.lockedAt ? { lockedAt: row.lockedAt.toISOString() } : {}),
-          settlement: row.number ? settlement(row.grossHalere, totals) : null,
-          ...(summary ?? { reminderCount: 0, lastReminderAt: null }),
-        };
-      }),
+      items: rows.map(({ row, totals, tags, summary }) => ({
+        ...toRecord(row),
+        tags,
+        lockVersion: row.lockVersion,
+        ...(row.lockedAt ? { lockedAt: row.lockedAt.toISOString() } : {}),
+        settlement: row.number ? settlement(row.grossHalere, totals) : null,
+        ...summary,
+      })),
     };
   },
 });

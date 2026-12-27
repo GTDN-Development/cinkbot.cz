@@ -45,6 +45,7 @@ async function setup() {
   async function add(
     number: string,
     {
+      id = randomUUID(),
       name = customer.name,
       symbol,
       item = "Lekce",
@@ -54,6 +55,7 @@ async function setup() {
       dueDate = "2099-01-01",
       tags = [],
     }: {
+      id?: string;
       name?: string;
       symbol?: string;
       item?: string;
@@ -66,7 +68,7 @@ async function setup() {
   ) {
     return execute(db, actor, importInvoice, {
       organizationId,
-      id: randomUUID(),
+      id,
       requestId: randomUUID(),
       source: "archivace",
       externalId: randomUUID(),
@@ -218,6 +220,52 @@ it("keeps issue order across pages despite corrections and late historical impor
     historical.id,
     draft.id,
   ]);
+});
+
+it("keeps tagged pages and payment lookups inside one profile even when invoice IDs coincide", async () => {
+  const { actor, organizationId, add, list } = await setup();
+  const other = await setup();
+  const tags = ["Dovoz"];
+  const paid = await add("F1", { tags });
+  const open = await add("F2", { tags });
+  await add("F3");
+  const foreign = await other.add("F4", { id: open.id, tags: ["Jiný profil"] });
+  for (const [profile, row] of [
+    [{ actor, organizationId }, paid],
+    [other, foreign],
+  ] as const) {
+    await execute(db, profile.actor, recordInvoicePayment, {
+      organizationId: profile.organizationId,
+      id: row.id,
+      version: row.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: 1000,
+      paidOn: "2022-01-02",
+      method: "bank",
+    });
+  }
+  const query = { tag: "dovoz", sort: "number", direction: "desc" } as const;
+  const full = await list({ ...query, limit: 100 });
+  expect(full).toMatchObject({
+    total: 2,
+    items: [
+      {
+        id: open.id,
+        tags: [{ name: "Dovoz" }],
+        settlement: { status: "unpaid", paymentVersion: 0 },
+      },
+      { id: paid.id, settlement: { status: "paid", paymentVersion: 1 } },
+    ],
+  });
+  expect(await list({ ...query, limit: 10 })).toEqual(full);
+  expect(await list({ ...query, limit: 1, offset: 1 })).toEqual({
+    ...full,
+    items: [full.items[1]],
+  });
+  expect(await list({ ...query, limit: 1, offset: 2 })).toEqual({ ...full, items: [] });
+  expect((await list({ ...query, status: "unpaid" })).items).toEqual([full.items[0]]);
+  expect((await list({ ...query, status: "paid" })).items).toEqual([full.items[1]]);
 });
 
 it("orders by payment badges including overdue partials, return balances and cancellations", async () => {

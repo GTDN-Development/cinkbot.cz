@@ -1,25 +1,15 @@
-import { and, between, count, desc, eq, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, between, count, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import type { z } from "zod";
 import { customer, invoice, invoicePayment as payment } from "@cinkbot/db";
-import { customerRankings } from "./dashboard.ts";
+import { customerRankings, type CustomerRankings } from "./dashboard.ts";
 import { directoryQuery } from "./directory.ts";
 import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
-import { customerBilling, customerBillingInput } from "./invoice.ts";
+import { customerBilling, customerBillingInput, type CustomerBilling } from "./invoice.ts";
 import { defineOperation, type Transaction } from "./operations.ts";
 import { directorySearch } from "./search-queries.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
-async function annualTotals(tx: Transaction, issued: SQL, year: number) {
-  const month = sql`extract(month from ${invoice.issueDate})`.mapWith(Number);
-  const rows = await tx
-    .select({
-      month,
-      count: count(),
-      grossHalere: sql<string>`sum(${invoice.grossHalere})::text`,
-    })
-    .from(invoice)
-    .where(and(issued, between(invoice.issueDate, year + "-01-01", year + "-12-31")))
-    .groupBy(month);
-
+function annualTotals(rows: CustomerBilling["months"]) {
   const months = Array.from({ length: 12 }, (_, i) => ({
     month: i + 1,
     count: 0,
@@ -35,14 +25,50 @@ async function annualTotals(tx: Transaction, issued: SQL, year: number) {
   return { months, issued: { count: invoiceCount, grossHalere: String(total) } };
 }
 
-async function history(tx: Transaction, issued: SQL, today: string) {
+async function history(
+  tx: Transaction,
+  { organizationId, customerId }: z.output<typeof customerBillingInput>,
+  today: string,
+  year: number
+) {
+  // Reuse the contact's documents for monthly figures, receipts and all-time balances.
+  const documents = tx.$with("documents").as(
+    tx
+      .select({
+        id: invoice.id,
+        grossHalere: invoice.grossHalere,
+        due: sql`${invoice.grossHalere} - ${invoice.creditedHalere}`.as("due"),
+        issueDate: invoice.issueDate,
+        dueDate: invoice.dueDate,
+      })
+      .from(invoice)
+      .where(
+        and(
+          eq(invoice.organizationId, organizationId),
+          eq(invoice.customerId, customerId),
+          isNotNull(invoice.number)
+        )
+      )
+  );
+  const month = sql`extract(month from ${documents.issueDate})::int`;
+  const monthly = tx
+    .select({
+      month: month.as("month"),
+      count: count().as("count"),
+      grossHalere: sql<string>`sum(${documents.grossHalere})::text`.as("grossHalere"),
+    })
+    .from(documents)
+    .where(between(documents.issueDate, year + "-01-01", year + "-12-31"))
+    .groupBy(month)
+    .as("monthly");
+
   // Find the first day net receipts covered the current positive balance.
   // A fully credited invoice contributes no payment date.
   const running = tx
     .select({
       invoiceId: payment.invoiceId,
       paidOn: payment.paidOn,
-      due: sql`${invoice.grossHalere} - ${invoice.creditedHalere}`.as("due"),
+      due: documents.due,
       amount: signedPayment.as("amount"),
       paid: sql`sum(${signedPayment}) over (
         partition by ${payment.invoiceId} order by ${payment.paidOn}
@@ -50,10 +76,10 @@ async function history(tx: Transaction, issued: SQL, today: string) {
     })
     .from(payment)
     .innerJoin(
-      invoice,
-      and(eq(payment.organizationId, invoice.organizationId), eq(payment.invoiceId, invoice.id))
+      documents,
+      and(eq(payment.organizationId, organizationId), eq(payment.invoiceId, documents.id))
     )
-    .where(and(issued, isNull(payment.reversedAt)))
+    .where(isNull(payment.reversedAt))
     .as("running");
   const receipts = tx
     .select({
@@ -66,12 +92,18 @@ async function history(tx: Transaction, issued: SQL, today: string) {
     .from(running)
     .groupBy(running.invoiceId)
     .as("receipts");
-  const remaining = sql`${invoice.grossHalere} - ${invoice.creditedHalere} - coalesce(${receipts.paid}, 0)`;
+  const remaining = sql`${documents.due} - coalesce(${receipts.paid}, 0)`;
   const open = sql`${remaining} > 0`;
-  const late = and(open, lt(invoice.dueDate, today));
+  const late = and(open, lt(documents.dueDate, today));
   const [summary] = await tx
+    .with(documents)
     .select({
-      years: sql<number[] | null>`array_agg(distinct extract(year from ${invoice.issueDate})::int)`,
+      monthly: sql<
+        CustomerBilling["months"]
+      >`(select coalesce(jsonb_agg(monthly), '[]'::jsonb) from ${monthly})`,
+      years: sql<
+        number[] | null
+      >`array_agg(distinct extract(year from ${documents.issueDate})::int)`,
       outstanding: {
         count: sql`count(*) filter (where ${open})`.mapWith(Number),
         amountHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${open}), 0)::text`,
@@ -84,12 +116,11 @@ async function history(tx: Transaction, issued: SQL, today: string) {
         count: count(receipts.settledOn),
         averageDays: sql<
           number | null
-        >`round(avg(${receipts.settledOn} - ${invoice.dueDate}))::int`,
+        >`round(avg(${receipts.settledOn} - ${documents.dueDate}))::int`,
       },
     })
-    .from(invoice)
-    .leftJoin(receipts, eq(receipts.invoiceId, invoice.id))
-    .where(issued);
+    .from(documents)
+    .leftJoin(receipts, eq(receipts.invoiceId, documents.id));
   return summary;
 }
 
@@ -107,19 +138,14 @@ export const readCustomerBilling = defineOperation({
     const year = input.year ?? currentYear;
     // Invoice readers need no directory access. An unknown ID and a contact
     // without issued invoices both return an empty calendar.
-    const issued = and(
-      eq(invoice.organizationId, input.organizationId),
-      eq(invoice.customerId, input.customerId),
-      isNotNull(invoice.number)
-    )!;
-    const summary = await history(tx, issued, today);
+    const { monthly, ...summary } = await history(tx, input, today, year);
     const years = new Set(summary.years);
     years.add(currentYear);
     return {
       ...summary,
       year,
       years: [...years].sort((a, b) => a - b),
-      ...(await annualTotals(tx, issued, year)),
+      ...annualTotals(monthly),
     };
   },
 });
@@ -138,16 +164,18 @@ export const readCustomerRankings = defineOperation({
     const issued = and(where, isNotNull(invoice.number));
     const { source, fields } = paymentTotals(tx, input.organizationId);
     const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
-    const billed = sql`sum(${invoice.grossHalere})`;
-    const due = sql`sum(${remaining})`;
-    // Keep the numeric ORDER BY independent of the exact string sent to the client.
-    const contacts = (total: SQL) =>
+    const open = sql`${remaining} > 0`;
+    // Share one pass over the matching invoices. Ignore overpayments before
+    // summing so that they cannot hide a different invoice's open balance.
+    const contacts = tx.$with("contacts").as(
       tx
         .select({
           id: customer.id,
           name: customer.name,
-          count: count(),
-          amountHalere: sql<string>`${total}::text`,
+          billedCount: count().as("billed_count"),
+          billed: sql<string>`sum(${invoice.grossHalere})`.as("billed"),
+          openCount: sql`count(*) filter (where ${open})`.mapWith(Number).as("open_count"),
+          due: sql<string>`sum(${remaining}) filter (where ${open})`.as("due"),
         })
         .from(customer)
         .innerJoin(
@@ -156,20 +184,35 @@ export const readCustomerRankings = defineOperation({
             eq(invoice.organizationId, customer.organizationId),
             eq(invoice.customerId, customer.id)
           )
-        );
-    const invoiced = await contacts(billed)
-      .where(issued)
-      .groupBy(customer.id, customer.name)
-      .having(sql`${billed} > 0`)
-      .orderBy(desc(billed), customer.id)
-      .limit(5);
-    // Filter per invoice first so an overpayment cannot mask another open invoice.
-    const outstanding = await contacts(due)
-      .leftJoin(source, eq(source.invoiceId, invoice.id))
-      .where(and(issued, sql`${remaining} > 0`))
-      .groupBy(customer.id, customer.name)
-      .orderBy(desc(due), customer.id)
-      .limit(5);
-    return { invoiced, outstanding };
+        )
+        .leftJoin(source, eq(source.invoiceId, invoice.id))
+        .where(issued)
+        .groupBy(customer.id, customer.name)
+    );
+    const top = (kind: "invoiced" | "outstanding") => {
+      const billed = kind === "invoiced";
+      const amount = billed ? contacts.billed : contacts.due;
+      return tx
+        .select({
+          kind: sql<typeof kind>`${kind}::text`.as("kind"),
+          id: contacts.id,
+          name: contacts.name,
+          count: billed ? contacts.billedCount : contacts.openCount,
+          amountHalere: sql<string>`${amount}`.as("amount"),
+        })
+        .from(contacts)
+        .where(sql`${amount} > 0`)
+        .orderBy(desc(amount), contacts.id)
+        .limit(5);
+    };
+    const ranked = top("invoiced").unionAll(top("outstanding")).as("ranked");
+    const rows = await tx
+      .with(contacts)
+      .select()
+      .from(ranked)
+      .orderBy(desc(ranked.amountHalere), ranked.id);
+    const result: CustomerRankings = { invoiced: [], outstanding: [] };
+    for (const { kind, ...contact } of rows) result[kind].push(contact);
+    return result;
   },
 });

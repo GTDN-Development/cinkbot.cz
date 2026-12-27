@@ -86,6 +86,7 @@ export const listCustomers = defineOperation({
   output: page(customerRecord),
   async run({ tx }, input) {
     const { counts, where, order } = await filterPage(tx, customer, input);
+    if (input.offset >= counts.total) return { ...counts, items: [] };
     const items = await tx
       .select(customerColumns)
       .from(customer)
@@ -222,6 +223,7 @@ export const listCatalogItems = defineOperation({
   output: page(catalogRecord),
   async run({ tx }, input) {
     const { counts, where, order } = await filterPage(tx, catalogItem, input);
+    if (input.offset >= counts.total) return { ...counts, items: [] };
     const items = await tx
       .select(catalogColumns)
       .from(catalogItem)

@@ -61,7 +61,11 @@ export async function previousSymbolOwners(
 // Amounts are stored as positive integers for both directions of cash flow.
 export const signedPayment = sql`case when ${payment.refund} then -${payment.amountHalere} else ${payment.amountHalere} end`;
 
-export function paymentTotals(tx: Transaction, organizationId: string, id?: string) {
+export function paymentTotals(
+  tx: Transaction,
+  organizationId: string,
+  id?: string | typeof invoice.id
+) {
   // A reversal must advance the version even when the previous balance is restored.
   const source = tx
     .select({
