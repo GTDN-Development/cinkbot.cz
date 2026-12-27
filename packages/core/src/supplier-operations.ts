@@ -15,13 +15,15 @@ import {
   type SupplierSettings,
 } from "./supplier.ts";
 
+const pragueDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Prague",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function pragueToday() {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Prague",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  return pragueDate.format(new Date());
 }
 
 function currentYear() {
@@ -64,9 +66,14 @@ export async function supplierForYear(
   tx: Transaction,
   business: { id: string; name: string },
   year: number,
-  includeSequence = true
+  includeSequence = true,
+  row?: typeof settings.$inferSelect | null
 ) {
-  const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+  // Invoice validation already joined settings. A null row means the profile
+  // uses defaults, whereas callers omitting the row still need a lookup.
+  if (row === undefined)
+    [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+  if (row && row.organizationId !== business.id) throw new OperationError("conflict");
   const start = row?.seriesYear === year ? row.nextNumber : 1;
   const { seriesYear: _, ...stored } = row ?? {};
   const supplier = supplierSettings.parse({

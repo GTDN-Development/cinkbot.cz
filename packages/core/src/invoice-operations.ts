@@ -26,6 +26,7 @@ import {
   invoiceDelivery,
   invoiceLockEvent,
   invoiceTagLink,
+  organization,
   recurringInvoice,
   supplierSettings,
   user,
@@ -578,16 +579,23 @@ export async function getIssuedRevision(
   return revision;
 }
 
-async function invoiceWithBalance(tx: Transaction, input: Key) {
-  const { source, fields: totals } = paymentTotals(tx, input.organizationId, input.id);
-  const [result] = await tx
-    .select({ row: invoice, totals, tags: assignedInvoiceTags })
-    .from(invoice)
-    .leftJoin(source, eq(invoice.id, source.invoiceId))
-    .where(key(input));
-  if (!result) throw new OperationError("not_found");
-  return result;
-}
+type TimelineEntry = Pick<
+  typeof invoiceChange.$inferSelect,
+  "type" | "version" | "requestHash" | "previousInvoice" | "surface"
+> & { at: string; name: string | null };
+
+// Keep the full invoice and its payment totals on a single row even when there
+// are many revisions. PostgreSQL encodes the timestamps as ISO strings in JSON.
+const invoiceTimeline = sql<TimelineEntry[]>`(
+  select coalesce(json_agg(json_build_object(
+    'type', ${invoiceChange.type}, 'version', ${invoiceChange.version},
+    'requestHash', ${invoiceChange.requestHash}, 'previousInvoice', ${invoiceChange.previousInvoice},
+    'at', ${invoiceChange.at}, 'name', ${user.name}, 'surface', ${invoiceChange.surface}
+  ) order by ${invoiceChange.version} desc), '[]'::json)
+  from ${invoiceChange} left join ${user} on ${invoiceChange.userId} = ${user.id}
+  where ${invoiceChange.organizationId} = ${invoice.organizationId}
+    and ${invoiceChange.invoiceId} = ${invoice.id}
+)`;
 
 function eventActor(name: string | null, surface: string) {
   if (surface === "scheduler") return "Automaticky podle šablony";
@@ -604,34 +612,39 @@ export const readInvoice = defineOperation({
   input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
-    const { row, totals, tags } = await invoiceWithBalance(tx, input);
-    if (input.version !== undefined && (!row.number || input.version > row.version))
-      throw new OperationError("not_found");
-    const rows = await tx
+    const payments = paymentTotals(tx, input.organizationId, input.id);
+    const [result] = await tx
       .select({
-        type: invoiceChange.type,
-        version: invoiceChange.version,
-        requestHash: invoiceChange.requestHash,
-        previousInvoice: invoiceChange.previousInvoice,
-        at: invoiceChange.at,
-        name: user.name,
-        surface: invoiceChange.surface,
+        row: invoice,
+        totals: payments.fields,
+        tags: assignedInvoiceTags,
+        timeline: invoiceTimeline,
+        source: {
+          id: recurringInvoice.id,
+          name: recurringInvoice.name,
+          status: recurringInvoice.status,
+        },
       })
-      .from(invoiceChange)
-      .leftJoin(user, eq(invoiceChange.userId, user.id))
-      .where(
+      .from(invoice)
+      .leftJoin(payments.source, eq(invoice.id, payments.source.invoiceId))
+      .leftJoin(
+        recurringInvoice,
         and(
-          eq(invoiceChange.organizationId, input.organizationId),
-          eq(invoiceChange.invoiceId, input.id)
+          eq(recurringInvoice.organizationId, invoice.organizationId),
+          eq(recurringInvoice.id, invoice.recurringId)
         )
       )
-      .orderBy(desc(invoiceChange.version));
+      .where(key(input));
+    if (!result) throw new OperationError("not_found");
+    const { row, totals, tags, timeline, source } = result;
+    if (input.version !== undefined && (!row.number || input.version > row.version))
+      throw new OperationError("not_found");
     // Work back from the latest revision. Only the requested document and a
     // field-level diff for each correction leave the operation.
     const latest = toRecord(row);
     let after = latest;
     let selected = input.version === undefined || input.version === latest.version ? latest : null;
-    const events: z.output<typeof invoiceDetail>["events"] = rows.map(
+    const events: z.output<typeof invoiceDetail>["events"] = timeline.map(
       ({ type, version, previousInvoice, requestHash, at, name, surface }) => {
         let changes: ReturnType<typeof invoiceChanges> = [];
         if (type === "corrected") {
@@ -645,7 +658,7 @@ export const readInvoice = defineOperation({
           type,
           version,
           changes,
-          at: at.toISOString(),
+          at: new Date(at).toISOString(),
           actor: eventActor(name, surface),
         };
       }
@@ -675,21 +688,6 @@ export const readInvoice = defineOperation({
       // The write order is authoritative even when two actions share a timestamp.
       events.sort((a, b) => b.version - a.version || (b.lockVersion ?? 0) - (a.lockVersion ?? 0));
     }
-    const [source] = row.recurringId
-      ? await tx
-          .select({
-            id: recurringInvoice.id,
-            name: recurringInvoice.name,
-            status: recurringInvoice.status,
-          })
-          .from(recurringInvoice)
-          .where(
-            and(
-              eq(recurringInvoice.organizationId, input.organizationId),
-              eq(recurringInvoice.id, row.recurringId)
-            )
-          )
-      : [];
     const current = !!selected.number && selected.version === latest.version;
     return {
       invoice: selected,
@@ -724,7 +722,8 @@ export const prepareInvoiceEditor = defineOperation({
   output: z.strictObject({ draft: invoiceInput, defaultUnit: z.string() }),
   async run({ tx, business }) {
     const issueDate = pragueToday();
-    const { supplier } = await supplierForYear(tx, business, Number(issueDate.slice(0, 4)));
+    // The editor doesn't display a number. Only allocate it under the issuance lock.
+    const { supplier } = await supplierForYear(tx, business, Number(issueDate.slice(0, 4)), false);
     const date = new Date(issueDate);
     date.setUTCDate(date.getUTCDate() + supplier.dueDays);
     return {
@@ -781,22 +780,13 @@ export const listInvoiceBankAccounts = defineOperation({
   },
 });
 
-async function activeSources(
-  tx: Transaction,
-  { organizationId, customerId, catalogIds }: z.output<typeof invoiceSourcesInput>
-) {
-  const [buyer] = customerId
-    ? await tx
-        .select()
-        .from(customer)
-        .where(
-          and(
-            eq(customer.organizationId, organizationId),
-            eq(customer.archived, false),
-            eq(customer.id, customerId)
-          )
-        )
-    : [];
+function activeCustomer(organizationId: string, buyer: typeof customer.$inferSelect | null) {
+  if (!buyer || buyer.archived) return null;
+  const { searchText: _, ...record } = buyer;
+  return copyCustomer(organizationId, record);
+}
+
+async function activeCatalog(tx: Transaction, organizationId: string, catalogIds: string[]) {
   const rows = catalogIds.length
     ? await tx
         .select()
@@ -809,11 +799,7 @@ async function activeSources(
           )
         )
     : [];
-  const { searchText: _, ...record } = buyer ?? {};
-  return {
-    customer: buyer ? copyCustomer(organizationId, record) : null,
-    catalog: rows.map(({ searchText: _, ...item }) => copyCatalogItem(organizationId, item)),
-  };
+  return rows.map(({ searchText: _, ...item }) => copyCatalogItem(organizationId, item));
 }
 
 export const readInvoiceSources = defineOperation({
@@ -824,7 +810,24 @@ export const readInvoiceSources = defineOperation({
   kind: "read",
   input: invoiceSourcesInput,
   output: invoiceSources,
-  run: ({ tx }, input) => activeSources(tx, input),
+  async run({ tx }, { organizationId, customerId, catalogIds }) {
+    const [buyer] = customerId
+      ? await tx
+          .select()
+          .from(customer)
+          .where(
+            and(
+              eq(customer.organizationId, organizationId),
+              eq(customer.archived, false),
+              eq(customer.id, customerId)
+            )
+          )
+      : [];
+    return {
+      customer: activeCustomer(organizationId, buyer ?? null),
+      catalog: await activeCatalog(tx, organizationId, catalogIds),
+    };
+  },
 });
 
 type Copy = InvoiceInput["supplier"] | NonNullable<InvoiceInput["customer"]>;
@@ -853,7 +856,8 @@ async function validateSources(
   input: InvoiceInput,
   previous: Invoice | undefined,
   latest: InvoiceInput["supplier"],
-  policy: SnapshotPolicy
+  policy: SnapshotPolicy,
+  linked: typeof customer.$inferSelect | null
 ) {
   const { organizationId, supplier, customer: buyer } = input;
   if (
@@ -887,15 +891,9 @@ async function validateSources(
     buyer && previous?.customer?.sourceId === buyer.sourceId ? previous.customer : undefined;
   if (policy === "historical" && buyer) {
     // History may predate archiving, but its link must still belong to this profile.
-    const [linked] = await tx
-      .select({ version: customer.version })
-      .from(customer)
-      .where(and(eq(customer.organizationId, organizationId), eq(customer.id, buyer.sourceId)));
     if (!linked) throw new OperationError("not_found");
     if (buyer.sourceVersion > linked.version) throw new OperationError("conflict");
   }
-  const customerId =
-    buyer && policy === "live" && !isDeepStrictEqual(savedBuyer, buyer) ? buyer.sourceId : null;
   // Existing lines are independent of later catalog edits and archiving. Newly
   // selected items must belong to this profile and match the version the caller saw.
   const before = new Map(previous?.items.map((item) => [item.id, item]));
@@ -908,17 +906,14 @@ async function validateSources(
       throw new OperationError("conflict");
     sources.set(item.sourceId, item.sourceVersion);
   }
-  const active = await activeSources(tx, {
-    organizationId,
-    customerId,
-    catalogIds: [...sources.keys()],
-  });
-  if (buyer && customerId) {
-    if (!active.customer) throw new OperationError("not_found");
-    validateCopy(buyer, savedBuyer, active.customer);
+  if (buyer && policy === "live" && !isDeepStrictEqual(savedBuyer, buyer)) {
+    const active = activeCustomer(organizationId, linked);
+    if (!active) throw new OperationError("not_found");
+    validateCopy(buyer, savedBuyer, active);
   }
-  if (active.catalog.length !== sources.size) throw new OperationError("not_found");
-  if (active.catalog.some((item) => sources.get(item.sourceId) !== item.sourceVersion))
+  const catalog = await activeCatalog(tx, organizationId, [...sources.keys()]);
+  if (catalog.length !== sources.size) throw new OperationError("not_found");
+  if (catalog.some((item) => sources.get(item.sourceId) !== item.sourceVersion))
     throw new OperationError("conflict");
 }
 
@@ -926,17 +921,71 @@ type ReviewedCorrection = "billing" | "paidAccount";
 type SnapshotPolicy = "live" | "historical" | ReviewedCorrection;
 type WriteMode = "save" | "issue" | "correct";
 type FormTarget = "draft" | "correction";
+type FormInput = z.output<typeof invoicePreviewInput> & { requestId?: string };
+
+// Read the document, its idempotency keys and its two single-row sources in one
+// round trip. The organization exists even for a brand new draft with no settings.
+async function formState(tx: Transaction, input: FormInput) {
+  const { organizationId, requestId, id, version } = input;
+  const customerId = input.invoice.customer?.sourceId;
+  const [state] = await tx
+    .select({
+      stored: invoice,
+      settings: supplierSettings,
+      linked: customer,
+      receipt: {
+        requestHash: invoiceChange.requestHash,
+        version: invoiceChange.version,
+        id: invoiceChange.invoiceId,
+      },
+      // Deleting a draft keeps its receipts, so the ID cannot be reused.
+      used: version
+        ? sql<boolean>`false`
+        : sql<boolean>`exists (
+            select 1 from ${invoiceChange}
+            where ${invoiceChange.organizationId} = ${organizationId} and ${invoiceChange.invoiceId} = ${id}
+          )`,
+    })
+    .from(organization)
+    .leftJoin(invoice, key(input))
+    .leftJoin(supplierSettings, eq(supplierSettings.organizationId, organization.id))
+    .leftJoin(
+      customer,
+      customerId
+        ? and(eq(customer.organizationId, organization.id), eq(customer.id, customerId))
+        : sql`false`
+    )
+    .leftJoin(
+      invoiceChange,
+      requestId
+        ? and(
+            eq(invoiceChange.organizationId, organizationId),
+            eq(invoiceChange.requestId, requestId)
+          )
+        : sql`false`
+    )
+    .where(eq(organization.id, organizationId));
+  if (!state) throw new OperationError("not_found");
+  return state;
+}
 
 async function checkForm(
   { tx, business }: Context,
-  input: z.output<typeof invoicePreviewInput> & { requestId?: string },
+  input: FormInput,
   target: FormTarget,
-  policy: SnapshotPolicy = "live",
-  allocateNumber = false
+  {
+    policy = "live",
+    allocateNumber = false,
+    state,
+  }: {
+    policy?: SnapshotPolicy;
+    allocateNumber?: boolean;
+    state?: Awaited<ReturnType<typeof formState>>;
+  } = {}
 ) {
   const { invoice: values, organizationId, version } = input;
   if (values.organizationId !== organizationId) throw new OperationError("invalid_input");
-  const [stored] = await tx.select().from(invoice).where(key(input));
+  const { stored, receipt, used, settings, linked } = state ?? (await formState(tx, input));
   if (version && !stored) throw new OperationError("not_found");
   if ((stored?.version ?? 0) !== version) throw new OperationError("conflict");
   if (stored?.lockedAt || stored?.creditOfId || stored?.creditVersion)
@@ -944,28 +993,18 @@ async function checkForm(
   if ((target === "correction") !== Boolean(stored?.number)) throw new OperationError("conflict");
   if (policy !== "historical" && !stored?.importSource && hasNegativeLines(values))
     throw new OperationError("invalid_input", [{ field: "invoice.items", code: "import_only" }]);
-  if (!version) {
-    // A proposed import may supply its future request ID. Reject a used
-    // receipt here as well. Writes replay matching receipts before checkForm.
-    const [used] = await tx
-      .select({ id: invoiceChange.invoiceId })
-      .from(invoiceChange)
-      .where(
-        and(
-          eq(invoiceChange.organizationId, organizationId),
-          or(
-            eq(invoiceChange.invoiceId, input.id),
-            policy === "historical" && input.requestId
-              ? eq(invoiceChange.requestId, input.requestId)
-              : undefined
-          )
-        )
-      )
-      .limit(1);
-    if (used) throw new OperationError("conflict");
-  }
+  // Import previews can specify a future request ID. Writes replay matching
+  // receipts before reaching this point.
+  if (!version && (used || (policy === "historical" && receipt)))
+    throw new OperationError("conflict");
   const year = Number((values.issueDate || pragueToday()).slice(0, 4));
-  const { supplier, nextNumber } = await supplierForYear(tx, business, year, allocateNumber);
+  const { supplier, nextNumber } = await supplierForYear(
+    tx,
+    business,
+    year,
+    allocateNumber,
+    settings
+  );
   // An import records the account printed on the original supplier snapshot.
   // Never add it to the profile. Live invoices still validate the complete
   // supplier in validateSources and a new override must be a saved account.
@@ -982,7 +1021,8 @@ async function checkForm(
   )
     throw new OperationError("conflict");
   const previous = stored ? toRecord(stored) : undefined;
-  await validateSources(tx, values, previous, copySupplier(organizationId, supplier), policy);
+  const latest = copySupplier(organizationId, supplier);
+  await validateSources(tx, values, previous, latest, policy, linked);
   // An issued document without appearance uses the legacy template until
   // the user explicitly selects a new design.
   const savedAppearance = previous ? previous.appearance : supplier.appearance;
@@ -1095,13 +1135,10 @@ export const previewInvoiceImport = defineOperation({
   input: invoiceImportPreview,
   output: previewOutput,
   async run(context, input) {
-    const checked = await checkForm(
-      context,
-      input,
-      "draft",
-      "historical",
-      input.numbering === "automatic"
-    );
+    const checked = await checkForm(context, input, "draft", {
+      policy: "historical",
+      allocateNumber: input.numbering === "automatic",
+    });
     const { bankAccountOverride, appearance, intro, totals } = checked;
     const values = { ...input.invoice, bankAccountOverride, appearance, intro };
     if (invoiceIssues(values).length) throw new OperationError("invalid_input");
@@ -1174,19 +1211,10 @@ async function persist(
   const type =
     mode === "save" ? (version ? "updated" : "created") : mode === "issue" ? "issued" : "corrected";
   const requestHash = invoiceRequestHash(type, input);
-  const [receipt] = await tx
-    .select({
-      requestHash: invoiceChange.requestHash,
-      version: invoiceChange.version,
-      id: invoiceChange.invoiceId,
-    })
-    .from(invoiceChange)
-    .where(
-      and(eq(invoiceChange.organizationId, organizationId), eq(invoiceChange.requestId, requestId))
-    );
+  const state = await formState(tx, input);
+  const { receipt, stored: existing } = state;
   if (receipt) {
     if (receipt.id !== id.toLowerCase()) throw new OperationError("conflict");
-    const [existing] = await tx.select().from(invoice).where(key(input));
     if (!existing || receipt.version !== existing.version) throw new OperationError("conflict");
     if (
       receipt.requestHash !== requestHash &&
@@ -1197,13 +1225,11 @@ async function persist(
     return toRecord(existing);
   }
   const { previous, supplier, nextNumber, year, bankAccountOverride, appearance, intro, totals } =
-    await checkForm(
-      context,
-      input,
-      mode === "correct" ? "correction" : "draft",
-      imported ? "historical" : (correction ?? "live"),
-      mode === "issue" && imported?.numbering !== "original"
-    );
+    await checkForm(context, input, mode === "correct" ? "correction" : "draft", {
+      policy: imported ? "historical" : correction,
+      allocateNumber: mode === "issue" && imported?.numbering !== "original",
+      state,
+    });
   const values = { ...submitted, bankAccountOverride };
   if (mode !== "save" && invoiceIssues(values).length) throw new OperationError("invalid_input");
   if (
@@ -1398,7 +1424,14 @@ async function prepareCredit(
   { tx, business }: Pick<Context, "tx" | "business">,
   input: Omit<CreditNoteInput, "requestId">
 ) {
-  const { row, totals: balance } = await invoiceWithBalance(tx, input);
+  const payments = paymentTotals(tx, input.organizationId, input.id);
+  const [result] = await tx
+    .select({ row: invoice, balance: payments.fields })
+    .from(invoice)
+    .leftJoin(payments.source, eq(invoice.id, payments.source.invoiceId))
+    .where(key(input));
+  if (!result) throw new OperationError("not_found");
+  const { row, balance } = result;
   if (!row.number || row.creditOfId)
     throw new OperationError("conflict", [{ field: "id", code: "expected_issued_invoice" }]);
   if (row.version !== input.version)
