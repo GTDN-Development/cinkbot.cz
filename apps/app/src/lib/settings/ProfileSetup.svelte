@@ -156,18 +156,18 @@
     }
   }}
 >
-  <Card.Root>
-    <Questionnaire.Item name="vatStatus" required aria-labelledby="billing-title" class="space-y-5">
+  <Card.Root class="max-sm:[--card-spacing:1rem]">
+    <Questionnaire.Item name="vatStatus" required aria-labelledby="billing-title">
       <Card.Header>
         <Questionnaire.Title id="billing-title">
           {#snippet child({ props })}<h1 {...props} class="text-xl font-semibold tracking-tight">
               Fakturační údaje
             </h1>{/snippet}
         </Questionnaire.Title>
-        <Questionnaire.Description>
+        <Questionnaire.Description class="max-sm:col-span-full">
           Zadejte IČO a načtěte údaje z ARESu, nebo je vyplňte ručně.
         </Questionnaire.Description>
-        <Card.Action>{@render progress()}</Card.Action>
+        <Card.Action class="max-sm:row-span-1">{@render progress()}</Card.Action>
       </Card.Header>
       <Card.Content class="grid min-w-0 gap-4">
         <SupplierField
@@ -246,22 +246,17 @@
       </Card.Content>
     </Questionnaire.Item>
 
-    <Questionnaire.Item
-      name="bankAccount"
-      aria-labelledby="bank-title"
-      class="space-y-5"
-      invalid={!!accountError}
-    >
+    <Questionnaire.Item name="bankAccount" aria-labelledby="bank-title" invalid={!!accountError}>
       <Card.Header>
         <Questionnaire.Title id="bank-title">
           {#snippet child({ props })}<h1 {...props} class="text-xl font-semibold tracking-tight">
               Platby převodem
             </h1>{/snippet}
         </Questionnaire.Title>
-        <Questionnaire.Description>
+        <Questionnaire.Description class="max-sm:col-span-full">
           Účet se předvyplní na nových fakturách. Pro platby v hotovosti ho nepotřebujete.
         </Questionnaire.Description>
-        <Card.Action>{@render progress()}</Card.Action>
+        <Card.Action class="max-sm:row-span-1">{@render progress()}</Card.Action>
       </Card.Header>
       <Card.Content class="grid min-w-0 gap-5">
         <div class="grid gap-1 rounded-lg bg-muted/50 p-4 text-sm wrap-anywhere">
@@ -295,7 +290,12 @@
           {:else}
             <Field.Description id="setup-account-help">
               Další účty můžete přidat v
-              <a href={viewHref(slug, "bank")} target="_blank" rel="noopener">
+              <a
+                class="max-md:-my-2 max-md:inline-block max-md:py-2"
+                href={viewHref(slug, "bank")}
+                target="_blank"
+                rel="noopener"
+              >
                 nastavení plateb<ExternalLink aria-hidden="true" class="ml-1 inline size-3" />
                 <span class="sr-only">(otevře se v nové kartě)</span>
               </a>
@@ -320,13 +320,13 @@
           <Button class="max-md:h-11 max-sm:px-1" variant="ghost" href={viewHref(slug, "overview")}>
             Nastavit později
           </Button>
-          <Questionnaire.Next disabled={editor.aresPending || disabled}>
+          <Questionnaire.Next class="max-sm:grow" disabled={editor.aresPending || disabled}>
             Pokračovat <ArrowRight />
           </Questionnaire.Next>
         {:else}
           <Questionnaire.Previous {disabled}>Zpět</Questionnaire.Previous>
           {#if draft.bankAccount.trim()}
-            <Questionnaire.Submit {disabled}>
+            <Questionnaire.Submit class="max-sm:grow" {disabled}>
               {#if disabled}
                 {@render progressAction()}
               {:else}
@@ -334,7 +334,7 @@
               {/if}
             </Questionnaire.Submit>
           {:else}
-            <Questionnaire.Skip variant="default" {disabled}>
+            <Questionnaire.Skip class="max-sm:grow" variant="default" {disabled}>
               {#if disabled}
                 {@render progressAction()}
               {:else}

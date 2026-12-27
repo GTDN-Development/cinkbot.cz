@@ -117,7 +117,7 @@
           <Mail class="size-4 shrink-0" />{user.email}
         </p>
       </div>
-      <div class="ml-auto flex flex-wrap gap-2">
+      <div class="ml-auto flex flex-wrap gap-2 @max-[28rem]/panel:w-full">
         {#if dirty}
           <Button
             type="button"
@@ -129,7 +129,11 @@
             Zrušit změny
           </Button>
         {/if}
-        <Button type="submit" class="max-md:h-11" disabled={pending || avatar?.busy()}>
+        <Button
+          type="submit"
+          class="max-md:h-11 @max-[28rem]/panel:grow"
+          disabled={pending || avatar?.busy()}
+        >
           Uložit profil
         </Button>
       </div>
@@ -163,7 +167,7 @@
     <Button
       type="submit"
       variant="outline"
-      class="justify-self-end max-md:h-11"
+      class="justify-self-end max-md:h-11 @max-[28rem]/panel:w-full"
       disabled={pending || dirty}
     >
       Změnit heslo

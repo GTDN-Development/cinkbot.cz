@@ -134,7 +134,7 @@
             class={buttonVariants({
               variant: "outline",
               class:
-                "group-open:hover:bg-secondary group-open:bg-muted group-open:text-foreground max-md:h-11 @xl/team:absolute @xl/team:top-0 @xl/team:right-0",
+                "group-open:hover:bg-secondary group-open:bg-muted group-open:text-foreground max-md:h-11 @max-[28rem]/team:w-full @xl/team:absolute @xl/team:top-0 @xl/team:right-0",
             })}
           >
             <Plus class="group-open:rotate-45" />
@@ -255,10 +255,13 @@
                 </Avatar.Fallback>
               </Avatar.Root>
               <Item.Content class="min-w-0 wrap-anywhere">
-                <Item.Title class="line-clamp-none">
+                <Item.Title class="line-clamp-none max-w-full flex-wrap gap-x-1 gap-y-0">
                   {member.name}
                   {#if data.user?.email === member.email}
                     <span class="text-muted-foreground">(vy)</span>
+                  {/if}
+                  {#if member.role === "owner"}
+                    <Badge class="@sm/team:hidden" variant="secondary">{roles.owner}</Badge>
                   {/if}
                 </Item.Title>
                 <Item.Description class="line-clamp-none">{member.email}</Item.Description>

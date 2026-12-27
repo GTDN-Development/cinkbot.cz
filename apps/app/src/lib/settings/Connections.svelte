@@ -101,7 +101,7 @@
         <li class="@container/grant min-w-0">
           <Item.Root
             variant="outline"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 @min-[32rem]/grant:grid-cols-[auto_minmax(0,1fr)_auto]"
+            class="grid grid-cols-1 items-center gap-2 @min-[32rem]/grant:grid-cols-[auto_minmax(0,1fr)_auto]"
           >
             <Item.Media variant="icon" class="hidden self-start pt-0.5 @min-[32rem]/grant:flex">
               <Plug />
@@ -131,7 +131,7 @@
               {/if}
             </div>
             <Item.Actions
-              class="col-start-2 row-start-1 gap-1 @min-[32rem]/grant:col-start-3 @min-[32rem]/grant:row-span-2 @min-[32rem]/grant:row-start-1"
+              class="@max-[32rem]/grant:mt-1 @min-[32rem]/grant:col-start-3 @min-[32rem]/grant:row-span-2 @min-[32rem]/grant:row-start-1 @min-[32rem]/grant:gap-1"
             >
               <ConnectionPermissions
                 {grant}
@@ -149,13 +149,14 @@
                   class={buttonVariants({
                     variant: "outline",
                     size: "sm",
-                    class: "max-md:h-11 @max-[32rem]/grant:size-11 @max-[32rem]/grant:px-0",
+                    class:
+                      "max-md:h-11 @max-[32rem]/grant:border-transparent @max-[32rem]/grant:text-muted-foreground @max-[32rem]/grant:shadow-none",
                   })}
                 >
                   {#if revoking === grant.id}<LoaderCircle
                       class="animate-spin motion-reduce:animate-none"
-                    />{:else}<Unplug />{/if}<span class="@max-[32rem]/grant:sr-only">
-                    Odebrat přístup
+                    />{:else}<Unplug />{/if}<span>
+                    Odebrat <span class="@max-[22rem]/grant:sr-only">přístup</span>
                   </span>
                 </AlertDialog.Trigger>
                 <AlertDialog.Content
@@ -185,7 +186,7 @@
         </li>
       {:else}
         <li>
-          <Empty.Root class="border">
+          <Empty.Root class="border @max-[28rem]/panel:gap-3 @max-[28rem]/panel:p-5">
             <Empty.Header>
               <Empty.Media variant="icon"><Plug /></Empty.Media>
               <Empty.Title>Žádné propojené aplikace</Empty.Title>
@@ -237,7 +238,7 @@
     />
   </div>
   <a
-    class="w-fit text-sm underline underline-offset-4"
+    class="inline-flex w-fit items-center text-sm underline underline-offset-4 max-md:min-h-11"
     href="/api/v1/openapi.json"
     target="_blank"
     rel="noopener noreferrer"

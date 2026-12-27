@@ -223,7 +223,10 @@
   <Dialog.Root {open} onOpenChange={toggle}>
     <Dialog.Trigger
       {disabled}
-      class={buttonVariants({ variant: "outline", class: "w-fit max-w-full max-md:h-11" })}
+      class={buttonVariants({
+        variant: "outline",
+        class: "w-fit max-w-full max-md:h-11 @max-[28rem]/panel:w-full",
+      })}
     >
       <Files />Hromadná oprava faktur
     </Dialog.Trigger>
@@ -487,9 +490,9 @@
           />
         {/if}
       </div>
-      <div class="grid gap-3 border-t p-4 sm:px-6">
+      <div class="grid gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
         {#if problem}<p role="alert" class="text-destructive text-sm">{problem}</p>{/if}
-        <Dialog.Footer class="flex-row flex-wrap justify-end">
+        <Dialog.Footer class="flex-row flex-wrap justify-end max-sm:[&>button:last-child]:grow">
           {#if completed}
             {#if offset + bulkPageSize < total}
               <Button
@@ -513,7 +516,9 @@
               Zpět
             </Button>
             {#if problem}
-              <Button disabled={pending} onclick={() => review(offset)}>Nový náhled</Button>
+              <Button class="max-md:h-11" disabled={pending} onclick={() => review(offset)}>
+                Nový náhled
+              </Button>
             {:else}
               <Button class="max-md:h-11" disabled={pending || !selected.length} onclick={apply}>
                 {#if pending}<LoaderCircle class="animate-spin" />{/if}{target

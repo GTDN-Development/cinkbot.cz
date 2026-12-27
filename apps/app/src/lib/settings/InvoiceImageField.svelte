@@ -125,7 +125,7 @@
       type="file"
       name={kind}
       id={kind}
-      class={ready ? "hidden" : "max-md:h-11"}
+      class="hidden max-md:h-11 noscript:block"
       {accept}
       {disabled}
       aria-describedby="{kind}-hint"
@@ -135,70 +135,69 @@
       }}
     />
   {/key}
-  {#if ready}
-    <Button
-      type="button"
-      variant="outline"
-      class={[
-        "h-auto min-h-28 flex-col gap-2 border-dashed py-3",
-        dragging && "border-primary bg-muted",
-      ]}
-      {disabled}
-      aria-busy={reading}
-      aria-label={action}
-      aria-invalid={!!error}
-      aria-describedby={error ? `${kind}-error` : `${kind}-hint`}
-      onclick={() => picker?.click()}
-      ondragover={(event) => {
-        event.preventDefault();
-        dragging = true;
-      }}
-      ondragleave={() => (dragging = false)}
-      ondrop={(event) => {
-        event.preventDefault();
-        dragging = false;
-        void select(event.dataTransfer?.files ?? null);
-      }}
-    >
-      {#if preview && !unavailable}
-        <img
-          src={preview}
-          alt="{title} na faktuře"
-          class="pointer-events-none h-14 w-42 rounded bg-white object-contain p-1"
-          onerror={() => (unavailable = true)}
-        />
-      {/if}
-      <span class="pointer-events-none inline-flex items-center gap-2" aria-live="polite">
-        {#if reading}
-          <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Načítám
-          {name}…
-        {:else}
-          <ImageUp />{action}
-        {/if}
-      </span>
-    </Button>
-    {#if preview && unavailable}
-      <Field.Error class="flex flex-wrap items-center gap-2">
-        Obrázek se nepodařilo načíst.
-        <Button
-          type="button"
-          variant="outline"
-          class="text-foreground max-md:h-11"
-          size="sm"
-          {disabled}
-          onclick={() => (unavailable = false)}
-        >
-          Načíst znovu
-        </Button>
-      </Field.Error>
+  <Button
+    type="button"
+    variant="outline"
+    class={[
+      "h-auto min-h-28 flex-col gap-2 border-dashed py-3 max-md:min-h-16 noscript:hidden",
+      dragging && "border-primary bg-muted",
+    ]}
+    disabled={!ready || disabled}
+    aria-busy={reading}
+    aria-label={action}
+    aria-invalid={!!error}
+    aria-describedby={error ? `${kind}-error` : `${kind}-hint`}
+    onclick={() => picker?.click()}
+    ondragover={(event) => {
+      event.preventDefault();
+      dragging = true;
+    }}
+    ondragleave={() => (dragging = false)}
+    ondrop={(event) => {
+      event.preventDefault();
+      dragging = false;
+      void select(event.dataTransfer?.files ?? null);
+    }}
+  >
+    {#if preview && !unavailable}
+      <img
+        src={preview}
+        alt="{title} na faktuře"
+        class="pointer-events-none h-14 w-42 rounded bg-white object-contain p-1"
+        onerror={() => (unavailable = true)}
+      />
     {/if}
-  {:else if preview}
+    <span class="pointer-events-none inline-flex items-center gap-2" aria-live="polite">
+      {#if reading}
+        <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Načítám
+        {name}…
+      {:else}
+        <ImageUp />{action}
+      {/if}
+    </span>
+  </Button>
+  {#if preview && unavailable}
+    <Field.Error class="flex flex-wrap items-center gap-2">
+      Obrázek se nepodařilo načíst.
+      <Button
+        type="button"
+        variant="outline"
+        class="text-foreground max-md:h-11"
+        size="sm"
+        {disabled}
+        onclick={() => (unavailable = false)}
+      >
+        Načíst znovu
+      </Button>
+    </Field.Error>
+  {/if}
+  {#if !ready && preview}
     <img
       src={preview}
       alt="{title} na faktuře"
-      class="h-14 w-42 rounded bg-white object-contain p-1"
+      class="hidden h-14 w-42 rounded bg-white object-contain p-1 noscript:block"
     />
-    <Field.Label for={remove}>
+    <Field.Label for={remove} class="hidden noscript:flex">
       <input type="checkbox" id={remove} name={remove} value="yes" />
       Odebrat {name}
     </Field.Label>

@@ -68,12 +68,15 @@
   }
 </script>
 
-{#if ready && !compact}
-  <Field.Set class="min-w-0">
+<!-- Keep the preview grid and palette in the first paint. Only the native
+     controls submit values when scripting is disabled. -->
+{#if !compact}
+  <Field.Set class="min-w-0 noscript:hidden">
     <Field.Legend variant="label">Šablona faktury</Field.Legend>
     <RadioGroup.Root
-      aria-label="Šablona faktury"
-      name="template"
+      aria-label={ready ? "Šablona faktury" : undefined}
+      name={ready ? "template" : undefined}
+      disabled={!ready}
       class="grid-cols-1 gap-3 @min-[29rem]/panel:grid-cols-3"
       value={value.template}
       onValueChange={chooseTemplate}
@@ -113,8 +116,9 @@
       {/each}
     </RadioGroup.Root>
   </Field.Set>
-{:else}
-  <Field.Field class="min-w-0 gap-2">
+{/if}
+{#if compact || !ready}
+  <Field.Field class={["min-w-0 gap-2", !compact && "hidden noscript:flex"]}>
     <Field.Label for="template">Šablona faktury</Field.Label>
     <NativeSelect.Root
       id="template"
@@ -136,39 +140,43 @@
 {/if}
 
 <Field.Field class="@container/palette min-w-0 gap-2">
-  {#if ready}
-    <Field.Title>
-      Barva <span class="font-normal text-muted-foreground">{colorLabels[value.color]}</span>
-    </Field.Title>
-    <RadioGroup.Root
-      name="color"
-      aria-label="Barva"
-      class="-ml-1.5 max-w-44 grid-cols-4 gap-0 @min-[16.5rem]/palette:max-w-66 @min-[16.5rem]/palette:grid-cols-6 @min-[33rem]/palette:max-w-[33rem] @min-[33rem]/palette:grid-cols-12"
-      value={value.color}
-      onValueChange={chooseColor}
-    >
-      {#each swatches as color (color)}
-        <span class="relative grid size-11 place-items-center">
-          <RadioGroup.Item
-            value={color}
-            title={colorLabels[color]}
-            aria-label={colorLabels[color]}
-            style={"background-color: " + appearanceColors[color]}
-            class="size-8 border-foreground/10 after:-inset-1.5 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-foreground [&>div]:hidden"
+  <Field.Title class="noscript:hidden">
+    Barva <span class="font-normal text-muted-foreground">{colorLabels[value.color]}</span>
+  </Field.Title>
+  <RadioGroup.Root
+    name={ready ? "color" : undefined}
+    disabled={!ready}
+    aria-label={ready ? "Barva" : undefined}
+    class="-ml-1.5 max-w-44 grid-cols-4 gap-0 @min-[16.5rem]/palette:max-w-66 @min-[16.5rem]/palette:grid-cols-6 @min-[33rem]/palette:max-w-[33rem] @min-[33rem]/palette:grid-cols-12 noscript:hidden"
+    value={value.color}
+    onValueChange={chooseColor}
+  >
+    {#each swatches as color (color)}
+      <span class="relative grid size-11 place-items-center">
+        <RadioGroup.Item
+          value={color}
+          title={colorLabels[color]}
+          aria-label={colorLabels[color]}
+          style={"background-color: " + appearanceColors[color]}
+          class="size-8 border-foreground/10 after:-inset-1.5 disabled:opacity-100 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-foreground [&>div]:hidden"
+        />
+        {#if color === value.color}
+          <Check
+            aria-hidden="true"
+            strokeWidth={3}
+            class="pointer-events-none absolute size-4 text-white"
           />
-          {#if color === value.color}
-            <Check
-              aria-hidden="true"
-              strokeWidth={3}
-              class="pointer-events-none absolute size-4 text-white"
-            />
-          {/if}
-        </span>
-      {/each}
-    </RadioGroup.Root>
-  {:else}
-    <Field.Label for="color">Barva</Field.Label>
-    <NativeSelect.Root id="color" name="color" class="w-full">
+        {/if}
+      </span>
+    {/each}
+  </RadioGroup.Root>
+  {#if !ready}
+    <Field.Label for="color" class="hidden noscript:flex">Barva</Field.Label>
+    <NativeSelect.Root
+      id="color"
+      name="color"
+      class="hidden w-full noscript:block max-md:[&_select]:h-11"
+    >
       {#each swatches as color}
         <NativeSelect.Option value={color} selected={value.color === color}>
           {colorLabels[color]}
@@ -241,15 +249,16 @@
         {/if}
       </Field.Description>
     </Field.Content>
-    {#if ready}
-      <Switch
-        id="qrPayment"
-        aria-describedby="qr-hint"
-        checked={value.qrPayment}
-        onCheckedChange={(qrPayment) => onchange({ ...value, qrPayment })}
-      />
-    {:else}
-      <NativeSelect.Root id="qrPayment" name="qrPayment">
+    <Switch
+      id={ready ? "qrPayment" : undefined}
+      class="noscript:hidden"
+      disabled={!ready}
+      aria-describedby="qr-hint"
+      checked={value.qrPayment}
+      onCheckedChange={(qrPayment) => onchange({ ...value, qrPayment })}
+    />
+    {#if !ready}
+      <NativeSelect.Root id="qrPayment" name="qrPayment" class="hidden noscript:block">
         <NativeSelect.Option value="yes" selected={value.qrPayment}>Ano</NativeSelect.Option>
         <NativeSelect.Option value="no" selected={!value.qrPayment}>Ne</NativeSelect.Option>
       </NativeSelect.Root>

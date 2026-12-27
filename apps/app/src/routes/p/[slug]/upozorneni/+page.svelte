@@ -168,7 +168,7 @@
   }
 </script>
 
-<header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+<header class="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
   <div class="min-w-0">
     <h1 class="text-2xl font-semibold tracking-tight">Upozornění</h1>
     <p class="mt-1 wrap-anywhere text-muted-foreground">{profile.name}</p>
@@ -231,7 +231,13 @@
   </Dialog.Root>
 </header>
 
-<nav aria-label="Druh upozornění" class="mb-4 flex flex-wrap gap-1">
+<nav
+  aria-label="Druh upozornění"
+  class={[
+    "mb-4 flex flex-wrap gap-1 max-sm:rounded-xl max-sm:bg-muted/70 max-sm:p-1",
+    data.testTransactions && "max-sm:grid max-sm:grid-cols-[1fr_auto]",
+  ]}
+>
   {#each filters as [filter, label]}
     {#if filter !== "payment" || data.testTransactions}
       <Button
@@ -239,7 +245,7 @@
         aria-current={filter === data.filter ? "page" : undefined}
         variant={filter === data.filter ? "secondary" : "ghost"}
         size="sm"
-        class="max-md:h-11"
+        class="max-md:h-11 max-sm:flex-1 max-sm:px-2 max-sm:aria-[current=page]:bg-background max-sm:aria-[current=page]:shadow-sm"
         onclick={() => (problem = message = "")}
       >
         {label}

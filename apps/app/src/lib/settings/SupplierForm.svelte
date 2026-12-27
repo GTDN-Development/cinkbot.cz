@@ -274,7 +274,7 @@
 {/snippet}
 
 {#snippet integer(field: "nextNumber" | "dueDays", label: string, min: number, limit: number)}
-  <Field.Field class="max-w-56 gap-1.5" data-invalid={!!errors[field]}>
+  <Field.Field class="gap-1.5 @min-[28rem]/panel:max-w-56" data-invalid={!!errors[field]}>
     <Field.Label for={field}>{label}</Field.Label>
     <Input
       class="max-md:h-11"
@@ -318,25 +318,23 @@
           vzhled.
         </p>
       </div>
-      {#if ready}
-        <Button
-          type="button"
-          variant="outline"
-          class="max-md:h-11"
-          aria-busy={previewing}
-          disabled={previewing || !!editor.readingImage || !!editor.pending}
-          onclick={preview}
-        >
-          {#if previewing}
-            Připravuji PDF…<LoaderCircle
-              aria-hidden="true"
-              class="animate-spin motion-reduce:animate-none"
-            />
-          {:else}
-            Náhled PDF<ExternalLink />
-          {/if}
-        </Button>
-      {/if}
+      <Button
+        type="button"
+        variant="outline"
+        class="max-md:h-11 @max-[28rem]/panel:w-full noscript:hidden"
+        aria-busy={previewing}
+        disabled={!ready || previewing || !!editor.readingImage || !!editor.pending}
+        onclick={preview}
+      >
+        {#if previewing}
+          Připravuji PDF…<LoaderCircle
+            aria-hidden="true"
+            class="animate-spin motion-reduce:animate-none"
+          />
+        {:else}
+          Náhled PDF<ExternalLink />
+        {/if}
+      </Button>
       {#if previewError}<Field.Error class="w-full">{previewError}</Field.Error>{/if}
     </div>
     <Appearance
@@ -378,7 +376,7 @@
       <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
       {#if testTransactions}
         <a
-          class="mt-2 inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4"
+          class="mt-2 inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4 max-md:min-h-11"
           href={viewHref(slug, "matching")}
         >
           Párování testovacích plateb
@@ -426,44 +424,43 @@
               aria-invalid={!!error}
               aria-describedby={error ? id + "-error" : undefined}
             />
-            {#if ready}
-              <Button
-                type="button"
-                variant="outline"
-                class="text-foreground max-md:h-11 @max-[32rem]/panel:order-last @max-[32rem]/panel:w-full"
-                disabled={!account.trim() || !!error}
-                onclick={() => changeDefault(index)}
-              >
-                <Star />Nastavit jako výchozí
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="hover:text-destructive text-muted-foreground max-md:size-11"
-                aria-label={"Odebrat účet " + (index + 1)}
-                title="Odebrat účet"
-                onclick={() => removeAccount(index)}
-              >
-                <Trash2 />
-              </Button>
-            {/if}
+            <Button
+              type="button"
+              variant="outline"
+              class="text-foreground max-md:h-11 @max-[32rem]/panel:order-last @max-[32rem]/panel:w-full noscript:hidden"
+              disabled={!ready || !account.trim() || !!error}
+              onclick={() => changeDefault(index)}
+            >
+              <Star />Nastavit jako výchozí
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="hover:text-destructive text-muted-foreground max-md:size-11 noscript:hidden"
+              disabled={!ready}
+              aria-label={"Odebrat účet " + (index + 1)}
+              title="Odebrat účet"
+              onclick={() => removeAccount(index)}
+            >
+              <Trash2 />
+            </Button>
           </div>
           {#if error}<Field.Error id={id + "-error"}>{error}</Field.Error>{/if}
         </Field.Field>
       {/each}
-      {#if ready}
-        <Button
-          id="add-account"
-          variant="outline"
-          type="button"
-          class="w-fit max-md:h-11"
-          onclick={addAccount}
-        >
-          <Plus /> Přidat účet
-        </Button>
-      {:else}
-        <Field.Field class="gap-1.5">
+      <Button
+        id="add-account"
+        variant="outline"
+        type="button"
+        class="w-fit max-md:h-11 @max-[28rem]/panel:w-full noscript:hidden"
+        disabled={!ready}
+        onclick={addAccount}
+      >
+        <Plus /> Přidat účet
+      </Button>
+      {#if !ready}
+        <Field.Field class="hidden gap-1.5 noscript:flex">
           <Field.Label for="newBankAccount">Přidat účet (nepovinné)</Field.Label>
           <Input
             id="newBankAccount"
@@ -476,9 +473,13 @@
             Další účet odeberete vymazáním jeho čísla a uložením změn.
           </Field.Description>
         </Field.Field>
-        <Field.Field class="gap-1.5">
+        <Field.Field class="hidden gap-1.5 noscript:flex">
           <Field.Label for="defaultBankAccount">Výchozí účet po uložení</Field.Label>
-          <NativeSelect.Root id="defaultBankAccount" name="defaultBankAccount" class="w-full">
+          <NativeSelect.Root
+            id="defaultBankAccount"
+            name="defaultBankAccount"
+            class="w-full max-md:[&_select]:h-11"
+          >
             <NativeSelect.Option value="">Ponechat výchozí účet</NativeSelect.Option>
             {#each draft.additionalBankAccounts as _, index (index)}
               <NativeSelect.Option value={String(index)}>
@@ -570,14 +571,14 @@
           >
             {#each duePresets as days}
               <ToggleGroup.Item
-                class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
+                class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs max-md:h-11"
                 value={String(days)}
               >
                 {days} dní
               </ToggleGroup.Item>
             {/each}
             <ToggleGroup.Item
-              class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs"
+              class="h-8 flex-1 px-1 data-[state=on]:bg-background data-[state=on]:shadow-xs max-md:h-11"
               value="custom"
             >
               Vlastní
@@ -699,7 +700,9 @@
         <div
           class={[
             "grid min-w-0 items-start gap-4",
-            draft.numberFormat === "custom" ? "@min-[32rem]/panel:grid-cols-3" : "max-w-56",
+            draft.numberFormat === "custom"
+              ? "@min-[32rem]/panel:grid-cols-3"
+              : "@min-[28rem]/panel:max-w-56",
           ]}
         >
           {#if draft.numberFormat === "custom" || !ready}
@@ -766,17 +769,16 @@
                 : formatInvoiceNumber({ ...draft, nextNumber: 1 }, year + 1)}.
             </p>
           </div>
-          {#if ready}
-            <Button
-              variant="outline"
-              aria-expanded={editingNumber}
-              aria-controls="sequence"
-              disabled={!!errors.nextNumber}
-              onclick={() => (editingNumber = !editingNumber)}
-            >
-              {editingNumber ? "Skrýt" : "Pokračovat od jiného čísla"}
-            </Button>
-          {/if}
+          <Button
+            variant="outline"
+            class="max-md:h-11 @max-[28rem]/panel:w-full noscript:hidden"
+            aria-expanded={editingNumber}
+            aria-controls="sequence"
+            disabled={!ready || !!errors.nextNumber}
+            onclick={() => (editingNumber = !editingNumber)}
+          >
+            {editingNumber ? "Skrýt" : "Pokračovat od jiného čísla"}
+          </Button>
         </div>
         <div
           id="sequence"
@@ -798,10 +800,18 @@
                     "."}
             </Field.Description>
           </Field.Content>
-          {#if ready}
-            <Switch id="variableSymbol" bind:checked={draft.variableSymbol} />
-          {:else}
-            <NativeSelect.Root id="variableSymbol" name="variableSymbol">
+          <Switch
+            id={ready ? "variableSymbol" : undefined}
+            disabled={!ready}
+            class="noscript:hidden"
+            bind:checked={draft.variableSymbol}
+          />
+          {#if !ready}
+            <NativeSelect.Root
+              id="variableSymbol"
+              name="variableSymbol"
+              class="hidden noscript:block"
+            >
               <NativeSelect.Option value="yes" selected={draft.variableSymbol}>
                 Ano
               </NativeSelect.Option>
@@ -842,7 +852,7 @@
         {#if editor.dirty}
           <Button
             type="button"
-            class="max-md:h-11"
+            class="max-md:h-11 @max-[22rem]/panel:px-1.5"
             variant="ghost"
             disabled={!!editor.pending || !!editor.readingImage}
             onclick={discard}
@@ -854,7 +864,7 @@
       <Button
         type="submit"
         class={[
-          "max-md:h-11",
+          "max-md:h-11 @max-[28rem]/panel:grow @max-[22rem]/panel:px-1.5",
           ready && !editor.dirty && !editor.pending && "@max-[28rem]/panel:hidden",
         ]}
         disabled={ready && !editor.canSave}

@@ -131,7 +131,7 @@
             : "Neplátce DPH"}
       </span>
     </div>
-    <Button variant="link" class="px-0" href={viewHref(data.profile.slug, "supplier")}>
+    <Button variant="link" class="px-0 max-md:h-11" href={viewHref(data.profile.slug, "supplier")}>
       Upravit ve fakturačním profilu
     </Button>
   </div>
@@ -154,7 +154,7 @@
     <Field.Description>{formats[draft.format][1]}</Field.Description>
     <p class="text-sm text-muted-foreground">
       Předvolba platí pro celý tým. Ve <a
-        class="underline underline-offset-4"
+        class="underline underline-offset-4 max-md:-my-2 max-md:inline-block max-md:py-2"
         href={viewHref(data.profile.slug, "invoices")}
       >
         fakturách
@@ -163,7 +163,10 @@
   </Field.Field>
   {#if problem}<p role="alert" class="text-destructive text-sm">{problem}</p>{/if}
   <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
-    <span role="status" class="mr-auto flex items-center gap-1 text-sm text-muted-foreground">
+    <span
+      role="status"
+      class="mr-auto flex items-center gap-1 text-sm text-muted-foreground @max-[28rem]/panel:basis-full @max-[28rem]/panel:empty:hidden"
+    >
       {#if pending}Ukládám…{:else if dirty}Neuložené změny{:else if success}<Check
           class="size-4"
         />Uloženo{/if}
@@ -177,7 +180,11 @@
       >
         Zrušit změny
       </Button>{/if}
-    <Button type="submit" class="max-md:h-11" disabled={ready && (!dirty || !!pending)}>
+    <Button
+      type="submit"
+      class="max-md:h-11 @max-[28rem]/panel:grow"
+      disabled={ready && (!dirty || !!pending)}
+    >
       {#if pending}<LoaderCircle class="animate-spin" />{/if}Uložit změny
     </Button>
   </div>

@@ -15,9 +15,9 @@
   {#snippet children(submit, pending, feedback)}
     {@const back = data.profile && viewHref(data.profile.slug, "supplier")}
     {@const nameError = form?.field === "name" ? form.error : null}
-    <main class="mx-auto my-auto w-full max-w-sm px-6 py-12">
+    <main class="mx-auto my-auto w-full max-w-sm px-4 py-6 sm:px-6 sm:py-12">
       <form method="POST" action="?/createBusiness" use:enhance={submit}>
-        <Field.Group>
+        <Field.Group class="max-md:gap-5">
           <div class="flex flex-col gap-1 text-center">
             <h1 class="text-2xl font-bold tracking-tight">
               {back ? "Přidat fakturační profil" : "Za koho budete fakturovat?"}
@@ -63,7 +63,7 @@
               {/if}
             </Button>
             {#if back}
-              <Button href={back} variant="ghost">Zpět</Button>
+              <Button href={back} variant="ghost" class="max-md:h-11">Zpět</Button>
             {:else}
               <Field.Description class="text-center">
                 Máte pozvánku? Otevřete odkaz, který vám přišel.

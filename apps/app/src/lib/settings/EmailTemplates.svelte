@@ -79,7 +79,7 @@
   >
     {#each templates as template (template.kind)}
       <ToggleGroup.Item
-        class="h-8 flex-1 px-2 data-[state=on]:bg-background data-[state=on]:shadow-xs"
+        class="h-8 flex-1 px-2 data-[state=on]:bg-background data-[state=on]:shadow-xs max-md:h-11"
         value={template.kind}
       >
         {template.label}

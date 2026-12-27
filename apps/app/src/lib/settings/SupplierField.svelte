@@ -65,7 +65,7 @@
       maxlength={fieldLengths[field]}
       {placeholder}
       autocomplete="off"
-      class={field === "ico" ? "min-w-28 flex-1 max-md:h-11" : "max-md:h-11"}
+      class={field === "ico" ? "min-w-25 flex-1 max-md:h-11" : "max-md:h-11"}
       aria-invalid={!!error}
       aria-describedby={error ? field + "-error" : hint ? field + "-hint" : undefined}
       bind:value={draft[field]}

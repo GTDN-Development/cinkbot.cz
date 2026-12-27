@@ -32,7 +32,10 @@
     </h2>
     <p class="mt-1 text-sm text-muted-foreground">
       Obrázek uvidí celý tým. Logo na dokladech upravíte ve
-      <a class="underline underline-offset-4" href={viewHref(profile.slug, "appearance")}>
+      <a
+        class="underline underline-offset-4 max-md:-my-2 max-md:inline-block max-md:py-2"
+        href={viewHref(profile.slug, "appearance")}
+      >
         Vzhledu faktur
       </a>.
     </p>

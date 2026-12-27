@@ -86,12 +86,15 @@
     class={buttonVariants({
       variant: "ghost",
       size: "sm",
-      class: "max-md:h-11 @max-[40rem]/grant:size-11 @max-[40rem]/grant:px-0",
+      class:
+        "@max-[32rem]/grant:border-border max-md:h-11 @max-[32rem]/grant:grow @max-[32rem]/grant:shadow-xs",
     })}
     aria-label={title + " " + grant.name + " · " + detail}
     {title}
   >
-    <SlidersHorizontal /><span class="@max-[40rem]/grant:sr-only">Oprávnění</span>
+    <SlidersHorizontal /><span class="@min-[32rem]/grant:sr-only @min-[40rem]/grant:not-sr-only">
+      Oprávnění
+    </span>
   </Dialog.Trigger>
   <Dialog.Content
     showCloseButton={false}
@@ -99,7 +102,7 @@
       event.preventDefault();
       trigger?.focus({ preventScroll: true });
     }}
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 wrap-anywhere sm:max-w-xl"
+    class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 wrap-anywhere max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl [@media(max-height:30rem)]:block [@media(max-height:30rem)]:overflow-y-auto"
   >
     <Dialog.Header class="gap-1 border-b px-4 py-4 pr-14 text-left sm:pl-5">
       <Dialog.Title>Oprávnění aplikace {grant.name}</Dialog.Title>
@@ -159,7 +162,9 @@
       {/if}
     </div>
     {#if editable.length}
-      <div class="grid gap-2 border-t px-4 py-3 sm:px-5">
+      <div
+        class="grid gap-2 border-t px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-5"
+      >
         {#if stale && !saving}
           <p role="alert" class="text-destructive">
             Oprávnění se změnila. Zavřete dialog a znovu ho otevřete.
@@ -179,7 +184,7 @@
             Zrušit
           </Dialog.Close>
           <Button
-            class="max-md:h-11"
+            class="max-md:h-11 max-sm:grow"
             disabled={saving || stale || invalid || !changed}
             onclick={save}
           >
