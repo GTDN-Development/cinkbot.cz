@@ -206,7 +206,7 @@
       {#snippet pages()}
         {#each matches as page (page)}
           <a
-            class="focus-visible:bg-secondary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
+            class="focus-visible:bg-secondary aria-[current=page]:text-primary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
             aria-current={view === page ? "page" : undefined}
             href={viewHref(slug, page)}
             onkeydown={move}

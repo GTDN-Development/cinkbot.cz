@@ -20,7 +20,7 @@ export const load = (async ({ request, route, url, params, depends }) => {
     redirect(303, path + url.search);
   }
   // The membership query already returned the name and current role for this profile.
-  const { id, name, role, slug, avatarId } = selected;
+  const { id, name, role, slug, avatarId, profileColor } = selected;
   const routeId = route.id;
   const view =
     routeId === "/p/[slug]/nastaveni" ? resolveView(null, role === "owner") : routeView(routeId);
@@ -37,7 +37,7 @@ export const load = (async ({ request, route, url, params, depends }) => {
       request.headers.get("sec-ch-ua-mobile") === "?1" ||
       /\bMobile\b/i.test(request.headers.get("user-agent") ?? ""),
     businesses,
-    profile: { id, name, role, slug, avatarId },
+    profile: { id, name, role, slug, avatarId, profileColor },
     view,
   };
 }) satisfies LayoutServerLoad;

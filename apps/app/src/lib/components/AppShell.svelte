@@ -152,7 +152,7 @@
         aria-current={item.current ? "page" : undefined}
         onclick={() => (menu = false)}
         class={[
-          "focus-visible:outline-ring aria-[current=page]:bg-secondary flex items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 aria-[current=page]:text-foreground",
+          "focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground flex items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2",
           mobile ? "min-h-11 gap-3" : "h-9",
         ]}
       >
@@ -186,8 +186,8 @@
         class="shrink-0 rounded-sm py-1 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 lg:mr-5"
         aria-label="Cinkbot, na přehled"
       >
-        <span class="max-[23rem]:hidden"><Brand /></span>
-        <span class="min-[23rem]:hidden"><Brand compact width={26} /></span>
+        <span class="max-[23rem]:hidden"><Brand profile /></span>
+        <span class="min-[23rem]:hidden"><Brand profile compact width={26} /></span>
       </a>
       {@render links(false)}
 
@@ -374,7 +374,7 @@
           <a
             href={navHref(link)}
             aria-current={link === view ? "page" : undefined}
-            class="focus-visible:outline-ring flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current aria-[current=page]:text-foreground"
+            class="focus-visible:outline-ring aria-[current=page]:text-primary flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current"
           >
             {#if data.testTransactions && link !== "matching"}
               <span class="max-sm:sr-only">{labels[link]}</span>
@@ -404,7 +404,7 @@
       class="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t py-3 text-[13px] text-muted-foreground max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       <span class="inline-flex items-center gap-2">
-        <Brand compact width={15} alt="" /><span>
+        <Brand profile compact width={15} alt="" /><span>
           Cinkbot.cz<span class="max-[23rem]:hidden"> · Fakturace pro OSVČ a malé firmy</span>
         </span>
       </span>

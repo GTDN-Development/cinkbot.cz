@@ -245,7 +245,7 @@
         aria-current={filter === data.filter ? "page" : undefined}
         variant={filter === data.filter ? "secondary" : "ghost"}
         size="sm"
-        class="max-md:h-11 max-sm:flex-1 max-sm:px-2 max-sm:aria-[current=page]:bg-background max-sm:aria-[current=page]:shadow-sm"
+        class="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground max-md:h-11 max-sm:flex-1 max-sm:px-2 max-sm:aria-[current=page]:shadow-sm"
         onclick={() => (problem = message = "")}
       >
         {label}

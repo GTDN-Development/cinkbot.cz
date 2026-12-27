@@ -116,7 +116,7 @@
       variant={data.status === status ? "secondary" : "ghost"}
       size="sm"
       class={[
-        "max-md:h-11 max-sm:gap-1 max-sm:px-1 max-sm:aria-[current=page]:bg-background max-sm:aria-[current=page]:shadow-sm",
+        "aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground max-md:h-11 max-sm:gap-1 max-sm:px-1 max-sm:aria-[current=page]:shadow-sm",
         status === "ignored" || status === "reversed" ? "col-span-3" : "col-span-2",
       ]}
       href={url(status)}

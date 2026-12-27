@@ -173,12 +173,17 @@ test("each billing profile has its own optimized switcher icon and address", asy
   ).toEqual([192, 192]);
   const city = section.getByLabel("Obec");
   await city.fill("Praha");
+  await section.getByRole("radio", { name: "Růžová", exact: true }).check();
   await section.getByLabel("Adresa profilu").fill("prvni-" + first.slug);
   await save.click();
   const renamed = "/p/prvni-" + first.slug + "/nastaveni/fakturacni-udaje";
   await expect(page).toHaveURL(renamed);
   const icon = toggle.locator("img");
   await expect(icon).toBeVisible();
+  const rose = await page
+    .locator('header nav a[aria-current="page"]')
+    .evaluate((el) => getComputedStyle(el).color);
+  await expect(toggle.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", rose);
   const src = (await icon.getAttribute("src"))!;
   expect(src).toMatch(/^\/profil\/firma\//);
   expect((await request.get(src)).status()).toBe(404);
@@ -195,14 +200,30 @@ test("each billing profile has its own optimized switcher icon and address", asy
   await expect(toggle).toContainText("DF");
   await expect(city).toHaveValue("");
   await expect(section.getByLabel("Adresa profilu")).toHaveValue(other.slug);
+  await expect(
+    section.getByRole("radio", { name: "Švestková (výchozí)", exact: true })
+  ).toBeChecked();
+  const original = await toggle
+    .locator('[data-slot="avatar-fallback"]')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(original).not.toBe(rose);
   await expect(section.getByRole("button", { name: "Odebrat obrázek" })).toHaveCount(0);
   await toggle.click();
   const select = page.getByRole("button", { name: /První firma.*Vlastník/ });
   await expect(select.locator("img")).toHaveAttribute("src", src);
+  await expect(select.locator('[data-slot="avatar"]')).toHaveCSS("outline-color", rose);
   await select.click();
   await expect(page).toHaveURL(renamed);
   await expect(city).toHaveValue("Praha");
   await expect(icon).toHaveAttribute("src", src);
+  await expect(section.getByRole("radio", { name: "Růžová", exact: true })).toBeChecked();
+  await toggle.click();
+  const second = page.getByRole("button", { name: /Druhá firma.*Vlastník/ });
+  await expect(second.locator('[data-slot="avatar-fallback"]')).toHaveCSS(
+    "background-color",
+    original
+  );
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 360, height: 800 });
   await section.getByRole("button", { name: "Odebrat obrázek" }).click();
   await section.getByRole("button", { name: "Vrátit změnu" }).click();
@@ -214,6 +235,7 @@ test("each billing profile has its own optimized switcher icon and address", asy
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await expect(icon).toHaveCount(0);
   await expect(toggle).toContainText("PF");
+  await expect(toggle.locator('[data-slot="avatar-fallback"]')).toHaveCSS("background-color", rose);
   expect((await page.request.get(src)).status()).toBe(404);
 });
 
@@ -230,6 +252,8 @@ test.describe("native profile forms", () => {
     const business = page.getByRole("main");
     const file = business.locator('input[type="file"]');
     const save = business.getByRole("button", { name: "Uložit fakturační profil" });
+    const teal = business.getByRole("radio", { name: "Tyrkysová" });
+    await teal.check();
     await file.setInputFiles({
       name: "fake.png",
       mimeType: "image/png",
@@ -237,6 +261,7 @@ test.describe("native profile forms", () => {
     });
     await save.click();
     await expect(page.getByRole("alert")).toContainText("Fotku se nepodařilo načíst");
+    await expect(teal).toBeChecked();
     const png = await page.screenshot({ clip: { x: 0, y: 0, width: 100, height: 100 } });
     await file.setInputFiles({ name: "valid.png", mimeType: "image/png", buffer: png });
     await save.click();
@@ -244,6 +269,11 @@ test.describe("native profile forms", () => {
     await business.getByLabel("Odebrat obrázek").check();
     await save.click();
     await expect(business.getByLabel("Odebrat obrázek")).toHaveCount(0);
+    await expect(teal).toBeChecked();
+    await expect(page.locator("[data-profile-color]")).toHaveAttribute(
+      "data-profile-color",
+      "teal"
+    );
     await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
   });
 });

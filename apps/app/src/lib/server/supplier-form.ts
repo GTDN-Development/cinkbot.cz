@@ -1,4 +1,6 @@
 import { fail, redirect, type RequestEvent } from "@sveltejs/kit";
+import { updateBusinessProfile } from "@cinkbot/core";
+import type { ProfileColor } from "@cinkbot/core/profile-colors";
 import { invoiceAppearance, logoMaxBytes, type SupplierSettings } from "@cinkbot/core/supplier";
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
 import {
@@ -10,8 +12,14 @@ import {
 import { routeView, supplierViews, viewHref } from "../navigation.ts";
 import { profileForAction } from "./profiles.ts";
 
-function failure(status: number, error: string, draft?: SupplierSettings, address?: string) {
-  return fail(status, { action: "saveSettings", error, draft, address });
+function failure(
+  status: number,
+  error: string,
+  draft?: SupplierSettings,
+  address?: string,
+  profileColor?: ProfileColor
+) {
+  return fail(status, { action: "saveSettings", error, draft, address, profileColor });
 }
 
 // Non-scripted browsers submit just one settings panel. Merge it with the stored record,
@@ -98,17 +106,26 @@ export async function saveSettings(event: RequestEvent) {
     draft.vatStatus = value("vatStatus") as SupplierSettings["vatStatus"];
   }
   const address = view === "supplier" && form.has("slug") ? value("slug").trim() : undefined;
+  const color = updateBusinessProfile.input.shape.profileColor.safeParse(
+    address !== undefined && (form.has("profileColor") || form.has("originalProfileColor"))
+      ? { expected: value("originalProfileColor"), value: value("profileColor") }
+      : undefined
+  );
+  if (!color.success) return failure(400, saveErrors.invalid_input, draft, address);
+  const profileColor = color.data;
+  const reject = (status: number, message: string) =>
+    failure(status, message, draft, address, profileColor?.value);
   const parsed = validateSupplier(draft, settings.nextNumber);
   if (!parsed.value) {
-    return failure(400, saveErrors.invalid_input, draft, address);
+    return reject(400, saveErrors.invalid_input);
   }
   let avatar: Uint8Array<ArrayBuffer> | null | undefined;
   if (address !== undefined) {
-    if (addressError(address)) return failure(400, addressError(address), draft, address);
+    if (addressError(address)) return reject(400, addressError(address));
     const file = form.get("avatar");
     if (file instanceof File && (file.name || file.size)) {
       if (form.has("removeAvatar") || file.size > logoMaxBytes)
-        return failure(422, saveErrors.invalid_avatar, draft, address);
+        return reject(422, saveErrors.invalid_avatar);
       avatar = new Uint8Array(await file.arrayBuffer());
     } else if (form.has("removeAvatar")) avatar = null;
   }
@@ -120,6 +137,7 @@ export async function saveSettings(event: RequestEvent) {
           userId: value("userId"),
           expectedSlug: event.params.slug!,
           slug: address,
+          profileColor: profileColor?.expected === profileColor?.value ? undefined : profileColor,
           originalAvatar: value("originalAvatar") || null,
           avatar,
         }
@@ -136,7 +154,7 @@ export async function saveSettings(event: RequestEvent) {
       duplicate: 409,
       not_found: 404,
     };
-    return failure(status[result.reason], saveErrors[result.reason], draft, address);
+    return reject(status[result.reason], saveErrors[result.reason]);
   }
   redirect(303, viewHref(address ?? slug, view) + "?saved=1");
 }

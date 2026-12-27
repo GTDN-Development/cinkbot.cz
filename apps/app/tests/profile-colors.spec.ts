@@ -1,0 +1,204 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { profileColors } from "@cinkbot/core/profile-colors";
+import { register } from "./auth.ts";
+import { currentProfile } from "./profile.ts";
+
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.242" } });
+
+async function setup(page: Page) {
+  await page.goto("/registrace");
+  await register(page, "Jana Nová", "palette-" + randomUUID() + "@example.test");
+  await page.getByLabel("Jméno nebo název firmy").fill("Studio Brno");
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(page).toHaveURL(/\/zacit$/);
+  const { path } = await currentProfile(page);
+  await page.goto(path + "/nastaveni/fakturacni-udaje");
+  // Hydration replaces the header summary. Read styles from the live trigger.
+  await expect(page.getByRole("button", { name: /Přepnout fakturační profil/ })).toBeVisible();
+  return path;
+}
+
+function avatar(page: Page) {
+  // The unhydrated switcher is a native summary, the interactive one a popover trigger.
+  return page.locator(
+    'header [aria-label*="Přepnout fakturační profil"] [data-slot="avatar-fallback"]'
+  );
+}
+
+// Resolve computed sRGB, OKLCH and light-dark() through the browser's own color pipeline.
+async function colors(element: Locator, chartSeries?: 1 | 2) {
+  return element.evaluate((el, series) => {
+    // The settings page previews the workspace palette without mounting the dashboard.
+    const probe = document.createElement("span");
+    if (series) {
+      probe.style.cssText = `background:var(--card);color:var(--chart-${series})`;
+      el.appendChild(probe);
+    }
+    const style = getComputedStyle(series ? probe : el);
+    const { backgroundColor, color } = style;
+    probe.remove();
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    function luminance(color: string) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const pixel = ctx.getImageData(0, 0, 1, 1).data;
+      if (pixel[3] !== 255) throw new Error("Non-opaque profile color " + color);
+      return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+        const c = pixel[i]! / 255;
+        return sum + weight * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      }, 0);
+    }
+    const a = luminance(backgroundColor);
+    const b = luminance(color);
+    return {
+      background: backgroundColor,
+      foreground: color,
+      luminance: a,
+      textLuminance: b,
+      contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+    };
+  }, chartSeries);
+}
+
+test("all profile colors preview in both modes, with readable initials and a reversible selection", async ({
+  page,
+}) => {
+  await setup(page);
+  const palette = page.getByRole("group", { name: "Barva profilu" });
+  const choices = palette.getByRole("radio");
+  await expect(choices).toHaveCount(7);
+  const rendered = new Set<string>();
+  const swatches = new Set<string>();
+  const activeSurfaces = new Set<string>();
+  const chartPairs = new Set<string>();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: scheme === "light" ? 1280 : 320, height: 720 });
+    await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
+    const unchanged = () =>
+      page.locator("body").evaluate((body) => {
+        const css = getComputedStyle(body);
+        return ["--background", "--destructive", "--lime"].map((key) => css.getPropertyValue(key));
+      });
+    const baseline = await unchanged();
+    for (const color of profileColors) {
+      const choice = palette.locator('input[value="' + color + '"]');
+      await choice.check();
+      await expect(choice).toBeChecked();
+      await expect(choice).toHaveAccessibleName(/.+/);
+      const swatch = palette.locator('[data-profile-swatch="' + color + '"]');
+      await expect(swatch.locator("svg")).toBeVisible();
+      await expect(palette.locator("svg:visible")).toHaveCount(1);
+      await expect(page.locator("[data-profile-color]")).toHaveAttribute(
+        "data-profile-color",
+        color
+      );
+      const sample = await colors(swatch);
+      const ui = await colors(avatar(page));
+      const menu = page.getByRole("button", { name: "Otevřít nabídku" });
+      const mobile = await menu.isVisible();
+      if (mobile) await menu.click();
+      const current = page
+        .getByRole("navigation", { name: "Hlavní navigace" })
+        .locator('a[aria-current="page"]');
+      await expect(current).toBeVisible();
+      const active = await colors(current);
+      expect(active.foreground).toBe(ui.background);
+      expect(active.contrast).toBeGreaterThanOrEqual(4.5);
+      activeSurfaces.add(active.background);
+      if (mobile) {
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog", { name: "Nabídka" })).toBeHidden();
+      }
+      const mark = page.locator('header a[aria-label="Cinkbot, na přehled"] [role="img"]:visible');
+      await expect(mark).toHaveCSS("background-color", ui.background);
+      await expect(mark).not.toHaveCSS("mask-image", "none");
+      const first = await colors(page.locator("body"), 1);
+      const second = await colors(page.locator("body"), 2);
+      chartPairs.add(first.foreground + second.foreground);
+      expect(Math.min(first.contrast, second.contrast)).toBeGreaterThanOrEqual(3);
+      const [darker, lighter] = [first.textLuminance, second.textLuminance].sort((a, b) => a - b);
+      expect((lighter + 0.05) / (darker + 0.05)).toBeGreaterThanOrEqual(2);
+      expect(sample.contrast, scheme + " " + color + " checkmark").toBeGreaterThanOrEqual(4.5);
+      expect(ui.contrast, scheme + " " + color + " initials").toBeGreaterThanOrEqual(4.5);
+      if (scheme === "light") expect(sample.luminance).toBeGreaterThan(ui.luminance);
+      else expect(sample.background).toBe(ui.background);
+      if (color !== "default") {
+        const save = page.getByRole("button", { name: "Uložit fakturační profil" });
+        await expect(save).toHaveCSS("background-color", ui.background);
+        await expect(save).toHaveCSS("color", ui.foreground);
+        await page.locator("#profile-address").focus();
+        await expect(page.locator('[data-slot="input-group"]:has(#profile-address)')).toHaveCSS(
+          "border-top-color",
+          ui.background
+        );
+      }
+      expect(await unchanged()).toEqual(baseline);
+      rendered.add(ui.background);
+      swatches.add(sample.background);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      page.viewportSize()!.width
+    );
+    await page.getByRole("button", { name: "Zrušit změny" }).click();
+    await expect(choices.first()).toBeChecked();
+  }
+  expect(rendered.size).toBe(14);
+  expect(swatches.size).toBe(14);
+  expect(activeSurfaces.size).toBe(14);
+  expect(chartPairs.size).toBe(14);
+  await choices.first().press("ArrowRight");
+  await expect(palette.getByRole("radio", { name: "Modrá" })).toBeChecked();
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await page.route("**/_app/**/*.js", (route) => route.abort());
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(palette.getByRole("radio", { name: "Modrá" })).toBeChecked();
+  await expect(avatar(page)).toHaveCSS(
+    "background-color",
+    await palette
+      .locator('[data-profile-swatch="blue"]')
+      .evaluate((el) => getComputedStyle(el).backgroundColor)
+  );
+});
+
+test("discarding a preview, concurrent saves and returning to the default keep the saved theme scoped", async ({
+  page,
+  context,
+}) => {
+  const path = await setup(page);
+  const settings = page.url();
+  const choose = (tab: Page, name: string) => tab.getByRole("radio", { name, exact: true }).check();
+  const save = (tab: Page) => tab.getByRole("button", { name: "Uložit fakturační profil" }).click();
+  const original = await avatar(page).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await choose(page, "Jantarová");
+  await page.getByRole("link", { name: "Kontakty", exact: true }).click();
+  await page.getByRole("button", { name: "Zahodit změny" }).click();
+  await expect(page).toHaveURL(path + "/kontakty");
+  await expect(avatar(page)).toHaveCSS("background-color", original);
+  await page.goto(settings);
+  const stale = await context.newPage();
+  await stale.goto(settings);
+  await choose(stale, "Zelená");
+  await choose(page, "Fialová");
+  await save(page);
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await save(stale);
+  await expect(stale.getByRole("alert")).toContainText("Neuložené změny");
+  await stale.getByRole("button", { name: "Načíst znovu" }).click();
+  await expect(stale.getByRole("radio", { name: "Fialová", exact: true })).toBeChecked();
+  await stale.close();
+  await page.goto(path + "/nastaveni/vzhled-faktur");
+  await expect(
+    page.getByRole("radiogroup", { name: "Barva" }).getByRole("radio", { name: "Švestková" })
+  ).toBeChecked();
+  await page.goto(settings);
+  await choose(page, "Švestková (výchozí)");
+  await save(page);
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  await page.reload();
+  await expect(avatar(page)).toHaveCSS("background-color", original);
+  await expect(page.getByRole("radio", { name: "Švestková (výchozí)", exact: true })).toBeChecked();
+});

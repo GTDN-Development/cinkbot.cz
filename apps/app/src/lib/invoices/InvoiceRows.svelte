@@ -310,7 +310,10 @@
     <Button
       variant="ghost"
       size="sm"
-      class={["-mx-1.5 gap-1 px-1.5 max-xl:text-[13px]", current && order && "bg-muted"]}
+      class={[
+        "-mx-1.5 gap-1 px-1.5 max-xl:text-[13px]",
+        current && order && "bg-accent text-accent-foreground",
+      ]}
       title={columnLabels[key] + " · " + action}
       aria-label={columnLabels[key] + " · " + action}
       href={sortHref(next)}
@@ -413,7 +416,7 @@
       <Item.Root
         role="listitem"
         data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}
-        class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 pt-2.5 pb-3 data-[state=selected]:bg-muted"
+        class="data-[state=selected]:bg-accent/40 relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 pt-2.5 pb-3"
       >
         {#if canSelect}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
             {@render choose(row)}
@@ -518,7 +521,10 @@
       </Table.Header>
       <Table.Body>
         {#each rows as row (row.id)}
-          <Table.Row data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}>
+          <Table.Row
+            class="data-[state=selected]:bg-accent/40"
+            data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}
+          >
             {#if canSelect}
               <Table.Cell class="pl-4 noscript:hidden">{@render choose(row)}</Table.Cell>
             {/if}

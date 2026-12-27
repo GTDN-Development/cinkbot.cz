@@ -44,7 +44,7 @@
         </div>
       {/if}
       <Button
-        class="aria-[current=page]:bg-secondary h-auto min-h-11 justify-start gap-2.5 py-1.5 text-left font-normal whitespace-normal aria-[current=page]:font-medium @min-[48rem]/section:min-h-9"
+        class="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground h-auto min-h-11 justify-start gap-2.5 py-1.5 text-left font-normal whitespace-normal aria-[current=page]:font-medium @min-[48rem]/section:min-h-9"
         variant="ghost"
         href={viewHref(profile.slug, link.view)}
         aria-current={data.view === link.view ? "page" : undefined}

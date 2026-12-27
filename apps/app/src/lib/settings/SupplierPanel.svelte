@@ -5,6 +5,7 @@
   import { Button } from "@cinkbot/ui/button";
   import * as Alert from "@cinkbot/ui/alert";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
+  import type { ProfileColor } from "@cinkbot/core/profile-colors";
   import type { SupplierView } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { saveErrors } from "../supplier-form.ts";
@@ -24,7 +25,7 @@
       fromAddress: string;
       saved: boolean;
     };
-    form: { draft?: SupplierSettings; address?: string } | null;
+    form: { draft?: SupplierSettings; address?: string; profileColor?: ProfileColor } | null;
     view: SupplierView | "setup";
   } = $props();
   const editor = untrack(() => {
@@ -37,7 +38,8 @@
       initial,
       form?.draft,
       view === "supplier" ? () => ({ ...data.profile, userId: data.user.id }) : undefined,
-      form?.address
+      form?.address,
+      form?.profileColor
     );
   });
   let review = $state.raw<ReturnType<SupplierEditor["compare"]>>();

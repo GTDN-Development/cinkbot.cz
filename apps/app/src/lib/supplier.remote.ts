@@ -6,6 +6,7 @@ import {
   OperationError,
   readSupplierSettings,
   updateBillingProfile,
+  updateBusinessProfile,
   updateSupplierSettings,
 } from "@cinkbot/core";
 import { LogoError } from "@cinkbot/core/logos";
@@ -29,6 +30,7 @@ const billingProfile = z.strictObject({
   userId: z.string(),
   expectedSlug: z.string(),
   slug: z.string(),
+  profileColor: updateBusinessProfile.input.shape.profileColor,
   originalAvatar: z.string().nullable(),
   avatar: z.instanceof(Uint8Array).nullable().optional(),
 });
@@ -49,6 +51,7 @@ export const saveSupplierSettings = command(
           profile: {
             expectedSlug: input.expectedSlug,
             slug: input.slug,
+            profileColor: input.profileColor,
             avatar: webp === undefined ? undefined : { expectedId: input.originalAvatar, webp },
           },
         });

@@ -32,9 +32,9 @@
         />
         {#if list}
           <span
-            class="peer-checked:bg-secondary peer-focus-visible:outline-ring flex min-h-12 items-center gap-3 rounded-lg px-3 font-medium peer-hover:bg-muted peer-focus-visible:outline-2"
+            class="peer-checked:bg-accent peer-checked:text-accent-foreground peer-focus-visible:outline-ring flex min-h-12 items-center gap-3 rounded-lg px-3 font-medium peer-hover:bg-muted peer-focus-visible:outline-2"
           >
-            <choice.icon aria-hidden="true" class="size-[18px] text-muted-foreground" />
+            <choice.icon aria-hidden="true" class="size-[18px]" />
             {choice.label}
             {#if theme.value === choice.value}
               <Check aria-hidden="true" class="ml-auto size-4" />
@@ -42,7 +42,7 @@
           </span>
         {:else}
           <span
-            class="peer-checked:bg-secondary peer-focus-visible:outline-ring grid size-8 place-items-center rounded-full text-muted-foreground peer-checked:text-foreground peer-checked:ring-1 peer-checked:ring-foreground/30 peer-hover:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 max-lg:size-10"
+            class="peer-checked:bg-accent peer-checked:text-accent-foreground peer-focus-visible:outline-ring peer-checked:ring-primary/40 grid size-8 place-items-center rounded-full text-muted-foreground peer-checked:ring-1 peer-hover:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 max-lg:size-10"
           >
             <choice.icon aria-hidden="true" class="size-4" />
           </span>

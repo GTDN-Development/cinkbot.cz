@@ -1,5 +1,6 @@
 import { notifySupplierChange } from "./supplier-events.ts";
 import { invalidate } from "$app/navigation";
+import type { ProfileColor } from "@cinkbot/core/profile-colors";
 import type { SupplierSettings } from "@cinkbot/core/supplier";
 import { addressError, saveErrors, validateSupplier } from "../supplier-form.ts";
 import type AvatarField from "../components/AvatarField.svelte";
@@ -30,6 +31,9 @@ export class SupplierEditor {
   avatar = $state<AvatarField>();
   address = $state("");
   savedAddress = $state("");
+  profileColor = $state<ProfileColor>("default");
+  savedProfileColor = $state<ProfileColor>("default");
+  colorChanged = $derived(this.profileColor !== this.savedProfileColor);
   private taken = $state("");
   addressChanged = $derived(this.address.trim() !== this.savedAddress);
   addressProblem = $derived(
@@ -53,6 +57,7 @@ export class SupplierEditor {
   validation = $derived(validateSupplier(this.draft, this.minimumNumber));
   dirty = $derived(
     this.addressChanged ||
+      this.colorChanged ||
       !!this.avatar?.hasChanges() ||
       this.readingImage !== null ||
       this.images.logo !== undefined ||
@@ -66,12 +71,13 @@ export class SupplierEditor {
       this.problem === "rate_limited"
   );
   canRefresh = $derived(!this.dirty && !this.pending && !this.aresPending && !this.problem);
-  // The supplier record alone cannot reconcile a URL change, avatar or image upload.
+  // The supplier record alone cannot reconcile changes to the profile or uploaded images.
   canCompare = $derived(
     this.problem === "conflict" &&
       !this.pending &&
       this.draft.version === this.saved.version &&
       !this.addressChanged &&
+      !this.colorChanged &&
       !this.avatar?.hasChanges() &&
       !this.avatar?.busy() &&
       !this.readingImage &&
@@ -95,13 +101,17 @@ export class SupplierEditor {
       slug: string;
       userId: string;
       avatarId: string | null;
+      profileColor: ProfileColor;
       name: string;
     },
-    submittedAddress?: string
+    submittedAddress?: string,
+    submittedColor?: ProfileColor
   ) {
     this.saved = initial;
     this.savedAddress = profile?.().slug ?? "";
     this.address = submittedAddress ?? this.savedAddress;
+    this.savedProfileColor = profile?.().profileColor ?? "default";
+    this.profileColor = submittedColor ?? this.savedProfileColor;
     this.draft = copyDraft(
       submitted?.organizationId === initial.organizationId ? submitted : initial
     );
@@ -155,13 +165,17 @@ export class SupplierEditor {
       const avatar = this.avatar?.change();
       const profile = this.profile?.();
       const slug = this.address.trim();
+      const profileColor = this.colorChanged
+        ? { expected: this.savedProfileColor, value: this.profileColor }
+        : undefined;
       const result = await saveSupplierSettings(
-        profile && (this.addressChanged || avatar !== undefined)
+        profile && (this.addressChanged || profileColor || avatar !== undefined)
           ? {
               userId: profile.userId,
               settings: input,
               expectedSlug: this.savedAddress,
               slug,
+              profileColor,
               originalAvatar: profile.avatarId,
               avatar: avatar ? new Uint8Array(await avatar.arrayBuffer()) : avatar,
             }
@@ -198,7 +212,9 @@ export class SupplierEditor {
       });
       notifySupplierChange(settings.organizationId);
       // Changing the URL refreshes the shell through the subsequent navigation.
-      if (!moved && (renamed || avatar !== undefined)) await invalidate("app:profiles", true);
+      if (!moved && (renamed || profileColor || avatar !== undefined))
+        await invalidate("app:profiles", true);
+      if (profileColor) this.savedProfileColor = profileColor.value;
     } catch {
       this.problem = "network";
     }
@@ -206,6 +222,7 @@ export class SupplierEditor {
 
   discard() {
     this.address = this.savedAddress;
+    this.profileColor = this.savedProfileColor;
     this.taken = "";
     this.avatar?.reset();
     this.draft = copyDraft(this.saved);

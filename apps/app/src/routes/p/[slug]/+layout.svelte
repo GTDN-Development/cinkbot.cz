@@ -3,6 +3,7 @@
   import { invalidate } from "$app/navigation";
   import { CircleAlert, CircleCheck } from "@lucide/svelte";
   import * as Alert from "@cinkbot/ui/alert";
+  import type { ProfileColor } from "@cinkbot/core/profile-colors";
   import AppShell from "#lib/components/AppShell.svelte";
   import { connectWebMcp } from "#lib/webmcp.ts";
   import { preloadLists } from "#lib/list-navigation.svelte.ts";
@@ -61,7 +62,11 @@
       }
     };
   };
+  let previewColor = $state<ProfileColor>();
   const workspace = setWorkspace({
+    previewProfileColor(color) {
+      previewColor = color;
+    },
     listPreloaded: preloadLists(() => data),
     get compactHint() {
       return data.compactHint;
@@ -87,7 +92,7 @@
   >
 </svelte:head>
 
-<div aria-busy={!!pending}>
+<div aria-busy={!!pending} data-profile-color={previewColor ?? data.profile.profileColor}>
   {#key userId + ":" + profileId}
     <AppShell
       {data}

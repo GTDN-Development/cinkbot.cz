@@ -3,6 +3,11 @@
 @source "./";
 
 /* shadcn-svelte neutral. Keep the public site and the document palette independent. */
+:root {
+  /* Both schemes must be explicit for light-dark() in the compiled stylesheet. */
+  color-scheme: light;
+}
+
 :root.dark {
   color-scheme: dark;
   --background: oklch(0.145 0 0);
@@ -23,8 +28,6 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
 }
 
 /* Switch all surfaces in a single paint, including portaled controls. */
@@ -33,6 +36,76 @@
 :root[data-theme-changing] *::before,
 :root[data-theme-changing] *::after {
   transition: none !important;
+}
+
+/* The server-rendered marker also themes portals mounted directly under body.
+   Keep secondary, muted and the status colors independent of the profile. */
+body:has([data-profile-color]) {
+  --ring: var(--primary);
+  --accent: light-dark(
+    color-mix(in srgb, var(--profile-swatch) 20%, var(--card)),
+    color-mix(in srgb, var(--primary) 16%, var(--card))
+  );
+  --accent-foreground: var(--primary);
+  --chart-1: var(--primary);
+}
+
+/* The switcher and picker resolve each profile's own colors within the active one.
+   Each chart pair keeps a visible lightness difference even in grayscale. */
+body:has([data-profile-color="default"]),
+[data-profile-swatch="default"] {
+  --primary: light-dark(var(--plum), #ebdcf1);
+  --profile-swatch: #9a86a8;
+  --profile-outline: transparent;
+  --chart-1: light-dark(#704080, var(--primary));
+  --chart-2: light-dark(#829900, #7f9d24);
+}
+
+body:has([data-profile-color="blue"]),
+[data-profile-swatch="blue"] {
+  --primary: light-dark(#1746cc, #93baff);
+  --profile-swatch: #4c8bff;
+  --chart-2: light-dark(#0099b8, #0487ab);
+}
+
+body:has([data-profile-color="teal"]),
+[data-profile-swatch="teal"] {
+  --primary: light-dark(#005d69, #5edbd9);
+  --profile-swatch: #14b8ac;
+  --chart-2: light-dark(#4291e4, #447dc8);
+}
+
+body:has([data-profile-color="green"]),
+[data-profile-swatch="green"] {
+  --primary: light-dark(#176035, #8adb91);
+  --profile-swatch: #30b75f;
+  --chart-2: light-dark(#0399a6, #008a99);
+}
+
+body:has([data-profile-color="amber"]),
+[data-profile-swatch="amber"] {
+  --primary: light-dark(#8f3c06, #ffc268);
+  --profile-swatch: #f6a219;
+  --chart-2: light-dark(#dd7600, #c46419);
+}
+
+body:has([data-profile-color="rose"]),
+[data-profile-swatch="rose"] {
+  --primary: light-dark(#aa174b, #ff93b9);
+  --profile-swatch: #f9608a;
+  --chart-2: light-dark(#e86857, #c3553f);
+}
+
+body:has([data-profile-color="violet"]),
+[data-profile-swatch="violet"] {
+  --primary: light-dark(#6932b9, #c0a3ff);
+  --profile-swatch: #9f74ff;
+  --chart-2: light-dark(#6b89ef, #586fbd);
+}
+
+body:has([data-profile-color]:not([data-profile-color="default"])),
+[data-profile-swatch]:not([data-profile-swatch="default"]) {
+  --profile-outline: var(--primary);
 }
 
 @theme inline {

@@ -67,9 +67,14 @@
           aria-current={current ? "true" : undefined}
           disabled={current || !!switchingTo}
           aria-busy={switchingTo === profile.id}
-          class="h-auto min-w-0 justify-start gap-2 px-2 py-1.5 text-left whitespace-normal aria-busy:opacity-100 aria-current:bg-muted aria-current:opacity-100"
+          class="aria-current:bg-accent aria-current:text-accent-foreground h-auto min-w-0 justify-start gap-2 px-2 py-1.5 text-left whitespace-normal aria-busy:opacity-100 aria-current:opacity-100"
         >
-          <ProfileAvatar business name={profile.name} src={businessAvatarUrl(profile.avatarId)} />
+          <ProfileAvatar
+            business
+            color={current ? undefined : profile.profileColor}
+            name={profile.name}
+            src={businessAvatarUrl(profile.avatarId)}
+          />
           <span class="grid min-w-0 wrap-anywhere">
             {profile.name}
             <span class="text-xs font-normal text-muted-foreground">
