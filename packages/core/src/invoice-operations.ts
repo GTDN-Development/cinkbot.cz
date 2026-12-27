@@ -786,18 +786,17 @@ function activeCustomer(organizationId: string, buyer: typeof customer.$inferSel
   return copyCustomer(organizationId, record);
 }
 
+function activeCatalogFilter(organizationId: string, catalogIds: string[]) {
+  return and(
+    eq(catalogItem.organizationId, organizationId),
+    eq(catalogItem.archived, false),
+    inArray(catalogItem.id, catalogIds)
+  );
+}
+
 async function activeCatalog(tx: Transaction, organizationId: string, catalogIds: string[]) {
   const rows = catalogIds.length
-    ? await tx
-        .select()
-        .from(catalogItem)
-        .where(
-          and(
-            eq(catalogItem.organizationId, organizationId),
-            eq(catalogItem.archived, false),
-            inArray(catalogItem.id, catalogIds)
-          )
-        )
+    ? await tx.select().from(catalogItem).where(activeCatalogFilter(organizationId, catalogIds))
     : [];
   return rows.map(({ searchText: _, ...item }) => copyCatalogItem(organizationId, item));
 }
@@ -851,13 +850,13 @@ function validateCopy(input: Copy, saved: Copy | undefined, latest: Copy) {
   }
 }
 
-async function validateSources(
-  tx: Transaction,
+function validateSources(
   input: InvoiceInput,
   previous: Invoice | undefined,
   latest: InvoiceInput["supplier"],
   policy: SnapshotPolicy,
-  linked: typeof customer.$inferSelect | null
+  linked: typeof customer.$inferSelect | null,
+  catalog: Record<string, number> | null
 ) {
   const { organizationId, supplier, customer: buyer } = input;
   if (
@@ -911,10 +910,12 @@ async function validateSources(
     if (!active) throw new OperationError("not_found");
     validateCopy(buyer, savedBuyer, active);
   }
-  const catalog = await activeCatalog(tx, organizationId, [...sources.keys()]);
-  if (catalog.length !== sources.size) throw new OperationError("not_found");
-  if (catalog.some((item) => sources.get(item.sourceId) !== item.sourceVersion))
-    throw new OperationError("conflict");
+  for (const id of sources.keys()) {
+    if (catalog?.[id] === undefined) throw new OperationError("not_found");
+  }
+  for (const [id, version] of sources) {
+    if (catalog?.[id] !== version) throw new OperationError("conflict");
+  }
 }
 
 type ReviewedCorrection = "billing" | "paidAccount";
@@ -928,11 +929,19 @@ type FormInput = z.output<typeof invoicePreviewInput> & { requestId?: string };
 async function formState(tx: Transaction, input: FormInput) {
   const { organizationId, requestId, id, version } = input;
   const customerId = input.invoice.customer?.sourceId;
+  const catalogIds = [...new Set(input.invoice.items.flatMap((item) => item.sourceId ?? []))];
   const [state] = await tx
     .select({
       stored: invoice,
       settings: supplierSettings,
       linked: customer,
+      // Only new links need a version check. Manual invoices skip the catalog entirely.
+      catalog: catalogIds.length
+        ? sql<Record<string, number> | null>`(
+            select json_object_agg(${catalogItem.id}, ${catalogItem.version})
+            from ${catalogItem} where ${activeCatalogFilter(organizationId, catalogIds)}
+          )`
+        : sql<null>`null`,
       receipt: {
         requestHash: invoiceChange.requestHash,
         version: invoiceChange.version,
@@ -985,7 +994,8 @@ async function checkForm(
 ) {
   const { invoice: values, organizationId, version } = input;
   if (values.organizationId !== organizationId) throw new OperationError("invalid_input");
-  const { stored, receipt, used, settings, linked } = state ?? (await formState(tx, input));
+  const { stored, receipt, used, settings, linked, catalog } =
+    state ?? (await formState(tx, input));
   if (version && !stored) throw new OperationError("not_found");
   if ((stored?.version ?? 0) !== version) throw new OperationError("conflict");
   if (stored?.lockedAt || stored?.creditOfId || stored?.creditVersion)
@@ -1022,7 +1032,7 @@ async function checkForm(
     throw new OperationError("conflict");
   const previous = stored ? toRecord(stored) : undefined;
   const latest = copySupplier(organizationId, supplier);
-  await validateSources(tx, values, previous, latest, policy, linked);
+  validateSources(values, previous, latest, policy, linked, catalog);
   // An issued document without appearance uses the legacy template until
   // the user explicitly selects a new design.
   const savedAppearance = previous ? previous.appearance : supplier.appearance;

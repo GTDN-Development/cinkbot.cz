@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { expect, it } from "vitest";
 import * as database from "@cinkbot/db";
+import { createCatalogItem } from "../src/directory-operations.ts";
 import {
   correctInvoice,
   issueInvoice,
@@ -36,9 +37,24 @@ it("keeps the normal editor, issue, retry and detail paths within their read bud
   expect(reads.splice(0)).toHaveLength(2);
 
   const detail = await execute(logged, actor, readInvoice, { organizationId, id: request.id });
-  expect(reads).toHaveLength(2);
+  expect(reads.splice(0)).toHaveLength(2);
   expect(detail.invoice).toEqual(issued);
   expect(detail.events).toEqual([expect.objectContaining({ type: "issued", version: 1 })]);
+
+  const item = await execute(db, actor, createCatalogItem, {
+    organizationId,
+    name: "Konzultace",
+    unit: "hod",
+    priceHalere: 2500,
+  });
+  const linked = write(2500);
+  const line = { ...linked.invoice.items[0], sourceId: item.id, sourceVersion: item.version };
+  await execute(logged, actor, issueInvoice, {
+    ...linked,
+    invoice: { ...linked.invoice, items: [line, { ...line, id: randomUUID() }] },
+  });
+  expect(reads).toHaveLength(3);
+  expect(reads[1]).toContain("catalog_item");
 });
 
 it("can save a first draft without settings, an existing document, a receipt or a customer", async () => {
