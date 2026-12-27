@@ -20,15 +20,13 @@ const handle: RequestHandler = ({ request, url, params }) => {
       if (operation === exportInvoices && url.search) {
         return downloadInvoices(actor, input, url.searchParams, request.signal);
       }
+      const pdf = prefersPdf(request.headers.get("accept"));
+      if (pdf && operation === readInvoice) {
+        return await renderSavedPdf(actor, input, request, true);
+      }
       const result = await useTool(actor, operation.name, input);
-      // Content negotiation only changes the representation of an authorized read.
-      if (prefersPdf(request.headers.get("accept"))) {
-        if (operation === readInvoice) {
-          return await renderSavedPdf(readInvoice.output.parse(result), request.signal, true);
-        }
-        if (isInvoicePreview(operation)) {
-          return await renderPreviewPdf(operation.output.parse(result), request.signal);
-        }
+      if (pdf && isInvoicePreview(operation)) {
+        return await renderPreviewPdf(operation.output.parse(result), request.signal);
       }
       return json(result, {
         headers: { "cache-control": "private, no-store" },

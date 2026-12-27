@@ -540,12 +540,26 @@ export async function getIssuedRevision(
   tx: Pick<Transaction, "select">,
   input: Key & { version?: number }
 ): Promise<Invoice> {
+  const { invoice: selected } = await documentRevision(tx, input, "issued");
+  return selected;
+}
+
+async function documentRevision(
+  tx: Pick<Transaction, "select">,
+  input: Key & { version?: number },
+  mode: "issued" | "pdf"
+) {
   const [row] = await tx.select().from(invoice).where(key(input));
   if (!row) throw new OperationError("not_found");
-  if (!row.number) throw new OperationError("conflict");
+  if (!row.number && mode === "issued") throw new OperationError("conflict");
+  if (
+    input.version !== undefined &&
+    (!row.number || input.version < 1 || input.version > row.version)
+  )
+    throw new OperationError("not_found");
   const latest = toRecord(row);
-  if (input.version === undefined || input.version === latest.version) return latest;
-  if (input.version < 1 || input.version > latest.version) throw new OperationError("not_found");
+  if (input.version === undefined || input.version === latest.version)
+    return { invoice: latest, latestVersion: latest.version };
   const corrections = await tx
     .select({
       version: invoiceChange.version,
@@ -576,7 +590,7 @@ export async function getIssuedRevision(
     );
   }
   if (revision.version !== input.version) throw new OperationError("not_found");
-  return revision;
+  return { invoice: revision, latestVersion: latest.version };
 }
 
 type TimelineEntry = Pick<
@@ -710,6 +724,14 @@ export const readInvoice = defineOperation({
       ...(current && !latest.credit ? await creditDetails(tx, latest, row.creditVersion) : {}),
     };
   },
+});
+
+// PDF is another representation of read_invoice. Keep its input, authorization
+// and audit name, but skip payment summaries, tags, change diffs and locks.
+export const readInvoiceForPdf = defineOperation({
+  ...readInvoice,
+  output: invoiceDetail.pick({ invoice: true, latestVersion: true }),
+  run: ({ tx }, input) => documentRevision(tx, input, "pdf"),
 });
 
 // The unit is a suggestion for new manual lines, not part of the issued document.

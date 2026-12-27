@@ -32,7 +32,7 @@ export async function handleRead(request: Request, resolve: () => Promise<Respon
   const start = performance.now();
   try {
     const response = await resolve();
-    if (state.identity) {
+    if (state.timings.length) {
       const ms = Math.round(performance.now() - start);
       const timing = ["app;dur=" + ms, ...state.timings].join(", ");
       response.headers.set("server-timing", timing);

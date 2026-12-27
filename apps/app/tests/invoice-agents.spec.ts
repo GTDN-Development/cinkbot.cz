@@ -297,6 +297,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   });
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   expect(pdf.headers()["content-disposition"]).toContain(issued.number);
+  expect(pdf.headers()["server-timing"]).toMatch(/invoice;dur=\d+, pdf;dur=\d+/);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   const preferredJson = await request.get(url, {
     headers: { ...headers, accept: "application/pdf;q=0, application/json" },

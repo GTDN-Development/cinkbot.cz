@@ -32,6 +32,7 @@ import {
   previewInvoice,
   previewInvoiceCorrection,
   readInvoice,
+  readInvoiceForPdf,
   readInvoiceSources,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
@@ -1463,6 +1464,9 @@ it("rejects empty or incomplete corrections, forged snapshots and unrelated prof
   await expect(execute(db, actor, readInvoice, { ...key, version: 1 })).rejects.toMatchObject(
     missing
   );
+  await expect(execute(db, actor, readInvoiceForPdf, { ...key, version: 1 })).rejects.toMatchObject(
+    missing
+  );
 });
 
 it("keeps the legacy template and archived sources when reordering same-name lines", async () => {
@@ -1902,6 +1906,9 @@ it("reserves new series suffixes, keeps old reservations and treats duplicate sy
     .set({ previousInvoice: { ...a, number: "WRONG" } })
     .where(and(eq(invoiceChange.invoiceId, a.id), eq(invoiceChange.version, 2)));
   await expect(execute(db, actor, readInvoice, { ...key, version: 1 })).rejects.toMatchObject(
+    missing
+  );
+  await expect(execute(db, actor, readInvoiceForPdf, { ...key, version: 1 })).rejects.toMatchObject(
     missing
   );
 });

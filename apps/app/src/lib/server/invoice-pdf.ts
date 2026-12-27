@@ -6,33 +6,42 @@ import {
   execute,
   OperationError,
   prepareInvoice,
-  readInvoice,
+  readInvoiceForPdf,
   previewInvoice,
   previewInvoiceCorrection,
   previewRecurringInvoice,
+  type Actor,
 } from "@cinkbot/core";
 import { invoiceAppearance, invoiceImageChanges } from "@cinkbot/core/supplier";
 import { invoiceFilePrefix } from "@cinkbot/core/invoice";
 import { LogoError, normalizeLogo } from "@cinkbot/core/logos";
 import { exampleDocument } from "./invoice-example.ts";
-import { identity, services } from "./services.ts";
+import { measureRead, readIdentity } from "./read-request.ts";
+import { services } from "./services.ts";
 import { resolveBusiness } from "./profiles.ts";
 
-export function renderSavedPdf(
-  { invoice, latestVersion }: z.output<typeof readInvoice.output>,
-  signal: AbortSignal,
+export async function renderSavedPdf(
+  actor: Actor,
+  input: unknown,
+  request: Request,
   download: boolean
 ) {
-  return renderInvoicePdf(
-    {
-      invoice,
-      totals: invoice.totals,
-      number: invoice.number,
-      symbol: invoice.variableSymbol,
-      historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
-    },
-    signal,
-    download
+  const { invoice, latestVersion } = await measureRead(request, "invoice", () =>
+    execute(services().db, actor, readInvoiceForPdf, input)
+  );
+  // Time through the renderer's response headers without buffering the PDF stream.
+  return measureRead(request, "pdf", () =>
+    renderInvoicePdf(
+      {
+        invoice,
+        totals: invoice.totals,
+        number: invoice.number,
+        symbol: invoice.variableSymbol,
+        historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
+      },
+      request.signal,
+      download || invoice.status === "issued"
+    )
   );
 }
 
@@ -83,11 +92,12 @@ async function previewImage(change: string) {
 }
 
 async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
-  const current = await identity(request.headers);
+  const current = await readIdentity(request);
   if (!current) error(401, "Přihlaste se prosím znovu.");
   const { db } = services();
-  const profiles = await listBusinesses(db, current.user.id);
-  const { id: organizationId, role } = await resolveBusiness(profiles, params.slug);
+  const { id: organizationId, role } = await measureRead(request, "profiles", async () =>
+    resolveBusiness(await listBusinesses(db, current.user.id), params.slug)
+  );
   try {
     if (request.method === "POST") {
       if (
@@ -148,15 +158,15 @@ async function pdf({ request, params, url }: RequestEvent, sample: boolean) {
     const versions = url.searchParams.getAll("version");
     if (versions.length > 1 || (versions.length && !/^[1-9]\d{0,9}$/.test(versions[0]!)))
       error(400, "Neplatná verze faktury.");
-    const saved = await execute(db, current.actor, readInvoice, {
-      organizationId,
-      id: id.data,
-      version: versions.length ? Number(versions[0]) : undefined,
-    });
-    return renderSavedPdf(
-      saved,
-      request.signal,
-      saved.invoice.status === "issued" || url.searchParams.has("download")
+    return await renderSavedPdf(
+      current.actor,
+      {
+        organizationId,
+        id: id.data,
+        version: versions.length ? Number(versions[0]) : undefined,
+      },
+      request,
+      url.searchParams.has("download")
     );
   } catch (cause) {
     if (cause instanceof OperationError) {
