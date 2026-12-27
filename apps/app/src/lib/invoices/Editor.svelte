@@ -243,7 +243,9 @@
     // while the saved draft or issued detail is still loading.
     if (!leaving) return;
     try {
-      if (issuing || issued) await goto(detail, { replace: true, refreshAll: true });
+      // A saved draft or an edited invoice can have a preloaded detail.
+      // A new issue loads its detail directly, without refreshing the departing editor.
+      if (issuing || issued) await goto(detail, { replace: true, refreshAll: !firstSave });
       else await goto(invoiceHref(profile.slug, id, "edit"), { replace: true, reset: false });
     } finally {
       leaving = false;

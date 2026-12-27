@@ -157,7 +157,7 @@
     try {
       const result = await issueCreditNote({ ...input, requestId: retry.requestId });
       if (result.ok) {
-        await goto(invoiceHref(slug, result.record.id), { refreshAll: true });
+        await goto(invoiceHref(slug, result.record.id));
         return;
       }
       retry = undefined;
