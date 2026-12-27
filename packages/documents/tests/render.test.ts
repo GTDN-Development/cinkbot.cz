@@ -3,7 +3,12 @@ import { renderSVG } from "uqr";
 import { copySupplier, calculateDraftTotals } from "@cinkbot/core/invoice";
 import { defaultSupplierSettings, defaultAppearance } from "@cinkbot/core/supplier";
 import * as logos from "@cinkbot/core/logos";
-import { convertInvoice, renderInvoiceHtml, type InvoiceDocument } from "../src/index.ts";
+import {
+  convertInvoice,
+  createInvoiceConverter,
+  renderInvoiceHtml,
+  type InvoiceDocument,
+} from "../src/index.ts";
 
 const current = ["classic-v3", "compact-v2", "bold-v2"] as const;
 const archived = ["classic-v1", "classic-v2", "bold-v1", "compact-v1"] as const;
@@ -69,6 +74,51 @@ it("starts both revision image reads before waiting and never renders a partial 
     await expect(convertInvoice(doc)).rejects.toMatchObject({ code: "storage" });
     expect(read).toHaveBeenCalledTimes(2);
     expect(render).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    render.mockRestore();
+  }
+});
+
+it("reuses images only for the same profile and digest within one export", async () => {
+  const doc = issued();
+  const logoId = "a".repeat(64);
+  const stampId = "b".repeat(64);
+  const replacement = "c".repeat(64);
+  doc.invoice.appearance = { ...defaultAppearance, logoId, stampId };
+  const controller = new AbortController();
+  const convert = createInvoiceConverter(controller.signal);
+  const read = vi.spyOn(logos, "loadLogo").mockResolvedValue(Buffer.from(stampPng, "base64"));
+  const render = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () => new Response("test", { headers: { "content-type": "application/pdf" } })
+    );
+  try {
+    await convert(doc);
+    await convert(doc);
+    expect(read).toHaveBeenCalledTimes(2);
+    doc.invoice.appearance.logoId = replacement;
+    read.mockRejectedValueOnce(new logos.LogoError("storage"));
+    await expect(convert(doc)).rejects.toMatchObject({ code: "storage" });
+    expect(render).toHaveBeenCalledTimes(2);
+    await convert(doc);
+    doc.invoice.organizationId = "other";
+    await convert(doc);
+    await createInvoiceConverter()(doc);
+    expect(read.mock.calls.map(([org, id]) => [org, id])).toEqual([
+      ["test", logoId],
+      ["test", stampId],
+      ["test", replacement],
+      ["test", replacement],
+      ["other", replacement],
+      ["other", stampId],
+      ["other", replacement],
+      ["other", stampId],
+    ]);
+    controller.abort();
+    await expect(convert(doc)).rejects.toBe(controller.signal.reason);
+    expect(render).toHaveBeenCalledTimes(5);
   } finally {
     read.mockRestore();
     render.mockRestore();

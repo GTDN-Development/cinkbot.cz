@@ -8,7 +8,7 @@ import {
 } from "@cinkbot/core";
 import { invoiceExportInput, invoiceFilePrefix, type InvoiceExport } from "@cinkbot/core/invoice";
 import {
-  convertInvoice,
+  createInvoiceConverter,
   invoiceCsv,
   invoiceIsdoc,
   InvoiceIsdocError,
@@ -39,12 +39,18 @@ class ExportError extends Error {
   }
 }
 
-async function renderPdf(row: Row, signal: AbortSignal, budget: number) {
-  const stream = await convertInvoice(
-    { invoice: row, number: row.number, symbol: row.variableSymbol, totals: row.totals },
-    undefined,
-    signal
-  );
+async function renderPdf(
+  convert: ReturnType<typeof createInvoiceConverter>,
+  row: Row,
+  signal: AbortSignal,
+  budget: number
+) {
+  const stream = await convert({
+    invoice: row,
+    number: row.number,
+    symbol: row.variableSymbol,
+    totals: row.totals,
+  });
   if (!stream) throw new ExportError("unavailable", row.number!);
   const chunks: Uint8Array[] = [];
   let length = 0;
@@ -70,6 +76,7 @@ async function archive(rows: Row[], format: ExportFormat, signal: AbortSignal) {
     files[name] = content;
   }
   const bundle = format === "bundle";
+  const convert = createInvoiceConverter(signal);
   if (bundle) add("prehled.csv", Buffer.from(invoiceCsv(rows, "excel")));
   for (const [index, row] of rows.entries()) {
     signal.throwIfAborted();
@@ -90,7 +97,7 @@ async function archive(rows: Row[], format: ExportFormat, signal: AbortSignal) {
       }
     }
     if (bundle || format === "pdf") {
-      add((bundle ? "PDF/" : "") + name + ".pdf", await renderPdf(row, signal, remaining));
+      add((bundle ? "PDF/" : "") + name + ".pdf", await renderPdf(convert, row, signal, remaining));
     }
   }
   // PDFs are already compressed. Store them directly and avoid extra CPU in the request.

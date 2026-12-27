@@ -102,23 +102,42 @@ export async function renderInvoiceHtml(doc: InvoiceDocument) {
   <body>${body}</body></html>`;
 }
 
-export async function convertInvoice(
-  doc: InvoiceDocument,
-  gotenbergUrl = process.env.GOTENBERG_URL || "http://127.0.0.1:3017",
-  signal?: AbortSignal
+// Image IDs are content hashes. Keep only the last successful image per
+// role, scoped to one export. Older revisions can use different artwork.
+function revisionImage(signal?: AbortSignal) {
+  let last: { organizationId: string; id: string; png: string } | undefined;
+  return async (organizationId: string, id: string) => {
+    if (last?.organizationId === organizationId && last.id === id) return last.png;
+    const png = (await loadLogo(organizationId, id, signal)).toString("base64");
+    last = { organizationId, id, png };
+    return png;
+  };
+}
+
+export function createInvoiceConverter(
+  signal?: AbortSignal,
+  gotenbergUrl = process.env.GOTENBERG_URL || "http://127.0.0.1:3017"
 ) {
-  // Both downloads and attachments must use the images of the selected revision.
-  signal?.throwIfAborted();
-  const { organizationId, appearance } = doc.invoice;
-  const [logo, stamp] = await Promise.all([
-    appearance?.logoId ? loadLogo(organizationId, appearance.logoId, signal) : undefined,
-    appearance?.stampId ? loadLogo(organizationId, appearance.stampId, signal) : undefined,
-  ]);
-  const html = await renderInvoiceHtml({
-    ...doc,
-    logoPng: logo?.toString("base64") ?? doc.logoPng,
-    stampPng: stamp?.toString("base64") ?? doc.stampPng,
-  });
+  const logo = revisionImage(signal);
+  const stamp = revisionImage(signal);
+  return async (doc: InvoiceDocument) => {
+    signal?.throwIfAborted();
+    const { organizationId, appearance } = doc.invoice;
+    const [logoPng, stampPng] = await Promise.all([
+      appearance?.logoId ? logo(organizationId, appearance.logoId) : doc.logoPng,
+      appearance?.stampId ? stamp(organizationId, appearance.stampId) : doc.stampPng,
+    ]);
+    signal?.throwIfAborted();
+    const html = await renderInvoiceHtml({ ...doc, logoPng, stampPng });
+    return convertHtml(html, gotenbergUrl, signal);
+  };
+}
+
+export function convertInvoice(doc: InvoiceDocument, gotenbergUrl?: string, signal?: AbortSignal) {
+  return createInvoiceConverter(signal, gotenbergUrl)(doc);
+}
+
+async function convertHtml(html: string, gotenbergUrl: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const form = new FormData();
   form.set("files", new Blob([html], { type: "text/html" }), "index.html");
