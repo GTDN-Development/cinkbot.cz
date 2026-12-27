@@ -56,10 +56,8 @@
   const profileId = $derived(data.profile.id);
   const slug = $derived(data.profile.slug);
   const owner = $derived(data.profile.role === "owner");
-  const invoices = $derived(view === "invoices" || view === "recurring" || view === "matching");
-  const invoicePages = $derived<View[]>(
-    data.testTransactions ? ["invoices", "recurring", "matching"] : ["invoices", "recurring"]
-  );
+  const invoices = $derived(view === "invoices" || view === "recurring");
+  const invoicePages = ["invoices", "recurring"] as const;
   const navigation = $derived([
     {
       target: "overview",
@@ -192,7 +190,7 @@
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
-        <QuickSearch {profileId} {slug} {view} {owner} testTransactions={data.testTransactions} />
+        <QuickSearch {profileId} {slug} {view} {owner} bankMatching={data.bankMatching} />
         <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
         <Separator
           orientation="vertical"
@@ -376,14 +374,7 @@
             aria-current={link === view ? "page" : undefined}
             class="focus-visible:outline-ring aria-[current=page]:text-primary flex items-center border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:border-current"
           >
-            {#if data.testTransactions && link !== "matching"}
-              <span class="max-sm:sr-only">{labels[link]}</span>
-              <span class="sm:hidden" aria-hidden="true">
-                {link === "invoices" ? "Faktury" : "Pravidelné"}
-              </span>
-            {:else}
-              {labels[link]}
-            {/if}
+            {labels[link]}
           </a>
         {/each}
       </nav>

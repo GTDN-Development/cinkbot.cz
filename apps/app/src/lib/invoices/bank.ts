@@ -11,10 +11,16 @@ const reasons = {
   settled: "Na faktuře už není co doplatit",
   partial: "Nižší částka než zbývá uhradit",
   overpayment: "Vyšší částka než zbývá uhradit",
+  possible_duplicate: "Možná duplicita. Před spárováním zkontrolujte historii úhrad faktury.",
+  own_transfer: "Převod mezi vlastními účty. Pokud nejde o úhradu faktury, platbu vyřaďte.",
+  reopened: "Původní spárování bylo zrušeno.",
+  manual: "Automatické párování bylo při přijetí vypnuté.",
 } satisfies Record<NonNullable<BankEntry["reason"]>, string>;
 
-export function discrepancyLabel(row: BankEntry) {
-  if (row.expectedHalere !== null) {
+export function discrepancyLabel(
+  row: Pick<BankEntry, "amountHalere" | "expectedHalere" | "reason">
+) {
+  if (row.expectedHalere !== null && (row.reason === "partial" || row.reason === "overpayment")) {
     const difference = row.amountHalere - row.expectedHalere;
     return (
       "Očekáváno " +
@@ -24,6 +30,13 @@ export function discrepancyLabel(row: BankEntry) {
     );
   }
   return row.reason ? reasons[row.reason] : "";
+}
+
+export function transactionId(row: BankEntry) {
+  // The account prefix scopes the storage key. Show only the original bank reference.
+  return row.source === "test"
+    ? row.externalId
+    : row.externalId.slice(row.externalId.indexOf(":") + 1);
 }
 
 export const states = {

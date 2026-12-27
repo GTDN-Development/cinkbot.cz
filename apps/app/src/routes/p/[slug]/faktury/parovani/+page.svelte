@@ -1,16 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto, invalidate } from "$app/navigation";
-  import { CircleCheck, FlaskConical, Landmark, Plus } from "@lucide/svelte";
-  import { bankPageSize, type BankEntry } from "@cinkbot/core/bank";
+  import { CircleCheck, FlaskConical, Landmark, Plus, RefreshCw } from "@lucide/svelte";
+  import { bankPageSize, bankForSource, type BankEntry } from "@cinkbot/core/bank";
   import { Button } from "@cinkbot/ui/button";
+  import { Badge } from "@cinkbot/ui/badge";
   import { invoiceHref, labels, viewHref } from "#lib/navigation.ts";
+  import { onResume } from "#lib/refresh.svelte.ts";
+  import { getWorkspace } from "#lib/workspace.ts";
   import { money, date } from "#lib/invoices/format.ts";
-  import { discrepancyLabel, states } from "#lib/invoices/bank.ts";
+  import { discrepancyLabel, states, transactionId } from "#lib/invoices/bank.ts";
   import BankDialog from "#lib/invoices/BankDialog.svelte";
+  import BankNoticePreview from "#lib/invoices/BankNoticePreview.svelte";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
+  const workspace = getWorkspace();
   const profile = $derived(data.profile);
   const path = $derived(viewHref(profile.slug, "matching"));
   const list = $derived(data.list);
@@ -25,11 +30,33 @@
   let ready = $state(false);
   onMount(() => {
     ready = true;
+    workspace.refresh = refresh;
+    return () => {
+      if (workspace.refresh === refresh) delete workspace.refresh;
+    };
   });
   let dialog = $state.raw<{ row?: BankEntry }>();
   let result = $state.raw<BankEntry>();
   let refreshError = $state(false);
+  let refreshing = $state(false);
   let trigger: HTMLElement | null;
+
+  async function refresh() {
+    if (refreshing || dialog) return;
+    refreshing = true;
+    try {
+      await invalidate("app:bank", true);
+      refreshError = false;
+    } catch {
+      refreshError = true;
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  onResume(() => {
+    if (data.bankMail) void refresh();
+  });
 
   function url(status?: BankEntry["status"], offset = 0) {
     const params = new URLSearchParams();
@@ -49,7 +76,9 @@
     refreshError = false;
     try {
       if (!dialog?.row && (data.status || data.offset)) await goto(path, { invalidateAll: true });
-      else await invalidate("app:bank", true);
+      else if (dialog?.row && entry.status === "pending") {
+        await goto(url("pending"), { invalidateAll: true });
+      } else await invalidate("app:bank", true);
     } catch {
       refreshError = true;
     }
@@ -61,30 +90,53 @@
     <h1 class="text-2xl font-semibold tracking-tight">{labels.matching}</h1>
     <p class="mt-1 wrap-anywhere text-muted-foreground">{profile.name}</p>
   </div>
-  {#if list.accounts.length}
+  <div class="flex flex-wrap gap-2 max-sm:w-full max-md:[&>*]:h-11 max-sm:[&>*]:grow">
+    {#if data.bankMail}
+      <Button
+        variant="outline"
+        disabled={!ready || refreshing}
+        onclick={refresh}
+        aria-busy={refreshing}
+      >
+        <RefreshCw class={refreshing ? "animate-spin motion-reduce:animate-none" : ""} /> Obnovit
+      </Button>
+    {/if}
     <Button
-      disabled={!ready}
-      class="max-md:h-11 max-sm:w-full"
-      onclick={(event) => show(event.currentTarget)}
+      variant="outline"
+      href={viewHref(profile.slug, "bank") +
+        (data.bankMail && list.accounts.length ? "#aviza" : "")}
     >
-      <Plus /> Přidat testovací platbu
+      <Landmark />
+      {list.accounts.length ? "Bankovní účty" : "Nastavit bankovní účet"}
     </Button>
-  {:else}
-    <Button class="max-md:h-11 max-sm:w-full" href={viewHref(profile.slug, "bank")}>
-      <Landmark /> Nastavit bankovní účet
-    </Button>
-  {/if}
+  </div>
 </header>
 
-<div class="mb-6 flex items-start gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
-  <FlaskConical class="mt-0.5 size-4 shrink-0" />
-  <div>
-    <p class="font-medium">Testovací režim</p>
-    <p class="mt-1 text-muted-foreground">
-      Banka není připojená. Spárované platby změní stav úhrad v tomto profilu.
-    </p>
+{#if data.testTransactions}
+  <div class="mb-5 flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
+    <div class="min-w-0 flex-auto sm:flex-1">
+      <p class="flex items-center gap-2 font-medium">
+        <FlaskConical class="size-4" /> Testovací režim
+      </p>
+      <p class="mt-1 text-[13px] text-muted-foreground">
+        Náhled avíza nic neuloží. Spárování testovací platby změní stav úhrad v tomto profilu.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2 max-sm:w-full">
+      <BankNoticePreview accounts={list.accounts} organizationId={profile.id} disabled={!ready} />
+      {#if list.accounts.length}
+        <Button
+          variant={data.bankMail ? "outline" : "default"}
+          disabled={!ready}
+          class="max-md:h-11 max-sm:w-full"
+          onclick={(event) => show(event.currentTarget)}
+        >
+          <Plus /> Přidat testovací platbu
+        </Button>
+      {/if}
+    </div>
   </div>
-</div>
+{/if}
 
 {#if result}
   <p role="status" class="mb-4 flex items-start gap-2 text-sm wrap-anywhere">
@@ -99,11 +151,14 @@
           Faktura {result.invoiceNumber}
         </a>
       {:else if result.status === "pending" && result.reason}
-        · {discrepancyLabel(result)}
+        · {result.reviewVersion ? "Vráceno ke kontrole" : discrepancyLabel(result)}
       {/if}
-      {#if refreshError}
-        Záznam je uložený. Pro aktuální přehled obnovte stránku.{/if}
     </span>
+  </p>
+{/if}
+{#if refreshError}
+  <p role="alert" class="text-destructive mb-4 text-sm">
+    Přehled se nepodařilo aktualizovat. Obnovte stránku.
   </p>
 {/if}
 
@@ -139,14 +194,19 @@
   <ul class="divide-y rounded-xl border">
     {#each list.items as row (row.id)}
       <li
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 p-4 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_8rem] md:px-5"
+        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 p-4 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_9rem] md:px-5"
       >
         <div class="min-w-0 wrap-anywhere">
-          <div class="font-medium">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
             {row.variableSymbol ? "VS " + row.variableSymbol : "Bez variabilního symbolu"}
+            <Badge variant={row.source === "test" ? "outline" : "secondary"}>
+              {#if row.source === "test"}<FlaskConical />Testovací platba{:else}{bankForSource(
+                  row.source
+                )?.name}{/if}
+            </Badge>
           </div>
           <div class="mt-1 text-muted-foreground">{date(row.paidOn)} · {row.account}</div>
-          <div class="mt-0.5 text-xs text-muted-foreground">ID {row.externalId}</div>
+          <div class="mt-0.5 text-xs text-muted-foreground">ID {transactionId(row)}</div>
         </div>
         <div class="min-w-0 wrap-anywhere max-md:row-start-2">
           <span
@@ -162,32 +222,59 @@
             {states[row.status]}
           </span>
           {#if row.reason}
-            <p class="mt-1 text-[13px] text-muted-foreground">
+            <p
+              class={[
+                "mt-1 text-[13px]",
+                row.status === "pending" && row.reason === "possible_duplicate"
+                  ? "font-medium text-amber-800 dark:text-amber-200"
+                  : "text-muted-foreground",
+              ]}
+            >
               {row.status === "matched" ? "Spárováno ručně" : discrepancyLabel(row)}
             </p>
           {:else if row.status === "matched"}
-            <p class="mt-1 text-[13px] text-muted-foreground">Automaticky</p>
+            <p class="mt-1 text-[13px] text-muted-foreground">
+              Automaticky · Shoda VS, účtu a částky
+            </p>
           {/if}
         </div>
         <div class="text-right font-semibold tabular-nums max-md:max-w-36 max-md:wrap-anywhere">
           {money(row.amountHalere)}
         </div>
-        <div class="min-w-0 text-right">
+        <div class="grid min-w-0 justify-items-end gap-1 text-right">
           {#if row.status === "pending"}
             <Button
               disabled={!ready}
               variant="outline"
+              class="max-md:h-11"
               onclick={(event) => show(event.currentTarget, row)}
             >
               Zkontrolovat
             </Button>
-          {:else if row.invoiceId}
-            <a
-              class="font-medium wrap-anywhere underline underline-offset-4"
-              href={invoiceHref(profile.slug, row.invoiceId)}
-            >
-              {row.invoiceNumber}
-            </a>
+          {:else}
+            {#if row.invoiceId}
+              <a
+                class="font-medium wrap-anywhere underline underline-offset-4"
+                href={invoiceHref(profile.slug, row.invoiceId)}
+              >
+                {row.invoiceNumber}
+              </a>
+            {/if}
+            {#if row.reversalBlocked}
+              <p class="text-xs text-muted-foreground">
+                Spárování můžete zrušit až po opravě vratky u faktury.
+              </p>
+            {:else}
+              <Button
+                disabled={!ready}
+                variant="ghost"
+                size="sm"
+                class="h-auto min-h-8 px-2 text-[13px] whitespace-normal text-muted-foreground max-md:min-h-11 max-md:max-w-32"
+                onclick={(event) => show(event.currentTarget, row)}
+              >
+                {row.status === "matched" ? "Zrušit spárování" : "Vrátit ke kontrole"}
+              </Button>
+            {/if}
           {/if}
         </div>
       </li>
@@ -228,9 +315,14 @@
     </h2>
     {#if !data.status}
       <p class="max-w-md text-sm text-muted-foreground">
-        {list.accounts.length
-          ? "Přidejte platbu k vystavené faktuře. Při shodě účtu, variabilního symbolu a částky k úhradě ji spárujeme automaticky."
-          : "Nejdřív v nastavení přidejte účet pro příjem plateb."}
+        {#if data.bankMail}
+          Příchozí platby z ověřených avíz se zobrazí po připojení účtu. Samostatná avíza o zůstatku
+          najdete na přehledu.
+        {:else}
+          {list.accounts.length
+            ? "Přidejte platbu k vystavené faktuře. Při shodě účtu, variabilního symbolu a částky k úhradě ji spárujeme automaticky."
+            : "Nejdřív v nastavení přidejte účet pro příjem plateb."}
+        {/if}
       </p>
     {/if}
   </div>
@@ -238,13 +330,15 @@
 
 {#if dialog}
   <BankDialog
+    slug={profile.slug}
     organizationId={profile.id}
     accounts={list.accounts}
     row={dialog.row}
     onresult={saved}
     onclose={() => {
       dialog = undefined;
-      trigger?.focus({ preventScroll: true });
+      const target = trigger?.isConnected ? trigger : document.getElementById("main");
+      target?.focus({ preventScroll: true });
     }}
   />
 {/if}

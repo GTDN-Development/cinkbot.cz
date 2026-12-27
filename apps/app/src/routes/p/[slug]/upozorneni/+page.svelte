@@ -7,10 +7,11 @@
     CalendarClock,
     Clock3,
     Landmark,
+    History,
     Mail,
     MailWarning,
   } from "@lucide/svelte";
-  import type { BankEntry } from "@cinkbot/core/bank";
+  import { bankForSource, type BankEntry } from "@cinkbot/core/bank";
   import {
     notificationLabels,
     notificationPageSize,
@@ -72,7 +73,10 @@
   }
 
   function title(row: NotificationItem) {
-    if (row.kind === "payment") return "Nespárovaná testovací platba";
+    if (row.kind === "payment") {
+      const bank = bankForSource(row.detail);
+      return bank ? "Nespárovaná platba · " + bank.name : "Nespárovaná testovací platba";
+    }
     if (row.kind === "reminder")
       return "Faktura " + row.reference + " zůstává po upomínce neuhrazená";
     if (row.kind === "recurring") return "Vystavení se nezdařilo · " + row.reference;
@@ -212,7 +216,9 @@
                 (kinds = checked ? [...kinds, kind] : kinds.filter((k) => k !== kind))}
             />
             <label for={"digest-" + kind} class="flex min-h-11 flex-1 items-center">
-              {notificationLabels[kind]}
+              {kind === "payment" && !data.bankMail
+                ? "Nespárované testovací platby"
+                : notificationLabels[kind]}
             </label>
           </div>
         {/each}
@@ -235,11 +241,11 @@
   aria-label="Druh upozornění"
   class={[
     "mb-4 flex flex-wrap gap-1 max-sm:rounded-xl max-sm:bg-muted/70 max-sm:p-1",
-    data.testTransactions && "max-sm:grid max-sm:grid-cols-[1fr_auto]",
+    data.bankMatching && "max-sm:grid max-sm:grid-cols-[1fr_auto]",
   ]}
 >
   {#each filters as [filter, label]}
-    {#if filter !== "payment" || data.testTransactions}
+    {#if filter !== "payment" || data.bankMatching}
       <Button
         href={url(filter)}
         aria-current={filter === data.filter ? "page" : undefined}
@@ -253,6 +259,20 @@
     {/if}
   {/each}
 </nav>
+
+{#if data.bankMatching && data.filter === "payment"}
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+    <p>Platby tu zůstanou, dokud je nespárujete nebo nevyřadíte.</p>
+    <Button
+      size="sm"
+      class="max-md:h-11"
+      variant="outline"
+      href={viewHref(profile.slug, "matching")}
+    >
+      <History /> Historie plateb
+    </Button>
+  </div>
+{/if}
 
 {#if problem}<p role="alert" class="text-destructive mb-4 text-sm">{problem}</p>{/if}
 {#if message}<p role="status" class="mb-4 text-sm">{message}</p>{/if}
@@ -357,6 +377,7 @@
 
 {#if transfer}
   <BankDialog
+    slug={profile.slug}
     organizationId={profile.id}
     accounts={[]}
     row={transfer}

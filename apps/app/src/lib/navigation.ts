@@ -4,7 +4,7 @@ export const labels = {
   setup: "Nastavení fakturace",
   invoices: "Přehled faktur",
   recurring: "Pravidelné faktury",
-  matching: "Párování plateb",
+  matching: "Historie plateb",
   customers: "Kontakty",
   catalog: "Ceník",
   supplier: "Fakturační profil",

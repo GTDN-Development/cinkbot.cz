@@ -1,35 +1,38 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { FileText, X } from "@lucide/svelte";
-  import { transferFields, type BankEntry } from "@cinkbot/core/bank";
+  import { ExternalLink, FileText, X } from "@lucide/svelte";
+  import { transferFields, type BankEntry, type BankCandidate } from "@cinkbot/core/bank";
   import { Button } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import * as NativeSelect from "@cinkbot/ui/native-select";
+  import { invoiceHref } from "../navigation.ts";
   import { receiveTransfer, reviewTransfer } from "../bank.remote.ts";
   import { getUnreadCount } from "../notifications.remote.ts";
   import DatePicker from "../components/DatePicker.svelte";
   import { parsePrice, priceText } from "../directory/price.ts";
-  import { discrepancyLabel } from "./bank.ts";
+  import { discrepancyLabel, transactionId } from "./bank.ts";
   import BankInvoicePicker from "./BankInvoicePicker.svelte";
-  import type { InvoiceRow } from "./list-rows.ts";
   import { date, money, today } from "./format.ts";
 
   let {
     organizationId,
+    slug,
     accounts,
     row,
     onresult,
     onclose,
   }: {
     organizationId: string;
+    slug: string;
     accounts: string[];
     row?: BankEntry;
     onresult: (entry: BankEntry) => Promise<void>;
     onclose: () => void;
   } = $props();
 
+  let title = $state<HTMLElement | null>(null);
   let open = $state(true);
   let busy = $state(false);
   let problem = $state("");
@@ -40,12 +43,13 @@
   let account = $state(untrack(() => accounts[0] ?? ""));
   let picking = $state(false);
   let ignoring = $state(false);
-  let selected = $state.raw<InvoiceRow>();
-  const difference = $derived(
-    row && selected ? selected.settlement!.outstandingHalere - row.amountHalere : 0
-  );
+  const reopening = $derived(row && row.status !== "pending");
+  const reversing = $derived(row?.status === "matched");
+  const reopenLabel = $derived(reversing ? "Zrušit spárování" : "Vrátit ke kontrole");
+  let selected = $state.raw<BankCandidate>();
+  const difference = $derived(row && selected ? selected.outstandingHalere - row.amountHalere : 0);
 
-  function choose(item: InvoiceRow) {
+  function choose(item: BankCandidate) {
     problem = "";
     if (row) {
       // Freeze the invoice and balance versions the owner will confirm.
@@ -56,7 +60,7 @@
     else if (item.paymentMethod === "bank")
       problem = "Účet z faktury už není v nastavení. Vyberte účet, na který platba přišla.";
     variableSymbol = item.variableSymbol ?? "";
-    amount = priceText(item.settlement!.outstandingHalere);
+    amount = priceText(item.outstandingHalere);
     picking = false;
   }
 
@@ -68,15 +72,24 @@
     try {
       let result;
       if (row) {
-        const key = { organizationId, id: row.id };
-        if (ignoring) result = await reviewTransfer({ ...key, action: "ignore" });
+        const key = { organizationId, id: row.id, reviewVersion: row.reviewVersion };
+        if (row.status !== "pending")
+          result = await reviewTransfer({
+            ...key,
+            action: "reopen",
+            status: row.status,
+            paymentId: row.paymentId,
+            invoiceVersion: row.invoiceVersion,
+            paymentVersion: row.paymentVersion,
+          });
+        else if (ignoring) result = await reviewTransfer({ ...key, action: "ignore" });
         else if (selected)
           result = await reviewTransfer({
             ...key,
             action: "match",
             invoiceId: selected.id,
             version: selected.version,
-            paymentVersion: selected.settlement!.paymentVersion,
+            paymentVersion: selected.paymentVersion,
           });
         else return;
       } else {
@@ -137,6 +150,12 @@
   <Dialog.Content
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
     showCloseButton={false}
+    onOpenAutoFocus={(event) => {
+      if (row && title) {
+        event.preventDefault();
+        title.focus({ preventScroll: true });
+      }
+    }}
   >
     <form
       method="post"
@@ -147,13 +166,19 @@
     >
       <div class="grid min-w-0 content-start gap-5 overflow-y-auto p-4 sm:p-6">
         <Dialog.Header class="pr-8 text-left">
-          <Dialog.Title>
-            {row ? (ignoring ? "Vyřadit platbu?" : "Kontrola platby") : "Přidat testovací platbu"}
+          <Dialog.Title tabindex={-1} bind:ref={title} class="outline-none">
+            {reopening
+              ? reopenLabel + "?"
+              : row
+                ? ignoring
+                  ? "Vyřadit platbu?"
+                  : "Kontrola platby"
+                : "Přidat testovací platbu"}
           </Dialog.Title>
           <Dialog.Description class="wrap-anywhere">
             {#if row}
               {money(row.amountHalere)} · {date(row.paidOn)} · {row.account}<br />
-              {row.variableSymbol ? "VS " + row.variableSymbol : "Bez VS"} · ID {row.externalId}
+              {row.variableSymbol ? "VS " + row.variableSymbol : "Bez VS"} · ID {transactionId(row)}
             {:else}
               Přesná shoda se rovnou zapíše jako úhrada. Ostatní platby zůstanou ke kontrole.
             {/if}
@@ -161,7 +186,25 @@
         </Dialog.Header>
         <fieldset class="grid min-w-0 gap-4 text-sm" disabled={busy}>
           {#if row}
-            {#if ignoring}
+            {#if reopening}
+              {#if reversing}
+                <p class="wrap-anywhere">
+                  U faktury <strong>{row.invoiceNumber}</strong> zrušíte úhradu
+                  <strong>{money(row.amountHalere)}</strong>. Záznam o úhradě i jejím zrušení
+                  zůstane v historii faktury.
+                </p>
+              {:else if row.status === "reversed"}
+                <p class="wrap-anywhere">
+                  Úhrada faktury {row.invoiceNumber} už je zrušená. Stav faktury se nezmění.
+                </p>
+              {/if}
+              <p>
+                Platba se vrátí mezi nespárované. Pak ji můžete přiřadit k faktuře nebo vyřadit.
+              </p>
+              {#if reversing}<p class="rounded-lg bg-muted p-3 font-medium">
+                  Peníze se tím odesílateli nevrátí.
+                </p>{/if}
+            {:else if ignoring}
               <p>Platba zůstane v přehledu mezi vyřazenými. Stav faktur se nezmění.</p>
             {:else}
               {#if row.reason}<p class="rounded-lg bg-muted p-3 font-medium">
@@ -170,13 +213,20 @@
               {#if selected}
                 <div class="grid gap-2 rounded-lg border p-4 wrap-anywhere">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="font-semibold">
-                      {selected.number} · {selected.customer?.fields.name}
-                    </p>
+                    <a
+                      href={invoiceHref(slug, selected.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex min-w-0 items-center gap-1 font-semibold underline underline-offset-4 max-md:min-h-11"
+                    >
+                      <span class="min-w-0">{selected.number} · {selected.customerName}</span>
+                      <ExternalLink class="size-3.5 shrink-0" />
+                      <span class="sr-only">Otevřít fakturu na nové kartě</span>
+                    </a>
                     <Button
                       type="button"
                       variant="link"
-                      class="h-auto p-0"
+                      class="h-auto p-0 max-md:min-h-11"
                       onclick={() => (selected = undefined)}
                     >
                       Změnit fakturu
@@ -189,7 +239,7 @@
                       : "Hotově"} · {date(selected.issueDate)}
                   </p>
                   <p>
-                    Zbývá uhradit <strong>{money(selected.settlement!.outstandingHalere)}</strong>
+                    Zbývá uhradit <strong>{money(selected.outstandingHalere)}</strong>
                   </p>
                   {#if selected.variableSymbol !== row.variableSymbol || selected.paymentMethod !== "bank" || selected.bankAccount !== row.account || row.paidOn < selected.issueDate}
                     <p class="text-amber-800 dark:text-amber-200">
@@ -205,7 +255,7 @@
                       : "Faktura bude plně uhrazena."}
                 </p>
               {:else}
-                <BankInvoicePicker {organizationId} symbol={row.variableSymbol} onselect={choose} />
+                <BankInvoicePicker {organizationId} {row} onselect={choose} />
               {/if}
             {/if}
           {:else}
@@ -219,7 +269,7 @@
               {picking ? "Skrýt výběr faktury" : "Předvyplnit z faktury"}
             </Button>
             {#if picking}
-              <BankInvoicePicker {organizationId} symbol="" onselect={choose} />
+              <BankInvoicePicker {organizationId} onselect={choose} />
             {/if}
             <div class="grid min-w-0 gap-4 sm:grid-cols-2">
               <Field.Field class="min-w-0 gap-2">
@@ -277,7 +327,7 @@
       <div class="grid gap-3 border-t p-4 sm:px-6">
         {#if problem}<p role="alert" class="text-destructive text-sm">{problem}</p>{/if}
         <Dialog.Footer class="flex-row flex-wrap items-center justify-end max-md:[&_button]:h-11">
-          {#if row && !ignoring}
+          {#if row && !ignoring && !reopening}
             <Button
               type="button"
               variant="ghost"
@@ -297,22 +347,24 @@
             disabled={busy}
             onclick={() => (ignoring ? (ignoring = false) : (open = false))}
           >
-            {ignoring ? "Zpět" : "Zrušit"}
+            {reopening ? "Ponechat" : ignoring ? "Zpět" : "Zrušit"}
           </Button>
           <Button
             type="submit"
-            disabled={busy || (!!row && !selected && !ignoring)}
-            variant={ignoring ? "destructive" : "default"}
+            disabled={busy || (!!row && !selected && !ignoring && !reopening)}
+            variant={ignoring || reversing ? "destructive" : "default"}
           >
             {busy
               ? "Ukládám…"
-              : !row
-                ? "Přidat platbu"
-                : ignoring
-                  ? "Vyřadit platbu"
-                  : difference < 0
-                    ? "Spárovat s přeplatkem"
-                    : "Spárovat"}
+              : reopening
+                ? reopenLabel
+                : !row
+                  ? "Přidat platbu"
+                  : ignoring
+                    ? "Vyřadit platbu"
+                    : difference < 0
+                      ? "Spárovat s přeplatkem"
+                      : "Spárovat"}
           </Button>
         </Dialog.Footer>
       </div>

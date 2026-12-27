@@ -5,10 +5,10 @@ import type { PageServerLoad } from "./$types";
 export { profileActions as actions } from "#lib/server/account-actions.ts";
 
 export const load = (async ({ parent, url, depends }) => {
-  const { profile, testTransactions } = await parent();
+  const { profile, bankMatching } = await parent();
   depends("app:notifications");
   const parsed = notificationFilter.safeParse(url.searchParams.get("filter")).data;
-  const filter = parsed === "payment" && !testTransactions ? "all" : (parsed ?? "all");
+  const filter = parsed === "payment" && !bankMatching ? "all" : (parsed ?? "all");
   const start = Number(url.searchParams.get("offset"));
   const offset =
     Number.isInteger(start) &&

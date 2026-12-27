@@ -1,26 +1,55 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import type { BankCandidate, BankEntry } from "@cinkbot/core/bank";
   import { Input } from "@cinkbot/ui/input";
   import { Button } from "@cinkbot/ui/button";
+  import { getBankSuggestions } from "../bank.remote.ts";
   import { getInvoices } from "../invoices.remote.ts";
   import { money } from "./format.ts";
   import type { InvoiceRow } from "./list-rows.ts";
 
   let {
     organizationId,
-    symbol,
+    row,
     onselect,
   }: {
     organizationId: string;
-    symbol: string;
-    onselect: (item: InvoiceRow) => void;
+    row?: BankEntry;
+    onselect: (item: BankCandidate) => void;
   } = $props();
 
-  let text = $state(untrack(() => symbol));
-  let search = $state(untrack(() => symbol));
+  const hints = {
+    symbol: "Stejný VS a účet",
+    history: "U tohoto odběratele už byl použit stejný VS",
+    amount: "Stejná částka a účet",
+  };
+  let text = $state("");
+  let search = $state("");
   let offset = $state(0);
+  let all = $state(false);
   const limit = 5;
-  const query = $derived(getInvoices({ organizationId, search, offset, limit, status: "unpaid" }));
+  const suggestions = $derived(
+    row && !all && !text.trim() ? getBankSuggestions({ organizationId, id: row.id }) : null
+  );
+  const query = $derived(
+    suggestions || text.trim() !== search
+      ? null
+      : getInvoices({ organizationId, search, offset, limit, status: "unpaid" })
+  );
+
+  function candidate(item: InvoiceRow): BankCandidate {
+    return {
+      id: item.id,
+      number: item.number!,
+      version: item.version,
+      paymentMethod: item.paymentMethod,
+      variableSymbol: item.variableSymbol,
+      issueDate: item.issueDate,
+      customerName: item.customer?.fields.name ?? "",
+      bankAccount: item.bankAccount,
+      paymentVersion: item.settlement!.paymentVersion,
+      outstandingHalere: item.settlement!.outstandingHalere,
+    };
+  }
 
   $effect(() => {
     const value = text.trim();
@@ -34,9 +63,27 @@
   });
 </script>
 
+{#snippet option(item: BankCandidate, hint?: string)}
+  <button
+    type="button"
+    class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted focus-visible:bg-muted"
+    onclick={() => onselect(item)}
+  >
+    <span class="min-w-0 wrap-anywhere">
+      <span class="block font-medium">{item.number} · {item.customerName}</span>
+      <span class="block text-xs text-muted-foreground">
+        {item.variableSymbol ? "VS " + item.variableSymbol : "Bez VS"}
+      </span>
+    </span>
+    <span class="tabular-nums">{money(item.outstandingHalere)}</span>
+    {#if hint}<span class="text-primary w-full text-xs font-medium">{hint}</span>{/if}
+  </button>
+{/snippet}
+
 <div class="grid min-w-0 gap-2 text-sm">
   <label class="font-medium" for="find-invoice">Vybrat fakturu k úhradě</label>
   <Input
+    class="max-md:h-11"
     id="find-invoice"
     type="search"
     bind:value={text}
@@ -46,27 +93,28 @@
       if (event.key === "Enter") event.preventDefault();
     }}
   />
-  {#if text.trim() !== search || query.loading}
+  {#if text.trim() !== search || suggestions?.loading || query?.loading}
     <p role="status" class="text-muted-foreground">Hledám faktury…</p>
-  {:else if query.error}
+  {:else if suggestions}
+    {#if suggestions.error}
+      <p role="alert">Návrhy se nepodařilo načíst. Fakturu můžete vyhledat ručně.</p>
+    {:else if suggestions.current?.length}
+      <p class="mt-1 text-xs font-semibold text-muted-foreground">Navrhované faktury</p>
+      <div class="grid min-w-0 divide-y rounded-lg border">
+        {#each suggestions.current as item (item.id)}
+          {@render option(item, hints[item.hint])}
+        {/each}
+      </div>
+    {:else if row?.reason !== "own_transfer"}
+      <p class="text-muted-foreground">Nenašli jsme shodu. Zkuste vyhledat fakturu ručně.</p>
+    {/if}
+  {:else if query?.error}
     <p role="alert">Faktury se nepodařilo načíst.</p>
-    <Button type="button" variant="outline" onclick={() => query.refresh()}>Zkusit znovu</Button>
-  {:else if query.current?.items.length}
+    <Button type="button" variant="outline" onclick={() => query?.refresh()}>Zkusit znovu</Button>
+  {:else if query?.current?.items.length}
     <div class="grid max-h-52 min-w-0 divide-y overflow-y-auto rounded-lg border">
       {#each query.current.items as item (item.id)}
-        <button
-          type="button"
-          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted focus-visible:bg-muted"
-          onclick={() => onselect(item)}
-        >
-          <div class="min-w-0 wrap-anywhere">
-            <div class="font-medium">{item.number} · {item.customer?.fields.name}</div>
-            <div class="text-xs text-muted-foreground">
-              {item.variableSymbol ? "VS " + item.variableSymbol : "Bez VS"}
-            </div>
-          </div>
-          <span class="tabular-nums">{money(item.settlement!.outstandingHalere)}</span>
-        </button>
+        {@render option(candidate(item))}
       {/each}
     </div>
     {#if query.current.total > limit}
@@ -94,9 +142,18 @@
   {:else}
     <p class="text-muted-foreground">Žádná neuhrazená faktura.</p>
   {/if}
-  {#if symbol && text}
-    <Button type="button" variant="link" class="w-fit px-0" onclick={() => (text = "")}>
-      Hledat ve všech neuhrazených
+  {#if row}
+    <Button
+      type="button"
+      variant="link"
+      class="w-fit max-w-full px-0 whitespace-normal max-md:h-11"
+      onclick={() => {
+        all = !!suggestions || !!text.trim();
+        text = "";
+        offset = 0;
+      }}
+    >
+      {suggestions || text.trim() ? "Hledat ve všech neuhrazených" : "Zpět k návrhům"}
     </Button>
   {/if}
 </div>

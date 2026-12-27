@@ -30,9 +30,9 @@
     profileId,
     slug,
     owner,
-    testTransactions,
+    bankMatching,
     view,
-  }: { profileId: string; slug: string; owner: boolean; testTransactions: boolean; view: View } =
+  }: { profileId: string; slug: string; owner: boolean; bankMatching: boolean; view: View } =
     $props();
 
   function recordHref(target: View, id: string) {
@@ -93,7 +93,7 @@
     return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
   }
 
-  const keywords: Partial<Record<View, string>> = {
+  const keywords: Partial<Record<View, string>> = $derived({
     invoices: "faktura faktury doklady koncepty štítky",
     customers: "odběratel odběratelé adresář zákazník",
     supplier: "dodavatel fakturační údaje adresa profilu obrázek IČO DIČ DPH hromadná oprava",
@@ -101,13 +101,15 @@
     defaults:
       "nastavení faktur splatnost číselné řady šablony e-mailů upomínka jednotka způsob úhrady",
     team: "uživatelé a oprávnění účetní",
-    notifications: "ranní souhrn nepřečtené",
+    notifications: "ranní souhrn nepřečtené" + (bankMatching ? " nespárované platby" : ""),
+    matching: "párování plateb příchozí platby bankovní platby transakce",
+    bank: "bankovní účet" + (bankMatching ? " avíza párování plateb automatické párování" : ""),
     integrations: "propojené aplikace integrace MCP WebMCP OAuth agent",
     account: "můj profil heslo fotka",
-  };
+  });
   const matches = $derived(
     (Object.keys(labels) as View[]).filter((page) => {
-      if (page === "matching" && !testTransactions) return false;
+      if (page === "matching" && !bankMatching) return false;
       if (page === "setup" || resolveView(page, owner) !== page) return false;
       const section = isSettingsView(page) ? "Nastavení" : "";
       return normalize([section, viewLabel(page, owner), keywords[page]].join(" ")).includes(

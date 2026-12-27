@@ -269,8 +269,14 @@
             {/if}
             {#if payment.note}<p class="whitespace-pre-line">{payment.note}</p>{/if}
             <p class="text-xs text-muted-foreground">
-              Zapsáno · {payment.actor} · {time.format(new Date(payment.createdAt))}
+              {#if !payment.autoMatched}Zapsáno ·
+              {/if}{payment.actor} · {time.format(new Date(payment.createdAt))}
             </p>
+            {#if payment.autoMatched}
+              <p class="text-xs text-muted-foreground">
+                Při přijetí platby souhlasil účet, variabilní symbol i částka k úhradě.
+              </p>
+            {/if}
             {#if payment.reversedAt}
               <p class="text-xs text-muted-foreground">
                 Zrušeno · {payment.reversedBy} · {time.format(new Date(payment.reversedAt))}
