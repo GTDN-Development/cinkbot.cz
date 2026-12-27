@@ -9,7 +9,7 @@
   import * as Field from "@cinkbot/ui/field";
   import { deleteInvoiceTag, saveInvoiceTag } from "../invoice-tags.remote.ts";
   import { assignTag, type TagTarget } from "./tag-actions.ts";
-  import { colorLabels } from "../colors.ts";
+  import { checkColor, colorLabels } from "../colors.ts";
 
   let {
     organizationId,
@@ -35,16 +35,18 @@
 
   const palette = Object.keys(tagColors) as (keyof typeof tagColors)[];
   const spectrum = [
-    tagColors.pink,
+    tagColors.raspberry,
     tagColors.orange,
     tagColors.green,
     tagColors.blue,
     tagColors.violet,
-    tagColors.pink,
+    tagColors.raspberry,
   ];
   const id = $props.id();
   let name = $state(untrack(() => previous?.name ?? initial));
-  let color = $state(untrack(() => previous?.color ?? tagColors.blue));
+  // The color input uses lowercase. Keep the original tag intact for the server's version check.
+  let color = $state(untrack(() => previous?.color.toLowerCase() ?? tagColors.blue));
+  const selected = $derived(palette.find((key) => tagColors[key] === color));
   let input = $state<HTMLInputElement>(null!);
   let problem = $state("");
   let deleting = $state(false);
@@ -63,7 +65,9 @@
     )
   );
   const parsed = $derived(invoiceTag.safeParse({ name, color }));
-  const unchanged = $derived(previous && previous.name === name.trim() && previous.color === color);
+  const unchanged = $derived(
+    previous && previous.name === name.trim() && previous.color.toLowerCase() === color
+  );
   onMount(() => {
     input.focus({ preventScroll: true });
     input.select();
@@ -107,7 +111,7 @@
 </script>
 
 <form
-  class="grid min-w-0 gap-3 p-3"
+  class="grid min-w-0 gap-3 p-3 max-md:gap-2 max-md:py-2"
   onsubmit={(e) => {
     e.preventDefault();
     if (!deleting) void save();
@@ -142,7 +146,9 @@
       </Button>
     </div>
   {:else}
-    <Field.Field class="min-w-0 gap-1.5">
+    <Field.Field
+      class="min-w-0 gap-1.5 max-md:grid max-md:grid-cols-[auto_1fr] max-md:items-center max-md:[&>[role=alert]]:col-span-2"
+    >
       <Field.Label for={id}>Název</Field.Label>
       <Input
         {id}
@@ -161,53 +167,66 @@
           Zkontrolujte název štítku.
         </Field.Error>{/if}
     </Field.Field>
-    <fieldset disabled={pending} class="flex min-w-0 items-center justify-between">
-      <legend class="mb-1 text-sm font-medium">Barva</legend>
-      {#each palette as key (key)}
-        {@const value = tagColors[key]}
-        {@const label = colorLabels[key]}
+    <fieldset disabled={pending} class="min-w-0">
+      <legend class="mb-1 text-sm font-medium">
+        Barva
+        <span aria-hidden="true" class="ml-1 font-normal text-muted-foreground">
+          {selected ? colorLabels[selected] : color.toUpperCase()}
+        </span>
+      </legend>
+      <div class="-mx-1.5 grid grid-cols-7">
+        {#each palette as key (key)}
+          {@const value = tagColors[key]}
+          {@const label = colorLabels[key]}
+          <label
+            class="relative grid h-10 cursor-pointer place-items-center max-md:h-11"
+            title={label}
+          >
+            <input
+              type="radio"
+              class="peer absolute inset-0 size-full cursor-pointer opacity-0"
+              aria-label={label}
+              {value}
+              bind:group={color}
+              name="color"
+            />
+            <span
+              class="pointer-events-none grid size-7 place-items-center rounded-full border border-foreground/15 peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-foreground peer-focus-visible:ring-offset-4 peer-focus-visible:ring-offset-background"
+              style:background-color={value}
+            >
+              {#if color === value}<Check
+                  aria-hidden="true"
+                  color={checkColor(key)}
+                  class="size-4"
+                  strokeWidth={3}
+                />{/if}
+            </span>
+          </label>
+        {/each}
         <label
-          class="has-focus-visible:ring-ring relative grid h-9 flex-1 cursor-pointer place-items-center rounded-full has-focus-visible:ring-2 max-md:h-11"
-          title={label}
+          title="Vlastní barva"
+          class="relative grid h-10 cursor-pointer place-items-center max-md:h-11"
         >
           <input
-            type="radio"
-            class="absolute inset-0 size-full cursor-pointer opacity-0"
-            aria-label={label}
-            {value}
-            bind:group={color}
-            name="color"
+            type="color"
+            aria-label="Vlastní barva"
+            class="peer absolute inset-0 size-full cursor-pointer opacity-0"
+            bind:value={color}
           />
           <span
-            class="pointer-events-none grid size-6 place-items-center rounded-full text-white"
-            style:background-color={value}
-          >
-            {#if color === value}<Check class="size-4" strokeWidth={3} />{/if}
-          </span>
+            class={[
+              "pointer-events-none size-7 rounded-full border border-foreground/15 peer-focus-visible:ring-2 peer-focus-visible:ring-foreground peer-focus-visible:ring-offset-4 peer-focus-visible:ring-offset-background",
+              !selected && "outline-2 outline-offset-2 outline-foreground",
+            ]}
+            style:background={selected ? "conic-gradient(" + spectrum.join(",") + ")" : color}
+          ></span>
         </label>
-      {/each}
-      <label
-        title="Vlastní barva"
-        class="has-focus-visible:ring-ring relative grid h-9 flex-1 cursor-pointer place-items-center rounded-full has-focus-visible:ring-2 max-md:h-11"
-      >
-        <input
-          type="color"
-          aria-label="Vlastní barva"
-          class="absolute inset-0 size-full cursor-pointer opacity-0"
-          bind:value={color}
-        />
-        <span
-          class="ring-border pointer-events-none size-6 rounded-full border-2 border-background ring-1"
-          style:background={palette.some((key) => tagColors[key] === color)
-            ? "conic-gradient(" + spectrum.join(",") + ")"
-            : color}
-        ></span>
-      </label>
+      </div>
     </fieldset>
     {#if previous}<p class="text-xs text-muted-foreground">
         {unused
           ? "Tento štítek zatím nemá žádný doklad."
-          : "Změna se projeví na všech dokladech v tomto profilu."}
+          : "Štítek se změní na všech dokladech v profilu."}
       </p>{/if}
     <div class="flex items-center justify-end gap-2">
       {#if previous && unused}

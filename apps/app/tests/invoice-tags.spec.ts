@@ -139,6 +139,7 @@ test("create a reusable tag, use it from the submenu and edit its active filter 
   await search.fill("Servis");
   await search.press("Enter");
   await expect(panel.getByLabel("Název")).toHaveValue("Servis");
+  await panel.getByRole("radio", { name: "Rajčatová" }).check();
   await button("Vytvořit").click();
   await expect(button("Servis")).toBeVisible();
   await button("Nový štítek").click();
@@ -187,6 +188,7 @@ test("create a reusable tag, use it from the submenu and edit its active filter 
   await expect(page).toHaveURL(/tag=Servis/);
   await filter.click();
   await button("Upravit štítek Servis").click();
+  await expect(panel.getByRole("radio", { name: "Rajčatová" })).toBeChecked();
   await expect(panel).toContainText("na všech dokladech");
   await expect(button("Smazat nepoužitý štítek")).toHaveCount(0);
   await panel.getByLabel("Název").fill("Revize");
@@ -209,6 +211,10 @@ test("create a reusable tag, use it from the submenu and edit its active filter 
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
   await mobile.getByRole("button", { name: "Upravit štítek Revize" }).click();
+  await mobile.getByRole("radio", { name: "Malinová" }).check();
+  await expect(mobile.getByLabel("Vlastní barva")).toHaveValue("#bb1153");
+  await mobile.getByLabel("Vlastní barva").fill("#337799");
+  await expect(mobile.getByRole("radio", { checked: true })).toHaveCount(0);
   expect(await mobile.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.keyboard.press("Escape");
   await expect(mobile.getByRole("searchbox")).toBeFocused();
@@ -266,7 +272,12 @@ test.describe("touch input", () => {
     }
     await invoke(page, "update_invoice_tags", {
       ids: [id],
-      add: ["Archivace", "Kontrola", "Servis", "Studio"].map((name) => ({ name })),
+      add: [
+        { name: "Archivace" },
+        { name: "Kontrola" },
+        { name: "Servis", color: "#E54D2E" },
+        { name: "Studio" },
+      ],
     });
     await page.setViewportSize({ width: 320, height: 680 });
     const filter = page.getByRole("button", { name: "Filtrovat podle štítku" });
@@ -274,7 +285,24 @@ test.describe("touch input", () => {
     await page.getByRole("button", { name: "Upravit štítek Servis" }).tap();
     const editor = page.getByRole("dialog", { name: "Filtr štítků" });
     await expect(editor.getByLabel("Název")).toBeInViewport({ ratio: 1 });
-    await expect(editor.getByRole("button", { name: "Uložit" })).toBeInViewport({ ratio: 1 });
+    const save = editor.getByRole("button", { name: "Uložit" });
+    await expect(save).toBeInViewport({ ratio: 1 });
     await expect(filter).toBeInViewport({ ratio: 1 });
+    await expect(editor.getByRole("radio", { name: "Rajčatová" })).toBeChecked();
+    await expect(save).toBeDisabled();
+    await editor.getByRole("radio", { name: "Malinová" }).tap();
+    const rows = await editor
+      .locator("fieldset input")
+      .evaluateAll(
+        (inputs) =>
+          new Set(inputs.map((input) => Math.round(input.getBoundingClientRect().top))).size
+      );
+    expect(rows).toBe(2);
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await save.tap();
+    await expect(editor.getByRole("button", { name: "Upravit štítek Servis" })).toBeVisible();
+    expect(await invoke(page, "read_invoice", { id })).toMatchObject({
+      tags: expect.arrayContaining([{ name: "Servis", color: "#bb1153" }]),
+    });
   });
 });
