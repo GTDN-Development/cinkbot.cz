@@ -9,6 +9,7 @@
     "./customer-corrections": "./src/customer-correction-inputs.ts",
     "./recurring": "./src/recurring.ts",
     "./bank": "./src/bank.ts",
+    "./bank-notices": "./src/bank-notices.ts",
     "./notifications": "./src/notifications.ts",
     "./invoice-tag-names": "./src/invoice-tag-names.ts",
     "./invoice": "./src/invoice.ts",
@@ -31,8 +32,11 @@
     "@cinkbot/db": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",
+    "mailauth": "8.2.4",
     "nodemailer": "10.6.8",
+    "postal-mime": "4.3.0",
     "sharp": "0.35.6",
+    "smtp-server": "3.23.4",
     "zod": "4.6.7"
   },
   "devDependencies": {
