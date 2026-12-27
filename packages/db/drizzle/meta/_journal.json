@@ -176,6 +176,13 @@
       "when": 1798373734960,
       "tag": "0024_invoice_customer_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798380803930,
+      "tag": "0025_annual_series_starts",
+      "breakpoints": true
     }
   ]
 }

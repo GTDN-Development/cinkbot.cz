@@ -1,0 +1,1 @@
+ALTER TABLE "supplier_settings" ADD COLUMN "past_series_starts" jsonb DEFAULT '{}'::jsonb NOT NULL;
