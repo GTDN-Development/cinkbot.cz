@@ -15,7 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { organization } from "./schema.ts";
+import { member, organization } from "./schema.ts";
 import { customer } from "./directory.ts";
 
 function profile() {
@@ -441,6 +441,43 @@ export const invoicePayment = pgTable(
   ]
 );
 
+// The routing address and optional, latest known balance live only as long
+// as the connection. Receipts outlive disconnection and address rotation.
+export const bankConnection = pgTable(
+  "bank_connection",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: profile(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => member.id, { onDelete: "cascade" }),
+    account: text("account").notNull(),
+    address: text("address").notNull(),
+    version: integer("version").notNull().default(1),
+    activatedAt: timestamp("activated_at", { withTimezone: true }).defaultNow().notNull(),
+    autoMatchSince: timestamp("auto_match_since", { withTimezone: true }),
+    trackBalanceSince: timestamp("track_balance_since", { withTimezone: true }),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+    problem: text("problem", { enum: ["format", "account", "conflict"] }),
+    balanceHalere: bigint("balance_halere", { mode: "number" }),
+    balanceKind: text("balance_kind", { enum: ["available", "booked", "current"] }),
+    // Bank-reported minute, in local Czech time. Never use SMTP delivery order.
+    balanceAsOf: text("balance_as_of"),
+    balanceConflict: boolean("balance_conflict").notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("bank_connection_address_uidx").on(t.address),
+    uniqueIndex("bank_connection_account_uidx").on(t.organizationId, t.account),
+    check(
+      "bank_connection_balance",
+      sql`
+      (${t.balanceAsOf} is null and ${t.balanceKind} is null and ${t.balanceHalere} is null and not ${t.balanceConflict})
+      or (${t.trackBalanceSince} is not null and ${t.balanceAsOf} is not null and ${t.balanceKind} is not null
+      and (${t.balanceHalere} is null) = ${t.balanceConflict})`
+    ),
+  ]
+);
+
 // Keep the original receipt and discrepancy separate from ordinary payment history.
 // A linked payment (including a reversed one) always consumes the receipt.
 export const bankTransaction = pgTable(
@@ -448,7 +485,7 @@ export const bankTransaction = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     organizationId: profile(),
-    source: text("source").notNull(),
+    source: text("source").$type<"test" | "airbank">().notNull(),
     externalId: text("external_id").notNull(),
     account: text("account").notNull(),
     variableSymbol: text("variable_symbol").notNull(),
@@ -468,9 +505,14 @@ export const bankTransaction = pgTable(
         "settled",
         "partial",
         "overpayment",
+        "possible_duplicate",
+        "manual",
+        "own_transfer",
+        "reopened",
       ],
     }),
     paymentId: uuid("payment_id"),
+    reviewVersion: integer("review_version").default(0).notNull(),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     reviewedBy: text("reviewed_by"),
   },
@@ -525,4 +567,30 @@ export const accountingExport = pgTable(
       .notNull(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.from, t.to, t.dateBy] })]
+);
+
+// Preserve the prior decision when a receipt becomes pending again. The old
+// invoice payment, if any, stays in the ledger with its reversal.
+export const bankReopening = pgTable(
+  "bank_reopening",
+  {
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => bankTransaction.id, { onDelete: "cascade" }),
+    reviewVersion: integer("review_version").notNull(),
+    organizationId: profile(),
+    paymentId: uuid("payment_id"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: text("reviewed_by"),
+    reopenedAt: timestamp("reopened_at", { withTimezone: true }).defaultNow().notNull(),
+    reopenedBy: text("reopened_by").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.transactionId, t.reviewVersion] }),
+    foreignKey({
+      name: "bank_reopening_payment_fk",
+      columns: [t.organizationId, t.paymentId],
+      foreignColumns: [invoicePayment.organizationId, invoicePayment.id],
+    }),
+  ]
 );
