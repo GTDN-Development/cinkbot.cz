@@ -1,9 +1,17 @@
 import { and, asc, count, desc, eq, gte, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
-import { customer, invoice, invoicePayment } from "@cinkbot/db";
-import { dashboard, type DashboardPeriod } from "./dashboard.ts";
+import { z } from "zod";
+import { customer, invoice, invoicePayment, supplierSettings as settings } from "@cinkbot/db";
+import {
+  dashboard,
+  type Dashboard,
+  type DashboardInvoice,
+  type DashboardPeriod,
+} from "./dashboard.ts";
 import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { businessInput, defineOperation, type Transaction } from "./operations.ts";
-import { pragueToday } from "./supplier-operations.ts";
+import { readLists } from "./read-lists.ts";
+import { missingSupplierFields, supplierSettings } from "./supplier.ts";
+import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
 const customerName = sql<string>`${invoice.customer} -> 'fields' ->> 'name'`;
 
@@ -19,9 +27,10 @@ async function activity(tx: Transaction, organizationId: string, today: string) 
   );
   const first = years[0].period + "-01-01";
   const issueMonth = sql<string>`to_char(${invoice.issueDate}, 'YYYY-MM')`;
-  const invoices = await tx
+  const invoices = tx
     .select({
       period: issueMonth,
+      payment: sql<boolean>`false`,
       count: count(),
       amount: sql<string>`sum(${invoice.grossHalere})::text`,
     })
@@ -38,9 +47,10 @@ async function activity(tx: Transaction, organizationId: string, today: string) 
 
   // The invoice can predate the entire chart. Restrict only the payment date.
   const paidMonth = sql<string>`to_char(${invoicePayment.paidOn}, 'YYYY-MM')`;
-  const payments = await tx
+  const payments = tx
     .select({
       period: paidMonth,
+      payment: sql<boolean>`true`,
       count: count(),
       amount: sql<string>`sum(${signedPayment})::text`,
     })
@@ -63,39 +73,102 @@ async function activity(tx: Transaction, organizationId: string, today: string) 
     )
     .groupBy(paidMonth);
 
-  // Each query returns at most 60 rows. Keep aggregate amounts exact even if
-  // several individually safe amounts exceed the safe integer range together.
+  // At most 60 rows per series. Keep aggregates exact even when the sum
+  // of individually safe amounts exceeds the safe integer range.
   const periods = new Map([...years, ...months].map((row) => [row.period, row]));
-  for (const row of invoices) {
+  for (const row of await invoices.unionAll(payments)) {
+    const countKey = row.payment ? "paymentCount" : "invoiceCount";
+    const amountKey = row.payment ? "receivedHalere" : "invoicedHalere";
     for (const key of [row.period.slice(0, 4), row.period]) {
       const bucket = periods.get(key);
       if (!bucket) continue;
-      bucket.invoiceCount += row.count;
-      bucket.invoicedHalere = String(BigInt(bucket.invoicedHalere) + BigInt(row.amount));
-    }
-  }
-  for (const row of payments) {
-    for (const key of [row.period.slice(0, 4), row.period]) {
-      const bucket = periods.get(key);
-      if (!bucket) continue;
-      bucket.paymentCount += row.count;
-      bucket.receivedHalere = String(BigInt(bucket.receivedHalere) + BigInt(row.amount));
+      bucket[countKey] += row.count;
+      bucket[amountKey] = String(BigInt(bucket[amountKey]) + BigInt(row.amount));
     }
   }
   return { months, years };
 }
 
 async function balances(tx: Transaction, organizationId: string, today: string) {
-  const profile = eq(invoice.organizationId, organizationId);
   const { source, fields } = paymentTotals(tx, organizationId);
-  const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
-  const issued = isNotNull(invoice.number);
+  // Share the payment aggregation across the counts and all three short lists.
+  const documents = tx.$with("documents").as(
+    tx
+      .select({
+        id: invoice.id,
+        number: invoice.number,
+        issueDate: invoice.issueDate,
+        dueDate: invoice.dueDate,
+        issuedAt: invoice.issuedAt,
+        creditOfId: invoice.creditOfId,
+        grossHalere: invoice.grossHalere,
+        paidHalere: fields.paidHalere.as("paidHalere"),
+        remaining: sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`.as(
+          "remaining"
+        ),
+        // Import time belongs in the audit trail, not above today's new documents.
+        recentAt: sql`case when ${invoice.importSource} is null then ${invoice.issuedAt}
+          else ${invoice.issueDate}::timestamp at time zone 'Europe/Prague' end`.as("recent_at"),
+      })
+      .from(invoice)
+      .leftJoin(source, eq(source.invoiceId, invoice.id))
+      .where(eq(invoice.organizationId, organizationId))
+  );
+  const { remaining } = documents;
+  const issued = isNotNull(documents.number);
   const open = and(issued, sql`${remaining} > 0`);
-  const late = and(open, lt(invoice.dueDate, today));
-  const overpaid = and(issued, isNull(invoice.creditOfId), sql`${remaining} < 0`);
+  const late = and(open, lt(documents.dueDate, today));
+  const overpaid = and(issued, isNull(documents.creditOfId), sql`${remaining} < 0`);
+
+  // Read the billed name only for the documents that make the cut. The same
+  // invoice ID may exist in another profile.
+  const name = tx
+    .select({ customerName })
+    .from(invoice)
+    .where(and(eq(invoice.organizationId, organizationId), eq(invoice.id, documents.id)));
+  const identity = {
+    id: documents.id,
+    number: documents.number,
+    customerName: sql`${name}`.as("customerName"),
+  };
+  const details = {
+    ...identity,
+    issueDate: sql`${documents.issueDate}`.as("issueDate"),
+    dueDate: sql`${documents.dueDate}`.as("dueDate"),
+    grossHalere: sql`${documents.grossHalere}`.as("grossHalere"),
+    paidHalere: documents.paidHalere,
+    outstandingHalere: sql`greatest(${remaining}, 0)`.as("outstandingHalere"),
+  };
+  const due = tx
+    .select(details)
+    .from(documents)
+    .where(open)
+    .orderBy(asc(documents.dueDate), asc(documents.issuedAt), asc(documents.id))
+    .limit(4)
+    .as("due");
+  const recent = tx
+    .select(details)
+    .from(documents)
+    .where(issued)
+    .orderBy(desc(documents.recentAt), desc(documents.id))
+    .limit(5)
+    .as("recent");
+  const items = tx
+    .select({ ...identity, overpaidHalere: sql`-${remaining}`.as("overpaidHalere") })
+    .from(documents)
+    .where(overpaid)
+    .orderBy(asc(documents.issueDate), asc(documents.issuedAt), asc(documents.id))
+    .limit(4)
+    .as("items");
+  type Overpayments = NonNullable<Dashboard["overpayments"]>;
   const [summary] = await tx
+    .with(documents)
     .select({
-      draftCount: sql`count(*) filter (where ${invoice.number} is null)`.mapWith(Number),
+      draftCount: sql`count(*) filter (where ${documents.number} is null)`.mapWith(Number),
+      due: sql<DashboardInvoice[]>`(select coalesce(json_agg(due), '[]'::json) from ${due})`,
+      recent: sql<
+        DashboardInvoice[]
+      >`(select coalesce(json_agg(recent), '[]'::json) from ${recent})`,
       outstanding: {
         count: sql`count(*) filter (where ${open})`.mapWith(Number),
         amountHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${open}), 0)::text`,
@@ -103,60 +176,19 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
       overpayments: {
         count: sql`count(*) filter (where ${overpaid})`.mapWith(Number),
         amountHalere: sql<string>`coalesce(sum(-(${remaining})) filter (where ${overpaid}), 0)::text`,
+        items: sql<
+          Overpayments["items"]
+        >`(select coalesce(json_agg(items), '[]'::json) from ${items})`,
       },
       overdue: {
         count: sql`count(*) filter (where ${late})`.mapWith(Number),
         amountHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${late}), 0)::text`,
-        oldestDueDate: sql<string | null>`(min(${invoice.dueDate}) filter (where ${late}))::text`,
+        oldestDueDate: sql<string | null>`(min(${documents.dueDate}) filter (where ${late}))::text`,
       },
     })
-    .from(invoice)
-    .leftJoin(source, eq(source.invoiceId, invoice.id))
-    .where(profile);
-
-  function documents() {
-    return tx
-      .select({
-        id: invoice.id,
-        number: sql<string>`${invoice.number}`,
-        customerName,
-        issueDate: sql<string>`${invoice.issueDate}::text`,
-        dueDate: sql<string>`${invoice.dueDate}::text`,
-        grossHalere: invoice.grossHalere,
-        paidHalere: fields.paidHalere,
-        outstandingHalere: sql`greatest(${remaining}, 0)`.mapWith(Number),
-      })
-      .from(invoice)
-      .leftJoin(source, eq(source.invoiceId, invoice.id));
-  }
-  const due = await documents()
-    .where(and(profile, open))
-    .orderBy(asc(invoice.dueDate), asc(invoice.issuedAt), asc(invoice.id))
-    .limit(4);
-  const recent = await documents()
-    .where(and(profile, issued))
-    // Import time belongs in the audit trail, not above today's new documents.
-    .orderBy(
-      desc(sql`case when ${invoice.importSource} is null then ${invoice.issuedAt}
-      else ${invoice.issueDate}::timestamp at time zone 'Europe/Prague' end`),
-      desc(invoice.id)
-    )
-    .limit(5);
-  const { overpayments, ...balances } = summary;
-  if (!overpayments.count) return { ...balances, due, recent };
-  const items = await tx
-    .select({
-      id: invoice.id,
-      number: sql<string>`${invoice.number}`,
-      customerName,
-      overpaidHalere: sql`-(${remaining})`.mapWith(Number),
-    })
-    .from(invoice)
-    .leftJoin(source, eq(source.invoiceId, invoice.id))
-    .where(and(profile, overpaid))
-    .orderBy(asc(invoice.issueDate), asc(invoice.issuedAt), asc(invoice.id))
-    .limit(4);
-  return { ...balances, due, recent, overpayments: { ...overpayments, items } };
+    .from(documents);
+  const { overpayments, ...totals } = summary;
+  return overpayments.count ? summary : totals;
 }
 
 async function customers(tx: Transaction, organizationId: string, today: string) {
@@ -192,14 +224,14 @@ async function customers(tx: Transaction, organizationId: string, today: string)
     )
     .orderBy(...newest)
     .as("annual");
-  const ranked = await tx
+  const top = tx
     .select({
-      id: annual.id,
-      name: annual.name,
-      count: annual.count,
+      id: sql<string>`${annual.id}`.as("id"),
+      name: sql<string>`${annual.name}`.as("name"),
+      count: sql<number>`${annual.count}`.as("count"),
       // Keep the text projection distinct from the numeric ORDER BY column.
-      amountHalere: sql<string>`${annual.amount}::text`.as("amount_text"),
-      customerCount: sql`count(*) over ()`.mapWith(Number),
+      amountHalere: sql<string>`${annual.amount}::text`.as("amountHalere"),
+      customerCount: sql<number>`count(*) over ()`.as("customerCount"),
     })
     .from(annual)
     .orderBy(desc(annual.amount), asc(annual.id))
@@ -215,17 +247,21 @@ async function customers(tx: Transaction, organizationId: string, today: string)
     .where(and(issued, isNull(invoice.creditOfId)))
     .orderBy(...newest)
     .as("last_invoice");
-  const inactiveCustomers = await tx
+  const inactive = tx
     .select({
       id: customer.id,
-      name: last.name,
-      lastIssueDate: sql<string>`${last.date}::text`,
+      name: sql<string>`${last.name}`.as("name"),
+      lastIssueDate: sql<string>`${last.date}::text`.as("lastIssueDate"),
     })
     .from(last)
     .innerJoin(customer, and(eq(customer.id, last.id), eq(customer.organizationId, organizationId)))
     .where(and(eq(customer.archived, false), lt(last.date, sql`${today}::date - 60`)))
     .orderBy(asc(last.date), asc(customer.id))
     .limit(4);
+  const { ranked, inactiveCustomers } = await readLists(tx, {
+    ranked: top,
+    inactiveCustomers: inactive,
+  });
   return {
     customerCount: ranked[0]?.customerCount ?? 0,
     topCustomers: ranked.map(({ customerCount: _, ...customer }) => customer),
@@ -249,5 +285,31 @@ export const readDashboard = defineOperation({
       ...(await balances(tx, organizationId, today)),
       ...(await customers(tx, organizationId, today)),
     };
+  },
+});
+
+// Only the owner's setup panel displays supplier fields and the next number.
+// Keep these out of the dashboard API and skip numbering on a populated profile.
+export const readOwnerDashboard = defineOperation({
+  name: "read_owner_dashboard",
+  description: "Read the owner's dashboard and any setup information it needs.",
+  permission: "dashboard:read",
+  additionalPermissions: ["supplier:manage"],
+  kind: "read",
+  input: businessInput,
+  output: z.strictObject({ dashboard, settings: supplierSettings.nullable() }),
+  async run(context, input) {
+    const { tx, business } = context;
+    const dashboard = await readDashboard.run(context, input);
+    const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+    if (
+      dashboard.recent.length &&
+      row &&
+      !missingSupplierFields({ ...row, name: business.name }).length
+    )
+      return { dashboard, settings: null };
+    const year = Number(dashboard.today.slice(0, 4));
+    const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
+    return { dashboard, settings: supplier };
   },
 });

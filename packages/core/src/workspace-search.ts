@@ -4,6 +4,7 @@ import { catalogItem, customer, invoice } from "@cinkbot/db";
 import { directoryQuery } from "./directory.ts";
 import { creditTitleForVatStatus, type Invoice } from "./invoice.ts";
 import { defineOperation } from "./operations.ts";
+import { readLists } from "./read-lists.ts";
 import { directorySearch, invoiceSearch } from "./search-queries.ts";
 
 const categoryLimit = 20;
@@ -38,33 +39,38 @@ export const searchWorkspace = defineOperation({
     const documents = invoiceSearch(input);
     const contacts = directorySearch(customer, active);
     const products = directorySearch(catalogItem, active);
-    const invoices = await tx
+    const invoiceHits = tx
       .select({
         id: invoice.id,
         number: invoice.number,
-        buyer: sql<string | null>`${invoice.customer}->'fields'->>'name'`,
+        buyer: sql<string | null>`${invoice.customer}->'fields'->>'name'`.as("buyer"),
         creditVat: sql<VatStatus | null>`case when ${invoice.creditOfId} is not null
-          then ${invoice.supplier}->'fields'->>'vatStatus' end`,
+          then ${invoice.supplier}->'fields'->>'vatStatus' end`.as("creditVat"),
       })
       .from(invoice)
       .where(documents.where)
       .orderBy(...documents.order)
       .limit(limit)
       .offset(offset);
-    const customers = await tx
+    const customerHits = tx
       .select({ id: customer.id, name: customer.name, ico: customer.ico, city: customer.city })
       .from(customer)
       .where(contacts.where)
       .orderBy(...contacts.order)
       .limit(limit)
       .offset(offset);
-    const catalog = await tx
+    const catalogHits = tx
       .select({ id: catalogItem.id, name: catalogItem.name, unit: catalogItem.unit })
       .from(catalogItem)
       .where(products.where)
       .orderBy(...products.order)
       .limit(limit)
       .offset(offset);
+    const { invoices, customers, catalog } = await readLists(tx, {
+      invoices: invoiceHits,
+      customers: customerHits,
+      catalog: catalogHits,
+    });
     return {
       items: [
         ...invoices.map((row) => ({

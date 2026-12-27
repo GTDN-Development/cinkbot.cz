@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readDashboard } from "../src/dashboard-operations.ts";
+import { readDashboard, readOwnerDashboard } from "../src/dashboard-operations.ts";
 import {
   createCustomer,
   setCustomerArchived,
@@ -18,9 +18,9 @@ import {
 import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
 import { copyCustomer, type Invoice } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
-import { updateSupplierSettings } from "../src/supplier-operations.ts";
+import { readSupplierSettings, updateSupplierSettings } from "../src/supplier-operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
-import { db, fixture } from "./profile-fixture.ts";
+import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
 // Prague has crossed midnight and entered July while UTC is still in June.
 beforeEach(() => {
@@ -32,7 +32,8 @@ afterEach(() => {
 });
 
 async function example() {
-  const { actor, organizationId, other } = await fixture();
+  const profile = await fixture();
+  const { actor, organizationId, other } = profile;
   const read = () => execute(db, actor, readDashboard, { organizationId });
   async function setup(id = organizationId) {
     await execute(db, actor, updateSupplierSettings, {
@@ -104,8 +105,26 @@ async function example() {
       note: "Internal payment details",
     });
   }
-  return { actor, organizationId, other, setup, read, pay, ...(await setup()) };
+  return { ...profile, setup, read, pay, ...(await setup()) };
 }
+
+it("only adds settings for the owner when the setup panel is visible", async () => {
+  const profile = await example();
+  const { actor, organizationId, issue, form, read } = profile;
+  const load = () => execute(db, actor, readOwnerDashboard, { organizationId });
+  const empty = await load();
+  expect(empty.settings?.nextNumber).toBe(1);
+  await issue(form("2040-07-01", 100));
+  expect(await load()).toEqual({ dashboard: await read(), settings: null });
+
+  const current = await execute(db, actor, readSupplierSettings, { organizationId });
+  await execute(db, actor, updateSupplierSettings, { ...current, street: "" });
+  expect((await load()).settings).toMatchObject({ street: "", nextNumber: 2 });
+  const limited = await delegateGrant(profile, ["dashboard:read"]);
+  await expect(execute(db, limited, readOwnerDashboard, { organizationId })).rejects.toMatchObject({
+    code: "access_denied",
+  });
+});
 
 it("returns a complete empty calendar and counts drafts without including their contents", async () => {
   const { actor, organizationId, read, form } = await example();
@@ -343,6 +362,13 @@ it("ranks distinct customers numerically and uses the latest billed snapshot aft
   }
   const result = await read();
   expect(result.customerCount).toBe(7);
+  expect(result.outstanding.count).toBe(8);
+  expect(result.due.map((row) => row.customerName)).toEqual([
+    archived.name,
+    customer.name,
+    renamed.name,
+    clients[0].name,
+  ]);
   expect(result.topCustomers.map((row) => row.amountHalere)).toEqual([
     "100",
     "90",
@@ -386,12 +412,16 @@ it("keeps exact decimal totals above the safe integer range", async () => {
   const small = await issue(form("2040-01-02", 2));
   const total = "9007199254740993";
   const open = await read();
+  expect(open.due[0].outstandingHalere).toBe(Number.MAX_SAFE_INTEGER);
   expect(open.outstanding.amountHalere).toBe(total);
   expect(open.overdue.amountHalere).toBe(total);
   expect(open.topCustomers[0].amountHalere).toBe(total);
   await pay(large, "2040-06-01", Number.MAX_SAFE_INTEGER);
   await pay(small, "2040-06-02", 2);
   const settled = await read();
+  expect(settled.recent.find((row) => row.id === large.id)?.paidHalere).toBe(
+    Number.MAX_SAFE_INTEGER
+  );
   expect(settled.months[0].invoicedHalere).toBe(total);
   expect(settled.months[5].receivedHalere).toBe(total);
   expect(settled.years[4]).toMatchObject({ invoicedHalere: total, receivedHalere: total });
@@ -404,7 +434,8 @@ it("isolates both sides of payment joins when the same invoice ID exists in two 
   await pay(local, "2040-03-03", 100);
   const before = await read();
   const second = await setup(other);
-  const foreign = await second.issue(second.form("2040-02-01", 800), local.id);
+  const foreignBuyer = await second.create("Druhý profil");
+  const foreign = await second.issue(second.form("2040-02-01", 800, foreignBuyer), local.id);
   await pay(foreign, "2040-04-01", 800);
   expect(await read()).toEqual(before);
   expect(before.months[2]).toMatchObject({ invoicedHalere: "500", receivedHalere: "100" });

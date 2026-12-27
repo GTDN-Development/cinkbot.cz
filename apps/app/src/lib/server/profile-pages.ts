@@ -1,8 +1,9 @@
 import { error } from "@sveltejs/kit";
 import { execute, invoiceFromAddress, readTeam } from "@cinkbot/core";
-import { getDashboard } from "../dashboard.remote.ts";
+import { getDashboard, getOwnerDashboard } from "../dashboard.remote.ts";
 import { getSupplierSettings } from "../supplier.remote.ts";
-import { identity, services } from "./services.ts";
+import { readIdentity, measureRead } from "./read-request.ts";
+import { services } from "./services.ts";
 import type { WorkspaceData } from "../workspace.ts";
 
 type ProfilePage = { parent: () => Promise<WorkspaceData> };
@@ -20,11 +21,8 @@ export async function overview({
   depends("app:dashboard");
   const { profile } = await parent();
   const input = { organizationId: profile.id };
-  const [dashboard, settings] = await Promise.all([
-    getDashboard(input),
-    profile.role === "owner" ? getSupplierSettings(input) : null,
-  ]);
-  return { dashboard, settings };
+  if (profile.role === "owner") return getOwnerDashboard(input);
+  return { dashboard: await getDashboard(input), settings: null };
 }
 
 export async function supplierPanel({ parent, url }: ProfilePage & { url: URL }) {
@@ -41,7 +39,9 @@ export async function supplierPanel({ parent, url }: ProfilePage & { url: URL })
 export async function team({ parent, request }: ProfilePage & { request: Request }) {
   const { profile } = await parent();
   if (profile.role !== "owner") return { members: [], invitations: [] };
-  const current = await identity(request.headers);
+  const current = await readIdentity(request);
   if (!current) error(401, "Přihlaste se prosím znovu.");
-  return execute(services().db, current.actor, readTeam, { organizationId: profile.id });
+  return measureRead(request, "read_team", () =>
+    execute(services().db, current.actor, readTeam, { organizationId: profile.id })
+  );
 }

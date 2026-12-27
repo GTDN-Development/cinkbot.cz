@@ -11,6 +11,7 @@ import {
 import { LogoError } from "@cinkbot/core/logos";
 import { normalizeAvatar } from "@cinkbot/core/personal-profile";
 import { supplierWrite } from "@cinkbot/core/supplier";
+import { read } from "./server/run.ts";
 import { identity, services } from "./server/services.ts";
 
 async function actor() {
@@ -19,14 +20,9 @@ async function actor() {
   return current.actor;
 }
 
-export const getSupplierSettings = query(readSupplierSettings.input, async (input) => {
-  try {
-    return await execute(services().db, await actor(), readSupplierSettings, input);
-  } catch (cause) {
-    if (cause instanceof OperationError) error(403, "Tento profil není dostupný.");
-    throw cause;
-  }
-});
+export const getSupplierSettings = query(readSupplierSettings.input, (input) =>
+  read(readSupplierSettings, input)
+);
 
 const billingProfile = z.strictObject({
   settings: supplierWrite,
