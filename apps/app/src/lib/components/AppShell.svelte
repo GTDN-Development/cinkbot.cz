@@ -3,7 +3,6 @@
   import { onMount, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import {
-    ChevronRight,
     CircleHelp,
     ContactRound,
     FileText,
@@ -16,7 +15,8 @@
     UserRound,
     X,
   } from "@lucide/svelte";
-  import MobileTheme from "./MobileTheme.svelte";
+  import MobileAccount from "./MobileAccount.svelte";
+  import MobileSubmenu from "./MobileSubmenu.svelte";
   import ProfileAvatar from "./ProfileAvatar.svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -324,41 +324,27 @@
                 {@render links(true)}
                 <div class="mt-2 grid gap-1 border-t pt-2">
                   {#if data.user}
-                    <a
-                      class="focus-visible:outline-ring flex min-h-14 items-center gap-1.5 rounded-md py-2 pr-3 pl-1 hover:bg-muted focus-visible:outline-2"
-                      aria-label={labels.account}
-                      title={data.user.name}
-                      href={viewHref(slug, "account")}
-                      onclick={() => (menu = false)}
-                    >
-                      <ProfileAvatar name={data.user.name} src={data.user.avatar} />
-                      <span class="grid min-w-0">
-                        <span class="font-medium">{labels.account}</span>
-                        <span class="truncate text-[13px] text-muted-foreground">
-                          {data.user.email}
-                        </span>
-                      </span>
-                      <ChevronRight
-                        class="ml-auto size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    </a>
+                    <MobileAccount
+                      user={data.user}
+                      profile={data.profile}
+                      {signingOut}
+                      closeMenu={() => (menu = false)}
+                      signOut={() => logoutForm.requestSubmit()}
+                    />
                   {/if}
-                  <MobileTheme current={currentTheme} />
-                  <Button
-                    variant="ghost"
-                    class="h-12 w-full justify-start gap-3 px-3"
-                    disabled={signingOut}
-                    onclick={() => {
-                      menu = false;
-                      logoutForm.requestSubmit();
-                    }}
-                  >
-                    <LogOut
-                      aria-hidden="true"
-                      class="size-[18px] text-muted-foreground"
-                    />{signingOut ? "Odhlašuji…" : "Odhlásit se"}
-                  </Button>
+                  <MobileSubmenu title="Vzhled" description="Vyberte barevný režim aplikace.">
+                    {#snippet trigger()}
+                      <currentTheme.icon
+                        aria-hidden="true"
+                        class="size-[18px] text-muted-foreground"
+                      />
+                      Vzhled
+                      <span class="ml-auto text-[13px] font-normal text-muted-foreground">
+                        {currentTheme.label}
+                      </span>
+                    {/snippet}
+                    <ThemeSwitcher list />
+                  </MobileSubmenu>
                 </div>
               </div>
               <Sheet.Close class={closeButton} aria-label="Zavřít nabídku"><X /></Sheet.Close>

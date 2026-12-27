@@ -162,7 +162,9 @@ test("workspace appearance follows footer, account and mobile choices across bre
   await page.setViewportSize({ width: 320, height: 720 });
   await openMenu.click();
   await expect(sheet).toBeHidden();
-  await menu.getByRole("button", { name: "Odhlásit se" }).click();
+  await menu.getByRole("button", { name: /^Osobní účet/ }).click();
+  const personal = page.getByRole("dialog", { name: "Osobní účet" });
+  await personal.getByRole("button", { name: "Odhlásit se" }).click();
   await expect(page.getByRole("button", { name: "Přihlásit se", exact: true })).toBeVisible();
 });
 

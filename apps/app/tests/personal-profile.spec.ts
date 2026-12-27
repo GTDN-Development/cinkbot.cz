@@ -77,12 +77,20 @@ test("personal details and password belong to the signed-in user across business
   await page.setViewportSize({ width: 320, height: 800 });
   const openMenu = page.getByRole("button", { name: "Otevřít nabídku" });
   const mobileMenu = page.getByRole("dialog", { name: "Nabídka" });
-  const account = mobileMenu.getByRole("link", { name: "Osobní účet" });
+  const account = mobileMenu.getByRole("button", { name: /^Osobní účet/ });
+  const panel = page.getByRole("dialog", { name: "Osobní účet" });
   await page.goto(path + "/kontakty");
   await openMenu.click();
   await expect(account.locator("img")).toHaveAttribute("src", src!);
   await expect(account).toBeInViewport({ ratio: 1 });
   await account.click();
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(path + "/kontakty");
+  await expect(panel.locator("img")).toHaveAttribute("src", src!);
+  await expect(panel).toContainText("Eva Nová");
+  await expect(panel).toContainText(email);
+  await panel.getByRole("link", { name: "Upravit profil" }).click();
+  await expect(panel).toBeHidden();
   await expect(mobileMenu).toBeHidden();
   await expect(page).toHaveURL(path + "/nastaveni/ucet");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -237,5 +245,70 @@ test.describe("native profile forms", () => {
     await save.click();
     await expect(business.getByLabel("Odebrat obrázek")).toHaveCount(0);
     await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+  });
+});
+
+test.describe("mobile account menu", () => {
+  test.use({
+    hasTouch: true,
+    viewport: { width: 320, height: 568 },
+    extraHTTPHeaders: { "x-test-client": "127.0.0.234" },
+  });
+
+  test("opens in place, returns focus and links to password and current profile connections", async ({
+    page,
+  }) => {
+    const email = "mobile-" + randomUUID() + "@example.test";
+    await page.goto("/registrace");
+    await register(page, "Klára Horáková", email);
+    await page.getByLabel("Jméno nebo název firmy").fill("Studio Luční");
+    await page.getByRole("button", { name: "Pokračovat" }).tap();
+    await expect(page).toHaveURL(/\/zacit$/);
+    const { path } = await currentProfile(page);
+    await page.goto(path + "/kontakty");
+    const open = page.getByRole("button", { name: "Otevřít nabídku" });
+    const main = page.getByRole("dialog", { name: "Nabídka" });
+    const account = main.getByRole("button", { name: /^Osobní účet/ });
+    const panel = page.getByRole("dialog", { name: "Osobní účet" });
+    const back = panel.getByRole("button", { name: "Zpět do nabídky" });
+    await open.tap();
+    await account.tap();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(path + "/kontakty");
+    await expect(panel).toContainText(email);
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await back.tap();
+    await expect(account).toBeFocused();
+    await account.press("Enter");
+    await expect(back).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(account).toBeFocused();
+    await account.tap();
+    await panel.getByRole("link", { name: "Změnit heslo" }).tap();
+    await expect(panel).toBeHidden();
+    await expect(main).toBeHidden();
+    await expect(page).toHaveURL(path + "/nastaveni/ucet#heslo");
+    await expect(page.getByLabel("Současné heslo")).toBeInViewport({ ratio: 1 });
+    await open.tap();
+    await account.tap();
+    const connections = panel.getByRole("link", { name: /Moje propojení/ });
+    await expect(connections).toContainText("Studio Luční");
+    await connections.tap();
+    await expect(page).toHaveURL(path + "/nastaveni/propojene-aplikace");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await open.tap();
+    await account.tap();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open.tap();
+    await expect(account).toBeVisible();
+    await expect(panel).toBeHidden();
+    await account.tap();
+    await panel.getByRole("link", { name: "Upravit profil" }).tap();
+    await expect(page).toHaveURL(path + "/nastaveni/ucet");
+    await expect(page.getByLabel("Jméno a příjmení")).toHaveValue("Klára Horáková");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 });
