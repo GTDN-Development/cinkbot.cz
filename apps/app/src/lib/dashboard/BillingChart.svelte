@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown } from "@lucide/svelte";
+  import ChartTable from "./ChartTable.svelte";
   import { Skeleton } from "@cinkbot/ui/skeleton";
   import * as Table from "@cinkbot/ui/table";
   import { amount } from "./format.ts";
@@ -31,14 +31,7 @@
     <p class="text-muted-foreground">Graf se nepodařilo načíst. Částky najdete v tabulce níže.</p>
   {/await}
 </div>
-<details class="group/table min-w-0">
-  <summary
-    class="flex w-fit cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
-  >
-    <ChevronDown class="size-4 group-open/table:rotate-180" />
-    <span class="group-open/table:hidden">Zobrazit čísla v tabulce</span>
-    <span class="hidden group-open/table:inline">Skrýt tabulku</span>
-  </summary>
+<ChartTable>
   <Table.Root aria-label={label} class="mt-3 tabular-nums max-sm:text-xs">
     <Table.Header>
       <Table.Row>
@@ -59,4 +52,4 @@
       {/each}
     </Table.Body>
   </Table.Root>
-</details>
+</ChartTable>

@@ -133,6 +133,7 @@
           class={[
             "text-xl font-bold tracking-tight tabular-nums sm:text-[1.75rem] sm:leading-tight",
             balance.value.amountHalere.length > 10 && "text-base! sm:text-xl!",
+            "max-[23rem]:text-base",
           ]}
         >
           {amount(balance.value.amountHalere)}

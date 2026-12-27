@@ -72,7 +72,9 @@
                     <span class={["size-2.5 rounded-xs", series.color]}></span>{series.label}
                   </dt>
                   <dd class="mt-1 flex flex-col flex-wrap items-baseline gap-x-2 sm:flex-row">
-                    <strong class="text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">
+                    <strong
+                      class="text-lg font-semibold tracking-tight tabular-nums max-[23rem]:text-[15px] sm:text-2xl"
+                    >
                       {amount(series.value)}
                     </strong>
                     <span class="text-[13px] text-muted-foreground">{series.count}</span>

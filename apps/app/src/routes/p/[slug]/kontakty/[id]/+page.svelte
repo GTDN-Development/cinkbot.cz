@@ -3,6 +3,7 @@
   import {
     Archive,
     ArchiveRestore,
+    ArrowDown,
     ArrowLeft,
     ChevronDown,
     CircleAlert,
@@ -92,14 +93,14 @@
 </svelte:head>
 
 <header class="mb-5 grid min-w-0 gap-3 wrap-anywhere">
-  <Button
-    href={back}
-    class="-mb-2 -ml-2 w-fit text-muted-foreground max-md:h-11"
-    size="sm"
-    variant="ghost"
-  >
-    <ArrowLeft />Kontakty
-  </Button>
+  <div class="-mx-2 -mb-2 flex items-center justify-between text-muted-foreground">
+    <Button href={back} class="max-md:h-11" size="sm" variant="ghost">
+      <ArrowLeft />Kontakty
+    </Button>
+    <Button href="#faktury" class="h-11 md:hidden" size="sm" variant="ghost">
+      Faktury <ArrowDown />
+    </Button>
+  </div>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="min-w-0 basis-full sm:flex-1">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -178,7 +179,7 @@
     <div class="flex min-w-0 flex-wrap gap-x-5 gap-y-1 max-sm:flex-col">
       {#if customer.email}
         <a
-          class="flex w-fit max-w-full min-w-0 items-center gap-2 underline-offset-4 hover:underline max-md:min-h-10"
+          class="flex w-fit max-w-full min-w-0 items-center gap-2 underline-offset-4 hover:underline max-md:min-h-11"
           href={"mailto:" + customer.email}
         >
           <Mail class="size-4 shrink-0 text-muted-foreground" />{customer.email}
@@ -186,7 +187,7 @@
       {/if}
       {#if customer.phone}
         <a
-          class="flex w-fit max-w-full items-center gap-2 underline-offset-4 hover:underline max-md:min-h-10"
+          class="flex w-fit max-w-full items-center gap-2 underline-offset-4 hover:underline max-md:min-h-11"
           href={"tel:" + customer.phone}
         >
           <Phone class="size-4 shrink-0 text-muted-foreground" />{customer.phone}
@@ -205,7 +206,7 @@
       {#if customer.note.length > 160 || customer.note.split("\n").length > 3}
         <details class="group/note min-w-0 flex-1">
           <summary
-            class="flex w-fit cursor-pointer list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden"
+            class="flex w-fit cursor-pointer list-none items-center gap-2 font-medium max-md:-my-2.5 max-md:min-h-11 [&::-webkit-details-marker]:hidden"
           >
             Interní poznámka <ChevronDown class="size-4 group-open/note:rotate-180" />
           </summary>
@@ -213,7 +214,7 @@
         </details>
       {:else}
         <div class="min-w-0 whitespace-pre-wrap">
-          <span class="mr-2 font-medium">Interní poznámka</span>{customer.note}
+          <span class="mr-2 font-medium max-sm:block">Interní poznámka</span>{customer.note}
         </div>
       {/if}
     </div>
@@ -229,6 +230,7 @@
   <CustomerBilling data={data.billing} />
   <section
     id="faktury"
+    tabindex="-1"
     class="mt-7 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]"
     aria-label="Faktury kontaktu"
   >

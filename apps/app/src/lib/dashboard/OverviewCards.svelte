@@ -57,12 +57,12 @@
   ]);
 </script>
 
-<section aria-label="Souhrn faktur" class="grid min-w-0 grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+<section aria-label="Souhrn faktur" class="grid min-w-0 grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
   {#each cards as card}
     <Card.Root
-      class="relative min-w-0 gap-1.5 wrap-anywhere max-sm:[--card-spacing:--spacing(3)] sm:[--card-spacing:--spacing(5)]"
+      class="relative min-w-0 gap-1 wrap-anywhere max-sm:[--card-spacing:--spacing(3)] sm:gap-1.5 sm:[--card-spacing:--spacing(5)]"
     >
-      <Card.Header class="gap-1.5">
+      <Card.Header class="gap-1 sm:gap-1.5">
         <Card.Description
           class={[
             "flex items-start gap-1.5 text-[13px] leading-5 sm:text-sm",
@@ -92,7 +92,7 @@
         </Card.Description>
         <Card.Title
           class={[
-            "text-xl font-bold tracking-tight tabular-nums sm:text-[1.75rem] sm:leading-tight",
+            "text-lg font-bold tracking-tight tabular-nums max-[23rem]:text-base sm:text-[1.75rem] sm:leading-tight",
             card.value.length > 10 && "text-base! sm:text-xl!",
           ]}
         >

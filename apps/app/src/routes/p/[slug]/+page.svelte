@@ -63,7 +63,7 @@
   });
 </script>
 
-<header class="mb-6 flex flex-wrap items-center justify-between gap-4">
+<header class="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6 sm:gap-4">
   <div class="min-w-0 wrap-anywhere">
     <h1 class="text-2xl font-semibold tracking-tight">Přehled</h1>
     <p class="mt-1 text-muted-foreground">
@@ -73,14 +73,14 @@
       · {profile.name}
     </p>
   </div>
-  <div class="flex flex-wrap gap-2">
-    <Button variant="outline" class="max-md:h-11" href={invoices + "?status=draft"}>
+  <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-auto">
+    <Button variant="outline" class="max-md:h-11 max-sm:px-2" href={invoices + "?status=draft"}>
       <FilePenLine />Koncepty <Badge variant="secondary">{dashboard.draftCount}</Badge>
     </Button>
     {#if profile.role !== "accountant"}
       <Button
         variant={incomplete ? "outline" : "default"}
-        class="max-md:h-11"
+        class="max-md:h-11 max-sm:px-2"
         href={invoiceHref(profile.slug, "nova")}
       >
         <Plus />Nová faktura

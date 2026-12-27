@@ -151,6 +151,11 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await expect(chart.locator("svg").first()).toBeVisible();
   await expect(invoices.getByRole("listitem")).toHaveCount(5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const beforeJump = new URL(page.url());
+  beforeJump.hash = "faktury";
+  await page.getByRole("main").getByRole("link", { name: "Faktury", exact: true }).click();
+  await expect(page).toHaveURL(beforeJump.href);
+  await expect(invoices.getByRole("listitem").first()).toBeInViewport();
   const edit = page.getByRole("button", { name: "Upravit", exact: true });
   await edit.click();
   const sheet = page.getByRole("dialog", { name: "Upravit kontakt" });

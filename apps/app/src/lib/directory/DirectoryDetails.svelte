@@ -6,7 +6,7 @@
 
 {#if "ico" in row}
   <dl
-    class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 text-sm empty:hidden [&>dt]:text-[13px] [&>dt]:text-muted-foreground"
+    class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-sm empty:hidden [&>dt]:text-[13px] [&>dt]:text-muted-foreground"
   >
     {#if row.ico}
       <dt>IČO</dt>
@@ -28,7 +28,7 @@
       <dt>E-mail</dt>
       <dd>
         <a
-          class="decoration-border inline-block py-1 underline underline-offset-4 hover:decoration-current"
+          class="decoration-border block w-fit max-w-full py-1 wrap-anywhere underline underline-offset-4 hover:decoration-current max-md:py-2"
           href={"mailto:" + row.email}
         >
           {row.email}
@@ -39,7 +39,7 @@
       <dt>Telefon</dt>
       <dd>
         <a
-          class="decoration-border inline-block py-1 underline underline-offset-4 hover:decoration-current"
+          class="decoration-border block w-fit max-w-full py-1 wrap-anywhere underline underline-offset-4 hover:decoration-current max-md:py-2"
           href={"tel:" + row.phone}
         >
           {row.phone}
@@ -68,7 +68,7 @@
       <dt class="text-[13px] text-muted-foreground">Jednotka</dt>
       <dd>{row.unit}</dd>
     </div>
-    <div>
+    <div class={compact ? "text-right" : undefined}>
       <dt class="text-[13px] text-muted-foreground">Cena za jednotku</dt>
       <dd class="font-semibold tabular-nums">{formatPrice(row.priceHalere)}</dd>
     </div>
