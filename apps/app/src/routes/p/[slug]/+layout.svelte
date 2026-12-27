@@ -5,6 +5,7 @@
   import * as Alert from "@cinkbot/ui/alert";
   import AppShell from "#lib/components/AppShell.svelte";
   import { connectWebMcp } from "#lib/webmcp.ts";
+  import { preloadLists } from "#lib/list-navigation.svelte.ts";
   import { setWorkspace } from "#lib/workspace.ts";
   import { viewLabel } from "#lib/navigation.ts";
   import type { Feedback } from "#lib/feedback.ts";
@@ -61,6 +62,7 @@
     };
   };
   const workspace = setWorkspace({
+    listPreloaded: preloadLists(() => data),
     submit,
     get departing() {
       return !!pending?.departing;

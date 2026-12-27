@@ -22,7 +22,6 @@
   import ListLoading from "../components/ListLoading.svelte";
   import ListPagination from "../components/ListPagination.svelte";
   import { rememberPageSize } from "../page-size.ts";
-  import { readPagination } from "../pagination.ts";
   import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import {
@@ -35,7 +34,7 @@
   } from "../directory.remote.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { customerHref, labels } from "../navigation.ts";
-  import { directoryHref, type DirectoryFilters } from "./filters.ts";
+  import { directoryHref, directoryFilters, type DirectoryFilters } from "./filters.ts";
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import DirectoryFallback from "./DirectoryFallback.svelte";
   import DirectoryList from "./DirectoryList.svelte";
@@ -54,12 +53,9 @@
   const resize = rememberPageSize();
   // SvelteKit keeps page.url at the loaded route during shallow history changes.
   const url = $derived(page.shallow?.url ?? page.url);
-  const term = $derived((url.searchParams.get("search") ?? "").slice(0, 200));
+  const { term, search, archived, offset, limit } = $derived(directoryFilters(url.searchParams));
   let text = $derived(term);
-  const search = $derived(term.trim());
-  const archived = $derived(url.searchParams.get("archived") === "true");
   const tab = $derived(archived ? "archived" : "active");
-  const { offset, limit } = $derived(readPagination(url.searchParams));
   let pending = $state(false);
   let problem = $state("");
   let notice = $state.raw<{ row: Row; change: "archived" | "restored" | "saved" } | null>(null);
@@ -132,7 +128,7 @@
     };
   });
 
-  refreshOnReuse(() => listing);
+  refreshOnReuse(() => listing, workspace.listPreloaded);
   refreshOnReuse(() => rankings);
 
   // Another tab, a colleague or an integration may have changed the list. An

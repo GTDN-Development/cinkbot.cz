@@ -5,10 +5,8 @@
   import { ChevronDown, FileText, LoaderCircle, Plus, Search, SearchX, X } from "@lucide/svelte";
   import {
     invoiceTagKey,
-    invoiceTagName,
     type InvoiceList as Results,
     type InvoiceTag,
-    type InvoiceListInput,
   } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Empty from "@cinkbot/ui/empty";
@@ -18,7 +16,7 @@
   import ListPagination from "../components/ListPagination.svelte";
   import { rememberPageSize } from "../page-size.ts";
   import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
-  import { addPagination, defaultPageSize, readPagination } from "../pagination.ts";
+  import { addPagination, defaultPageSize } from "../pagination.ts";
   import InvoiceSummary from "./InvoiceSummary.svelte";
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
   import { getInvoices } from "../invoices.remote.ts";
@@ -26,14 +24,8 @@
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { trackInvoiceReturn } from "./list-context.ts";
   import InvoiceColumns, { defaultColumns } from "./InvoiceColumns.svelte";
-  import {
-    addOrder,
-    newestIssued,
-    readOrder,
-    sortColumns,
-    columnLabels,
-    type InvoiceOrder,
-  } from "./invoice-sorting.ts";
+  import { addOrder, sortColumns, columnLabels, type InvoiceOrder } from "./invoice-sorting.ts";
+  import { groups, tabs, invoiceFilters, type Group } from "./list-filters.ts";
   import InvoiceSortMenu from "./InvoiceSortMenu.svelte";
   import InvoiceRows from "./InvoiceRows.svelte";
   import InvoiceTagPicker from "./InvoiceTagPicker.svelte";
@@ -62,36 +54,16 @@
   let statusSelect = $state<HTMLButtonElement | null>(null);
   const workspace = getWorkspace();
   const editable = $derived(profile.role !== "accountant");
-  const groups = {
-    all: "Vše",
-    issued: "Vystavené",
-    unpaid: "Neuhrazené",
-    overdue: "Po splatnosti",
-    paid: "Uhrazené",
-    draft: "Koncepty",
-  } satisfies Record<NonNullable<InvoiceListInput["status"]>, string>;
-  type Group = keyof typeof groups;
-  const tabs = Object.keys(groups) as Group[];
   const resize = rememberPageSize(() => (customer ? "faktury" : ""));
 
   const url = $derived(page.shallow?.url ?? page.url);
   const year = $derived(url.searchParams.get("year"));
-  const status = $derived(tabs.find((tab) => tab === url.searchParams.get("status")) ?? "all");
-  const sortFields = $derived(sortColumns(status === "draft", !!customer));
-  const order = $derived(readOrder(url.searchParams, sortFields));
-  const { offset, limit } = $derived(readPagination(url.searchParams));
-  const search = $derived((url.searchParams.get("search") ?? "").slice(0, 200).trim());
+  const { status, sortFields, order, defaultOrder, sort, direction, tag, search, offset, limit } =
+    $derived(invoiceFilters(url.searchParams, !!customer));
   let text = $derived(search);
-  const tag = $derived(invoiceTagName.safeParse(url.searchParams.get("tag")).data);
   // Refreshing a contact or its billing year does not change the invoice query.
   const organizationId = $derived(profile.id);
   const customerId = $derived(customer?.id);
-  // Keep the URL for explicit sorting only. Search prioritizes exact invoice numbers.
-  const defaultOrder = $derived<InvoiceOrder>(
-    search ? null : status === "draft" ? { sort: "saved", direction: "desc" } : newestIssued
-  );
-  const sort = $derived(order?.sort ?? defaultOrder?.sort);
-  const direction = $derived(order?.direction ?? defaultOrder?.direction);
   const labels = $derived(getInvoiceTags({ organizationId }));
   const listing = $derived(
     getInvoices({
@@ -312,8 +284,8 @@
     return () => clearTimeout(timer);
   });
 
-  refreshOnReuse(() => listing);
-  refreshOnReuse(() => labels);
+  refreshOnReuse(() => listing, workspace.listPreloaded);
+  refreshOnReuse(() => labels, workspace.listPreloaded);
 
   async function refreshAfterAction() {
     await Promise.all([listing.refresh(), onrefresh?.()]);

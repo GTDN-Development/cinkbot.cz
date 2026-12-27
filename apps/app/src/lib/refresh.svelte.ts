@@ -5,15 +5,17 @@ import type { RemoteQuery } from "$app/server";
 // SvelteKit keeps old results across page and filter changes. Hydration already
 // has fresh server data. Watch the query identity, never its own loading state.
 export function refreshOnReuse(
-  read: () => Pick<RemoteQuery<unknown>, "loading" | "refresh"> | undefined
+  read: () => Pick<RemoteQuery<unknown>, "loading" | "refresh"> | undefined,
+  preloaded?: () => boolean
 ) {
   let first = true;
   $effect(() => {
     const request = read();
     untrack(() => {
-      const hydrating = first && !navigating.from;
+      const initialLoad = first && (!navigating.from || preloaded?.());
       first = false;
-      if (!hydrating && request && !request.loading) void request.refresh().catch(() => undefined);
+      if (!initialLoad && request && !request.loading)
+        void request.refresh().catch(() => undefined);
     });
   });
 }
