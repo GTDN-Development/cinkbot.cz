@@ -169,6 +169,13 @@
       "when": 1798318821487,
       "tag": "0023_invoice_template_refresh",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798373734960,
+      "tag": "0024_invoice_customer_lookup",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+CREATE INDEX "invoice_customer_idx" ON "invoice" USING btree ("organization_id","customer_id") WHERE "invoice"."customer_id" is not null;

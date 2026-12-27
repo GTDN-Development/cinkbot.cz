@@ -150,6 +150,9 @@ export const invoice = pgTable(
     ),
     uniqueIndex("invoice_sequence_uidx").on(table.organizationId, table.seriesYear, table.sequence),
     index("invoice_updated_idx").on(table.organizationId, table.updatedAt, table.id),
+    index("invoice_customer_idx")
+      .on(table.organizationId, table.customerId)
+      .where(sql`${table.customerId} is not null`),
     index("invoice_credit_idx")
       .on(table.organizationId, table.creditOfId)
       .where(sql`${table.creditOfId} is not null`),
