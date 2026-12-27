@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { on } from "svelte/events";
   import { navigating, page } from "$app/state";
   import { goto } from "$app/navigation";
   import {
@@ -38,9 +39,7 @@
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import DirectoryFallback from "./DirectoryFallback.svelte";
   import DirectoryList from "./DirectoryList.svelte";
-  import CustomerEditor from "./CustomerEditor.svelte";
   import CustomerRankings from "./CustomerRankings.svelte";
-  import CatalogEditor from "./CatalogEditor.svelte";
 
   type Row = Customer | CatalogItem;
   let { view, profile }: { view: "customers" | "catalog"; profile: WorkspaceData["profile"] } =
@@ -185,6 +184,21 @@
     returnTo = null;
   }
 
+  // A slow import must not open a sheet after the user has moved on.
+  function dismissPendingEditor(node: HTMLElement) {
+    const key = on(document, "keydown", (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented) close();
+      if (event.key === "Tab") selected = undefined;
+    });
+    const outside = on(document, "pointerdown", (event) => {
+      if (!event.composedPath().includes(node)) selected = undefined;
+    });
+    return () => {
+      key();
+      outside();
+    };
+  }
+
   async function refresh() {
     // Chart refreshes must not block editing or paging through the directory.
     void rankings?.refresh().catch(() => undefined);
@@ -233,10 +247,12 @@
   }
 </script>
 
-<header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:items-end">
+<header
+  class="mb-4 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 sm:mb-5 sm:items-end sm:gap-x-2"
+>
   <div class="contents sm:block sm:min-w-0 sm:flex-1">
     <h1
-      class="scroll-mt-24 text-2xl font-semibold tracking-tight focus:outline-none"
+      class="scroll-mt-24 text-2xl font-semibold tracking-tight focus:outline-none max-[23rem]:text-xl"
       tabindex="-1"
       bind:this={heading}
     >
@@ -253,7 +269,7 @@
       {/if}
     </p>
   </div>
-  <div class="flex gap-2 noscript:hidden">
+  <div class="ml-auto flex gap-2 noscript:hidden">
     <ExportMenu
       {view}
       {organizationId}
@@ -265,7 +281,7 @@
     />
     {#if editable}
       <Button
-        class="max-md:h-11 max-sm:px-2.5"
+        class="max-md:h-11 max-sm:px-2.5 max-[23rem]:px-2"
         aria-haspopup="dialog"
         onclick={(event) => open(null, event.currentTarget)}
       >
@@ -479,6 +495,24 @@
   {/if}
 {/if}
 
+{#snippet editorStatus(failed = false)}
+  <div
+    {@attach dismissPendingEditor}
+    class="bg-popover text-popover-foreground fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit max-w-full items-center gap-2 rounded-xl border py-1 pr-1 pl-4 text-sm shadow-md transition-opacity delay-150 duration-100 starting:opacity-0"
+  >
+    <span role="status" class="flex items-center gap-2">
+      {#if failed}
+        Formulář se nepodařilo načíst. Obnovte stránku.
+      {:else}
+        <LoaderCircle class="animate-spin motion-reduce:animate-none" /> Načítám formulář…
+      {/if}
+    </span>
+    <Button size="icon" variant="ghost" class="max-md:size-11" aria-label="Zavřít" onclick={close}>
+      <X />
+    </Button>
+  </div>
+{/snippet}
+
 {#if selected !== undefined}
   {#if !editable && selected}
     <Sheet.Root
@@ -514,20 +548,32 @@
       </Sheet.Content>
     </Sheet.Root>
   {:else if customers}
-    <CustomerEditor
-      {organizationId}
-      record={selected && "ico" in selected ? selected : null}
-      onsaved={saved}
-      onclose={close}
-      onrefresh={refresh}
-    />
+    {#await import("./CustomerEditor.svelte")}
+      {@render editorStatus()}
+    {:then { default: CustomerEditor }}
+      <CustomerEditor
+        {organizationId}
+        record={selected && "ico" in selected ? selected : null}
+        onsaved={saved}
+        onclose={close}
+        onrefresh={refresh}
+      />
+    {:catch}
+      {@render editorStatus(true)}
+    {/await}
   {:else}
-    <CatalogEditor
-      {organizationId}
-      record={selected && "unit" in selected ? selected : null}
-      onsaved={saved}
-      onclose={close}
-      onrefresh={refresh}
-    />
+    {#await import("./CatalogEditor.svelte")}
+      {@render editorStatus()}
+    {:then { default: CatalogEditor }}
+      <CatalogEditor
+        {organizationId}
+        record={selected && "unit" in selected ? selected : null}
+        onsaved={saved}
+        onclose={close}
+        onrefresh={refresh}
+      />
+    {:catch}
+      {@render editorStatus(true)}
+    {/await}
   {/if}
 {/if}

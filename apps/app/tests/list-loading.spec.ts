@@ -146,6 +146,38 @@ test("phones receive cards in the HTML and keep the first row in place on hydrat
   }
 });
 
+test("a delayed directory editor can be dismissed before its code arrives", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.231" });
+  const { path } = await prepareInvoiceProfile(page);
+  await page.goto(path + "/kontakty");
+  await expectTools(page, true);
+  const release = Promise.withResolvers<void>();
+  const chunks = /\/_app\/immutable\/chunks\/.*\.js$/;
+  await page.route(chunks, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  const create = page.getByRole("button", { name: "Nový kontakt", exact: true });
+  const pending = page.getByText("Načítám formulář…", { exact: true });
+  try {
+    await create.click();
+    await expect(pending).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(pending).toBeHidden();
+    await expect(create).toBeFocused();
+    await create.click();
+    await expect(pending).toBeVisible();
+    await page.getByRole("searchbox", { name: "Hledat kontakt" }).click();
+    await expect(pending).toBeHidden();
+  } finally {
+    release.resolve();
+  }
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await create.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("the workspace header keeps its controls in place while scripts load", async ({
   page,
   browser,

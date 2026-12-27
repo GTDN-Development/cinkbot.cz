@@ -1,7 +1,6 @@
 <script lang="ts">
   import { CalendarIcon } from "@lucide/svelte";
   import { CalendarDate, parseDate, type DateValue } from "@internationalized/date";
-  import { Calendar } from "@cinkbot/ui/calendar";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import * as Popover from "@cinkbot/ui/popover";
 
@@ -24,7 +23,7 @@
   } = $props();
 
   let open = $state(false);
-  let popup = $state<HTMLDivElement | null>(null);
+  let calendar = $state<HTMLElement | null>(null);
   let typing = $state<{ text: string; value: string }>();
   const selected = $derived.by(() => {
     if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return undefined;
@@ -59,6 +58,18 @@
     if (day) value = day.toString();
     open = false;
   }
+
+  // The popover handles Escape and focus while the calendar chunk loads.
+  // Focus the day only after the grid mounts, never after dismissal.
+  $effect(() => {
+    if (!open || !calendar) return;
+    const frame = requestAnimationFrame(() => {
+      calendar
+        ?.querySelector<HTMLElement>('[data-bits-day][tabindex="0"]')
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 </script>
 
 <InputGroup.Root class="max-md:h-11">
@@ -98,34 +109,36 @@
         {/snippet}
       </Popover.Trigger>
       <Popover.Content
-        bind:ref={popup}
         aria-label={label}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          requestAnimationFrame(() => {
-            if (open)
-              popup
-                ?.querySelector<HTMLElement>('[data-bits-day][tabindex="0"]')
-                ?.focus({ preventScroll: true });
-          });
-        }}
-        class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto p-0"
+        class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto p-0 data-open:has-[[data-pending]]:[animation-delay:150ms] data-open:has-[[data-pending]]:[animation-fill-mode:backwards]"
         align="end"
         alignOffset={-8}
         sideOffset={10}
         collisionPadding={8}
       >
-        <Calendar
-          type="single"
-          locale="cs-CZ"
-          weekStartsOn={1}
-          calendarLabel={label}
-          value={selected}
-          onValueChange={pick}
-          minValue={new CalendarDate(1000, 1, 1)}
-          maxValue={max ? parseDate(max) : undefined}
-          class="max-md:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))]"
-        />
+        {#await import("@cinkbot/ui/calendar")}
+          <p data-pending role="status" class="p-3 text-muted-foreground">Načítám kalendář…</p>
+        {:then { Calendar }}
+          <Calendar
+            bind:ref={calendar}
+            type="single"
+            locale="cs-CZ"
+            weekStartsOn={1}
+            calendarLabel={label}
+            value={selected}
+            onValueChange={pick}
+            minValue={new CalendarDate(1000, 1, 1)}
+            maxValue={max ? parseDate(max) : undefined}
+            class="max-md:[--cell-size:min(2.5rem,calc((100vw-3rem)/7))]"
+          />
+        {:catch}
+          <div class="grid w-60 gap-2 p-3">
+            <p role="alert">Kalendář se nepodařilo načíst. Datum můžete zadat ručně.</p>
+            <Popover.Close class="min-h-11 rounded-md border font-medium hover:bg-muted">
+              Zavřít
+            </Popover.Close>
+          </div>
+        {/await}
       </Popover.Content>
     </Popover.Root>
   </InputGroup.Addon>
