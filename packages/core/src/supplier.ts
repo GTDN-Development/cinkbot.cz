@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { palette } from "./profile-colors.ts";
 
 const line = (max: number) =>
   z
@@ -28,24 +29,18 @@ const imageId = z
   .nullable()
   .optional();
 
-// Existing template IDs and color values are part of issued documents.
 export const tagColors = {
-  blue: "#2563eb",
-  violet: "#7c3aed",
-  pink: "#db2777",
+  ...palette,
   red: "#dc2626",
-  orange: "#ea580c",
-  green: "#059669",
-  slate: "#64748b",
 } as const;
 
 export const appearanceColors = {
-  plum: "#2b1936",
-  graphite: "#262629",
-  navy: "#1e3a5f",
-  forest: "#1e4d3b",
-  rust: "#983712",
   ...tagColors,
+  rust: "#983712",
+  burgundy: "#74243e",
+  forest: "#1e4d3b",
+  navy: "#1e3a5f",
+  graphite: "#262629",
 } as const;
 
 export const invoiceAppearance = z.strictObject({
@@ -73,15 +68,17 @@ export const invoiceAppearance = z.strictObject({
 });
 export type InvoiceAppearance = z.infer<typeof invoiceAppearance>;
 
-// Earlier layouts use a single color behind white text and for small type.
-// Only adjust newly available swatches. Existing documents must render identically.
+// The original five inks were printed verbatim. Freeze this exception independently
+// of the tag picker so reprinting an old document never changes its colors.
+const originalInks = new Set(["plum", "graphite", "navy", "forest", "rust"]);
+
 export function invoiceAccent(
   template: InvoiceAppearance["template"],
   color: InvoiceAppearance["color"]
 ) {
   const accent = appearanceColors[color];
   if (
-    color in tagColors &&
+    !originalInks.has(color) &&
     ["classic-v1", "classic-v2", "compact-v1", "bold-v1"].includes(template)
   ) {
     return "color-mix(in srgb, " + accent + " 78%, black)";

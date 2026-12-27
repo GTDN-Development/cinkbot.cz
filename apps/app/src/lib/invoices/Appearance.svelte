@@ -8,7 +8,8 @@
   import { Switch } from "@cinkbot/ui/switch";
 
   import TemplatePreview from "./TemplatePreview.svelte";
-  import { colorLabels, currentTemplates, templateLabels } from "./templates.ts";
+  import { checkColor, colorLabels } from "../colors.ts";
+  import { currentTemplates, templateLabels } from "./templates.ts";
 
   let {
     value,
@@ -55,7 +56,7 @@
       (id) => id in currentTemplates || savedTemplate === id || value.template === id
     )
   );
-  const swatches = Object.keys(colorLabels) as InvoiceAppearance["color"][];
+  const swatches = Object.keys(appearanceColors) as InvoiceAppearance["color"][];
 
   function chooseTemplate(template: string) {
     const choice = templates.find((item) => item === template);
@@ -147,24 +148,25 @@
     name={ready ? "color" : undefined}
     disabled={!ready}
     aria-label={ready ? "Barva" : undefined}
-    class="-ml-1.5 max-w-44 grid-cols-4 gap-0 @min-[16.5rem]/palette:max-w-66 @min-[16.5rem]/palette:grid-cols-6 @min-[33rem]/palette:max-w-[33rem] @min-[33rem]/palette:grid-cols-12 noscript:hidden"
+    class="-ml-1.5 max-w-66 grid-cols-6 gap-0 @min-[24.75rem]/palette:max-w-99 @min-[24.75rem]/palette:grid-cols-9 noscript:hidden"
     value={value.color}
     onValueChange={chooseColor}
   >
     {#each swatches as color (color)}
-      <span class="relative grid size-11 place-items-center">
+      <span class="relative grid h-11 place-items-center">
         <RadioGroup.Item
           value={color}
           title={colorLabels[color]}
           aria-label={colorLabels[color]}
           style={"background-color: " + appearanceColors[color]}
-          class="size-8 border-foreground/10 after:-inset-1.5 disabled:opacity-100 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-foreground [&>div]:hidden"
+          class="size-7 border-foreground/15 after:-inset-1 disabled:opacity-100 aria-checked:outline-2 aria-checked:outline-offset-2 aria-checked:outline-foreground aria-checked:outline-solid @min-[16.5rem]/palette:size-8 @min-[16.5rem]/palette:after:-inset-1.5 [&>div]:hidden"
         />
         {#if color === value.color}
           <Check
             aria-hidden="true"
             strokeWidth={3}
-            class="pointer-events-none absolute size-4 text-white"
+            color={checkColor(color)}
+            class="pointer-events-none absolute size-4"
           />
         {/if}
       </span>

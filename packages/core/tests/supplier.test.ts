@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { palette, paletteKeys, profileColors } from "@cinkbot/core/profile-colors";
 import {
   appearanceColors,
   invoiceAccent,
@@ -80,14 +81,58 @@ it("darkens only new accents on older layouts with reversed text", () => {
   expect(invoiceAccent("bold-v2", "orange")).toBe(tagColors.orange);
 });
 
-it("keeps issued PDF colors stable and accepts every tag swatch by name", () => {
-  expect(appearanceColors).toEqual({
+it("keeps the original and extended inks of issued invoices stable", () => {
+  const original = {
     plum: "#2b1936",
     graphite: "#262629",
     navy: "#1e3a5f",
     forest: "#1e4d3b",
     rust: "#983712",
-    ...tagColors,
+  };
+  const extended = {
+    blue: "#2563eb",
+    violet: "#7c3aed",
+    pink: "#db2777",
+    red: "#dc2626",
+    orange: "#ea580c",
+    green: "#059669",
+    slate: "#64748b",
+  };
+  expect(appearanceColors).toMatchObject({ ...original, ...extended });
+  for (const template of ["classic-v1", "classic-v2", "compact-v1", "bold-v1"] as const) {
+    for (const key of Object.keys(original) as (keyof typeof original)[]) {
+      expect(invoiceAccent(template, key)).toBe(original[key]);
+    }
+    for (const key of Object.keys(extended) as (keyof typeof extended)[]) {
+      expect(invoiceAccent(template, key)).toBe(
+        "color-mix(in srgb, " + extended[key] + " 78%, black)"
+      );
+    }
+  }
+});
+
+it("shares the base palette across profiles, tags and documents with independent IDs", () => {
+  expect(profileColors).toEqual([
+    "default",
+    "blue",
+    "teal",
+    "green",
+    "amber",
+    "orange",
+    "tomato",
+    "raspberry",
+    "rose",
+    "violet",
+    "indigo",
+    "slate",
+  ]);
+  expect(new Set(Object.values(palette)).size).toBe(paletteKeys.length);
+  expect(tagColors).toMatchObject(palette);
+  expect(appearanceColors).toMatchObject(tagColors);
+  expect(defaultAppearance.color).toBe("plum");
+  expect(tagColors).toMatchObject({
+    tomato: "#e54d2e",
+    raspberry: "#bb1153",
   });
   for (const color of Object.keys(appearanceColors)) {
     const saved = { ...initial, appearance: { ...initial.appearance, color } };

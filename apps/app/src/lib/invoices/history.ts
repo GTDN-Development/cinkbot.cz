@@ -1,6 +1,7 @@
 import type { InvoiceDetail } from "@cinkbot/core/invoice";
 import { date, money } from "./format.ts";
-import { colorLabels, templateLabels } from "./templates.ts";
+import { colorLabels } from "../colors.ts";
+import { templateLabels } from "./templates.ts";
 
 type Change = InvoiceDetail["events"][number]["changes"][number];
 

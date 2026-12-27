@@ -9,7 +9,7 @@
   import * as Field from "@cinkbot/ui/field";
   import { deleteInvoiceTag, saveInvoiceTag } from "../invoice-tags.remote.ts";
   import { assignTag, type TagTarget } from "./tag-actions.ts";
-  import { colorLabels } from "./templates.ts";
+  import { colorLabels } from "../colors.ts";
 
   let {
     organizationId,

@@ -1,5 +1,6 @@
 import { catalogRecord, customerRecord } from "@cinkbot/core/directory";
 import { invoiceRecord } from "@cinkbot/core/invoice";
+import { appearanceColors } from "@cinkbot/core/supplier";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
@@ -436,13 +437,17 @@ test("preview a template before saving and override it for one invoice on a phon
   const templates = page.getByRole("radiogroup", { name: "Šablona faktury" });
   await expect(templates.getByRole("radio")).toHaveCount(3);
   const swatches = page.getByRole("radiogroup", { name: "Barva" });
-  await expect(swatches.getByRole("radio")).toHaveCount(12);
+  await expect(swatches.getByRole("radio")).toHaveCount(Object.keys(appearanceColors).length);
   await expect(radio("Švestková")).toBeChecked();
   await expect(radio("Klasická – původní")).toHaveCount(0);
   await expect(qr).toBeChecked();
   await radio("Úsporná").click();
   await expect(radio("Úsporná")).toBeChecked();
   await radio("Tmavě modrá").click();
+  await expect(radio("Tmavě modrá")).toBeChecked();
+  await radio("Rajčatová").click();
+  await expect(radio("Rajčatová")).toHaveCSS("background-color", "rgb(229, 77, 46)");
+  await expect(radio("Rajčatová")).toHaveCSS("outline-style", "solid");
   await qr.click();
   const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
   const preview = page.waitForEvent("popup");
@@ -477,7 +482,7 @@ test("preview a template before saving and override it for one invoice on a phon
   await expect(qr).not.toBeChecked();
   await qr.click();
   await template.selectOption("compact-v2");
-  await radio("Zelená").click();
+  await radio("Malinová").click();
   await page.getByLabel("Způsob úhrady").selectOption("cash");
   await expect(qr).toHaveCount(0);
   await page.getByLabel("Způsob úhrady").selectOption("bank");
@@ -489,7 +494,7 @@ test("preview a template before saving and override it for one invoice on a phon
   await expectTools(page, true);
   await page.getByText("Další možnosti", { exact: true }).click();
   await expect(template).toHaveValue("compact-v2");
-  await expect(radio("Zelená")).toBeChecked();
+  await expect(radio("Malinová")).toBeChecked();
   await expect(qr).toBeChecked();
   expect(await invoke(page, "prepare_invoice")).toMatchObject({
     appearance: { template: "bold-v2", color: "blue", qrPayment: false },
