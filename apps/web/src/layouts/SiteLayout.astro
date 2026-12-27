@@ -34,11 +34,15 @@ const Wordmark = home ? LogoInverse : Logo;
   >
     <header
       class:list={[
-        "wrapper flex items-center justify-between gap-2",
+        "wrapper flex items-center justify-between gap-4",
         home ? "pt-6 md:pt-9" : "py-5 sm:py-8",
       ]}
     >
-      <a href="/" aria-label="Cinkbot – úvodní stránka" class="inline-flex min-w-0 items-center">
+      <a
+        href="/"
+        aria-label="Cinkbot – úvodní stránka"
+        class="inline-flex min-w-0 items-center max-md:min-h-11"
+      >
         <Wordmark
           class:list={[
             "h-auto",
@@ -49,16 +53,19 @@ const Wordmark = home ? LogoInverse : Logo;
       </a>
       {home ? (
         <nav
-          class="flex items-center gap-5 font-medium tracking-tight sm:gap-9"
+          class="flex items-center gap-4 font-medium tracking-tight sm:gap-9"
           aria-label="Hlavní navigace"
         >
-          <a href="/znacka" class="py-2 text-sm underline-offset-6 hover:underline sm:text-base">
+          <a
+            href="/znacka"
+            class="inline-flex items-center py-2 text-sm max-md:min-h-11 underline-offset-6 hover:underline sm:text-base"
+          >
             Značka
           </a>
           <Button
             href={loginUrl}
             variant="ghost"
-            class="h-10 gap-2 rounded-full border-current/30 px-4 font-semibold tracking-tight hover:bg-white/10 hover:text-white sm:h-12 sm:px-6 sm:text-base"
+            class="h-10 gap-2 rounded-full border-current/30 px-4 font-semibold tracking-tight hover:bg-white/10 hover:text-white sm:h-12 sm:px-6 sm:text-base max-[360px]:px-3"
           >
             Přihlásit se{" "}
             <span class="max-[380px]:hidden">
@@ -88,7 +95,7 @@ const Wordmark = home ? LogoInverse : Logo;
       {home ? (
         <a
           href="https://www.gtdn.online/"
-          class="inline-flex items-center gap-2 opacity-70 transition-opacity hover:opacity-100"
+          class="inline-flex items-center gap-2 max-md:min-h-11 opacity-70 transition-opacity hover:opacity-100"
         >
           Od týmu <img src="/gtdn.svg" alt="GTDN" width="56" height="16" />
         </a>
