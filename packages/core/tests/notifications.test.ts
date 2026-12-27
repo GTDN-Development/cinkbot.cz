@@ -20,6 +20,7 @@ import {
   prepareInvoice,
   recordInvoicePayment,
   reviewBankTransaction,
+  readBankOverview,
   scheduleNotificationDigests,
   deliverNotificationDigest,
   setNotificationDigest,
@@ -94,8 +95,32 @@ it("opens only this member's alerts without resolving the payment and rechecks r
     execute(db, actor, setNotificationDigest, { ...scope, kinds: ["payment"] })
   ).rejects.toMatchObject({ code: "invalid_input" });
   await db.update(member).set({ role: "owner" }).where(eq(member.id, memberId));
-  await execute(db, actor, reviewBankTransaction, { ...scope, id: row.id, action: "ignore" });
+  expect(await execute(db, actor, readBankOverview, scope)).toEqual({ pending: 1, balances: [] });
+  const ignored = await execute(db, actor, reviewBankTransaction, {
+    ...scope,
+    id: row.id,
+    action: "ignore",
+  });
   expect((await view()).items).toEqual([]);
+  expect(ignored).toMatchObject({ status: "ignored", paymentVersion: null, invoiceVersion: null });
+  await execute(db, actor, reviewBankTransaction, {
+    ...scope,
+    id: row.id,
+    action: "reopen",
+    status: "ignored",
+    paymentId: null,
+    invoiceVersion: null,
+    paymentVersion: null,
+  });
+  expect(await count()).toBe(1);
+  const reopened = (await view()).items[0];
+  expect(reopened).toMatchObject({ target: row.id, openedAt: null });
+  expect(reopened.id).not.toBe(id);
+  await expect(open()).rejects.toMatchObject({ code: "not_found" });
+  expect(
+    (await execute(db, actor, openNotification, { ...scope, id: reopened.id })).payment
+  ).toMatchObject({ id: row.id, reviewVersion: 1 });
+  expect(await count()).toBe(0);
 });
 
 it("uses the current balance, latest send attempt and blocked schedule for each member independently", async () => {

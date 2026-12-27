@@ -5,7 +5,7 @@ export type NotificationKind = z.output<typeof notificationKind>;
 export const notificationFilter = z.enum(["all", "payment", "reminder", "other"]);
 export const notificationPageSize = 25;
 export const notificationLabels = {
-  payment: "Nespárované testovací platby",
+  payment: "Nespárované platby",
   reminder: "Neuhrazené faktury po upomínce",
   delivery: "Potíže s doručením e-mailů",
   recurring: "Pozastavené vystavení pravidelné faktury",

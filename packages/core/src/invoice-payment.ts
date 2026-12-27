@@ -45,6 +45,7 @@ export const invoicePayment = paymentFields.extend({
   version: z.int().positive(),
   createdAt: z.iso.datetime(),
   actor: z.string(),
+  autoMatched: z.literal(true).optional(),
   reversedAt: z.iso.datetime().nullable(),
   reversedBy: z.string().nullable(),
 });

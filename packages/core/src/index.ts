@@ -18,7 +18,22 @@ export {
   deleteInvoiceTag,
   updateInvoiceTags,
 } from "./invoice-tag-operations.ts";
-export * from "./bank-operations.ts";
+export {
+  testTransactionsEnabled,
+  suggestBankInvoices,
+  readBankOverview,
+  readBankTransaction,
+  listBankTransactions,
+  previewTestTransaction,
+  importTestTransaction,
+  reviewBankTransaction,
+} from "./bank-operations.ts";
+export {
+  bankMailDomain,
+  listBankConnections,
+  listBankBalances,
+  changeBankConnection,
+} from "./bank-connections.ts";
 export * from "./notification-operations.ts";
 export { scheduleNotificationDigests, deliverNotificationDigest } from "./notification-digest.ts";
 export * from "./recurring-operations.ts";

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
-import { invoice, organization, supplierSettings as settings } from "@cinkbot/db";
+import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
+import { bankConnection, invoice, organization, supplierSettings as settings } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { storeLogo } from "./logos.ts";
 import { updateBusinessProfile } from "./profile-slugs.ts";
@@ -179,6 +179,20 @@ export const updateSupplierSettings = defineOperation({
     };
     const record = await saveSettings(tx, business, name, version, values);
     const updated = supplierSettings.parse({ ...record, name });
+    // A removed account must lose its routing address and private balance in
+    // this transaction, even if the mail listener is currently disabled.
+    const accounts = [updated.bankAccount, ...updated.additionalBankAccounts];
+    const previous = [supplier.bankAccount, ...supplier.additionalBankAccounts];
+    if (previous.some((account) => account && !accounts.includes(account))) {
+      await tx
+        .delete(bankConnection)
+        .where(
+          and(
+            eq(bankConnection.organizationId, organizationId),
+            notInArray(bankConnection.account, accounts)
+          )
+        );
+    }
     // Changing the active series may bring historical numbers into scope.
     if (formatInvoiceNumber(updated, year) !== formatInvoiceNumber(supplier, year)) {
       updated.nextNumber = Math.min(

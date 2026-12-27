@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import {
+  bankReopening,
   bankTransaction,
   invoice,
   invoiceDelivery,
@@ -7,13 +8,13 @@ import {
   notificationReceipt,
   recurringInvoice,
 } from "@cinkbot/db";
-import { testTransactionsEnabled } from "./bank-operations.ts";
+import { bankSources } from "./bank-operations.ts";
 import { signedPayment } from "./invoice-payment-operations.ts";
 import { notificationKind } from "./notifications.ts";
 
 export function availableKinds(role: string) {
   return notificationKind.options.filter(
-    (kind) => kind !== "payment" || (role === "owner" && testTransactionsEnabled())
+    (kind) => kind !== "payment" || (role === "owner" && bankSources().length > 0)
   );
 }
 
@@ -29,10 +30,13 @@ export function notificationFeed(viewer: {
   const transfers = availableKinds(viewer.role).includes("payment")
     ? sql`
       union all
-      select 'payment:' || id, 'payment', id, variable_symbol, created_at, amount_halere, null
-      from ${bankTransaction}
-      where organization_id = ${organizationId} and source = 'test'
-        and reviewed_at is null and payment_id is null`
+      select 'payment:' || id || case when b.review_version = 0 then '' else ':' || b.review_version end,
+        'payment', id, variable_symbol, coalesce(r.reopened_at, created_at), amount_halere, source
+      from ${bankTransaction} b
+      left join ${bankReopening} r on r.transaction_id = b.id and r.review_version = b.review_version
+        and r.organization_id = b.organization_id
+      where b.organization_id = ${organizationId} and ${inArray(sql`b.source`, bankSources())}
+        and b.reviewed_at is null and b.payment_id is null`
     : sql``;
   return sql`
     with latest as (

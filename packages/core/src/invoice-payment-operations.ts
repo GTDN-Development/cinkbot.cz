@@ -162,6 +162,7 @@ function history(tx: Transaction, { organizationId, id }: Key, paymentId?: strin
 }
 
 function actorLabel(name: string | null, surface: string) {
+  if (surface === "bank") return "Automaticky z bankovního avíza";
   return [
     name || "Uživatel",
     surface === "ui" ? "" : surface === "webmcp" ? "WebMCP" : surface.toUpperCase(),
@@ -183,6 +184,7 @@ function visible({ entry, name, reversedName }: Awaited<ReturnType<typeof histor
     note,
     createdAt: entry.createdAt.toISOString(),
     actor: actorLabel(name, entry.surface),
+    ...(entry.surface === "bank" ? { autoMatched: true as const } : {}),
     reversedAt: entry.reversedAt?.toISOString() ?? null,
     reversedBy: entry.reversedSurface ? actorLabel(reversedName, entry.reversedSurface) : null,
   };
@@ -247,7 +249,7 @@ export const recordInvoicePayment = defineOperation({
 
 // Only the owner review of a received transfer may explicitly book a surplus.
 export async function recordPayment(
-  { tx, actor }: { tx: Transaction; actor: Actor },
+  { tx, actor }: { tx: Transaction; actor: Actor | { userId: string; surface: "bank" } },
   input: z.output<typeof record>,
   reviewedTransfer = false
 ) {

@@ -22,6 +22,7 @@
     "db:migrate": "node --env-file-if-exists=.env packages/db/scripts/migrate.ts",
     "test": "node scripts/test.mjs",
     "test:browser": "node scripts/test.mjs --browser",
+    "dev:bank-mail": "node --env-file-if-exists=.env packages/core/scripts/bank-mail.ts",
     "dev:worker": "pnpm --filter @cinkbot/worker dev"
   },
   "devDependencies": {
