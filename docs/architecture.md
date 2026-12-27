@@ -349,15 +349,27 @@ Read the current invoice or payment list and supply the invoice `version`, `sett
 
 Payments belong to the invoice across revisions. Each payment, refund, reversal and credit advances the payment version independently of invoice edits. A credit reduces the collectible amount. If receipts exceed this amount, record money already returned using `record_invoice_payment` on the original invoice with `refund: true` and a positive amount up to the overpayment. Reversing a payment cannot leave more active refunds than receipts. Only active payments count toward the balance. A correction can reopen a paid invoice or result in an overpayment. Reversals retain the original record and the actors and timestamps of both actions.
 
+### Bank notices
+
+The [local SMTP listener](../packages/core/src/bank-smtp.ts) runs separately from the web app. Only the envelope recipient selects the route. The [verifier](../packages/core/src/bank-mail.ts) checks the original DKIM signature and signed recipient before the [receiver](../packages/core/src/bank-ingestion.ts) acquires the same membership and profile locks used for interactive writes. It rechecks the owner, address, account and consent after locking. No raw email or bank credentials are stored. See the [local setup and delivery contract](bank-notices.md).
+
+The owner may opt into automatic matching and balance display separately for each account. With automatic matching off, even exact receipts wait for review. A possible duplicate of a manual payment also waits. Disconnecting or removing an account deletes its routing address and balance. Receipt history survives. These controls and the private dashboard query use the non-delegable `bank:manage` permission. All invoice readers keep their existing access to recorded payments.
+
+The dashboard counts pending receipts independently of notification reads and the account balance option. Manual suggestions only use same-account open invoices issued by the booking date and prior active matches within this profile and source. Transfers identified as coming from a registered account go to review. The payer account is discarded after comparison.
+
+A receipt has a monotonically increasing review version. Reopening snapshots the old reviewer and payment reference in `bank_reopening`, reverses any active invoice payment with the ordinary ledger checks, and advances the version in the same profile-locked transaction. This keeps the original external ID reserved. The new alert uses the new version and reopening timestamp so an earlier read receipt cannot suppress it. Stale decisions cannot apply to the next review.
+
 ### Test transactions
 
 The [test inbox](../packages/core/src/bank-operations.ts) requires `CINKBOT_TEST_TRANSACTIONS=1` and the profile owner's UI session. The `bank:manage` permission cannot be delegated. Invoice readers see their usual balance and payment details under their existing permissions. The transfer identifier, destination account on the receipt and discrepancy stay in the owner inbox.
+
+The [notice preview](bank-notices.md) shares this gate. Pasted messages are untrusted. Parsing and optional balance display happen in the browser. An explicit comparison sends only normalized transfer fields and the profile ID by POST. The server runs `previewTestTransaction` as a read operation with the same invoice matching rules as the simulator. The preview has no import action, and only the preview permits a missing bank reference.
 
 An incoming CZK transfer must name one of the profile's registered accounts. Exactly one issued original must have the supplied variable symbol. Automatic matching also requires a bank transfer to the account saved on that invoice, a payment date on or after issue and an exact match to the positive outstanding balance after credits, payments and reversals. The import never takes a target invoice ID.
 
 For CZK 9,000 against CZK 9,600 the inbox records both figures and leaves the invoice unchanged. The owner can ignore the receipt or select an open invoice, check its current balance and confirm the full amount. A confirmed excess creates a refundable overpayment. The review checks both invoice and payment versions before posting.
 
-The profile write lock serializes receipts and manual payments. The receipt and any payment commit in one transaction. Each profile and source has a unique external transaction ID per receipt. An identical retry returns the existing result, including after review or payment reversal. Changed data under the same ID produces a conflict. Live Air Bank notifications remain planned.
+The profile write lock serializes receipts and manual payments. The receipt and any payment commit in one transaction. Each profile and source has a unique external transaction ID per receipt. An identical retry returns the existing result, including after review or payment reversal. Changed data under the same ID produces a conflict. The same transaction records the audit event and any eligible balance snapshot for a new mail receipt.
 
 ## Team notifications
 
