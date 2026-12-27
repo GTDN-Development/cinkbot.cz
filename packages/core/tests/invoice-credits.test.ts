@@ -15,9 +15,11 @@ import {
   issueCreditNote,
   issueInvoice,
   listInvoices,
+  listInvoiceRows,
   prepareInvoice,
   previewCreditNote,
   readInvoice,
+  readInvoiceForEdit,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment } from "../src/invoice-payment-operations.ts";
@@ -119,6 +121,10 @@ it.each([false, true])(
     expect(rest.items).toHaveLength(2);
     const all = [...items, ...rest.items];
     const full = await execute(db, actor, listInvoices, query);
+    const rows = await execute(db, actor, listInvoiceRows, query);
+    expect(rows.items.map((row) => row.credit?.originalNumber)).toEqual(
+      full.items.map((row) => row.credit?.originalNumber)
+    );
     expect(all.map(({ id }) => id)).toEqual(full.items.map(({ id }) => id));
     expect(new Set(all.map(({ id }) => id)).size).toBe(6);
     for (const credit of all.slice(1)) expect(credit.name).toBe(label + " " + credit.number);
@@ -266,6 +272,8 @@ it("issues a linked cancellation once, preserves the original and offsets its ba
   const detail = await execute(db, actor, readInvoice, key);
   expect(detail.invoice).toEqual(original);
   expect(detail.credits).toMatchObject([{ id: note.id, number: note.number }]);
+  expect(await execute(db, actor, readInvoiceForEdit, key)).toBeNull();
+  expect(await execute(db, actor, readInvoiceForEdit, { ...key, id: note.id })).toBeNull();
   expect(detail.settlement).toMatchObject({
     status: "credited",
     paidHalere: 0,

@@ -14,6 +14,7 @@ import {
   prepareInvoice,
   previewInvoiceCorrection,
   readInvoice,
+  readInvoiceForEdit,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import { recordInvoicePayment } from "../src/invoice-payment-operations.ts";
@@ -150,6 +151,7 @@ it("locks only the reviewed revision, preserves payments and rejects stale corre
     paidOn: issued.issueDate,
     method: "cash",
   });
+  expect(await execute(db, actor, readInvoiceForEdit, key)).toBeNull();
   const detail = await execute(db, actor, readInvoice, key);
   expect(detail.invoice).toEqual(issued);
   expect(detail.settlement?.paidHalere).toBe(5000);
@@ -159,6 +161,7 @@ it("locks only the reviewed revision, preserves payments and rejects stale corre
   ]);
   await expect(execute(db, clerk.actor, setInvoiceLock, unlock)).rejects.toMatchObject(denied);
   await execute(db, actor, setInvoiceLock, unlock);
+  expect((await execute(db, actor, readInvoiceForEdit, key))?.invoice.id).toBe(key.id);
   const second = { ...lock, lockVersion: 2, requestId: randomUUID() };
   await execute(db, accountant.actor, setInvoiceLock, second);
   await expect(execute(db, actor, setInvoiceLock, unlock)).rejects.toMatchObject(conflict);

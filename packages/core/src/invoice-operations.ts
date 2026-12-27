@@ -2,20 +2,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   and,
-  between,
-  count,
   desc,
   eq,
   gt,
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
   notExists,
   or,
   sql,
-  type SQLWrapper,
 } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -23,9 +19,8 @@ import {
   customer,
   invoice,
   invoiceChange,
-  invoiceDelivery,
   invoiceLockEvent,
-  invoiceTagLink,
+  invoicePayment as payment,
   organization,
   recurringInvoice,
   supplierSettings,
@@ -43,13 +38,8 @@ import {
   invoiceChanges,
   invoiceCorrection,
   invoiceDetail,
-  invoiceExport,
-  invoiceExportInput,
   invoiceInput,
   invoiceIssues,
-  invoiceList,
-  invoiceListInput,
-  type InvoiceList,
   invoicePreviewInput,
   invoiceRecord,
   invoiceSettlement,
@@ -69,16 +59,27 @@ import {
 } from "./operations.ts";
 import { groupVatMarker } from "./directory.ts";
 import { billingCorrection, invoiceImport, invoiceImportPreview } from "./invoice-import.ts";
-import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
-import {
-  assignedInvoiceTags,
-  changeInvoiceTags,
-  invoiceTagFilter,
-} from "./invoice-tag-operations.ts";
+import { invoicePayment } from "./invoice-payment.ts";
+import { paymentHistory, paymentTotals, settlement } from "./invoice-payment-operations.ts";
+import { assignedInvoiceTags, changeInvoiceTags } from "./invoice-tag-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
-import { formatInvoiceNumber, formatVariableSymbol } from "./supplier.ts";
+import {
+  defaultSupplierSettings,
+  formatInvoiceNumber,
+  formatVariableSymbol,
+  invoiceAppearance,
+} from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
-import { foldInvoice, invoiceSearch } from "./search-queries.ts";
+import { foldInvoice } from "./search-queries.ts";
+import { searchText, toRecord } from "./invoice-record.ts";
+
+export { searchText, toRecord } from "./invoice-record.ts";
+export {
+  exportInvoices,
+  invoicePeriod,
+  listInvoices,
+  listInvoiceRows,
+} from "./invoice-list-operations.ts";
 
 const recordKey = businessInput.extend({ id: z.uuid() });
 type Key = z.output<typeof recordKey>;
@@ -91,400 +92,6 @@ type Context = {
 function key({ organizationId, id }: Key) {
   return and(eq(invoice.organizationId, organizationId), eq(invoice.id, id));
 }
-
-// Only return public invoice values. Search tokens and sequence internals stay in the database.
-export function toRecord(row: typeof invoice.$inferSelect) {
-  const {
-    customerId: _,
-    recurringId: _recurringId,
-    recurringDate: _recurringDate,
-    currency: _currency,
-    seriesYear: _seriesYear,
-    numberCorrected: _numberCorrected,
-    sequence,
-    importSource,
-    importId,
-    searchText: _search,
-    creditOfId: _original,
-    creditVersion: _creditVersion,
-    creditedHalere: _credited,
-    lockedAt: _lockedAt,
-    lockVersion: _lockVersion,
-    credit,
-    netHalere,
-    vatHalere,
-    grossHalere,
-    ...fields
-  } = row;
-  return invoiceRecord.parse({
-    ...fields,
-    ...(credit ? { credit } : {}),
-    ...(importSource && importId
-      ? {
-          importedFrom: {
-            source: importSource,
-            externalId: importId,
-            numbering: sequence === null ? "original" : "automatic",
-          },
-        }
-      : {}),
-    // Older issued documents keep their original, unversioned rendering.
-    appearance: row.appearance ?? undefined,
-    status: row.number === null ? "draft" : "issued",
-    issueDate: row.issueDate ?? "",
-    dueDate: row.dueDate ?? "",
-    taxDate: row.taxDate ?? "",
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-    issuedAt: row.issuedAt?.toISOString() ?? null,
-    totals: { netHalere, vatHalere, grossHalere },
-  });
-}
-
-export function searchText(
-  input: InvoiceInput,
-  number: string | null,
-  symbol: string | null,
-  grossHalere: number
-) {
-  const digits = String(Math.abs(grossHalere)).padStart(3, "0");
-  const price = digits.slice(0, -2) + "." + digits.slice(-2);
-  return foldInvoice(
-    [
-      number,
-      symbol,
-      input.customer?.fields.name,
-      input.customer?.fields.ico,
-      input.orderNumber,
-      ...input.items.map((item) => item.name),
-      price,
-      price.replace(".", ","),
-      price.replace(/\B(?=(\d{3})+\.)/g, " ").replace(".", ","),
-    ].join(" ")
-  );
-}
-
-// Keep addresses and message bodies behind the email-history permission.
-// A newer invoice delivery resolves its warning independently of reminders.
-function mailSummary(tx: Transaction) {
-  type Summary = Pick<
-    InvoiceList["items"][number],
-    "reminderCount" | "lastReminderAt" | "emailProblem"
-  >;
-  type Attempt = Pick<typeof invoiceDelivery.$inferSelect, "kind" | "status"> & {
-    count: number;
-    last: string | null;
-  };
-  const mail = invoiceDelivery;
-  const group = sql`partition by ${mail.kind}`;
-  const latest = tx
-    .selectDistinctOn([mail.kind], {
-      deliveryId: mail.id,
-      createdAt: mail.createdAt,
-      kind: mail.kind,
-      status: mail.status,
-      count: sql`count(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.as(
-        "count"
-      ),
-      last: sql`max(${mail.sentAt}) filter (where ${mail.status} = 'sent') over (${group})`.as(
-        "last"
-      ),
-    })
-    .from(mail)
-    .where(
-      and(
-        isNotNull(invoice.number),
-        eq(mail.organizationId, invoice.organizationId),
-        eq(mail.invoiceId, invoice.id)
-      )
-    )
-    .orderBy(mail.kind, desc(mail.createdAt), desc(mail.id))
-    .as("latest");
-  // At most two attempts per visible invoice. A newer failure wins over an older warning.
-  return sql`(
-    select coalesce(jsonb_agg(latest order by ${latest.createdAt}, ${latest.deliveryId}), '[]'::jsonb)
-    from ${latest}
-  )`.mapWith((attempts: Attempt[]) => {
-    const summary: Summary = { reminderCount: 0, lastReminderAt: null };
-    for (const { kind, status, count, last } of attempts) {
-      if (kind === "reminder") {
-        summary.reminderCount = count;
-        summary.lastReminderAt = last ? new Date(last).toISOString() : null;
-      }
-      if (status === "failed" || status === "bounced" || status === "unknown")
-        summary.emailProblem = { kind, status };
-    }
-    return summary;
-  });
-}
-
-function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
-  const { where, order } = invoiceSearch(input);
-  const matches = and(
-    where,
-    invoiceTagFilter(tx, input.organizationId, input.tag),
-    input.source ? eq(invoice.importSource, input.source) : undefined,
-    input.externalId ? eq(invoice.importId, input.externalId) : undefined,
-    input.customerId ? eq(invoice.customerId, input.customerId) : undefined
-  );
-  const issued = isNotNull(invoice.number);
-  const draft = isNull(invoice.number);
-  const { source, fields: totals } = paymentTotals(tx, input.organizationId);
-  const due = sql`${invoice.grossHalere} - ${invoice.creditedHalere}`;
-  const unpaid = and(issued, sql`${due} > ${totals.paidHalere}`);
-  const paid = and(
-    issued,
-    isNull(invoice.creditOfId),
-    sql`${due} <= ${totals.paidHalere} and (${invoice.creditedHalere} = 0 or ${totals.paidHalere} > 0)`
-  );
-  const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
-  const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
-  return { matches, order, source, totals, due, issued, draft, overdue, unpaid, paid, filter };
-}
-
-// Fold Czech accents like the search index does, without a database extension.
-function sortText(value: SQLWrapper) {
-  return sql`lower(regexp_replace(normalize(${value}, NFD) collate "C", '[\u0300-\u036f]', '', 'g'))`;
-}
-
-function invoiceListOrder(
-  { sort, direction }: z.output<typeof invoiceListInput>,
-  { order, issued, draft, due, totals, overdue }: ReturnType<typeof invoiceSelection>
-) {
-  if (!sort) return order;
-  const payer = sql`${invoice.supplier} #>> '{fields,vatStatus}' = 'payer'`;
-  const paid = totals.paidHalere;
-  const link = invoiceTagLink;
-  const keys: Record<typeof sort, SQLWrapper[]> = {
-    // Imported numbers can mix prefixes and unpadded sequences, e.g. FB2 and FB10.
-    number: [
-      sortText(sql`regexp_replace(${invoice.number}, '[0-9]+$', '')`),
-      sql`coalesce(substring(${invoice.number} from '[0-9]+$')::numeric, -1)`,
-    ],
-    symbol: [sql`substring(${invoice.variableSymbol} from '^[0-9]+$')::numeric`],
-    customer: [sortText(sql`nullif(${invoice.customer} #>> '{fields,name}', '')`)],
-    description: [sortText(sql`nullif(${invoice.items} #>> '{0,name}', '')`)],
-    // Same-day corrections must not promote an older invoice above a later issue.
-    issueDate: [sql`case when ${issued} then ${invoice.issueDate} end`, invoice.issuedAt],
-    dueDate: [
-      sql`case when ${issued} and ${invoice.creditOfId} is null then ${invoice.dueDate} end`,
-    ],
-    amount: [invoice.grossHalere],
-    // Match the visible badges. Overdue takes precedence over partial payment.
-    status: [
-      sql`case
-      when ${draft} then 10
-      when ${invoice.creditOfId} is not null then case when ${payer} then 8 else 9 end
-      when ${overdue} then 0
-      when ${due} > ${paid} then case when ${paid} = 0 then 1 else 2 end
-      when ${due} < ${paid} then case when ${invoice.creditedHalere} > 0 then 3 else 4 end
-      when ${invoice.creditedHalere} = 0 or ${paid} > 0 then 5
-      when ${payer} then 6 else 7 end`,
-    ],
-    saved: [invoice.updatedAt],
-    itemCount: [sql`jsonb_array_length(${invoice.items})`],
-    // Compare all tag names in display order. No assignments yield SQL NULL.
-    tags: [
-      sql`(select array_agg(${sortText(link.tagKey)} order by ${link.tagKey})
-      from ${link} where ${link.organizationId} = ${invoice.organizationId}
-        and ${link.invoiceId} = ${invoice.id})`,
-    ],
-  };
-  const by = keys[sort].map((key) =>
-    direction === "asc" ? sql`${key} asc nulls last` : sql`${key} desc nulls last`
-  );
-  return [...by, ...order];
-}
-
-function invoicePage(
-  tx: Transaction,
-  input: z.output<typeof invoiceListInput>,
-  selection: ReturnType<typeof invoiceSelection>
-) {
-  const { matches, filter, source, totals } = selection;
-  const order = invoiceListOrder(input, selection);
-  const where = and(matches, filter);
-  const fields = { row: invoice, tags: assignedInvoiceTags, summary: mailSummary(tx) };
-  // Only payment filters and status ordering need the full payment aggregate to select a page.
-  if (input.sort === "status" || ["paid", "unpaid", "overdue"].includes(input.status)) {
-    return tx
-      .select({ ...fields, totals })
-      .from(invoice)
-      .leftJoin(source, eq(invoice.id, source.invoiceId))
-      .where(where)
-      .orderBy(...order)
-      .limit(input.limit)
-      .offset(input.offset);
-  }
-
-  // Sort just the IDs, then fetch the snapshots and indexed payment history
-  // for this page. Reapply the same order because joins do not preserve it.
-  const page = tx
-    .select({ id: invoice.id })
-    .from(invoice)
-    .where(where)
-    .orderBy(...order)
-    .limit(input.limit)
-    .offset(input.offset)
-    .as("page");
-  const payments = paymentTotals(tx, input.organizationId, invoice.id);
-  return tx
-    .select({ ...fields, totals: payments.fields })
-    .from(invoice)
-    .innerJoin(page, and(eq(invoice.id, page.id), eq(invoice.organizationId, input.organizationId)))
-    .leftJoinLateral(payments.source, sql`true`)
-    .orderBy(...order);
-}
-
-export const listInvoices = defineOperation({
-  name: "list_invoices",
-  description:
-    "Search invoices and drafts, optionally by tag. Use source and externalId to find a prior import before retrying. Reconcile all matching issued documents across pages with issuedSummary.",
-  permission: "invoice:read",
-  kind: "read",
-  input: invoiceListInput,
-  output: invoiceList,
-  async run({ tx }, input) {
-    const selection = invoiceSelection(tx, input);
-    const { matches, source, totals, due, issued, draft, overdue, unpaid, paid, filter } =
-      selection;
-    // Unlike the status badges, reconciliation follows the active filter. A
-    // credit contributes its own negative gross, but only the original carries a balance.
-    const selected = and(issued, filter);
-    const originals = and(selected, isNull(invoice.creditOfId));
-    const remaining = sql`greatest(0, ${due} - ${totals.paidHalere})`;
-    const selectedOverdue = and(originals, overdue);
-    const [counts] = await tx
-      .select({
-        total: sql`count(*) filter (where ${filter ?? sql`true`})`.mapWith(Number),
-        issuedCount: sql`count(*) filter (where ${issued})`.mapWith(Number),
-        draftCount: sql`count(*) filter (where ${draft})`.mapWith(Number),
-        paidCount: sql`count(*) filter (where ${paid})`.mapWith(Number),
-        unpaidCount: sql`count(*) filter (where ${unpaid})`.mapWith(Number),
-        overdueCount: sql`count(*) filter (where ${overdue})`.mapWith(Number),
-        issuedSummary: {
-          count: sql`count(*) filter (where ${selected})`.mapWith(Number),
-          paymentCount:
-            sql`coalesce(sum(${source.paymentCount}) filter (where ${originals}), 0)`.mapWith(
-              Number
-            ),
-          refundCount:
-            sql`coalesce(sum(${source.refundCount}) filter (where ${originals}), 0)`.mapWith(
-              Number
-            ),
-          grossHalere: sql<string>`coalesce(sum(${invoice.grossHalere}) filter (where ${selected}), 0)::text`,
-          paidHalere: sql<string>`coalesce(sum(${totals.paidHalere}) filter (where ${originals}), 0)::text`,
-          unpaidCount: sql`count(*) filter (where ${and(originals, unpaid)})`.mapWith(Number),
-          outstandingHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${originals}), 0)::text`,
-          overdueCount: sql`count(*) filter (where ${selectedOverdue})`.mapWith(Number),
-          overdueHalere: sql<string>`coalesce(sum(${remaining}) filter (where ${selectedOverdue}), 0)::text`,
-        },
-      })
-      .from(invoice)
-      .leftJoin(source, eq(invoice.id, source.invoiceId))
-      .where(matches);
-    if (input.offset >= counts.total) return { ...counts, items: [] };
-    const rows = await invoicePage(tx, input, selection);
-    return {
-      ...counts,
-      items: rows.map(({ row, totals, tags, summary }) => ({
-        ...toRecord(row),
-        tags,
-        lockVersion: row.lockVersion,
-        ...(row.lockedAt ? { lockedAt: row.lockedAt.toISOString() } : {}),
-        settlement: row.number ? settlement(row.grossHalere, totals) : null,
-        ...summary,
-      })),
-    };
-  },
-});
-
-export function invoicePeriod(
-  input: Pick<z.output<typeof invoiceExportInput>, "dateBy" | "from" | "to">
-) {
-  // Match the date printed on the issued document. The editor can retain a
-  // hidden tax date after switching the supplier to a non-payer.
-  const taxDate = sql<string | null>`case when ${invoice.supplier}->'fields'->>'vatStatus' = 'payer'
-      then ${invoice.taxDate} end`;
-  const day =
-    input.dateBy === "tax"
-      ? sql<string>`coalesce(${taxDate}, ${invoice.issueDate})`
-      : sql<string>`${invoice.issueDate}`;
-  return { taxDate, day, inPeriod: between(day, input.from, input.to) };
-}
-
-export const exportInvoices = defineOperation({
-  name: "export_invoices",
-  description:
-    "Export current issued revisions for an inclusive billing period, ordered by date and number. Optionally select up to 100 exact document revisions. Include current settlement summaries. For later pages, keep the same selection, filters and snapshot. Restart after a conflict.",
-  permission: "invoice:read",
-  kind: "read",
-  input: invoiceExportInput,
-  output: invoiceExport,
-  async run({ tx }, input) {
-    const { matches, source, totals, filter } = invoiceSelection(tx, input);
-    const { limit, offset, snapshot: expected, ...selection } = input;
-    const { taxDate, day, inPeriod } = invoicePeriod(input);
-    // A selection is a set. Keep its snapshot stable across page requests
-    // even if the client submits the same reviewed pairs in a different order.
-    const selected = selection.selected?.toSorted((a, b) => a.id.localeCompare(b.id));
-    const reviewed = selected
-      ? or(
-          ...selected.map(({ id, version }) =>
-            and(eq(invoice.id, id), eq(invoice.version, version))
-          )
-        )
-      : undefined;
-    const where = and(matches, filter, inPeriod, reviewed);
-
-    // Keep the summary constant in size even for a long period. Each matching id
-    // occurs once. Corrections, payment reversals and tag changes affect its checksum.
-    const [summary] = await tx
-      .select({
-        total: count(),
-        grossHalere: sql<string>`coalesce(sum(${invoice.grossHalere}), 0)::text`,
-        revisions: sql<string | null>`bit_xor(hashtextextended(
-          concat_ws(':', ${invoice.id}, ${invoice.version}, ${totals.paymentVersion}, ${assignedInvoiceTags}), 0
-        ))::text`,
-      })
-      .from(invoice)
-      .leftJoin(source, eq(invoice.id, source.invoiceId))
-      .where(where);
-    // Count before pagination. Never silently omit a stale or inaccessible
-    // document, and never identify which foreign ID failed to match.
-    if (selected && summary.total !== selected.length) throw new OperationError("conflict");
-    const snapshot = createHash("sha256")
-      .update(JSON.stringify([{ ...selection, selected }, summary]))
-      .digest("hex");
-    if (expected !== undefined && expected !== snapshot) throw new OperationError("conflict");
-
-    // Both queries see the same selection. Only the requested page needs
-    // to load line items and saved billing details.
-    const rows = await tx
-      .select({
-        row: invoice,
-        totals,
-        tags: assignedInvoiceTags,
-        taxDate: sql<string | null>`${taxDate}::text`,
-      })
-      .from(invoice)
-      .leftJoin(source, eq(invoice.id, source.invoiceId))
-      .where(where)
-      .orderBy(day, invoice.number, invoice.id)
-      .limit(limit)
-      .offset(offset);
-    return {
-      snapshot,
-      total: summary.total,
-      grossHalere: summary.grossHalere,
-      items: rows.map(({ row, totals, tags, taxDate }) => ({
-        ...toRecord({ ...row, taxDate }),
-        tags,
-        settlement: settlement(row.grossHalere, totals),
-      })),
-    };
-  },
-});
 
 // Only the dedicated numbering operation can change these two fields. Record
 // the exact transition in its receipt so an unrelated correction cannot
@@ -626,7 +233,7 @@ export const readInvoice = defineOperation({
   input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
-    const payments = paymentTotals(tx, input.organizationId, input.id);
+    const payments = paymentTotals(tx, input.organizationId, eq(payment.invoiceId, input.id));
     const [result] = await tx
       .select({
         row: invoice,
@@ -726,12 +333,73 @@ export const readInvoice = defineOperation({
   },
 });
 
+// Read the page in one snapshot so its balance, revision and payment history agree.
+export const readInvoicePage = defineOperation({
+  name: "read_invoice_page",
+  description: "Read the current invoice and its payment history for the detail page.",
+  permission: "invoice:read",
+  additionalPermissions: ["invoice:payments:read"],
+  kind: "read",
+  input: recordKey,
+  output: z.strictObject({ detail: invoiceDetail, payments: z.array(invoicePayment) }),
+  async run(context, input) {
+    const detail = await readInvoice.run(context, input);
+    const payments =
+      !detail.invoice.credit && detail.settlement?.paymentVersion
+        ? await paymentHistory(context.tx, input)
+        : [];
+    return { detail, payments };
+  },
+});
+
 // PDF is another representation of read_invoice. Keep its input, authorization
 // and audit name, but skip payment summaries, tags, change diffs and locks.
 export const readInvoiceForPdf = defineOperation({
   ...readInvoice,
   output: invoiceDetail.pick({ invoice: true, latestVersion: true }),
   run: ({ tx }, input) => documentRevision(tx, input, "pdf"),
+});
+
+// Editing uses the saved snapshots. Only the suggested unit and optional
+// replacement stamp come from today's profile. No revision diffs are needed.
+export const readInvoiceForEdit = defineOperation({
+  name: "read_invoice_for_edit",
+  description: "Load the current invoice and profile options for the editor.",
+  permission: "invoice:read",
+  additionalPermissions: ["invoice:write"],
+  kind: "read",
+  input: recordKey,
+  output: z
+    .strictObject({
+      invoice: invoiceRecord,
+      paidHalere: invoiceSettlement.shape.paidHalere,
+      defaultUnit: z.string(),
+      profileStampId: invoiceAppearance.shape.stampId,
+    })
+    .nullable(),
+  async run({ tx, business }, input) {
+    const payments = paymentTotals(tx, business.id, eq(payment.invoiceId, input.id));
+    const [result] = await tx
+      .select({
+        row: invoice,
+        paidHalere: payments.fields.paidHalere,
+        defaultUnit: supplierSettings.defaultUnit,
+        profileStampId: sql<string | null>`${supplierSettings.appearance} ->> 'stampId'`,
+      })
+      .from(invoice)
+      .leftJoin(payments.source, eq(invoice.id, payments.source.invoiceId))
+      .leftJoin(supplierSettings, eq(supplierSettings.organizationId, invoice.organizationId))
+      .where(key(input));
+    if (!result) throw new OperationError("not_found");
+    const { row, paidHalere, defaultUnit, profileStampId } = result;
+    if (row.creditOfId || row.lockedAt || row.creditedHalere) return null;
+    return {
+      invoice: toRecord(row),
+      paidHalere,
+      defaultUnit: defaultUnit ?? defaultSupplierSettings(business.id, business.name).defaultUnit,
+      profileStampId,
+    };
+  },
 });
 
 // The unit is a suggestion for new manual lines, not part of the issued document.
@@ -1456,7 +1124,7 @@ async function prepareCredit(
   { tx, business }: Pick<Context, "tx" | "business">,
   input: Omit<CreditNoteInput, "requestId">
 ) {
-  const payments = paymentTotals(tx, input.organizationId, input.id);
+  const payments = paymentTotals(tx, input.organizationId, eq(payment.invoiceId, input.id));
   const [result] = await tx
     .select({ row: invoice, balance: payments.fields })
     .from(invoice)

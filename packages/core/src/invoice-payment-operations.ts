@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { invoice, invoiceChange, invoicePayment as payment, user } from "@cinkbot/db";
@@ -61,11 +61,7 @@ export async function previousSymbolOwners(
 // Amounts are stored as positive integers for both directions of cash flow.
 export const signedPayment = sql`case when ${payment.refund} then -${payment.amountHalere} else ${payment.amountHalere} end`;
 
-export function paymentTotals(
-  tx: Transaction,
-  organizationId: string,
-  id?: string | typeof invoice.id
-) {
+export function paymentTotals(tx: Transaction, organizationId: string, scope?: SQL) {
   // A reversal must advance the version even when the previous balance is restored.
   const source = tx
     .select({
@@ -87,9 +83,7 @@ export function paymentTotals(
         .as("payment_version"),
     })
     .from(payment)
-    .where(
-      and(eq(payment.organizationId, organizationId), id ? eq(payment.invoiceId, id) : undefined)
-    )
+    .where(and(eq(payment.organizationId, organizationId), scope))
     .groupBy(payment.invoiceId)
     .as("payment_totals");
   const fields = {
@@ -134,7 +128,7 @@ export function settlement(
 }
 
 export async function currentPaymentState(tx: Transaction, { organizationId, id }: Key) {
-  const { source, fields: totals } = paymentTotals(tx, organizationId, id);
+  const { source, fields: totals } = paymentTotals(tx, organizationId, eq(payment.invoiceId, id));
   const [row] = await tx
     .select({
       number: invoice.number,
@@ -194,6 +188,10 @@ function visible({ entry, name, reversedName }: Awaited<ReturnType<typeof histor
   };
 }
 
+export async function paymentHistory(tx: Transaction, input: Key) {
+  return (await history(tx, input)).map(visible);
+}
+
 export const listInvoicePayments = defineOperation({
   name: "list_invoice_payments",
   description:
@@ -208,7 +206,7 @@ export const listInvoicePayments = defineOperation({
   }),
   async run({ tx }, input) {
     const balance = await currentPaymentState(tx, input);
-    return { ...balance, items: (await history(tx, input)).map(visible) };
+    return { ...balance, items: await paymentHistory(tx, input) };
   },
 });
 

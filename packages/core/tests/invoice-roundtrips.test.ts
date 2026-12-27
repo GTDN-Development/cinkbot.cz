@@ -3,31 +3,62 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { expect, it } from "vitest";
 import * as database from "@cinkbot/db";
+import { readOwnerDashboard } from "../src/dashboard-operations.ts";
 import { createCatalogItem } from "../src/directory-operations.ts";
 import {
   correctInvoice,
   issueInvoice,
+  listInvoiceRows,
   prepareInvoice,
   readInvoice,
+  readInvoicePage,
   readInvoiceForPdf,
+  readInvoiceForEdit,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
+import { listInvoicePayments } from "../src/invoice-payment-operations.ts";
 import { execute } from "../src/operations.ts";
+import { searchWorkspace } from "../src/workspace-search.ts";
 import { customerBillingFixture } from "./customer-billing-fixture.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
-it("keeps the normal editor, issue, retry and detail paths within their read budgets", async () => {
-  const { actor, organizationId, write } = await customerBillingFixture();
+function countReads() {
   const { createDatabase: _, ...schema } = database;
   const reads: string[] = [];
   const logged = drizzle(db.$client, {
     schema,
     logger: {
       logQuery(query) {
-        if (/^select /i.test(query)) reads.push(query);
+        if (/^\s*(?:select|with)\b/i.test(query)) reads.push(query);
       },
     },
   });
+  return { logged, reads };
+}
+
+it("shares reads across dashboard sections and search categories", async () => {
+  const { actor, organizationId, issue } = await customerBillingFixture();
+  const issued = await issue(2500);
+  const { logged, reads } = countReads();
+
+  const overview = await execute(logged, actor, readOwnerDashboard, { organizationId });
+  expect(overview.dashboard.recent[0].id).toBe(issued.id);
+  expect(overview.settings).toBeNull();
+  // Authorization, activity, balances, customer lists, profile. No next-number query.
+  expect(reads.splice(0).length).toBeLessThanOrEqual(5);
+
+  const result = await execute(logged, actor, searchWorkspace, {
+    organizationId,
+    search: "Pekárna",
+  });
+  expect(result.items.map((row) => row.id)).toContain(issued.id);
+  expect(reads.length).toBeLessThanOrEqual(2); // authorization and all three groups
+});
+
+it("keeps the normal editor, issue, retry and detail paths within their read budgets", async () => {
+  const profile = await customerBillingFixture();
+  const { actor, organizationId, write, pay } = profile;
+  const { logged, reads } = countReads();
   // Count actual SELECTs, including one UI authorization lookup per operation.
   await execute(logged, actor, prepareInvoice, { organizationId });
   expect(reads.splice(0)).toHaveLength(2);
@@ -49,6 +80,23 @@ it("keeps the normal editor, issue, retry and detail paths within their read bud
   expect(pdfReads).toHaveLength(2);
   expect(pdfReads[1]).not.toMatch(/invoice_change|invoice_payment|invoice_tag|recurring_invoice/);
 
+  const key = { organizationId, id: request.id };
+  expect((await execute(logged, actor, readInvoicePage, key)).payments).toEqual([]);
+  expect(reads.splice(0)).toHaveLength(2); // no history until the first payment
+  await pay(issued, 2500, "2040-12-05");
+  const history = await execute(db, actor, listInvoicePayments, key);
+  const page = await execute(logged, actor, readInvoicePage, key);
+  expect(reads.splice(0)).toHaveLength(3); // authorization, document, payment history
+  expect(page.payments).toEqual(history.items);
+  expect(page.detail.settlement).toEqual(history.settlement);
+
+  const editor = await execute(logged, actor, readInvoiceForEdit, key);
+  expect(reads.splice(0)).toHaveLength(2);
+  expect(editor).toMatchObject({ invoice: issued, paidHalere: 2500 });
+
+  await execute(logged, actor, listInvoiceRows, { organizationId });
+  expect(reads.splice(0)).toHaveLength(3); // authorization, totals, visible rows
+
   const item = await execute(db, actor, createCatalogItem, {
     organizationId,
     name: "Konzultace",
@@ -63,6 +111,40 @@ it("keeps the normal editor, issue, retry and detail paths within their read bud
   });
   expect(reads).toHaveLength(3);
   expect(reads[1]).toContain("catalog_item");
+});
+
+it("requires both permissions and the same profile to read payment notes with an invoice", async () => {
+  const profile = await customerBillingFixture();
+  const { actor, organizationId, other, issue, pay } = profile;
+  const invoice = await issue(500);
+  await pay(invoice, 500, "2040-12-05");
+  const key = { organizationId, id: invoice.id };
+  for (const scope of ["invoice:read", "invoice:payments:read"] as const) {
+    const limited = await delegateGrant(profile, [scope]);
+    await expect(execute(db, limited, readInvoicePage, key)).rejects.toMatchObject({
+      code: "access_denied",
+    });
+  }
+  await expect(
+    execute(db, actor, readInvoicePage, { ...key, organizationId: other })
+  ).rejects.toMatchObject({ code: "not_found" });
+});
+
+it("requires both invoice read and write access for the editor", async () => {
+  const profile = await customerBillingFixture();
+  const { actor, organizationId, other, issue } = profile;
+  const { id } = await issue(500);
+  for (const scope of ["invoice:read", "invoice:write"]) {
+    const limited = await delegateGrant(profile, [scope]);
+    await expect(
+      execute(db, limited, readInvoiceForEdit, { organizationId, id })
+    ).rejects.toMatchObject({
+      code: "access_denied",
+    });
+  }
+  await expect(
+    execute(db, actor, readInvoiceForEdit, { organizationId: other, id })
+  ).rejects.toMatchObject({ code: "not_found" });
 });
 
 it("keeps the PDF representation scoped and audited as read_invoice", async () => {
@@ -105,6 +187,12 @@ it("can save a first draft without settings, an existing document, a receipt or 
   expect(saved).toMatchObject({ version: 1, customer: null, supplier: invoice.supplier });
   await expect(execute(db, actor, saveInvoiceDraft, request)).resolves.toEqual(saved);
   const key = { organizationId, id: request.id };
+  expect(await execute(db, actor, readInvoiceForEdit, key)).toMatchObject({
+    invoice: saved,
+    defaultUnit: "ks",
+    paidHalere: 0,
+    profileStampId: null,
+  });
   await expect(execute(db, actor, readInvoiceForPdf, key)).resolves.toEqual({
     invoice: saved,
     latestVersion: 1,
@@ -115,7 +203,8 @@ it("can save a first draft without settings, an existing document, a receipt or 
 });
 
 it("preserves safe-integer amounts, nullable fields and timestamps in aggregated revisions", async () => {
-  const { actor, organizationId, write } = await customerBillingFixture();
+  const profile = await customerBillingFixture();
+  const { actor, organizationId, write } = profile;
   const request = write(1);
   const [line] = request.invoice.items;
   line.priceHalere = 99_999_999_999_999;

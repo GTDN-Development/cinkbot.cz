@@ -513,6 +513,51 @@ export const invoiceList = z.strictObject({
 });
 export type InvoiceList = z.output<typeof invoiceList>;
 
+// The app's list and quick actions use only a projection of the invoice.
+// Full documents, including all lines and historical snapshots, stay available via list_invoices.
+const invoiceRow = invoiceList.shape.items.element
+  .pick({
+    id: true,
+    organizationId: true,
+    version: true,
+    status: true,
+    number: true,
+    variableSymbol: true,
+    issueDate: true,
+    dueDate: true,
+    updatedAt: true,
+    paymentMethod: true,
+    settlement: true,
+    tags: true,
+    lockedAt: true,
+    lockVersion: true,
+    reminderCount: true,
+    lastReminderAt: true,
+    emailProblem: true,
+  })
+  .extend({
+    supplier: z.strictObject({
+      fields: z.strictObject({
+        name: supplierSettings.shape.name,
+        vatStatus: supplierSettings.shape.vatStatus,
+      }),
+    }),
+    customer: z
+      .strictObject({
+        sourceId: customer.shape.sourceId,
+        fields: customer.shape.fields.pick({ name: true, email: true }),
+      })
+      .nullable(),
+    credit: invoiceRecord.shape.credit.unwrap().pick({ originalNumber: true }).optional(),
+    totals: invoiceRecord.shape.totals.pick({ grossHalere: true }),
+    firstItemName: invoiceLine.shape.name.optional(),
+    itemCount: z.int().nonnegative(),
+    bankAccount: supplierSettings.shape.bankAccount,
+  });
+export const invoiceRowList = invoiceList.extend({ items: z.array(invoiceRow) });
+export type InvoiceRowList = z.output<typeof invoiceRowList>;
+export type InvoiceRow = z.output<typeof invoiceRow>;
+
 const billingYear = z.int().min(1000).max(9999);
 const balance = z.strictObject({ count: z.int().nonnegative(), amountHalere: billingAmount });
 

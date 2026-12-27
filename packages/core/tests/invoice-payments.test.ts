@@ -10,6 +10,7 @@ import {
   listInvoices,
   prepareInvoice,
   readInvoice,
+  readInvoicePage,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
 import {
@@ -175,6 +176,10 @@ it("settles to the last haléř and retains reversed payments without revising t
     reversedBy: "Test",
   });
   expect(history.settlement).toEqual({ ...partial, paymentVersion: 3 });
+  expect(await execute(db, actor, readInvoicePage, key)).toEqual({
+    detail: { ...detail, settlement: history.settlement },
+    payments: history.items,
+  });
   await expect(
     execute(db, actor, reverseInvoicePayment, reverse(second.id, 3))
   ).rejects.toMatchObject(conflict);

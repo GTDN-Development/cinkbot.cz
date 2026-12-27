@@ -8,6 +8,7 @@ import {
   importInvoice,
   issueCreditNote,
   listInvoices,
+  listInvoiceRows,
   prepareInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
@@ -100,6 +101,46 @@ async function setup() {
     execute(db, reader, listInvoices, { organizationId, ...options });
   return { actor, organizationId, customer, draft, add, list };
 }
+
+it("keeps the web list in sync with full documents without transferring private snapshots and lines", async () => {
+  const { actor, organizationId, draft, customer, add } = await setup();
+  const first = await add("FB10", {
+    name: "Původní jméno",
+    item: "Kurz",
+    count: 100,
+    tags: ["Školení"],
+  });
+  await add("FB11", { item: "Jiné" });
+  for (const filter of [
+    {},
+    { customerId: customer.id, status: "unpaid", sort: "status", direction: "asc", limit: 1 },
+    { customerId: customer.id, tag: "Školení", sort: "issueDate", direction: "desc" },
+    { status: "draft" },
+    { offset: 100 },
+  ] as const) {
+    const query = { organizationId, ...filter };
+    const { items: full, ...summary } = await execute(db, actor, listInvoices, query);
+    const { items: rows, ...compact } = await execute(db, actor, listInvoiceRows, query);
+    expect(compact).toEqual(summary);
+    expect(rows.map((row) => row.id)).toEqual(full.map((row) => row.id));
+    for (const [i, row] of rows.entries()) {
+      const original = full[i];
+      expect(row).toMatchObject({
+        itemCount: original.items.length,
+        firstItemName: original.items[0]?.name,
+        totals: { grossHalere: original.totals.grossHalere },
+        tags: original.tags,
+        settlement: original.settlement,
+        bankAccount: original.supplier.fields.bankAccount,
+      });
+      if (row.id === draft.id) expect(row.customer).toBeNull();
+      if (row.id === first.id) expect(row.customer?.fields.name).toBe("Původní jméno");
+      expect(row).not.toHaveProperty("items");
+      expect(row).not.toHaveProperty("note");
+      expect(row.supplier.fields).not.toHaveProperty("email");
+    }
+  }
+});
 
 it("requires both sorting parameters only for list_invoices", () => {
   const base = { organizationId: randomUUID(), search: "test" };
