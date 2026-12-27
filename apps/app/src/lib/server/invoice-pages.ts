@@ -3,10 +3,10 @@ import { error, isHttpError, redirect } from "@sveltejs/kit";
 import { z } from "zod";
 import { copyCustomer, type Invoice, type InvoiceInput } from "@cinkbot/core/invoice";
 import {
-  getInvoice,
+  getInvoiceForEdit,
   getInvoiceCopy,
   getInvoiceDefaults,
-  getInvoicePayments,
+  getInvoicePage,
 } from "../invoices.remote.ts";
 import { openCustomer } from "../directory.remote.ts";
 import { invoiceHref, viewHref } from "../navigation.ts";
@@ -26,17 +26,7 @@ export async function invoiceDetailPage({
 }: Page & { depends: (key: string) => void }) {
   depends("app:invoice");
   const { profile } = await parent();
-  const data = await getInvoice(invoiceKey(profile.id, params.id));
-  if (data.invoice.credit || !data.settlement?.paymentVersion)
-    return { detail: data, payments: [] };
-  const history = await getInvoicePayments({ organizationId: profile.id, id: data.invoice.id });
-  // Avoid combining a later revision's balance with the document just read.
-  if (
-    history.version !== data.invoice.version ||
-    history.settlement.creditedHalere !== data.settlement.creditedHalere
-  )
-    return { detail: data, payments: null };
-  return { detail: { ...data, settlement: history.settlement }, payments: history.items };
+  return getInvoicePage(invoiceKey(profile.id, params.id));
 }
 
 function editable(invoice: Invoice): InvoiceInput {
@@ -83,22 +73,20 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       );
     }
     if (mode === "edit") {
-      const saved = await getInvoice(invoiceKey(organizationId, params.id));
+      const key = invoiceKey(organizationId, params.id);
+      const saved = await getInvoiceForEdit(key);
+      if (!saved) redirect(303, invoiceHref(profile.slug, key.id));
       const source = saved.invoice;
-      if (source.credit || saved.lockedAt || saved.settlement?.creditedHalere) {
-        redirect(303, invoiceHref(profile.slug, source.id));
-      }
-      const defaults = await getInvoiceDefaults({ organizationId });
       return {
         id: source.id,
         version: source.version,
         updatedAt: source.updatedAt,
         issued: source.status === "issued" ? source : null,
-        paidHalere: saved.settlement?.paidHalere ?? 0,
+        paidHalere: saved.paidHalere,
         draft: editable(source),
         // A changed profile image is an option, never an automatic edit to the saved document.
-        profileStampId: defaults.draft.appearance?.stampId,
-        defaultUnit: defaults.defaultUnit,
+        profileStampId: saved.profileStampId,
+        defaultUnit: saved.defaultUnit,
         copy: false,
         warning: "",
       };

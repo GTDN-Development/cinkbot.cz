@@ -20,7 +20,7 @@
   }: {
     invoice: Invoice;
     settlement: InvoiceSettlement;
-    payments: InvoicePayment[] | null;
+    payments: InvoicePayment[];
     editable: boolean;
     reminder?: Snippet<[boolean]>;
   } = $props();
@@ -33,7 +33,7 @@
   const remaining = $derived(settlement.outstandingHalere);
   const extra = $derived(settlement.overpaidHalere);
   const credited = $derived(settlement.creditedHalere);
-  const refunded = $derived(payments?.some((payment) => payment.refund && !payment.reversedAt));
+  const refunded = $derived(payments.some((payment) => payment.refund && !payment.reversedAt));
   let recording = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
   let status: HTMLParagraphElement;
@@ -49,7 +49,7 @@
   const busy = $derived(pending || recording);
 
   function openPayment() {
-    if (busy || !editable || !payments || (!remaining && !extra) || refreshFailed) return;
+    if (busy || !editable || (!remaining && !extra) || refreshFailed) return;
     message = "";
     recording = true;
   }
@@ -112,7 +112,7 @@
 >
   <Card.Header><Card.Title><h2 id="payments-title">Úhrady</h2></Card.Title></Card.Header>
   <Card.Content class="grid min-w-0 gap-3">
-    {#if payments && !refreshFailed}
+    {#if !refreshFailed}
       <dl
         aria-busy={updating}
         class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
@@ -141,13 +141,9 @@
         {/if}
       </dl>
     {/if}
-    {#if !payments || refreshFailed}
+    {#if refreshFailed}
       <div role="alert">
-        <p>
-          {refreshFailed
-            ? "Aktuální zůstatek se nepodařilo načíst. Před další úhradou obnovte stránku."
-            : "Faktura se mezitím změnila. Obnovte stránku a zkontrolujte úhrady."}
-        </p>
+        <p>Aktuální zůstatek se nepodařilo načíst. Před další úhradou obnovte stránku.</p>
         <a
           class={buttonVariants({ variant: "link", class: "px-0 underline max-md:h-11" })}
           href={page.url.pathname}
@@ -190,7 +186,7 @@
         {message}
       {/if}
     </p>
-    {#if payments?.length && !refreshFailed}
+    {#if payments.length && !refreshFailed}
       <ol aria-label="Historie úhrad" class="min-w-0 divide-y border-t">
         {#each payments as payment (payment.id)}
           {@const reverseLabel = payment.refund ? "Zrušit vratku" : "Zrušit úhradu"}
@@ -283,7 +279,7 @@
           </li>
         {/each}
       </ol>
-    {:else if payments && remaining && !refreshFailed && !updating}
+    {:else if remaining && !refreshFailed && !updating}
       <p class="text-[13px] text-muted-foreground">
         {editable ? "Zapsat můžete i částečnou úhradu." : "Zatím není zapsaná žádná úhrada."}
       </p>

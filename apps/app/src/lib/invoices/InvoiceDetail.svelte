@@ -56,7 +56,7 @@
     fromCustomer: boolean;
     profile: WorkspaceData["profile"];
     detail: Detail;
-    payments: InvoicePayment[] | null;
+    payments: InvoicePayment[];
     onprint: () => void;
     ondelete: () => void;
     printing: boolean;
@@ -193,7 +193,7 @@
           </time>
         {/if}
       </p>
-      {#if !draft && editable && payments && !credit && hasNegativeLines(invoice)}
+      {#if !draft && editable && !credit && hasNegativeLines(invoice)}
         <p class="mt-1 text-sm text-muted-foreground">
           K faktuře se zápornou položkou zatím nelze vystavit dobropis ani ji stornovat.
         </p>
@@ -264,7 +264,7 @@
         >
           <Copy />Duplikovat
         </Button>
-        {#if payments && detail.settlement && detail.creditable?.some((line) => line.netHalere > 0)}
+        {#if detail.settlement && detail.creditable?.some((line) => line.netHalere > 0)}
           {#key invoice.id}
             <CreditDialog
               slug={profile.slug}

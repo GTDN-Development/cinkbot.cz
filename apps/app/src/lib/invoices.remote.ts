@@ -3,6 +3,7 @@ import {
   prepareInvoiceEditor,
   prepareInvoiceCopy,
   readInvoice,
+  readInvoiceForEdit,
   listInvoices,
   readCustomerBilling,
   previewAccountingExport,
@@ -14,7 +15,7 @@ import {
   issueInvoice,
   issueCreditNote as createCredit,
   saveInvoiceDraft,
-  listInvoicePayments,
+  readInvoicePage,
   recordInvoicePayment,
   reverseInvoicePayment,
   listInvoiceNotes,
@@ -40,6 +41,9 @@ export const getExportSummary = query(previewAccountingExport.input, (input) =>
   read(previewAccountingExport, input)
 );
 export const getInvoice = query(readInvoice.input, (input) => read(readInvoice, input));
+export const getInvoiceForEdit = query(readInvoiceForEdit.input, (input) =>
+  read(readInvoiceForEdit, input)
+);
 export const getInvoiceCopy = query(prepareInvoiceCopy.input, (input) =>
   read(prepareInvoiceCopy, input)
 );
@@ -69,9 +73,7 @@ export const sendReminder = command(sendInvoiceReminder.input, (input) =>
 export const retryEmail = command(retryInvoiceEmail.input, (input) =>
   write(retryInvoiceEmail, input)
 );
-export const getInvoicePayments = query(listInvoicePayments.input, (input) =>
-  read(listInvoicePayments, input)
-);
+export const getInvoicePage = query(readInvoicePage.input, (input) => read(readInvoicePage, input));
 export const recordPayment = command(recordInvoicePayment.input, (input) =>
   write(recordInvoicePayment, input)
 );
