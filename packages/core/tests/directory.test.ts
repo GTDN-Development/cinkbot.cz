@@ -364,6 +364,7 @@ it("reports only phase timings and fixed labels for slow audited transactions", 
       operationMs: 501,
       auditMs: 0,
       commitAndReleaseMs: 0,
+      commitLoopActiveMs: expect.any(Number),
     });
   } finally {
     warn.mockRestore();

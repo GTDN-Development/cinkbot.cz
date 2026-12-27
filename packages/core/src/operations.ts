@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { and, eq, exists, gt, ne, or, isNull, sql } from "drizzle-orm";
 import {
   member,
@@ -324,6 +325,7 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
   let authorized = started;
   let performed = started;
   let audited = started;
+  let loopActive = 0;
   // Recheck the session, membership and grant after network I/O, before returning or auditing.
   const run = async (tx: Transaction) => {
     began = performance.now();
@@ -362,6 +364,7 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
         }))
       );
       audited = performance.now();
+      if ("$client" in db) loopActive = performance.eventLoopUtilization().active;
     }
     return result;
   };
@@ -382,6 +385,8 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
         operationMs: Math.round(performed - authorized),
         auditMs: Math.round(audited - performed),
         commitAndReleaseMs: Math.round(finished - audited),
+        // Overlaps commitAndReleaseMs. Includes other work on the same Node loop.
+        commitLoopActiveMs: Math.round(performance.eventLoopUtilization().active - loopActive),
       })
     );
   }
