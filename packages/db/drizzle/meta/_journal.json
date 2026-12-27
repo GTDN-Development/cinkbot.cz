@@ -183,6 +183,13 @@
       "when": 1798380803930,
       "tag": "0025_annual_series_starts",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798384652692,
+      "tag": "0026_profile_color",
+      "breakpoints": true
     }
   ]
 }

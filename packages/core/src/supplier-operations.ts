@@ -192,7 +192,7 @@ export const updateSupplierSettings = defineOperation({
 
 export const updateBillingProfile = defineOperation({
   name: "save_billing_profile",
-  description: "Save the profile address, avatar and supplier details together.",
+  description: "Save the profile address, avatar, color and supplier details together.",
   permission: "supplier:manage",
   kind: "write",
   input: businessInput

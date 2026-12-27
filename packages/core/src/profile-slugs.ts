@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { listBusinesses } from "./business.ts";
 import { businessInput, defineOperation, id, OperationError } from "./operations.ts";
+import { profileColors } from "./profile-colors.ts";
 
 export function slugTaken(error: unknown) {
   // Both the Better Auth table and the alias registry reject concurrent claims.
@@ -48,11 +49,14 @@ export async function businessBySlug(
 
 export const updateBusinessProfile = defineOperation({
   name: "update_business_profile",
-  description: "Update the business avatar and URL, keeping previous URLs as aliases.",
+  description: "Update the business avatar, color and URL, keeping previous URLs as aliases.",
   permission: "supplier:manage",
   kind: "write",
   input: businessInput.extend({
     expectedSlug: z.string().min(1).max(128),
+    profileColor: z
+      .strictObject({ expected: z.enum(profileColors), value: z.enum(profileColors) })
+      .optional(),
     avatar: z
       .strictObject({
         expectedId: z.uuid().nullable(),
@@ -66,9 +70,9 @@ export const updateBusinessProfile = defineOperation({
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   }),
   output: z.object({ id, slug: z.string() }),
-  async run({ tx, business }, { expectedSlug, slug, avatar }) {
+  async run({ tx, business }, { expectedSlug, slug, avatar, profileColor }) {
     // Authorization already locked the organization. Check the original icon before
-    // changing either field so a stale tab cannot overwrite a newer upload.
+    // changing the profile so a stale tab cannot overwrite a newer upload.
     if (avatar) {
       const [current] = await tx
         .select({ id: profileAvatar.id })
@@ -79,8 +83,14 @@ export const updateBusinessProfile = defineOperation({
     try {
       const [updated] = await tx
         .update(organization)
-        .set({ slug })
-        .where(and(eq(organization.id, business.id), eq(organization.slug, expectedSlug)))
+        .set({ slug, profileColor: profileColor?.value })
+        .where(
+          and(
+            eq(organization.id, business.id),
+            eq(organization.slug, expectedSlug),
+            profileColor && eq(organization.profileColor, profileColor.expected)
+          )
+        )
         .returning({ id: organization.id, slug: organization.slug });
       if (!updated) throw new OperationError("conflict");
       if (avatar) {

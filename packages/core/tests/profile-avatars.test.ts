@@ -86,7 +86,7 @@ it("saves the address and avatar together and invalidates replaced or removed ic
   expect(await readBusinessAvatar(db, actor.userId, changed.avatarId!)).toBeUndefined();
 });
 
-it("saves billing details, address and avatar in one transaction", async () => {
+it("saves billing details, address, color and avatar in one transaction", async () => {
   const { actor, organizationId, other } = await fixture();
   const read = () => execute(db, actor, readSupplierSettings, { organizationId });
   const initial = await read();
@@ -94,6 +94,7 @@ it("saves billing details, address and avatar in one transaction", async () => {
   const profile = {
     expectedSlug: organizationId,
     slug: "dilna-" + organizationId,
+    profileColor: { expected: "default", value: "teal" },
     avatar: { expectedId: null, webp: await icon() },
   };
   const input = { organizationId, settings, profile };
@@ -107,7 +108,7 @@ it("saves billing details, address and avatar in one transaction", async () => {
   expect(await read()).toEqual(saved);
   const businesses = await listBusinesses(db, actor.userId);
   const current = businesses.find((b) => b.id === organizationId)!;
-  expect(current).toMatchObject({ name: settings.name, slug: profile.slug });
+  expect(current).toMatchObject({ name: settings.name, slug: profile.slug, profileColor: "teal" });
   expect(await readBusinessAvatar(db, actor.userId, current.avatarId!)).toEqual(
     profile.avatar.webp
   );
@@ -120,6 +121,7 @@ it("saves billing details, address and avatar in one transaction", async () => {
       profile: {
         expectedSlug: profile.slug,
         slug: staleSlug,
+        profileColor: { expected: "teal", value: "default" },
         avatar: { expectedId: current.avatarId, webp: null },
       },
     })

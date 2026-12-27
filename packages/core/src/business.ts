@@ -10,6 +10,7 @@ import {
 } from "@cinkbot/db";
 import { z } from "zod";
 import { businessInput, defineOperation, id, OperationError, profile, role } from "./operations.ts";
+import { profileColors } from "./profile-colors.ts";
 
 export const readBusinessProfile = defineOperation({
   name: "read_business_profile",
@@ -99,6 +100,7 @@ export async function listBusinesses(db: Database, userId: string) {
       name: organization.name,
       slug: organization.slug,
       avatarId: profileAvatar.id,
+      profileColor: organization.profileColor,
       role: member.role,
       ico: sql<string>`coalesce(${supplierSettings.ico}, '')`,
     })
@@ -109,7 +111,12 @@ export async function listBusinesses(db: Database, userId: string) {
     .where(eq(member.userId, userId))
     .orderBy(asc(organization.name), asc(organization.id));
   return profile
-    .extend({ slug: z.string(), ico: z.string(), avatarId: z.uuid().nullable() })
+    .extend({
+      slug: z.string(),
+      ico: z.string(),
+      avatarId: z.uuid().nullable(),
+      profileColor: z.enum(profileColors),
+    })
     .array()
     .parse(businesses);
 }

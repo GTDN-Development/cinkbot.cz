@@ -14,6 +14,7 @@
     "./invoice": "./src/invoice.ts",
     "./accounting": "./src/accounting.ts",
     "./personal-profile": "./src/personal-profile.ts",
+    "./profile-colors": "./src/profile-colors.ts",
     "./logos": "./src/logos.ts",
     "./smtp": "./src/smtp.ts",
     "./supplier": "./src/supplier.ts",

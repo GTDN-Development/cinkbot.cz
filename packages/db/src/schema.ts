@@ -97,14 +97,24 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)]
 );
 
-export const organization = pgTable("organization", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  logo: text("logo"),
-  createdAt: timestamp("created_at").notNull(),
-  metadata: text("metadata"),
-});
+export const organization = pgTable(
+  "organization",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    logo: text("logo"),
+    createdAt: timestamp("created_at").notNull(),
+    metadata: text("metadata"),
+    profileColor: text("profile_color").notNull().default("default"),
+  },
+  (table) => [
+    check(
+      "organization_profile_color",
+      sql`${table.profileColor} in ('default', 'blue', 'teal', 'green', 'amber', 'rose', 'violet')`
+    ),
+  ]
+);
 
 // A switcher icon is shared by members and independent of the logo on issued invoices.
 export const profileAvatar = pgTable("profile_avatar", {
