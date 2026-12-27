@@ -37,31 +37,48 @@
   <Card.Description>Účet {data.email} · {data.resource}</Card.Description>
 </Card.Header>
 <Card.Content class="min-w-0">
-  <form method="POST" class="grid gap-4">
+  <form method="POST" class="grid grid-cols-1 gap-4">
     <input type="hidden" name="owner" value={data.owner} />
     {#if data.businesses.length}
-      <Field.Field>
-        <Field.Label for="profile">Fakturační profil</Field.Label>
-        <NativeSelect.Root
-          id="profile"
-          name="organizationId"
-          class="w-full"
-          bind:value={selected}
-          onchange={() => {
-            enabled = { "directory:read": true };
-          }}
-          required
-        >
-          {#if data.businesses.length > 1}<NativeSelect.Option value="" selected disabled>
-              Vyberte profil
-            </NativeSelect.Option>{/if}
-          {#each data.businesses as business}
-            <NativeSelect.Option value={business.id}>
-              {business.name}{business.ico ? " · IČO " + business.ico : ""} · {roles[business.role]}
-            </NativeSelect.Option>
-          {/each}
-        </NativeSelect.Root>
-      </Field.Field>
+      {#if data.businesses.length === 1}
+        {@const business = data.businesses[0]}
+        <input type="hidden" name="organizationId" value={business.id} />
+        <div class="grid gap-1 rounded-lg border p-3 text-sm wrap-anywhere">
+          <span class="text-xs text-muted-foreground">Fakturační profil</span>
+          <strong class="font-medium">{business.name}</strong>
+          <span class="text-muted-foreground">
+            {business.ico ? "IČO " + business.ico + " · " : ""}{roles[business.role]}
+          </span>
+        </div>
+      {:else}
+        <Field.Field class="min-w-0">
+          <Field.Label for="profile">Fakturační profil</Field.Label>
+          <NativeSelect.Root
+            id="profile"
+            name="organizationId"
+            class="w-full min-w-0 max-md:[&_select]:h-11"
+            bind:value={selected}
+            onchange={() => {
+              enabled = { "directory:read": true };
+            }}
+            required
+          >
+            <NativeSelect.Option value="" selected disabled>Vyberte profil</NativeSelect.Option>
+            {#each data.businesses as business}
+              <NativeSelect.Option value={business.id}>
+                {business.name}{business.ico ? " · IČO " + business.ico : ""} · {roles[
+                  business.role
+                ]}
+              </NativeSelect.Option>
+            {/each}
+          </NativeSelect.Root>
+          {#if profile}
+            <Field.Description class="wrap-anywhere sm:hidden" aria-live="polite">
+              {profile.name}{profile.ico ? " · IČO " + profile.ico : ""} · {roles[profile.role]}
+            </Field.Description>
+          {/if}
+        </Field.Field>
+      {/if}
       <PermissionPicker
         scopes={data.scopes}
         {available}
@@ -89,7 +106,7 @@
         <p>
           Nejprve si vytvořte fakturační profil. Potom se vraťte na tuto kartu a obnovte stránku.
         </p>
-        <Button href="/novy-profil" target="_blank" rel="noopener noreferrer">
+        <Button href="/novy-profil" target="_blank" rel="noopener noreferrer" class="max-md:h-11">
           Vytvořit profil v nové kartě
         </Button>
       </div>
@@ -103,7 +120,7 @@
       </span>.
     </p>
     {#if form?.message}<Field.Error role="alert">{form.message}</Field.Error>{/if}
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap gap-2 max-md:[&>button]:h-11">
       <Button
         class="grow"
         type="submit"

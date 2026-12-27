@@ -129,7 +129,11 @@ test("stalled scripts, missing API and silent challenges all allow another attem
     await page.goto("/registrace", { waitUntil: "domcontentloaded" });
     await stalled;
     await expect(submit).toBeDisabled();
-    await page.clock.fastForward(12_100);
+    const before = await submit.boundingBox();
+    await page.clock.fastForward(1_300);
+    await expect(submit).toHaveText("Probíhá ověření…");
+    expect(await submit.boundingBox()).toEqual(before);
+    await page.clock.fastForward(10_800);
     await expect(retry).toBeVisible();
   } finally {
     release.resolve();

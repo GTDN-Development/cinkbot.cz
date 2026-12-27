@@ -92,15 +92,17 @@
     <h2 class="text-base font-medium" id="access-heading">
       {editing && custom ? "Vlastní výběr" : "Oprávnění"}
     </h2>
-    {#if mounted && canAct}
-      <div class="flex flex-wrap items-center gap-1">
+    {#if canAct}
+      <div
+        class="flex flex-wrap items-center gap-1 max-sm:w-full noscript:hidden max-md:[&>button]:h-11 max-sm:[&>button]:grow max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-[13px]"
+      >
         {#if canRead && permissions.length > 1}
           <Button
             type="button"
             size="sm"
             variant={reading ? "secondary" : "ghost"}
             aria-pressed={reading}
-            {disabled}
+            disabled={!mounted || disabled}
             onclick={() => preset("read")}
           >
             Jen čtení
@@ -112,7 +114,7 @@
             size="sm"
             variant={importing ? "secondary" : "ghost"}
             aria-pressed={importing}
-            {disabled}
+            disabled={!mounted || disabled}
             onclick={() => preset("import")}
           >
             Import dat
@@ -122,7 +124,7 @@
           type="button"
           size="sm"
           variant="outline"
-          {disabled}
+          disabled={!mounted || disabled}
           onclick={() => toggle(available, !all)}
         >
           {all ? "Vypnout vše" : "Zapnout vše"}
@@ -154,13 +156,13 @@
         {/if}
         <details class="group/permissions">
           <summary
-            class="focus-visible:ring-ring flex min-h-15 cursor-pointer list-none items-center gap-2 rounded-lg py-2 pr-3 pl-11 hover:bg-muted/40 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+            class="focus-visible:ring-ring flex min-h-15 cursor-pointer list-none items-center gap-2 rounded-lg py-2 pr-3 pl-11 hover:bg-muted/40 focus-visible:ring-2 focus-visible:outline-none noscript:pl-3 [&::-webkit-details-marker]:hidden"
           >
             <div class="min-w-0 grow">
               <div class="flex items-center gap-2">
                 <span class="font-medium">{group.title}</span>
                 {#if mounted && total > 0 && (editing || total > 1)}
-                  <span class="text-xs text-muted-foreground tabular-nums">
+                  <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {count}/{total}
                   </span>
                 {/if}
@@ -224,7 +226,7 @@
       {#if requestedReads.length}
         <Button
           type="button"
-          class="mt-2"
+          class="mt-2 max-md:h-11 max-sm:w-full"
           size="sm"
           variant="outline"
           {disabled}
@@ -252,7 +254,7 @@
         {#if available.includes("supplier:read")}
           <Button
             type="button"
-            class="mt-2"
+            class="mt-2 max-md:h-11 max-sm:w-full"
             size="sm"
             variant="outline"
             {disabled}
@@ -265,7 +267,7 @@
         {/if}
         <Button
           type="button"
-          class="mt-2"
+          class="mt-2 max-md:h-11 max-sm:w-full"
           size="sm"
           variant="ghost"
           {disabled}

@@ -13,8 +13,8 @@
 
 <AccountPage {data} {form}>
   {#snippet children(submit, pending, feedback)}
-    <main class="mx-auto my-auto w-full max-w-md px-5 py-12">
-      <Card.Root>
+    <main class="mx-auto my-auto w-full max-w-md px-4 py-6 sm:px-5 sm:py-12">
+      <Card.Root class="max-sm:[--card-spacing:1rem]">
         <Card.Header>
           <MailOpen class="mb-2 size-6" />
           <Card.Title><h1 class="text-xl font-semibold">Pozvánka k fakturaci</h1></Card.Title>
@@ -36,7 +36,7 @@
               </Button>
             </form>
           {:else if data.preview}
-            <div class="flex items-center justify-between gap-3 rounded-lg bg-muted p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted p-4">
               <strong class="font-medium">{data.preview.name}</strong>
               <Badge variant="outline">{roles[data.preview.role]}</Badge>
             </div>

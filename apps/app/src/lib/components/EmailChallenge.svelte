@@ -115,7 +115,7 @@
         action={(mode === "forgot" ? "?/request" : "?/confirm") + data.query}
         use:enhance={submit}
       >
-        <Field.Group>
+        <Field.Group class="max-md:gap-5">
           {#if mode === "forgot"}
             <Field.Field data-invalid={form?.field === "email"}>
               <Field.Label for="email-{id}">E-mail</Field.Label>
@@ -189,15 +189,16 @@
     <div class="grid justify-items-center gap-3 text-center text-sm text-muted-foreground">
       {#if mode === "verify" && !expired}
         <p>
-          Už máte účet? <a
-            class="font-semibold text-foreground underline-offset-4 hover:underline"
+          <span class="max-md:block">Už máte účet?</span>
+          <a
+            class="font-semibold text-foreground underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-1"
             href={data.login}
           >
             Přihlaste se
           </a>
           nebo
           <a
-            class="font-semibold text-foreground underline-offset-4 hover:underline"
+            class="font-semibold text-foreground underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:pl-1"
             href={data.forgot}
           >
             obnovte heslo
@@ -205,7 +206,7 @@
         </p>
       {:else}
         <a
-          class="inline-flex items-center gap-2 font-medium hover:text-foreground"
+          class="inline-flex items-center gap-2 font-medium hover:text-foreground max-md:min-h-11"
           href={mode === "reset" ? data.forgot : data.login}
         >
           <ArrowLeft class="size-4" />

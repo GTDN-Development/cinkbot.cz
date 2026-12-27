@@ -54,9 +54,9 @@
     </div>
   </aside>
 
-  <div class="flex flex-col gap-6 p-6 sm:p-10">
-    <div class="md:hidden"><Brand width={128} /></div>
-    <div class="flex flex-1 items-center justify-center">
+  <div class="flex min-w-0 flex-col gap-6 px-4 py-5 sm:p-10">
+    <div class="flex flex-1 items-center justify-center max-md:flex-col max-md:gap-6">
+      <div class="md:hidden"><Brand width={128} /></div>
       {@render children()}
     </div>
     <div class="flex justify-center md:justify-end"><ThemeSwitcher /></div>

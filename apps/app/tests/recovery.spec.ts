@@ -27,7 +27,19 @@ test("unverified users resume sign-in with a new code, including on mobile", asy
   await signUp(page, email, password);
   const old = await verificationCode(page, email);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.goto("/");
+  // A wrapped inline link can have a bounding box whose center misses both lines.
+  for (const name of ["Přihlaste se", "obnovte heslo"]) {
+    const link = page.getByRole("link", { name, exact: true });
+    await link.scrollIntoViewIfNeeded();
+    const reachable = await link.evaluate((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return (
+        height >= 40 && node.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      );
+    });
+    expect(reachable).toBe(true);
+  }
+  await page.getByRole("link", { name: "Přihlaste se", exact: true }).click();
   await logIn(page, email, password);
   await expect(page).toHaveURL(/\/overeni-emailu$/);
   await expect.poll(async () => (await messagesFor(page.request, email)).length).toBe(2);

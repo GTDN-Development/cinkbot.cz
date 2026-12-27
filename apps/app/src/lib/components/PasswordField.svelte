@@ -52,7 +52,7 @@
         type="button"
         size="icon-sm"
         disabled={!ready}
-        class="text-muted-foreground hover:text-foreground max-md:size-10"
+        class="text-muted-foreground hover:text-foreground max-md:size-11"
         aria-controls="password-{id}"
         aria-label={reveal ? "Skrýt znaky" : "Zobrazit znaky"}
         onclick={() => (reveal = !reveal)}
@@ -72,7 +72,7 @@
   {#if forgot}
     <!-- Keep the password next in the tab order after the email field. -->
     <a
-      class="col-start-2 row-start-1 w-fit! justify-self-end text-right text-sm underline-offset-4 hover:underline"
+      class="relative col-start-2 row-start-1 w-fit! justify-self-end text-right text-sm underline-offset-4 hover:underline max-md:underline max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3"
       href={forgot}
       target={newTab ? "_blank" : undefined}
       rel={newTab ? "noopener" : undefined}

@@ -8,7 +8,8 @@
     compact = false,
     alt = "Cinkbot",
   }: { width?: number; compact?: boolean; alt?: string } = $props();
+  const height = $derived(Math.round(width * (compact ? 118 / 128 : 103.25 / 495)));
 </script>
 
-<img src={compact ? symbol : logo} {alt} {width} class="dark:hidden" />
-<img src={compact ? lime : inverse} {alt} {width} class="hidden dark:block" />
+<img src={compact ? symbol : logo} {alt} {width} {height} class="dark:hidden" />
+<img src={compact ? lime : inverse} {alt} {width} {height} class="hidden dark:block" />

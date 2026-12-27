@@ -35,12 +35,15 @@
 <script lang="ts">
   import { Button } from "@cinkbot/ui/button";
 
-  let { siteKey, token = $bindable("") }: { siteKey: string; token: string } = $props();
+  let {
+    siteKey,
+    token = $bindable(""),
+    slow = $bindable(false),
+  }: { siteKey: string; token: string; slow?: boolean } = $props();
   let width = $state(0);
   const size = $derived(width < 300 ? "compact" : "flexible");
   let failed = $state(false);
   let interactive = $state(false);
-  let slow = $state(false);
 
   // The GTDN widget lifecycle is separate from SvelteKit's enhanced form submission.
   function mount(container: HTMLElement, sitekey: string, size: string) {
@@ -128,15 +131,14 @@
       <p class="text-destructive text-sm" role="alert">
         Ověření se nepodařilo dokončit. Zkontrolujte připojení nebo blokování obsahu.
       </p>
-      <Button type="button" variant="outline" onclick={() => (failed = false)}>Zkusit znovu</Button>
+      <Button type="button" variant="outline" class="max-md:h-11" onclick={() => (failed = false)}>
+        Zkusit znovu
+      </Button>
     </div>
   {:else if width}
     <div
       class={interactive ? "mb-3" : "h-0 overflow-hidden"}
       {@attach (node) => mount(node, siteKey, size)}
     ></div>
-    {#if slow}
-      <p role="status" class="mb-3 text-center text-sm text-muted-foreground">Probíhá ověření…</p>
-    {/if}
   {/if}
 </div>

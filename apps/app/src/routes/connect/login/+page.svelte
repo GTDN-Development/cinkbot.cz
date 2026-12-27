@@ -16,7 +16,7 @@
 </Card.Header>
 <Card.Content>
   <form method="POST">
-    <Field.Group>
+    <Field.Group class="max-md:gap-5">
       <Field.Field>
         <Field.Label for="email">E-mail</Field.Label>
         <Input
@@ -24,6 +24,7 @@
           name="email"
           id="email"
           autocomplete="username"
+          class="max-md:h-11"
           required
           maxlength={254}
           value={form?.email ?? ""}
@@ -31,7 +32,7 @@
       </Field.Field>
       <PasswordField pending={false} forgot="/zapomenute-heslo" newTab />
       {#if form?.message}<Field.Error role="alert">{form.message}</Field.Error>{/if}
-      <Button type="submit">Přihlásit se</Button>
+      <Button type="submit" class="max-md:h-11">Přihlásit se</Button>
     </Field.Group>
   </form>
 </Card.Content>

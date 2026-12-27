@@ -29,6 +29,7 @@
   } = $props();
   const id = $props.id();
   let token = $state("");
+  let checking = $state(false);
   const siteKey = $derived(data.register ? data.turnstileSiteKey : undefined);
   const invalid = $derived(form?.field);
   const invite = $derived(data.invite ? "/" + encodeURIComponent(data.invite) : "");
@@ -49,7 +50,7 @@
       class="flex w-full max-w-xs flex-col gap-6"
       aria-describedby={form?.error && !invalid ? `error-${id}` : undefined}
     >
-      <Field.Group>
+      <Field.Group class="max-md:gap-5">
         <div class="flex flex-col items-center gap-1 text-center">
           <h1 class="text-2xl font-bold tracking-tight">
             {data.register ? "Vytvořte si účet" : "Přihlášení"}
@@ -143,13 +144,16 @@
         <Field.Field class="gap-0">
           {#if siteKey}
             {#key form}
-              <RegistrationCheck {siteKey} bind:token />
+              <RegistrationCheck {siteKey} bind:token bind:slow={checking} />
             {/key}
           {/if}
           <Button type="submit" class="max-md:h-11" disabled={pending || (!!siteKey && !token)}>
             {#if pending}
               <LoaderCircle class="animate-spin motion-reduce:animate-none" />
               {data.register ? "Vytvářím účet…" : "Přihlašuji…"}
+            {:else if siteKey && checking}
+              <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+              <span role="status">Probíhá ověření…</span>
             {:else}
               {data.register ? "Vytvořit účet" : "Přihlásit se"}
               <ArrowRight />
@@ -158,7 +162,10 @@
         </Field.Field>
         <Field.Description class="text-center">
           {data.register ? "Už máte účet?" : "Ještě nemáte účet?"}
-          <a class="ml-1 font-semibold text-foreground" href={alternate}>
+          <a
+            class="relative ml-1 font-semibold text-foreground max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3"
+            href={alternate}
+          >
             {data.register ? "Přihlásit se" : "Vytvořit účet"}
           </a>
         </Field.Description>
