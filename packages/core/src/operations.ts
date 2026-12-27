@@ -177,7 +177,43 @@ export async function activeGrant(
   return row;
 }
 
-async function authorize(tx: Transaction, actor: Actor, organizationId: string, mode: AccessMode) {
+const grantMembership = z.object({ organizationId: id, role });
+
+async function grantPermissions(
+  db: Database | Transaction,
+  actor: OAuthActor,
+  organizationId: string,
+  mode: "snapshot" | "share"
+) {
+  const { oauth } = actor;
+  const grant = await activeGrant(db, actor.userId, oauth.clientId, oauth.grantId, mode);
+  const membership = grantMembership.safeParse(grant);
+  if (
+    !grant ||
+    !membership.success ||
+    grant.organizationId !== organizationId ||
+    oauth.organizationId !== organizationId ||
+    oauth.expiresAt <= Date.now() / 1000
+  )
+    throw new OperationError("access_denied");
+  // A connection can restrict the original consent without mutating OAuth
+  // scopes or interrupting refresh. A narrower token stays narrow as well.
+  const permissions = delegatedPermissions(membership.data.role).filter(
+    (p) =>
+      grant.scopes.includes(p) &&
+      oauth.scopes.includes(p) &&
+      (grant.enabledScopes === null || grant.enabledScopes.includes(p))
+  );
+  if (!permissions.length) throw new OperationError("access_denied");
+  return permissions;
+}
+
+async function authorize(
+  tx: Database | Transaction,
+  actor: Actor,
+  organizationId: string,
+  mode: AccessMode
+) {
   const fields = { id: organization.id, name: organization.name, role: member.role };
   const lookup = tx
     .select(fields)
@@ -204,33 +240,17 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
 
   const business = profile.safeParse(row);
   if (!business.success) throw new OperationError("access_denied");
-  let permissions = delegatedPermissions(business.data.role);
   if ("oauth" in actor) {
-    const { oauth } = actor;
-    const grant = await activeGrant(
+    const permissions = await grantPermissions(
       tx,
-      actor.userId,
-      oauth.clientId,
-      oauth.grantId,
+      actor,
+      organizationId,
       mode === "snapshot" ? "snapshot" : "share"
     );
-    if (
-      !grant ||
-      grant.organizationId !== organizationId ||
-      oauth.organizationId !== organizationId ||
-      oauth.expiresAt <= Date.now() / 1000
-    )
-      throw new OperationError("access_denied");
-    // A connection can restrict the original consent without mutating OAuth
-    // scopes or interrupting refresh. A narrower token stays narrow as well.
-    permissions = permissions.filter(
-      (p) =>
-        grant.scopes.includes(p) &&
-        oauth.scopes.includes(p) &&
-        (grant.enabledScopes === null || grant.enabledScopes.includes(p))
-    );
-    if (!permissions.length) throw new OperationError("access_denied");
-  } else if (actor.surface !== "webmcp") {
+    return { business: business.data, permissions };
+  }
+  const permissions = delegatedPermissions(business.data.role);
+  if (actor.surface !== "webmcp") {
     permissions.push("business:read", "integration:manage");
     if (business.data.role === "owner")
       permissions.push("team:manage", "supplier:manage", "bank:manage");
@@ -239,10 +259,10 @@ async function authorize(tx: Transaction, actor: Actor, organizationId: string, 
 }
 
 export async function listPermissions(db: Database, actor: Actor, organizationId: string) {
-  return db.transaction(
-    async (tx) => (await authorize(tx, actor, organizationId, "snapshot")).permissions,
-    readSnapshot
-  );
+  // Discovery needs only one statement snapshot. The grant joins its current
+  // membership. Execution still locks and rechecks access inside its transaction.
+  if ("oauth" in actor) return grantPermissions(db, actor, organizationId, "snapshot");
+  return (await authorize(db, actor, organizationId, "snapshot")).permissions;
 }
 
 // Only the authentication adapter supplies the actor. A selected company is never proof of access.

@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { member, operationEvent, organization } from "@cinkbot/db";
+import { member, operationEvent, organization, session } from "@cinkbot/db";
 import { businessInput, defineOperation, execute, listPermissions } from "../src/operations.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
@@ -32,6 +32,57 @@ it("keeps UI reads free of row locks and write transaction IDs", async () => {
     isolation: "repeatable read",
     assigned: false,
   });
+});
+
+it("discovers each caller's live permissions with one nonlocking SELECT", async () => {
+  const profile = await fixture();
+  const { actor, organizationId } = profile;
+  const delegate = await delegateGrant(profile, ["directory:read"]);
+  const queries = vi.spyOn(db.$client, "query");
+  const transactions = vi.spyOn(db, "transaction");
+  try {
+    const ui = await listPermissions(db, actor, organizationId);
+    expect(ui).toContain("team:manage");
+    const web = await listPermissions(db, { ...actor, surface: "webmcp" }, organizationId);
+    expect(web).toContain("directory:write");
+    expect(web).not.toContain("team:manage");
+    for (const surface of ["mcp", "rest"] as const) {
+      expect(await listPermissions(db, { ...delegate, surface }, organizationId)).toEqual([
+        "directory:read",
+      ]);
+    }
+    expect(transactions).not.toHaveBeenCalled();
+    expect(queries).toHaveBeenCalledTimes(4);
+    for (const [command] of queries.mock.calls) {
+      const statement =
+        typeof command === "string" ? command : z.object({ text: z.string() }).parse(command).text;
+      expect(statement).toMatch(/^select /i);
+      expect(statement).not.toMatch(/\bfor (?:share|no key update|update|key share)\b/i);
+    }
+  } finally {
+    queries.mockRestore();
+    transactions.mockRestore();
+  }
+});
+
+it("denies mismatched profiles, expired credentials and unsupported membership roles at discovery", async () => {
+  const profile = await fixture();
+  const { actor, organizationId, memberId, other } = profile;
+  const delegate = await delegateGrant(profile, ["directory:read"]);
+  const denied = { code: "access_denied" };
+  await expect(listPermissions(db, delegate, other)).rejects.toMatchObject(denied);
+  const wrongProfile = { ...delegate, oauth: { ...delegate.oauth, organizationId: other } };
+  await expect(listPermissions(db, wrongProfile, other)).rejects.toMatchObject(denied);
+  await expect(listPermissions(db, wrongProfile, organizationId)).rejects.toMatchObject(denied);
+  const expired = { ...delegate, oauth: { ...delegate.oauth, expiresAt: 0 } };
+  await expect(listPermissions(db, expired, organizationId)).rejects.toMatchObject(denied);
+  await db
+    .update(session)
+    .set({ expiresAt: new Date(0) })
+    .where(eq(session.id, actor.sessionId));
+  await expect(listPermissions(db, actor, organizationId)).rejects.toMatchObject(denied);
+  await db.update(member).set({ role: "unknown" }).where(eq(member.id, memberId));
+  await expect(listPermissions(db, delegate, organizationId)).rejects.toMatchObject(denied);
 });
 
 it("reads permissions and profile data from one snapshot and rejects the next request after removal", async () => {
