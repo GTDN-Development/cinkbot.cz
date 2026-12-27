@@ -178,6 +178,60 @@ test("a delayed directory editor can be dismissed before its code arrives", asyn
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
+test("invoice defaults selected during a slow page load survive hydration and save", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.237" });
+  const { path } = await prepareInvoiceProfile(page);
+  // Start with a saved custom series so the separator is visible before hydration.
+  await page.goto(path + "/nastaveni/faktury");
+  await page.locator("#custom").click();
+  await page.getByLabel("Předpona vlastní řady").fill("FA-");
+  await page.getByLabel("Za rokem").selectOption("/");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+  const tab = await browser.newPage({
+    baseURL,
+    storageState: await page.context().storageState(),
+    viewport: { width: 375, height: 812 },
+    serviceWorkers: "block",
+  });
+  const resume = await pauseAppScripts(tab);
+  try {
+    await tab.goto(path + "/nastaveni/faktury", { waitUntil: "commit" });
+    const method = tab.getByLabel("Způsob úhrady");
+    const digits = tab.getByLabel("Počet číslic pořadí");
+    const separator = tab.getByLabel("Za rokem");
+    const unit = tab.getByLabel("Výchozí jednotka");
+    const ready = tab.getByRole("switch");
+    await expect(ready).toBeDisabled();
+    await expect(separator).toHaveValue("/");
+    await separator.selectOption("");
+    await method.selectOption("cash");
+    await digits.selectOption("5");
+    await unit.fill("hod");
+    resume();
+    await expect(ready).toBeEnabled();
+    await expect(separator).toHaveValue("");
+    await expect(method).toHaveValue("cash");
+    await expect(digits).toHaveValue("5");
+    await expect(unit).toHaveValue("hod");
+    await tab.getByRole("button", { name: "Uložit změny" }).click();
+    await expect(tab.getByRole("status")).toContainText("Uloženo v");
+    await tab.reload();
+    await expect(ready).toBeEnabled();
+    await expect(separator).toHaveValue("");
+    await expect(method).toHaveValue("cash");
+    await expect(digits).toHaveValue("5");
+    await expect(unit).toHaveValue("hod");
+  } finally {
+    resume();
+    await tab.close();
+  }
+});
+
 test("the workspace header keeps its controls in place while scripts load", async ({
   page,
   browser,

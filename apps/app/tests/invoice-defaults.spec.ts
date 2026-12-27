@@ -11,7 +11,7 @@ test("continue a series and preview invoice and reminder defaults on a phone", a
   const intro = "Fakturujeme vám konzultaci.";
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(path + "/nastaveni/faktury");
-  await expect(page.getByRole("switch")).toBeVisible();
+  await expect(page.getByRole("switch")).toBeEnabled();
   await page.getByLabel("Způsob úhrady").selectOption("cash");
   await page.getByLabel("Výchozí jednotka").fill("hod");
   await page.getByLabel("Úvodní text nad položkami").fill(intro);
@@ -54,7 +54,7 @@ test("continue a series and preview invoice and reminder defaults on a phone", a
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await page.reload();
-  await expect(page.getByRole("switch")).toBeVisible();
+  await expect(page.getByRole("switch")).toBeEnabled();
   await expect(preview).toContainText(next);
   await expect(templates.getByLabel("Předmět e-mailu s fakturou")).toHaveValue("Doklad {číslo}");
   await templates.getByText("Upomínka", { exact: true }).click();

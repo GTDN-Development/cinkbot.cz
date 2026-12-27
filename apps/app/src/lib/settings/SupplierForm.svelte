@@ -114,6 +114,8 @@
     { value: "custom", label: "Vlastní", hint: "Např. FA-" + year + "-001" },
   ] as const);
   const duePresets = [7, 14, 30];
+  // The server marks the selected options. Leave selects unbound on the
+  // first render so Svelte picks up changes made while scripts were loading.
   let ready = $state(false);
   let customDays = $state(untrack(() => !duePresets.includes(draft.dueDays)));
   let editingNumber = $state(false);
@@ -601,7 +603,10 @@
               id="defaultPaymentMethod"
               name="defaultPaymentMethod"
               class="w-full max-md:[&_select]:h-11"
-              bind:value={draft.defaultPaymentMethod}
+              bind:value={
+                () => (ready ? draft.defaultPaymentMethod : undefined),
+                (value) => (draft.defaultPaymentMethod = value === "cash" ? "cash" : "bank")
+              }
             >
               <NativeSelect.Option value="bank" selected={draft.defaultPaymentMethod === "bank"}>
                 Převodem na účet
@@ -719,7 +724,13 @@
                 id="numberSeparator"
                 name="numberSeparator"
                 class="w-full max-md:[&_select]:h-11"
-                bind:value={draft.numberSeparator}
+                bind:value={
+                  () => (ready ? draft.numberSeparator : undefined),
+                  (value) => {
+                    if (value === "-" || value === "" || value === "/" || value === ".")
+                      draft.numberSeparator = value;
+                  }
+                }
               >
                 <NativeSelect.Option value="-" selected={draft.numberSeparator === "-"}>
                   Pomlčka
@@ -744,7 +755,8 @@
               name="numberDigits"
               class="w-full max-md:[&_select]:h-11"
               bind:value={
-                () => String(draft.numberDigits), (value) => (draft.numberDigits = Number(value))
+                () => (ready ? String(draft.numberDigits) : undefined),
+                (value) => (draft.numberDigits = Number(value))
               }
             >
               {#each [1, 2, 3, 4, 5, 6] as width (width)}
