@@ -53,6 +53,28 @@ function issued(): InvoiceDocument {
   };
 }
 
+it("starts both revision image reads before waiting and never renders a partial PDF", async () => {
+  const doc = issued();
+  doc.invoice.appearance = {
+    ...defaultAppearance,
+    logoId: "a".repeat(64),
+    stampId: "b".repeat(64),
+  };
+  const read = vi
+    .spyOn(logos, "loadLogo")
+    .mockRejectedValueOnce(new logos.LogoError("storage"))
+    .mockResolvedValueOnce(Buffer.from(stampPng, "base64"));
+  const render = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
+  try {
+    await expect(convertInvoice(doc)).rejects.toMatchObject({ code: "storage" });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(render).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    render.mockRestore();
+  }
+});
+
 it("passes export cancellation to both revision images and stops before PDF conversion", async () => {
   const doc = issued();
   const logoId = "a".repeat(64);

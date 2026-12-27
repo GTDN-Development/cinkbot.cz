@@ -110,15 +110,15 @@ export async function convertInvoice(
   // Both downloads and attachments must use the images of the selected revision.
   signal?.throwIfAborted();
   const { organizationId, appearance } = doc.invoice;
-  if (appearance?.logoId) {
-    const logo = await loadLogo(organizationId, appearance.logoId, signal);
-    doc = { ...doc, logoPng: logo.toString("base64") };
-  }
-  if (appearance?.stampId) {
-    const stamp = await loadLogo(organizationId, appearance.stampId, signal);
-    doc = { ...doc, stampPng: stamp.toString("base64") };
-  }
-  const html = await renderInvoiceHtml(doc);
+  const [logo, stamp] = await Promise.all([
+    appearance?.logoId ? loadLogo(organizationId, appearance.logoId, signal) : undefined,
+    appearance?.stampId ? loadLogo(organizationId, appearance.stampId, signal) : undefined,
+  ]);
+  const html = await renderInvoiceHtml({
+    ...doc,
+    logoPng: logo?.toString("base64") ?? doc.logoPng,
+    stampPng: stamp?.toString("base64") ?? doc.stampPng,
+  });
   signal?.throwIfAborted();
   const form = new FormData();
   form.set("files", new Blob([html], { type: "text/html" }), "index.html");
