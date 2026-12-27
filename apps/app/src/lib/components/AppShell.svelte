@@ -168,6 +168,7 @@
   class={[
     "flex min-h-dvh min-w-0 flex-col max-lg:has-[[data-invoice-editor]]:pb-[var(--invoice-footer-height,calc(9rem+env(safe-area-inset-bottom)))]",
     invoices ? "[--header-height:7rem]" : "[--header-height:4rem]",
+    "[@media(max-height:30rem)]:[--header-height:0rem]",
   ]}
 >
   <a
@@ -176,11 +177,13 @@
   >
     Přejít na obsah
   </a>
-  <header class="sticky top-0 z-10 shrink-0 bg-background shadow-[inset_0_-1px_0_0_var(--border)]">
+  <header
+    class="sticky top-0 z-10 shrink-0 bg-background shadow-[inset_0_-1px_0_0_var(--border)] [@media(max-height:30rem)]:relative"
+  >
     <div class={[width, "relative flex h-16 items-center gap-1 lg:gap-3"]}>
       <a
         href={viewHref(slug, "overview")}
-        class="shrink-0 rounded-sm py-1 lg:mr-5"
+        class="shrink-0 rounded-sm py-1 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 lg:mr-5"
         aria-label="Cinkbot, na přehled"
       >
         <span class="max-[23rem]:hidden"><Brand /></span>
@@ -405,30 +408,32 @@
     id="main"
     data-profile-id={profileId}
     tabindex="-1"
-    class={[width, "flex-1 scroll-mt-(--header-height) pt-8 pb-12"]}
+    class={[width, "flex-1 scroll-mt-(--header-height) pt-5 pb-8 sm:pt-8 sm:pb-12"]}
   >
     {@render children()}
   </main>
 
   <footer class={width}>
     <div
-      class="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t py-3 text-[13px] text-muted-foreground"
+      class="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t py-3 text-[13px] text-muted-foreground max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       <span class="inline-flex items-center gap-2">
-        <Brand compact width={15} alt="" />Cinkbot.cz · Fakturace pro OSVČ a malé firmy
+        <Brand compact width={15} alt="" /><span>
+          Cinkbot.cz<span class="max-[23rem]:hidden"> · Fakturace pro OSVČ a malé firmy</span>
+        </span>
       </span>
       {#if mounted}
         <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
           <button
             type="button"
-            class="min-h-9 hover:text-foreground hover:underline"
+            class="min-h-9 hover:text-foreground hover:underline max-md:min-h-11"
             onclick={() => showHelp(false)}
           >
             Nápověda
           </button>
           <button
             type="button"
-            class="flex min-h-9 items-center gap-1.5 hover:text-foreground hover:underline"
+            class="flex min-h-9 items-center gap-1.5 hover:text-foreground hover:underline max-md:min-h-11"
             aria-label="Klávesové zkratky"
             aria-keyshortcuts="?"
             onclick={() => showHelp(true)}

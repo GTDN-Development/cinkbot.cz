@@ -63,6 +63,9 @@
   };
   const workspace = setWorkspace({
     listPreloaded: preloadLists(() => data),
+    get compactHint() {
+      return data.compactHint;
+    },
     submit,
     get departing() {
       return !!pending?.departing;

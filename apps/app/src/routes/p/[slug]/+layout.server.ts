@@ -31,6 +31,11 @@ export const load = (async ({ request, route, url, params, depends }) => {
   return {
     user: current.user,
     testTransactions,
+    // Render one set of rows. The hint is only for the first HTML response,
+    // matchMedia takes over on hydration and when the viewport changes.
+    compactHint:
+      request.headers.get("sec-ch-ua-mobile") === "?1" ||
+      /\bMobile\b/i.test(request.headers.get("user-agent") ?? ""),
     businesses,
     profile: { id, name, role, slug, avatarId },
     view,

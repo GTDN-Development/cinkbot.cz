@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
+  import { compactLayout } from "../workspace.ts";
   import {
     totalsByVatRate,
     calculateLineTotals,
@@ -18,7 +18,7 @@
 
   let { invoice, editHref }: { invoice: Breakdown; editHref?: string } = $props();
 
-  const compact = new MediaQuery("(width < 48rem)", true);
+  const compact = compactLayout("(width < 48rem)");
   const payer = $derived(
     "payer" in invoice ? invoice.payer : invoice.supplier.fields.vatStatus === "payer"
   );

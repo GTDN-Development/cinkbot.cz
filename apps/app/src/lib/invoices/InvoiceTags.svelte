@@ -34,7 +34,7 @@
       {#if onedit}
         <button
           type="button"
-          class="hover:ring-ring focus-visible:ring-ring relative z-1 inline-flex max-w-full cursor-pointer rounded-full hover:ring-1 focus-visible:ring-2"
+          class="hover:ring-ring focus-visible:ring-ring relative z-1 inline-flex max-w-full cursor-pointer items-center rounded-full hover:ring-1 focus-visible:ring-2"
           aria-haspopup="dialog"
           title="Upravit štítky"
           onclick={(e) => onedit(e.currentTarget)}

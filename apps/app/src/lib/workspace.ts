@@ -1,4 +1,5 @@
 import { createContext } from "svelte";
+import { MediaQuery } from "svelte/reactivity";
 import type { SubmitFunction } from "$app/forms";
 export type { LayoutData as WorkspaceData } from "../routes/p/[slug]/$types";
 
@@ -7,6 +8,7 @@ type Workspace = {
   submit: SubmitFunction;
   listPreloaded: () => boolean;
   readonly departing: boolean;
+  readonly compactHint: boolean;
   canLeave?: () => Promise<boolean>;
   refresh?: () => void;
   customerReturn?: { detail: string; list: string };
@@ -14,3 +16,7 @@ type Workspace = {
 };
 
 export const [getWorkspace, setWorkspace] = createContext<Workspace>();
+
+export function compactLayout(query: string) {
+  return new MediaQuery(query, getWorkspace().compactHint);
+}

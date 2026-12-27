@@ -2,7 +2,7 @@
   import { Archive, ArchiveRestore, Ellipsis, Pencil } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
-  import { MediaQuery } from "svelte/reactivity";
+  import { compactLayout } from "../workspace.ts";
   import * as Item from "@cinkbot/ui/item";
   import * as Table from "@cinkbot/ui/table";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
@@ -29,7 +29,7 @@
     archive: (row: Row) => void;
   } = $props();
 
-  const compact = new MediaQuery("(width < 40rem)");
+  const compact = compactLayout("(width < 40rem)");
   const label = $derived(customers ? "Kontakty" : "Ceník");
 </script>
 
@@ -89,7 +89,7 @@
       {#if index}<Item.Separator class="my-0" />{/if}
       <Item.Root
         role="listitem"
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-0 rounded-none border-none px-4 pt-1.5 pb-4"
+        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-none border-none px-4 pt-1.5 pb-3"
       >
         <Item.Content class="min-w-0">
           {@render title(row)}

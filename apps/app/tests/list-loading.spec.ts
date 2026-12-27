@@ -7,6 +7,14 @@ import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.44" } });
 
+// WebKit can defer document.fonts.ready until the intentionally paused
+// script finishes. Wait for the text face used for layout directly.
+async function waitForText(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.load("14px " + getComputedStyle(document.body).fontFamily, "Číslo");
+  });
+}
+
 async function pauseAppScripts(page: Page) {
   const scripts = Promise.withResolvers<void>();
   await page.route(
@@ -94,6 +102,50 @@ test("contact and invoice rows arrive with HTML even when the JS bundle is slow"
   }
 });
 
+test("phones receive cards in the HTML and keep the first row in place on hydration", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.241" });
+  const { path, id, invoice } = await prepareInvoiceProfile(page);
+  await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() });
+  const storageState = await page.context().storageState();
+  for (const [section, name] of [
+    ["kontakty", "Kontakty"],
+    ["faktury", "Faktury"],
+  ]) {
+    const tab = await browser.newPage({
+      baseURL,
+      storageState,
+      viewport: { width: 390, height: 844 },
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+    });
+    const resume = await pauseAppScripts(tab);
+    const card = tab.getByRole("list", { name, exact: true }).getByRole("listitem").first();
+    const table = tab.getByRole("table", { name, exact: true });
+    const profile = tab.locator('header [aria-label$="Přepnout fakturační profil"]');
+    try {
+      await tab.goto(path + "/" + section, { waitUntil: "commit" });
+      await expect(card).toBeVisible();
+      await expect(table).toHaveCount(0);
+      await waitForText(tab);
+      await expect(profile.and(tab.locator("summary"))).toBeVisible();
+      const bounds = await card.boundingBox();
+      resume();
+      await expect(profile.and(tab.locator("button"))).toBeVisible();
+      expect(await card.boundingBox(), section).toEqual(bounds);
+      await tab.setViewportSize({ width: 1280, height: 844 });
+      await expect(table).toBeVisible();
+      await expect(card).toHaveCount(0);
+    } finally {
+      resume();
+      await tab.close();
+    }
+  }
+});
+
 test("the workspace header keeps its controls in place while scripts load", async ({
   page,
   browser,
@@ -121,7 +173,7 @@ test("the workspace header keeps its controls in place while scripts load", asyn
       await expect(bell).toBeVisible();
       await expect(search).toBeVisible();
       await expect(logout).toBeHidden();
-      await tab.evaluate(() => document.fonts.ready);
+      await waitForText(tab);
       const before = await bounds();
       await expect(profile.and(header.locator("summary"))).toBeVisible();
       resume();

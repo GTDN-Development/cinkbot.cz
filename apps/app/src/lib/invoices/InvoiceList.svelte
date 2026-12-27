@@ -399,9 +399,11 @@
     {@render customerActions?.()}
   </header>
 {:else}
-  <header class="mb-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+  <header
+    class="mb-4 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 sm:mb-5 sm:gap-x-2"
+  >
     <div class="contents sm:block sm:min-w-0 sm:flex-1">
-      <h1 class="text-2xl font-semibold tracking-tight">Faktury</h1>
+      <h1 class="text-2xl font-semibold tracking-tight max-[23rem]:text-xl">Faktury</h1>
       <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
         Doklady profilu {profile.name}
       </p>
@@ -411,7 +413,10 @@
         <InvoiceExportDialog {profile} {search} {status} {tag} disabled={loading} />
       {/if}
       {#if editable}
-        <Button class="max-md:h-11 max-sm:px-2.5" href={invoiceHref(profile.slug, "nova")}>
+        <Button
+          class="max-md:h-11 max-sm:px-2.5 max-[23rem]:px-2"
+          href={invoiceHref(profile.slug, "nova")}
+        >
           <Plus />Nová faktura
         </Button>
       {/if}
@@ -463,7 +468,7 @@
     class={[
       "grid min-w-0 items-center gap-2 noscript:hidden",
       showTagFilter
-        ? "min-[22rem]:grid-cols-[1.15fr_1fr] md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
+        ? "grid-cols-[1.15fr_1fr] md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
         : "min-[30rem]:grid-cols-[12rem_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)_auto]",
     ]}
   >
@@ -479,7 +484,7 @@
               (listing.error ? "—" : (totals?.[status] ?? "…")) +
               ")"}
             bind:ref={statusSelect}
-            class="w-full min-w-0 justify-between font-normal tabular-nums max-md:h-11"
+            class="w-full min-w-0 justify-between font-normal tabular-nums max-md:h-11 max-[23rem]:px-2"
           >
             <span class="truncate">
               {groups[status]} ({listing.error ? "—" : (totals?.[status] ?? "…")})
@@ -527,7 +532,7 @@
           bind:value={text}
           maxlength={200}
           autocomplete="off"
-          placeholder={customer ? "Číslo, položka nebo částka" : "Číslo, odběratel nebo částka"}
+          placeholder={customer ? "Číslo, položka, částka" : "Číslo, odběratel, částka"}
           aria-label="Hledat fakturu"
         />
         <InputGroup.Addon>

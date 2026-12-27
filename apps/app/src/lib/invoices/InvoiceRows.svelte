@@ -19,7 +19,6 @@
     Wallet,
     Undo2,
   } from "@lucide/svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import * as ActionBar from "@cinkbot/ui/action-bar";
   import { Checkbox } from "@cinkbot/ui/checkbox";
   import { Button } from "@cinkbot/ui/button";
@@ -27,7 +26,7 @@
   import * as Item from "@cinkbot/ui/item";
   import * as Table from "@cinkbot/ui/table";
   import { invoiceHref } from "../navigation.ts";
-  import type { WorkspaceData } from "../workspace.ts";
+  import { compactLayout, type WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import { amount as formatTotal } from "../dashboard/format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
@@ -85,7 +84,9 @@
     formatTotal(selected.reduce((sum, row) => sum + BigInt(row.totals.grossHalere), 0n).toString())
   );
   // Leave room for prefixed numbers, a customer name and both dates.
-  const compact = new MediaQuery("(width < 54rem)");
+  const compact = compactLayout("(width < 54rem)");
+  const dateLayout =
+    "grid gap-x-1 min-[23rem]:max-[34rem]:flex min-[23rem]:max-[34rem]:items-baseline";
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -134,7 +135,7 @@
             {...props}
             variant="ghost"
             size="icon-sm"
-            class="data-open:bg-muted max-md:size-11 noscript:hidden"
+            class="data-open:bg-muted max-[54rem]:size-11 noscript:hidden"
           >
             <Ellipsis /><span class="sr-only">Akce pro {invoice.number ?? customer(invoice)}</span>
           </Button>
@@ -199,7 +200,7 @@
     <Button
       variant="ghost"
       size="icon-sm"
-      class="max-md:size-11 noscript:hidden"
+      class="max-[54rem]:size-11 noscript:hidden"
       aria-label={pdfLabel + " · " + (invoice.number ?? customer(invoice))}
       title={pdfLabel}
       onclick={() => onaction("pdf", invoice)}
@@ -217,7 +218,11 @@
     href={destination(invoice)}
     class="focus-visible:ring-ring/50 block w-fit max-w-full rounded-sm font-semibold wrap-anywhere hover:underline focus-visible:ring-[3px] focus-visible:outline-none"
   >
-    {invoice.number && mobile ? invoice.number + " · " + label : label}
+    {#if mobile}
+      <span class="line-clamp-2">{invoice.number ? invoice.number + " · " + label : label}</span>
+    {:else}
+      {label}
+    {/if}
   </a>
   {#if customerName}
     {#if customerName !== customer(invoice)}
@@ -227,17 +232,6 @@
     <p class="truncate text-[13px] text-muted-foreground">
       {invoice.firstItemName}
     </p>
-  {/if}
-  {#if mobile && invoice.tags.length}
-    <div class="mt-1">
-      <InvoiceTags
-        tags={invoice.tags}
-        compact
-        onedit={editable && management
-          ? (trigger) => management?.open("tags", [invoice], trigger)
-          : undefined}
-      />
-    </div>
   {/if}
   {#if invoice.lockedAt}
     <p class="flex items-center gap-1 text-[13px] text-muted-foreground">
@@ -339,7 +333,7 @@
       onclick={rememberCheckbox}
       aria-label={"Vybrat fakturu " + (row.number || customer(row))}
       checked={checked.includes(row.id)}
-      class="max-md:size-5"
+      class="max-[54rem]:size-5 max-[54rem]:after:-inset-y-3"
       onCheckedChange={(active) =>
         (checked = active ? [...checked, row.id] : checked.filter((id) => id !== row.id))}
     />
@@ -419,7 +413,7 @@
       <Item.Root
         role="listitem"
         data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}
-        class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 py-3 data-[state=selected]:bg-muted"
+        class="relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 pt-2.5 pb-3 data-[state=selected]:bg-muted"
       >
         {#if canSelect}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
             {@render choose(row)}
@@ -428,21 +422,34 @@
           {@render title(row, true)}
         </Item.Content>
         <Item.Actions class="relative -mt-1 -mr-2">{@render actions(row)}</Item.Actions>
+        {#if row.tags.length}
+          <div class="min-w-0 basis-full has-[button]:-my-1 [&_button]:min-h-9">
+            <InvoiceTags
+              tags={row.tags}
+              compact
+              onedit={editable && management
+                ? (trigger) => management?.open("tags", [row], trigger)
+                : undefined}
+            />
+          </div>
+        {/if}
         <dl
-          class="mt-1 grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-[13px] tabular-nums min-[34rem]:grid-cols-[1fr_1fr_auto_1.25fr] [&_dt]:text-xs [&_dt]:text-muted-foreground"
+          class="mt-0.5 grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-[13px] tabular-nums min-[34rem]:grid-cols-[1fr_1fr_auto_1.25fr] [&_dt]:text-xs [&_dt]:text-muted-foreground"
         >
           {#if row.status === "draft"}
-            <div class="col-span-2 grid gap-0.5">
+            <div class="col-span-2 flex flex-wrap items-baseline gap-x-1.5">
               <dt>Uloženo</dt>
               <dd><time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time></dd>
             </div>
           {:else}
-            <div class={["grid gap-0.5", row.credit && "col-span-2"]}>
+            <div class={[dateLayout, row.credit && "col-span-2"]}>
               <dt>Vystaveno</dt>
               <dd><time datetime={row.issueDate}>{date(row.issueDate)}</time></dd>
             </div>
             {#if !row.credit}
-              <div class="grid gap-0.5 max-[34rem]:text-right">
+              <div
+                class={[dateLayout, "max-[34rem]:text-right min-[23rem]:max-[34rem]:justify-end"]}
+              >
                 <dt>Splatnost</dt>
                 <dd>{@render due(row)}</dd>
               </div>

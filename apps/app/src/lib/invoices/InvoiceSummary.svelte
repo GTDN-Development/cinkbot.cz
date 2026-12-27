@@ -57,13 +57,13 @@
 <dl
   aria-busy={!summary}
   aria-label="Souhrn vystavených dokladů po filtrování"
-  class="mb-5 grid min-w-0 grid-cols-2 gap-2 sm:gap-3 min-[54rem]:grid-cols-4"
+  class="mb-4 grid min-w-0 grid-cols-2 gap-2 sm:mb-5 sm:gap-3 min-[54rem]:grid-cols-4"
 >
   {#each cards as card (card.label)}
     <Card.Root
       size="sm"
       class={[
-        "relative min-w-0 gap-1 px-3 wrap-anywhere max-sm:py-3 sm:px-4",
+        "relative min-w-0 gap-1 px-3 wrap-anywhere max-sm:py-2.5 max-[23rem]:px-2.5 sm:px-4",
         card.href && "group focus-within:ring-ring focus-within:ring-2 hover:bg-muted/40",
       ]}
     >
@@ -99,7 +99,9 @@
       <dd
         class={[
           "font-bold tracking-tight tabular-nums",
-          card.value.length > 10 ? "text-base sm:text-xl" : "text-lg sm:text-2xl",
+          card.value.length > 10
+            ? "text-base sm:text-xl"
+            : "text-lg max-[23rem]:text-base sm:text-2xl",
         ]}
       >
         {amount(card.value)}
