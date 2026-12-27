@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
   import { navigating } from "$app/state";
-  import { CalendarClock, LoaderCircle, Plus, Search, SearchX } from "@lucide/svelte";
+  import { CalendarClock, ChartColumn, LoaderCircle, Plus, Search, SearchX } from "@lucide/svelte";
   import {
     periodLabel,
     type RecurringInvoice,
@@ -15,7 +14,7 @@
   import { defaultPageSize } from "../pagination.ts";
   import { count } from "../dashboard/format.ts";
   import { labels, recurringHref, viewHref } from "../navigation.ts";
-  import type { WorkspaceData } from "../workspace.ts";
+  import { compactLayout, type WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
   import { recurringUrl, watchRecurring } from "./recurring.ts";
   import RecurringForecast from "./RecurringForecast.svelte";
@@ -37,7 +36,7 @@
 
   const path = $derived(viewHref(profile.slug, "recurring"));
   const editable = $derived(profile.role !== "accountant");
-  const compact = new MediaQuery("(width < 48rem)", true);
+  const compact = compactLayout("(width < 48rem)");
   const groups = {
     blocked: "Ke kontrole",
     active: "Aktivní",
@@ -123,119 +122,138 @@
           />{/if}
       </InputGroup.Addon>
     </InputGroup.Root>
+    {#if list.activeCount}
+      <Button
+        variant="outline"
+        size="icon"
+        class="size-11 md:hidden"
+        href="#plan"
+        aria-label="Plánovaná fakturace"
+      >
+        <ChartColumn />
+      </Button>
+    {/if}
     <noscript><Button type="submit" variant="outline">Hledat</Button></noscript>
   </form>
 {/if}
 
-{#if list.activeCount}
-  <RecurringForecast forecast={list.forecast} />
-{/if}
-
-<div id="sablony" class="scroll-mt-[calc(var(--header-height)+1.5rem)]" aria-busy={loading}>
-  {#each statuses as status}
-    {@const rows = list.items.filter((row) => row.status === status)}
-    {#if rows.length}
-      <section class="mt-6 min-w-0">
-        <h2 class="mb-3 text-lg font-semibold tracking-tight">{groups[status]}</h2>
-        {#if compact.current}
-          <ul class="divide-y overflow-hidden rounded-xl border">
-            {#each rows as row (row.id)}
-              <li class="relative px-4 py-3 hover:bg-muted/50">
-                {@render title(row)}
-                <dl
-                  class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-[13px] tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
-                >
-                  {#if status === "active"}
-                    <dt>Příští vystavení</dt>
-                    <dd><time datetime={row.nextDate}>{date(row.nextDate)}</time></dd>
-                  {/if}
-                  <dt>Perioda</dt>
-                  <dd>{periodLabel(row.interval)}</dd>
-                  <dt>Bez DPH</dt>
-                  <dd class="text-base font-semibold wrap-anywhere">
-                    {money(row.totals.netHalere)}
-                  </dd>
-                </dl>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <div class="min-w-0 overflow-hidden rounded-xl border">
-            <Table.Root aria-label={"Šablony · " + groups[status]} class="table-fixed">
-              <Table.Header>
-                <Table.Row class="hover:bg-transparent">
-                  <Table.Head scope="col" class="pl-4">Šablona a odběratel</Table.Head>
-                  {#if status === "active"}
-                    <Table.Head scope="col" class="w-[20%]">Příští vystavení</Table.Head>
-                  {/if}
-                  <Table.Head scope="col" class="w-[18%]">Perioda</Table.Head>
-                  <Table.Head scope="col" class="w-[22%] pr-4 text-right">Bez DPH</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {#each rows as row (row.id)}
-                  <Table.Row class="tabular-nums [&>td]:wrap-anywhere [&>td]:whitespace-normal">
-                    <Table.Cell class="py-3 pl-4">{@render title(row)}</Table.Cell>
-                    {#if status === "active"}
-                      <Table.Cell>
-                        <time datetime={row.nextDate}>{date(row.nextDate)}</time>
-                      </Table.Cell>
-                    {/if}
-                    <Table.Cell>{periodLabel(row.interval)}</Table.Cell>
-                    <Table.Cell class="pr-4 text-right font-semibold">
-                      {money(row.totals.netHalere)}
-                    </Table.Cell>
-                  </Table.Row>
-                {/each}
-              </Table.Body>
-            </Table.Root>
-          </div>
-        {/if}
-      </section>
-    {/if}
-  {/each}
-  <RecurringPages
-    {path}
-    {search}
-    {offset}
-    {limit}
-    busy={loading}
-    total={list.total}
-    anchor="sablony"
-    label="Stránky pravidelných faktur"
-  />
-  {#if !list.total}
-    <Empty.Root class="min-h-72 border">
-      <Empty.Header>
-        <Empty.Media variant="icon">
-          {#if search}<SearchX />{:else}<CalendarClock />{/if}
-        </Empty.Media>
-        <Empty.Title>
-          {search ? "Nic jsme nenašli" : "Zatím tu nejsou žádné pravidelné faktury"}
-        </Empty.Title>
-        <Empty.Description>
-          {#if search}
-            Zkuste jiný název šablony nebo odběratele.
-          {:else if editable}
-            Vyberte odběratele, vyplňte položky a určete, kdy má Cinkbot faktury automaticky
-            vystavovat.
-          {:else}
-            Pravidelnou fakturaci může nastavit vlastník nebo fakturant.
-          {/if}
-        </Empty.Description>
-      </Empty.Header>
-      {#if search}
-        <Empty.Content>
-          <Button
-            href={recurringUrl(path, "", limit)}
-            onclick={() => (draft = undefined)}
-            variant="outline"
-            class="max-md:h-11"
-          >
-            Vymazat hledání
-          </Button>
-        </Empty.Content>
-      {/if}
-    </Empty.Root>
+<div class="flex min-w-0 flex-col">
+  {#if list.activeCount}
+    <div
+      id="plan"
+      tabindex="-1"
+      class="scroll-mt-[calc(var(--header-height)+1rem)] max-md:order-last max-md:mt-6"
+    >
+      <RecurringForecast forecast={list.forecast} />
+    </div>
   {/if}
+
+  <div id="sablony" class="scroll-mt-[calc(var(--header-height)+1.5rem)]" aria-busy={loading}>
+    {#each statuses as status}
+      {@const rows = list.items.filter((row) => row.status === status)}
+      {#if rows.length}
+        <section class="mt-6 min-w-0 max-md:first:mt-0">
+          <h2 class="mb-3 text-lg font-semibold tracking-tight">{groups[status]}</h2>
+          {#if compact.current}
+            <ul class="divide-y overflow-hidden rounded-xl border">
+              {#each rows as row (row.id)}
+                <li class="relative px-4 py-3 hover:bg-muted/50">
+                  {@render title(row)}
+                  <dl
+                    class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-[13px] tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
+                  >
+                    {#if status === "active"}
+                      <dt>Příští vystavení</dt>
+                      <dd><time datetime={row.nextDate}>{date(row.nextDate)}</time></dd>
+                    {/if}
+                    <dt>Perioda</dt>
+                    <dd>{periodLabel(row.interval)}</dd>
+                    <dt>Bez DPH</dt>
+                    <dd class="text-base font-semibold wrap-anywhere">
+                      {money(row.totals.netHalere)}
+                    </dd>
+                  </dl>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <div class="min-w-0 overflow-hidden rounded-xl border">
+              <Table.Root aria-label={"Šablony · " + groups[status]} class="table-fixed">
+                <Table.Header>
+                  <Table.Row class="hover:bg-transparent">
+                    <Table.Head scope="col" class="pl-4">Šablona a odběratel</Table.Head>
+                    {#if status === "active"}
+                      <Table.Head scope="col" class="w-[20%]">Příští vystavení</Table.Head>
+                    {/if}
+                    <Table.Head scope="col" class="w-[18%]">Perioda</Table.Head>
+                    <Table.Head scope="col" class="w-[22%] pr-4 text-right">Bez DPH</Table.Head>
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {#each rows as row (row.id)}
+                    <Table.Row class="tabular-nums [&>td]:wrap-anywhere [&>td]:whitespace-normal">
+                      <Table.Cell class="py-3 pl-4">{@render title(row)}</Table.Cell>
+                      {#if status === "active"}
+                        <Table.Cell>
+                          <time datetime={row.nextDate}>{date(row.nextDate)}</time>
+                        </Table.Cell>
+                      {/if}
+                      <Table.Cell>{periodLabel(row.interval)}</Table.Cell>
+                      <Table.Cell class="pr-4 text-right font-semibold">
+                        {money(row.totals.netHalere)}
+                      </Table.Cell>
+                    </Table.Row>
+                  {/each}
+                </Table.Body>
+              </Table.Root>
+            </div>
+          {/if}
+        </section>
+      {/if}
+    {/each}
+    <RecurringPages
+      {path}
+      {search}
+      {offset}
+      {limit}
+      busy={loading}
+      total={list.total}
+      anchor="sablony"
+      label="Stránky pravidelných faktur"
+    />
+    {#if !list.total}
+      <Empty.Root class="min-h-72 border">
+        <Empty.Header>
+          <Empty.Media variant="icon">
+            {#if search}<SearchX />{:else}<CalendarClock />{/if}
+          </Empty.Media>
+          <Empty.Title>
+            {search ? "Nic jsme nenašli" : "Zatím tu nejsou žádné pravidelné faktury"}
+          </Empty.Title>
+          <Empty.Description>
+            {#if search}
+              Zkuste jiný název šablony nebo odběratele.
+            {:else if editable}
+              Vyberte odběratele, vyplňte položky a určete, kdy má Cinkbot faktury automaticky
+              vystavovat.
+            {:else}
+              Pravidelnou fakturaci může nastavit vlastník nebo fakturant.
+            {/if}
+          </Empty.Description>
+        </Empty.Header>
+        {#if search}
+          <Empty.Content>
+            <Button
+              href={recurringUrl(path, "", limit)}
+              onclick={() => (draft = undefined)}
+              variant="outline"
+              class="max-md:h-11"
+            >
+              Vymazat hledání
+            </Button>
+          </Empty.Content>
+        {/if}
+      </Empty.Root>
+    {/if}
+  </div>
 </div>

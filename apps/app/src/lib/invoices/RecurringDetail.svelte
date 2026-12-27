@@ -117,7 +117,10 @@
       </div>
       <p class="mt-1 text-muted-foreground">
         {#if template.status === "active"}
-          Příští vystavení <time class="font-medium text-foreground" datetime={template.nextDate}>
+          Příští vystavení <time
+            class="font-medium whitespace-nowrap text-foreground"
+            datetime={template.nextDate}
+          >
             {date(template.nextDate)}
           </time>
         {:else if paused}
@@ -184,7 +187,7 @@
           >
             <Trash2 />Smazat
           </AlertDialog.Trigger>
-          <AlertDialog.Content>
+          <AlertDialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <AlertDialog.Header>
               <AlertDialog.Title>Smazat pravidelnou fakturu?</AlertDialog.Title>
               <AlertDialog.Description class="wrap-anywhere">
@@ -230,7 +233,7 @@
       <section class="space-y-1">
         <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Odběratel</h2>
         <a
-          class="font-semibold underline underline-offset-2"
+          class="font-semibold underline underline-offset-2 max-md:relative max-md:inline-block max-md:max-w-full max-md:after:absolute max-md:after:-inset-2.5"
           href={customerHref(profile.slug, template.customerId)}
         >
           {customer.name}

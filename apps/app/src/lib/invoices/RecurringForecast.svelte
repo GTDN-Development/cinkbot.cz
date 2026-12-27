@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown } from "@lucide/svelte";
+  import ChartTable from "../dashboard/ChartTable.svelte";
   import type { RecurringList } from "@cinkbot/core/recurring";
   import * as Card from "@cinkbot/ui/card";
   import * as Table from "@cinkbot/ui/table";
@@ -128,14 +128,7 @@
     </dl>
   </Card.Content>
   <Card.Content>
-    <details class="group/table min-w-0">
-      <summary
-        class="flex w-fit cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
-      >
-        <ChevronDown class="size-4 group-open/table:rotate-180" />
-        <span class="group-open/table:hidden">Zobrazit čísla v tabulce</span>
-        <span class="hidden group-open/table:inline">Skrýt tabulku</span>
-      </summary>
+    <ChartTable>
       <Table.Root
         aria-label="Plánovaná fakturace po měsících"
         class="mt-3 tabular-nums max-sm:text-xs"
@@ -157,6 +150,6 @@
           {/each}
         </Table.Body>
       </Table.Root>
-    </details>
+    </ChartTable>
   </Card.Content>
 </Card.Root>

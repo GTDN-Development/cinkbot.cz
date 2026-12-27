@@ -146,6 +146,9 @@ test("a future month-end schedule fits on a phone and does not issue early", asy
   await page.goto(list);
   await expect(page.getByRole("radio")).toHaveCount(12);
   await fits();
+  await expect(page.getByRole("link", { name, exact: true })).toBeInViewport();
+  await page.getByRole("link", { name: "Plánovaná fakturace" }).click();
+  await expect(page.getByRole("heading", { name: /Plánovaná fakturace bez DPH/ })).toBeInViewport();
   await page.getByRole("link", { name, exact: true }).click();
   await expect(page.getByText("Z této šablony se zatím nevystavila žádná faktura.")).toBeVisible();
   await fits();
