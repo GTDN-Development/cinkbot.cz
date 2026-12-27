@@ -3,6 +3,7 @@ import {
   prepareInvoiceEditor,
   prepareInvoiceCopy,
   readInvoice,
+  readInvoiceWriteReceipt,
   readInvoiceForEdit,
   listInvoiceRows,
   readCustomerBilling,
@@ -49,6 +50,11 @@ export const getInvoiceCopy = query(prepareInvoiceCopy.input, (input) =>
 );
 export const getInvoiceDefaults = query(prepareInvoiceEditor.input, (input) =>
   read(prepareInvoiceEditor, input)
+);
+// A one-off read. A cached query could replay an old miss or recheck previous
+// receipts on every navigation that refreshes the invoice.
+export const getInvoiceWriteReceipt = command(readInvoiceWriteReceipt.input, (input) =>
+  read(readInvoiceWriteReceipt, input)
 );
 export const saveDraft = command(saveInvoiceDraft.input, (input) => write(saveInvoiceDraft, input));
 export const issue = command(issueInvoice.input, (input) => write(issueInvoice, input));

@@ -18,7 +18,13 @@
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import { watchSupplierChanges } from "../settings/supplier-events.ts";
-  import { correct, getInvoiceBankAccounts, issue, saveDraft } from "../invoices.remote.ts";
+  import {
+    correct,
+    getInvoiceBankAccounts,
+    getInvoiceWriteReceipt,
+    issue,
+    saveDraft,
+  } from "../invoices.remote.ts";
   import { invoiceHref, viewHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { trackInvoiceReturn } from "./list-context.ts";
@@ -203,12 +209,16 @@
     const firstSave = !version;
     try {
       const submit = issued ? correct : issuing ? issue : saveDraft;
-      const result = await submit({
-        organizationId,
-        id,
-        version,
-        invoice,
-        requestId: retry.requestId,
+      const action = { organizationId, id, version, requestId: retry.requestId };
+      const result = await submit({ ...action, invoice }).catch(async (failure) => {
+        // Only read back a receipt. A missing receipt may still mean a pending
+        // commit, so keep the same request ID for an explicit retry.
+        const record = await getInvoiceWriteReceipt({
+          ...action,
+          type: issued ? "corrected" : issuing ? "issued" : firstSave ? "created" : "updated",
+        });
+        if (!record) throw failure;
+        return { ok: true, record } as const;
       });
       retry = undefined;
       if (!result.ok) {

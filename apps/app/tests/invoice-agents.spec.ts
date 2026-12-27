@@ -6,6 +6,7 @@ import { customerRecord } from "@cinkbot/core/directory";
 import {
   copyCustomer,
   customerBilling,
+  invoiceDetail,
   invoiceExport,
   invoiceList,
   invoicePayment,
@@ -613,6 +614,81 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   await checkConnections(page, "send", 2, "Odesílat faktury e-mailem");
   await checkConnections(page, "history", 1, "Číst historii e-mailů s fakturami a upomínkami");
   await checkConnections(page, "issue", 1, "Pro kontrolu importu chybí čtení úhrad, přehledu.");
+});
+
+test.describe("MCP invoice issuance", () => {
+  const headers = { "x-test-client": "127.0.0.195" };
+  test.use({ extraHTTPHeaders: headers });
+  test("recovers a lost issue response and issues only once on concurrent retries", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id, invoice } = await prepareInvoiceProfile(page);
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, headers);
+    const url = new URL("/mcp", baseURL);
+    const token = await connect(url.href, "issue");
+    const client = new Client({ name: "issuer", version: "0.1.0" });
+    let loseFirstIssue = true;
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(url, {
+          authProvider: { token: async () => token },
+          fetch: async (url, init) => {
+            const response = await fetch(url, init);
+            const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+            if (loseFirstIssue && body?.params?.name === "issue_invoice") {
+              loseFirstIssue = false;
+              // Let the server finish the write, then discard the reply before the SDK sees it.
+              await response.arrayBuffer();
+              throw new Error("Lost issue response");
+            }
+            return response;
+          },
+        })
+      );
+      const { tools } = await client.listTools();
+      expect(tools.find((tool) => tool.name === "issue_invoice")?.inputSchema.required).toEqual(
+        expect.arrayContaining(["id", "requestId", "invoice", "version"])
+      );
+      const first = { id, invoice, version: 0, requestId: randomUUID() };
+      const issue = (args: typeof first) =>
+        client.callTool({ name: "issue_invoice", arguments: args });
+      await expect(issue(first)).rejects.toThrow("Lost issue response");
+      const read = () => client.callTool({ name: "read_invoice", arguments: { id } });
+      const saved = invoiceDetail.parse((await read()).structuredContent);
+      const year = invoice.issueDate.slice(0, 4);
+      expect(saved).toMatchObject({
+        invoice: { id, version: 1, status: "issued", number: year + "-001" },
+        events: [{ type: "issued", actor: expect.stringContaining("MCP") }],
+      });
+      expect((await issue(first)).structuredContent).toEqual(saved.invoice);
+      for (const change of [
+        { id: randomUUID() },
+        { requestId: randomUUID() },
+        { invoice: { ...invoice, note: "Změna" } },
+      ]) {
+        expect(await issue({ ...first, ...change })).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "conflict" } },
+        });
+      }
+      expect((await read()).structuredContent).toEqual(saved);
+      expect((await client.callTool({ name: "list_invoices" })).structuredContent).toMatchObject({
+        total: 1,
+        items: [{ id }],
+      });
+
+      // A deliberately separate issue with fresh IDs must still get the next number.
+      const second = { ...first, id: randomUUID(), requestId: randomUUID() };
+      const [issued, concurrent] = await Promise.all([issue(second), issue(second)]);
+      expect(issued.structuredContent).toMatchObject({ id: second.id, number: year + "-002" });
+      expect(concurrent.structuredContent).toEqual(issued.structuredContent);
+    } finally {
+      await client.close();
+    }
+  });
 });
 
 test.describe("profile tags", () => {

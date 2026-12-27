@@ -32,6 +32,7 @@ import {
   previewInvoice,
   previewInvoiceCorrection,
   readInvoice,
+  readInvoiceWriteReceipt,
   readInvoiceForPdf,
   readInvoiceSources,
   saveInvoiceDraft,
@@ -775,6 +776,65 @@ it("continues after exact historical numbers without consuming holes or mixing s
     numbering: "automatic",
   });
   expect(continued.number).toBe(prefix + year + "10001");
+});
+
+it("confirms only the current UI write for the same actor, action and document", async () => {
+  const { actor, invoice, organizationId, other } = await example();
+  const request = write(invoice);
+  const { id, requestId, version } = request;
+  const receipt = { organizationId, id, requestId, version, type: "created" };
+  const lookup = (changes = {}) =>
+    execute(db, actor, readInvoiceWriteReceipt, { ...receipt, ...changes });
+  expect(await lookup()).toBeNull();
+  const draft = await execute(db, actor, saveInvoiceDraft, request);
+  expect(await lookup()).toEqual({ version: draft.version, updatedAt: draft.updatedAt });
+  for (const change of [
+    { id: randomUUID() },
+    { requestId: randomUUID() },
+    { version: 1 },
+    { type: "issued" },
+    { organizationId: other },
+  ]) {
+    expect(await lookup(change)).toBeNull();
+  }
+  const colleague = await fixture();
+  await db.insert(member).values({
+    id: randomUUID(),
+    organizationId,
+    userId: colleague.actor.userId,
+    role: "owner",
+    createdAt: new Date(),
+  });
+  expect(await execute(db, colleague.actor, readInvoiceWriteReceipt, receipt)).toBeNull();
+  const next = write(invoice, id, draft.version);
+  await execute(db, { ...actor, surface: "webmcp" }, issueInvoice, next);
+  expect(await lookup()).toBeNull();
+  expect(
+    await lookup({ requestId: next.requestId, version: draft.version, type: "issued" })
+  ).toBeNull();
+});
+
+it("rolls back the invoice, number, receipt and audit together before a retry", async () => {
+  const { actor, invoice, organizationId } = await example();
+  const request = write(invoice);
+  const interrupted = new Error("disconnect before commit");
+  await expect(
+    db.transaction(async (tx) => {
+      await execute(tx, actor, issueInvoice, request);
+      throw interrupted;
+    })
+  ).rejects.toBe(interrupted);
+  expect(await db.select().from(invoices).where(eq(invoices.id, request.id))).toHaveLength(0);
+  expect(
+    await db.select().from(invoiceChange).where(eq(invoiceChange.requestId, request.requestId))
+  ).toHaveLength(0);
+  expect(
+    await db.select().from(operationEvent).where(eq(operationEvent.recordId, request.id))
+  ).toHaveLength(0);
+  expect((await execute(db, actor, readSupplierSettings, { organizationId })).nextNumber).toBe(7);
+  const issued = await execute(db, actor, issueInvoice, request);
+  expect(issued.number).toBe(invoice.issueDate.slice(0, 4) + "-007");
+  expect(await execute(db, actor, issueInvoice, request)).toEqual(issued);
 });
 
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {

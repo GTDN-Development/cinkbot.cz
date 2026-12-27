@@ -1038,6 +1038,44 @@ export function issueScheduledInvoice(
   );
 }
 
+// A lost HTTP response is not a failed transaction. The editor may acknowledge
+// only its own exact UI action while that revision is still current. Do not
+// expose invoice contents, historical receipts, or the actions of other users.
+export const readInvoiceWriteReceipt = defineOperation({
+  name: "read_invoice_write_receipt",
+  description: "Confirm the current editor's save after a lost response.",
+  permission: "invoice:read",
+  kind: "read",
+  input: invoiceWrite.omit({ invoice: true }).extend({
+    type: z.enum(["created", "updated", "issued", "corrected"]),
+  }),
+  output: invoiceRecord.pick({ version: true, updatedAt: true }).nullable(),
+  async run({ tx, actor }, input) {
+    const [saved] = await tx
+      .select({ version: invoice.version, updatedAt: invoice.updatedAt })
+      .from(invoice)
+      .innerJoin(
+        invoiceChange,
+        and(
+          eq(invoiceChange.organizationId, invoice.organizationId),
+          eq(invoiceChange.invoiceId, invoice.id),
+          eq(invoiceChange.version, invoice.version)
+        )
+      )
+      .where(
+        and(
+          key(input),
+          eq(invoice.version, input.version + 1),
+          eq(invoiceChange.requestId, input.requestId),
+          eq(invoiceChange.type, input.type),
+          eq(invoiceChange.userId, actor.userId),
+          eq(invoiceChange.surface, "ui")
+        )
+      );
+    return saved ? { version: saved.version, updatedAt: saved.updatedAt.toISOString() } : null;
+  },
+});
+
 export const saveInvoiceDraft = defineOperation({
   name: "save_invoice_draft",
   description:
@@ -1052,7 +1090,7 @@ export const saveInvoiceDraft = defineOperation({
 export const issueInvoice = defineOperation({
   name: "issue_invoice",
   description:
-    "Issue a new invoice or a draft at its current version. Assign a number from the profile series without sending email. Keep the requestId for retries.",
+    "Issue a new invoice or a draft at its current version. Assign a number from the profile series without sending email. If the response is lost, retry the exact input including id, requestId, version and all line IDs. Do not generate new IDs.",
   permission: "invoice:write",
   kind: "write",
   input: invoiceWrite,
