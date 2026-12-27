@@ -5,6 +5,7 @@ import { businessInput, defineOperation, OperationError, type Transaction } from
 import { storeLogo } from "./logos.ts";
 import { updateBusinessProfile } from "./profile-slugs.ts";
 import {
+  currentYear,
   defaultSupplierSettings,
   formatInvoiceNumber,
   supplierSettings,
@@ -15,20 +16,7 @@ import {
   type SupplierSettings,
 } from "./supplier.ts";
 
-const pragueDate = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/Prague",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-export function pragueToday() {
-  return pragueDate.format(new Date());
-}
-
-function currentYear() {
-  return Number(pragueToday().slice(0, 4));
-}
+export { pragueToday } from "./supplier.ts";
 
 // The operation's organization lock serializes issuance and changes to the starting number.
 // Reading a preview reserves nothing, and a new year starts with its own sequence.
@@ -74,11 +62,12 @@ export async function supplierForYear(
   if (row === undefined)
     [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
   if (row && row.organizationId !== business.id) throw new OperationError("conflict");
-  const start = row?.seriesYear === year ? row.nextNumber : 1;
-  const { seriesYear: _, ...stored } = row ?? {};
+  const { pastSeriesStarts, ...stored } = row ?? {};
+  const start = row?.seriesYear === year ? row.nextNumber : (pastSeriesStarts?.[year] ?? 1);
   const supplier = supplierSettings.parse({
     ...(row ? stored : defaultSupplierSettings(business.id, business.name)),
     name: business.name,
+    seriesYear: year,
     nextNumber: start,
     organizationId: business.id,
   });
@@ -130,7 +119,7 @@ async function saveSettings(
   if (business.name !== name) {
     await tx.update(organization).set({ name }).where(eq(organization.id, organizationId));
   }
-  const { seriesYear: _, ...record } = saved;
+  const { pastSeriesStarts: _, ...record } = saved;
   return record;
 }
 
@@ -146,7 +135,11 @@ export const updateSupplierSettings = defineOperation({
     { version, name, organizationId, logoChange, stampChange, ...fields }
   ) {
     const year = currentYear();
-    const { supplier } = await supplierForYear(tx, business, year);
+    // A settings version can remain unchanged across New Year. Never apply
+    // December's displayed next number to a fresh January series.
+    if (fields.seriesYear !== year) throw new OperationError("conflict");
+    const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+    const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
     if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
       throw new OperationError("conflict");
 
@@ -173,7 +166,17 @@ export const updateSupplierSettings = defineOperation({
       else if (change === undefined && previous) appearance[key] = previous;
       else delete appearance[key];
     }
-    const values = { ...fields, appearance, version: version + 1, seriesYear: year };
+    // Keep past, manually raised floors even when a year had no issued invoice.
+    // Normal saves and issuance need no additional database round trip.
+    const values = {
+      ...fields,
+      seriesYear: year,
+      appearance,
+      version: version + 1,
+      ...(row && row.seriesYear !== year && row.nextNumber > 1
+        ? { pastSeriesStarts: { ...row.pastSeriesStarts, [row.seriesYear]: row.nextNumber } }
+        : {}),
+    };
     const record = await saveSettings(tx, business, name, version, values);
     const updated = supplierSettings.parse({ ...record, name });
     // Changing the active series may bring historical numbers into scope.
@@ -262,7 +265,7 @@ export const patchBillingProfile = defineOperation({
       business,
       name,
       version,
-      { ...fields, seriesYear: year, version: nextVersion },
+      { ...fields, version: nextVersion },
       { ...changed, version: nextVersion }
     );
     return billingProfile.parse({ ...record, name });

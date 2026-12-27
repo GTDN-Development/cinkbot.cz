@@ -62,6 +62,7 @@ export async function saveSettings(event: RequestEvent) {
     if (form.has("numberDigits")) draft.numberDigits = number("numberDigits");
     if (form.has("numberSeparator"))
       draft.numberSeparator = value("numberSeparator") as SupplierSettings["numberSeparator"];
+    if (number("seriesYear") !== settings.seriesYear) return failure(409, saveErrors.conflict);
     draft.nextNumber = number("nextNumber");
     draft.variableSymbol = value("variableSymbol") === "yes";
     draft.dueDays = number("dueDays");

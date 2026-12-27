@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   invoice as invoices,
   invoiceChange,
@@ -835,6 +835,60 @@ it("rolls back the invoice, number, receipt and audit together before a retry", 
   const issued = await execute(db, actor, issueInvoice, request);
   expect(issued.number).toBe(invoice.issueDate.slice(0, 4) + "-007");
   expect(await execute(db, actor, issueInvoice, request)).toEqual(issued);
+});
+
+it("asks a legacy form without a series year to refresh before saving", async () => {
+  const { actor, settings, organizationId } = await example();
+  const { seriesYear: _, ...legacy } = settings;
+  await expect(
+    execute(db, actor, updateSupplierSettings, { ...legacy, nextNumber: 88 })
+  ).rejects.toMatchObject(conflict);
+  expect(await execute(db, actor, readSupplierSettings, { organizationId })).toEqual(settings);
+});
+
+it("rejects a stale December form across Prague midnight, even at the same version", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2031-12-31T22:59:59Z"));
+    const { actor, settings, organizationId } = await example();
+    vi.setSystemTime(new Date("2031-12-31T23:00:00Z"));
+    await expect(
+      execute(db, actor, updateSupplierSettings, { ...settings, city: "Praha" })
+    ).rejects.toMatchObject(conflict);
+    expect(await execute(db, actor, readSupplierSettings, { organizationId })).toMatchObject({
+      version: settings.version,
+      city: settings.city,
+      nextNumber: 1,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the unused December start after selecting a new January start", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2031-12-31T22:59:59Z"));
+    const { actor, invoice, organizationId } = await example();
+    vi.setSystemTime(new Date("2031-12-31T23:00:00Z"));
+    const current = await execute(db, actor, readSupplierSettings, { organizationId });
+    const updated = await execute(db, actor, updateSupplierSettings, {
+      ...current,
+      nextNumber: 42,
+    });
+    const now = await execute(db, actor, prepareInvoice, { organizationId });
+    const issue = (issueDate: string) =>
+      execute(db, actor, issueInvoice, write({ ...invoice, supplier: now.supplier, issueDate }));
+    expect((await issue("2031-12-31")).number).toBe("2031-007");
+    expect((await issue("2032-01-01")).number).toBe("2032-042");
+    expect((await issue("2031-12-31")).number).toBe("2031-008");
+    expect(await execute(db, actor, readSupplierSettings, { organizationId })).toEqual({
+      ...updated,
+      nextNumber: 43,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("allocates a single number per successful issue and resets the series by invoice year", async () => {

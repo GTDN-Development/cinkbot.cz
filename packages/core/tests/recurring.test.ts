@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { invoiceDelivery, member, operationEvent, recurringInvoice } from "@cinkbot/db";
+import {
+  invoiceChange,
+  invoiceDelivery,
+  member,
+  operationEvent,
+  recurringInvoice,
+} from "@cinkbot/db";
 import {
   createCatalogItem,
   setCatalogItemArchived,
@@ -9,7 +15,13 @@ import {
   setCustomerArchived,
   updateCustomer,
 } from "../src/directory-operations.ts";
-import { correctInvoice, listInvoices, readInvoice } from "../src/invoice-operations.ts";
+import {
+  correctInvoice,
+  issueInvoice,
+  listInvoices,
+  readInvoice,
+  saveInvoiceDraft,
+} from "../src/invoice-operations.ts";
 import { execute } from "../src/operations.ts";
 import {
   previewRecurringInvoice,
@@ -253,6 +265,69 @@ it("issues immediately in Prague, serializes concurrent workers, and keeps the o
     "2032-001",
   ]);
   expect((await execute(db, actor, readInvoice, invoiceKey)).recurring?.deleted).toBe(true);
+});
+
+it("shares one series across concurrent workers and retries of a manual draft issue", async () => {
+  const { actor, input, key, organizationId } = await example();
+  const future = { ...input, nextDate: "2032-02-01" };
+  const { invoice } = await execute(db, actor, previewRecurringInvoice, future);
+  const template = await execute(db, actor, saveRecurringInvoice, future);
+  const { id, version } = await execute(db, actor, saveInvoiceDraft, {
+    organizationId,
+    id: randomUUID(),
+    version: 0,
+    requestId: randomUUID(),
+    invoice,
+  });
+  const request = { organizationId, id, version, requestId: randomUUID(), invoice };
+  const [issued, retry] = await Promise.all([
+    execute(db, actor, issueInvoice, request),
+    execute(db, actor, issueInvoice, request),
+    runRecurringInvoices(db, future.nextDate),
+    runRecurringInvoices(db, future.nextDate),
+  ]);
+  expect(issued).toMatchObject({ id, status: "issued", version: version + 1 });
+  expect(retry).toEqual(issued);
+  expect(await execute(db, actor, readRecurringInvoice, key)).toMatchObject({
+    version: template.version + 1,
+    lastDate: future.nextDate,
+    nextDate: "2032-03-01",
+  });
+  const { items } = await execute(db, actor, listInvoices, { organizationId });
+  expect(items.map(({ number, variableSymbol }) => [number, variableSymbol]).sort()).toEqual([
+    ["2032-001", "2032001"],
+    ["2032-002", "2032002"],
+  ]);
+  const changes = await db
+    .select({ id: invoiceChange.invoiceId, type: invoiceChange.type })
+    .from(invoiceChange)
+    .where(eq(invoiceChange.organizationId, organizationId));
+  const receipts = changes.filter((change) => change.type === "issued");
+  expect(receipts.map((row) => row.id).sort()).toEqual(items.map((row) => row.id).sort());
+});
+
+it("replays the last available number and blocks the next occurrence without advancing it", async () => {
+  const { actor, input, key, organizationId, supplier } = await example();
+  await execute(db, actor, updateSupplierSettings, { ...supplier, nextNumber: 999999 });
+  const future = { ...input, nextDate: "2032-02-01" };
+  const { invoice } = await execute(db, actor, previewRecurringInvoice, future);
+  await execute(db, actor, saveRecurringInvoice, future);
+  const request = {
+    organizationId,
+    id: randomUUID(),
+    version: 0,
+    requestId: randomUUID(),
+    invoice,
+  };
+  const issued = await execute(db, actor, issueInvoice, request);
+  expect(issued).toMatchObject({ number: "2032-999999", variableSymbol: "2032999999" });
+  await runRecurringInvoices(db, future.nextDate);
+  const blocked = await execute(db, actor, readRecurringInvoice, key);
+  expect(blocked).toMatchObject({ status: "blocked", lastDate: null, nextDate: future.nextDate });
+  await runRecurringInvoices(db, future.nextDate);
+  expect(await execute(db, actor, readRecurringInvoice, key)).toEqual(blocked);
+  expect(await execute(db, actor, issueInvoice, request)).toEqual(issued);
+  expect((await execute(db, actor, listInvoices, { organizationId })).total).toBe(1);
 });
 
 it("skips paused dates, reports an inclusive forecast and rejects stale commands", async () => {

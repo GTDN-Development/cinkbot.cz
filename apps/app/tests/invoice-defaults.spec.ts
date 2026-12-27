@@ -23,6 +23,12 @@ test("continue a series and preview invoice and reminder defaults on a phone", a
   await expect(page.getByLabel("Počet číslic pořadí")).toHaveValue("4");
   await expect(page.getByLabel("Další pořadové číslo")).toHaveValue("43");
   const preview = page.locator("#numbering");
+  await page.getByLabel("Další pořadové číslo").fill("999999");
+  await expect(preview).toContainText(
+    "Poslední číslo řady pro rok " + year + " je FB" + year + "999999"
+  );
+  await expect(preview).not.toContainText("Další faktura dostane číslo");
+  await page.getByLabel("Další pořadové číslo").fill("43");
   await expect(preview).toContainText(next);
   await expect(preview).toContainText("FB" + (year + 1) + "0001");
   await expect(preview).toContainText("variabilní symbol " + year + "0043");

@@ -7,6 +7,8 @@ import { displayValue, fieldLabels } from "../invoices/source-changes.ts";
 function fields({
   organizationId: _id,
   version: _version,
+  seriesYear,
+  nextNumber,
   appearance: _appearance,
   vatStatus,
   dic,
@@ -20,6 +22,7 @@ function fields({
 }: SupplierSettings) {
   return {
     ...other,
+    counter: { year: seriesYear, value: nextNumber },
     vat: { vatStatus, dic },
     accounts: { bankAccount, additionalBankAccounts },
     series: { numberFormat, numberDigits, numberPrefix, numberSeparator },
@@ -31,7 +34,7 @@ const labels: Record<string, string> = {
   vat: "Režim DPH a DIČ",
   accounts: "Bankovní účty",
   series: "Formát čísla faktury",
-  nextNumber: "Další pořadové číslo",
+  counter: "Další pořadové číslo",
   variableSymbol: "Variabilní symbol",
   dueDays: "Splatnost ve dnech",
   defaultPaymentMethod: "Způsob platby",
@@ -47,7 +50,6 @@ export function compareSupplier(
   saved: SupplierSettings,
   local: SupplierSettings,
   latest: SupplierSettings,
-  year: number,
   accept: (draft: SupplierSettings) => void
 ) {
   if (
@@ -57,11 +59,16 @@ export function compareSupplier(
     throw new Error("Cannot compare different billing profiles.");
   return compareFields(
     fields(saved),
-    fields(local),
+    // An edited old-year number no longer applies. Keep changes to other fields.
+    fields(
+      local.seriesYear === latest.seriesYear ? local : { ...local, nextNumber: saved.nextNumber }
+    ),
     fields(latest),
     (key) => labels[key],
-    ({ vat, accounts, series, ...other }) => {
-      accept({ ...latest, ...other, ...vat, ...accounts, ...series });
+    ({ vat, accounts, series, counter, ...other }) => {
+      // A choice for December cannot change January's counter.
+      const nextNumber = counter.year === latest.seriesYear ? counter.value : latest.nextNumber;
+      accept({ ...latest, ...other, ...vat, ...accounts, ...series, nextNumber });
     },
     (key, values) => {
       switch (key) {
@@ -75,7 +82,9 @@ export function compareSupplier(
             ...values.accounts.additionalBankAccounts,
           ].join("\n");
         case "series":
-          return formatInvoiceNumber({ ...values.series, nextNumber: 1 }, year);
+          return formatInvoiceNumber({ ...values.series, nextNumber: 1 }, values.counter.year);
+        case "counter":
+          return values.counter.year + " · " + values.counter.value;
         case "variableSymbol":
           return values.variableSymbol ? "Ano" : "Ne";
         case "defaultPaymentMethod":

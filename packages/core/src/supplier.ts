@@ -147,6 +147,9 @@ export const supplierWrite = z
     numberPrefix: line(20),
     numberDigits: numberDigits.optional(),
     numberSeparator: numberSeparator.optional(),
+    // Let a form opened before the upgrade receive a conflict and refresh.
+    // Saving still requires an explicit current year.
+    seriesYear: z.int().min(1000).max(9999).optional(),
     nextNumber: z.int().min(1).max(999999),
     variableSymbol: z.boolean(),
     dueDays: z.int().min(0).max(365),
@@ -188,6 +191,7 @@ export const supplierWrite = z
   );
 
 export const supplierSettings = supplierWrite.safeExtend({
+  seriesYear: supplierWrite.shape.seriesYear.unwrap(),
   additionalBankAccounts: supplierWrite.shape.additionalBankAccounts.unwrap().default([]),
   appearance: invoiceAppearance.default(defaultAppearance),
   numberDigits: numberDigits.default(3),
@@ -222,6 +226,21 @@ export function missingSupplierFields(
   );
 }
 
+const pragueDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Prague",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function pragueToday() {
+  return pragueDate.format(new Date());
+}
+
+export function currentYear() {
+  return Number(pragueToday().slice(0, 4));
+}
+
 export function defaultSupplierSettings(organizationId: string, name: string): SupplierSettings {
   return {
     organizationId,
@@ -241,6 +260,7 @@ export function defaultSupplierSettings(organizationId: string, name: string): S
     numberPrefix: "",
     numberDigits: 3,
     numberSeparator: "-",
+    seriesYear: currentYear(),
     nextNumber: 1,
     variableSymbol: true,
     dueDays: 14,

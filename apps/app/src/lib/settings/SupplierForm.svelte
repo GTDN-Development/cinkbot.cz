@@ -39,7 +39,6 @@
   let {
     editor,
     view,
-    year,
     fromAddress,
     slug,
     testTransactions,
@@ -47,11 +46,11 @@
     editor: SupplierEditor;
     view: SupplierView;
     testTransactions: boolean;
-    year: number;
     fromAddress: string;
     slug: string;
   } = $props();
   const draft = $derived(editor.draft);
+  const year = $derived(draft.seriesYear);
   function imagePreview(change: string | null | undefined, path: string, id?: string | null) {
     if (change !== undefined) return change;
     return id ? viewHref(slug, "appearance") + "/" + path + "/" + id : null;
@@ -63,6 +62,8 @@
   const invalidNumber = $derived(
     !!(errors.nextNumber || errors.numberPrefix || errors.numberSeparator || errors.numberDigits)
   );
+  // The saved counter is capped at the last number even after it has been issued.
+  const atSeriesLimit = $derived(!invalidNumber && draft.nextNumber === 999999);
   let lastNumber = $state("");
   let continuing = $state(false);
   const continuation = $derived(continueInvoiceSeries(lastNumber, year));
@@ -307,6 +308,7 @@
 >
   <input type="hidden" name="organizationId" value={draft.organizationId} />
   <input type="hidden" name="version" value={draft.version} />
+  <input type="hidden" name="seriesYear" value={year} />
   {#if view === "appearance"}
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-52 flex-1">
@@ -758,11 +760,19 @@
           class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3"
         >
           <div class="min-w-0 wrap-anywhere" aria-live="polite">
-            <p class="text-sm">
-              Další faktura dostane číslo <strong class="font-semibold tabular-nums">
-                {invalidNumber ? "—" : next}
-              </strong>
-            </p>
+            {#if atSeriesLimit}
+              <p class="text-sm">
+                Poslední číslo řady pro rok {year} je
+                <strong class="font-semibold tabular-nums">{next}</strong>. Pokud už bylo přidělené,
+                řada je vyčerpaná.
+              </p>
+            {:else}
+              <p class="text-sm">
+                Další faktura dostane číslo <strong class="font-semibold tabular-nums">
+                  {invalidNumber ? "—" : next}
+                </strong>
+              </p>
+            {/if}
             <p class="text-[13px] text-muted-foreground">
               První číslo v roce {year + 1} bude {invalidNumber
                 ? "—"
@@ -793,7 +803,7 @@
             <Field.Description class="text-[13px]">
               {!draft.variableSymbol
                 ? "Variabilní symbol se nebude odvozovat z čísla faktury."
-                : invalidNumber
+                : invalidNumber || atSeriesLimit
                   ? "Pro platby použijeme rok a pořadí."
                   : "Pro další fakturu bude variabilní symbol " +
                     formatVariableSymbol(draft, year) +

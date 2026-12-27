@@ -65,7 +65,7 @@ export const saveErrors = {
   duplicate: "Tato adresa je už obsazená. Zvolte jinou.",
   invalid_avatar: "Fotku se nepodařilo načíst. Vyberte obrázek JPG, PNG nebo WebP do 16 Mpx.",
   not_found: "Záznam už není dostupný.",
-  conflict: "Údaje mezitím někdo změnil. Před další úpravou načtěte aktuální verzi.",
+  conflict: "Údaje ve formuláři už nejsou aktuální. Před další úpravou načtěte aktuální verzi.",
   access_denied: "Nemáte oprávnění k úpravě tohoto profilu.",
   rate_limited: "Příliš mnoho požadavků. Zkuste to později.",
   invalid_input: "Zkontrolujte zadané údaje.",

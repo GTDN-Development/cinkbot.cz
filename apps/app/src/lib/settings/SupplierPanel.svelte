@@ -21,7 +21,6 @@
   }: {
     data: Pick<WorkspaceData, "profile" | "user" | "testTransactions"> & {
       settings: SupplierSettings;
-      year: number;
       fromAddress: string;
       saved: boolean;
     };
@@ -43,7 +42,7 @@
   });
   let review = $state.raw<ReturnType<SupplierEditor["compare"]>>();
   function compare() {
-    review = editor.compare(data.year);
+    review = editor.compare();
   }
   const workspace = getWorkspace();
   let refreshFailed = $state(false);
@@ -99,7 +98,7 @@
     <CircleAlert /><Alert.Title>Neuložené změny</Alert.Title>
     <Alert.Description>
       {editor.canCompare
-        ? "Údaje mezitím někdo změnil. Před uložením je porovnejte se svými úpravami."
+        ? "Údaje ve formuláři už nejsou aktuální. Před uložením je porovnejte se svými úpravami."
         : saveErrors[editor.problem]}
       {#if editor.retryable}
         <p>Vaše úpravy zůstaly ve formuláři.</p>
@@ -146,7 +145,6 @@
     <SupplierForm
       {editor}
       {view}
-      year={data.year}
       fromAddress={data.fromAddress}
       slug={data.profile.slug}
       testTransactions={data.testTransactions}

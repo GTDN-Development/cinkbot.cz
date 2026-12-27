@@ -128,16 +128,16 @@ export class SupplierEditor {
     if (
       this.canRefresh &&
       this.saved === saved &&
-      (saved.version !== latest.version || saved.nextNumber !== latest.nextNumber)
+      (saved.version !== latest.version ||
+        saved.seriesYear !== latest.seriesYear ||
+        saved.nextNumber !== latest.nextNumber)
     )
       this.restore(latest, latest);
   }
 
-  async compare(year: number) {
+  async compare() {
     const latest = await this.latestSettings();
-    return compareSupplier(this.saved, this.draft, latest, year, (draft) =>
-      this.restore(latest, draft)
-    );
+    return compareSupplier(this.saved, this.draft, latest, (draft) => this.restore(latest, draft));
   }
 
   save() {

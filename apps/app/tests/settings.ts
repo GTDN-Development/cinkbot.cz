@@ -34,7 +34,7 @@ export async function checkSupplier(page: Page, personal: Page) {
     await save("Uložit změny");
     await stale.getByLabel("Obec").fill("Praha");
     await stale.getByRole("button", { name: "Uložit fakturační profil" }).click();
-    await expect(stale.getByRole("alert")).toContainText("Údaje mezitím někdo změnil");
+    await expect(stale.getByRole("alert")).toContainText("Údaje ve formuláři už nejsou aktuální");
     await stale.getByRole("button", { name: "Načíst znovu" }).click();
     await expect(stale.getByLabel("Obec")).toHaveValue("Plzeň");
     await stale.close();

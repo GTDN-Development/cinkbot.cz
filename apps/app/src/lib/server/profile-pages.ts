@@ -8,12 +8,6 @@ import type { WorkspaceData } from "../workspace.ts";
 
 type ProfilePage = { parent: () => Promise<WorkspaceData> };
 
-function year() {
-  return Number(
-    new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Europe/Prague" }).format(new Date())
-  );
-}
-
 export async function overview({
   parent,
   depends,
@@ -30,7 +24,6 @@ export async function supplierPanel({ parent, url }: ProfilePage & { url: URL })
   const settings = await getSupplierSettings({ organizationId: profile.id });
   return {
     settings,
-    year: year(),
     fromAddress: invoiceFromAddress(),
     saved: url.searchParams.get("saved") === "1",
   };

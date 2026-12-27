@@ -1,11 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { invoiceRecord } from "@cinkbot/core/invoice";
+import { defaultSupplierSettings } from "@cinkbot/core/supplier";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
+import { compareSupplier } from "../src/lib/settings/compare-supplier.ts";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { expectTools, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.165" } });
+
+test("reviewing a stale December form keeps independent edits and January's counter", () => {
+  const saved = {
+    ...defaultSupplierSettings(randomUUID(), "Dílna"),
+    seriesYear: 2030,
+    nextNumber: 54,
+  };
+  const local = { ...saved, city: "Brno", nextNumber: 60 };
+  const latest = { ...saved, seriesYear: 2031, nextNumber: 2 };
+  let merged;
+  const review = compareSupplier(saved, local, latest, (result) => (merged = result));
+  expect(review.differences).toMatchObject([
+    { label: "Další pořadové číslo", latest: "2031 · 2", conflict: false },
+  ]);
+  review.apply({});
+  expect(merged).toEqual({ ...latest, city: "Brno" });
+});
 
 test("a tool can refresh a clean profile but cannot replace edits in a mobile form", async ({
   page,

@@ -153,6 +153,11 @@ export const supplierSettings = pgTable(
       .notNull()
       .default("-"),
     nextNumber: integer("next_number").notNull(),
+    // A catch-up run can still issue December invoices after January settings were saved.
+    pastSeriesStarts: jsonb("past_series_starts")
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
     seriesYear: integer("series_year")
       .notNull()
       .default(sql`extract(year from now() at time zone 'Europe/Prague')::integer`),
