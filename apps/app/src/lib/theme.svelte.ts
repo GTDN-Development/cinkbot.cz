@@ -19,8 +19,15 @@ export function initTheme() {
   const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
   $effect(() => {
     const root = document.documentElement;
+    const dark = value === "system" ? systemDark.current : value === "dark";
     root.dataset.theme = value;
-    root.classList.toggle("dark", value === "system" ? systemDark.current : value === "dark");
+    if (root.classList.contains("dark") === dark) return;
+
+    root.setAttribute("data-theme-changing", "");
+    root.classList.toggle("dark", dark);
+    // Resolve the new colors with transitions disabled before restoring hover and focus.
+    void getComputedStyle(document.body).color;
+    root.removeAttribute("data-theme-changing");
   });
   onMount(() => {
     function sync() {

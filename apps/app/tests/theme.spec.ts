@@ -41,6 +41,29 @@ test("theme follows the system until explicitly set and stays in sync across tab
   await expect(root).not.toHaveClass(/dark/);
 });
 
+test("theme changes skip color transitions but keep button hover transitions", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const button = page.getByRole("button", { name: "Přihlásit se", exact: true });
+  // Stretch the regular button transition so a slow test runner cannot miss it.
+  await button.evaluate((el) => (el.style.transitionDuration = "10s"));
+  const changing = () =>
+    button.evaluate((el) =>
+      el
+        .getAnimations()
+        .some((a) => a instanceof CSSTransition && a.transitionProperty === "background-color")
+    );
+  await expect(button).toHaveCSS("transition-duration", "10s");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(await changing()).toBe(false);
+  await mode(page, "Světlý režim").check();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  expect(await changing()).toBe(false);
+  await button.hover();
+  await expect.poll(changing).toBe(true);
+});
+
 test("theme still works for the current page with storage disabled", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, "localStorage", {
