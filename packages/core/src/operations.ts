@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, ne, or, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, gt, ne, or, isNull, sql } from "drizzle-orm";
 import {
   member,
   organization,
@@ -223,19 +223,28 @@ async function authorize(
     eq(member.userId, actor.userId),
     eq(member.organizationId, organizationId)
   );
-  // Take write locks up front. Concurrent renames must not both upgrade a shared lock.
-  const query =
-    "oauth" in actor
-      ? lookup.where(membership)
-      : lookup
-          .innerJoin(session, eq(session.userId, member.userId))
-          .where(
-            and(
-              membership,
-              eq(session.id, actor.sessionId),
-              gt(session.expiresAt, sql`now() at time zone 'UTC'`)
-            )
-          );
+  function authorizedMember() {
+    if ("oauth" in actor) return lookup.where(membership);
+    const validSession = and(
+      eq(session.id, actor.sessionId),
+      gt(session.expiresAt, sql`now() at time zone 'UTC'`)
+    );
+    if (mode !== "no key update") {
+      return lookup
+        .innerJoin(session, eq(session.userId, member.userId))
+        .where(and(membership, validSession));
+    }
+    // A write must block session revocation, but should not serialize writes
+    // to other profiles using the same session. Lock it separately for share.
+    const activeSession = tx
+      .select({ id: session.id })
+      .from(session)
+      .where(and(eq(session.userId, actor.userId), validSession))
+      .for("share");
+    return lookup.where(and(membership, exists(activeSession)));
+  }
+  const query = authorizedMember();
+  // Take profile write locks up front. Concurrent renames must not both upgrade a shared lock.
   const [row] = await (mode === "snapshot" ? query : query.for(mode));
 
   const business = profile.safeParse(row);

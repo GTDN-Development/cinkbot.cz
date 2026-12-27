@@ -34,6 +34,35 @@ it("keeps UI reads free of row locks and write transaction IDs", async () => {
   });
 });
 
+it("shares the session across profile writes while blocking revocation and same-profile writes", async () => {
+  const { actor, organizationId, other } = await fixture();
+  const write = defineOperation({ ...inspectRead, name: "inspect_write", kind: "write" });
+  await db.transaction(async (first) => {
+    await execute(first, actor, write, { organizationId });
+    await db.transaction(async (second) => {
+      await second.execute(sql`set local lock_timeout = '1s'`);
+      await execute(second, actor, write, { organizationId: other });
+    });
+    const locked = { cause: { code: "55P03" } };
+    await expect(
+      db
+        .select()
+        .from(session)
+        .where(eq(session.id, actor.sessionId))
+        .for("no key update", { noWait: true })
+        .execute()
+    ).rejects.toMatchObject(locked);
+    await expect(
+      db
+        .select()
+        .from(organization)
+        .where(eq(organization.id, organizationId))
+        .for("no key update", { noWait: true })
+        .execute()
+    ).rejects.toMatchObject(locked);
+  });
+});
+
 it("discovers each caller's live permissions with one nonlocking SELECT", async () => {
   const profile = await fixture();
   const { actor, organizationId } = profile;
