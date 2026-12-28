@@ -2,6 +2,8 @@
 
 Use [the standalone stack](../compose.standalone.yaml) on one Docker host. It runs independently of the website, the development stack and cinkbot.cz. You need Docker Engine with a current Compose plugin and Buildx, a POSIX shell and OpenSSL. Run [the helper](../deploy/cinkbot) from a checkout of the release you want to operate. Node and pnpm run inside the build.
 
+You can keep the included logo for your own installation. To offer a separate service, use your own name and visual identity. See the [brand rules](../BRAND.md) and [asset guide](brand/README.md).
+
 ## First start
 
 ```sh

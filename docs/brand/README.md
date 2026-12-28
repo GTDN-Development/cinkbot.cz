@@ -41,10 +41,11 @@ Address customers formally. Keep success messages short, such as “Cink! Máte 
 
 ## Rights
 
-The respective owners reserve all rights to the following brand assets.
+[Brand and artwork permissions](../../BRAND.md) cover self-hosting, redistribution, editorial use and independent services. The [MIT License](../../LICENSE) applies to the code. When giving your service a new identity, review these assets.
 
 - Cinkbot artwork in [`packages/ui/src/brand`](../../packages/ui/src/brand)
+- [Installed app icons](../../apps/app/static/icons) and the [invoice mark](../../packages/documents/src/v1/mark.svg)
 - The [GTDN wordmark](../../apps/web/public/gtdn.svg) and [3D bell illustration](../../apps/web/src/assets/cinkbot.webp)
 - The original HTML, PDF and PNG visual identity guides in this directory and the artwork in the embedded design kit
 
-Use your own branding for an independent deployment unless you have permission to reuse these assets. Instrument Sans, including the copies in the design kit, retains its [SIL Open Font License](../../packages/ui/src/fonts/OFL.txt).
+You can keep the built-in invoice mark. Preserve the original templates for previously issued documents. Instrument Sans, including the copies in the design kit, retains its [SIL Open Font License](../../packages/ui/src/fonts/OFL.txt).

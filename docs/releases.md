@@ -6,7 +6,7 @@ The [Verify workflow](../.github/workflows/verify.yml) runs on pull requests, me
 
 After the first successful workflow run, select **Release checks** in the [ruleset for main](https://github.com/GTDN-Development/cinkbot.cz/settings/rules). Require pull requests and a passing result from GitHub Actions before merging. The job fails if the build, database tests, document validation or any of the three browser jobs fail or are skipped. The workflow file alone cannot restrict direct pushes. Where direct pushes are allowed, gate the production deploy on that result for the exact revision.
 
-Confirm the rule with a failing test in a disposable pull request. Confirm that the merge is blocked and verify the same change after fixing the test. The browser jobs retain traces of failed synthetic tests for three days.
+Confirm the rule with a failing test in a disposable pull request. Confirm that the merge is blocked and verify the same change after fixing the test. Only private repositories upload traces of failed synthetic tests. They expire after three days. Reproduce failures locally before sharing redacted diagnostics.
 
 ## Upgrading from schema 0030
 

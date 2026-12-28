@@ -35,6 +35,8 @@ export async function prepareBranding(addWatchFile) {
   }
 
   const files = {};
+  files["LICENSE"] = source("../../../LICENSE");
+  files["BRAND.md"] = source("../../../BRAND.md");
   const artwork = {};
   for (const name of ["logo", "logo-inverse", "symbol", "symbol-lime", "app-icon"]) {
     artwork[name] = source(`brand/${name}.svg`).toString();

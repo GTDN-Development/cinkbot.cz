@@ -1,4 +1,6 @@
 ---
+import { repositoryUrl } from "../site";
+
 interface Props {
   title: string;
   description: string;
@@ -22,6 +24,8 @@ const app = {
   "@id": new URL("/#app", Astro.site).href,
   name: "Cinkbot",
   applicationCategory: "BusinessApplication",
+  license: repositoryUrl && `${repositoryUrl}/blob/main/LICENSE`,
+  sameAs: repositoryUrl,
   operatingSystem: "Web",
   inLanguage: "cs-CZ",
   description,

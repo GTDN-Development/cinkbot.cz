@@ -1,5 +1,7 @@
 # Only the application build inputs belong in the Docker context.
 **
+!LICENSE
+!BRAND.md
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml

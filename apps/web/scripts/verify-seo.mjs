@@ -62,6 +62,17 @@ for (const [path, name] of [
   });
 }
 
+test("The brand kit includes the code license and separate artwork rules", async () => {
+  const kit = unzipSync(await readFile(new URL("znacka/cinkbot.zip", dist)));
+  for (const file of ["BRAND.md", "LICENSE"]) {
+    const source = await readFile(new URL(`../../../${file}`, import.meta.url));
+    assert.deepEqual(Buffer.from(kit[`Cinkbot/${file}`]), source);
+    assert.deepEqual(await readFile(new URL(`znacka/${file}`, dist)), source);
+  }
+  const brand = parse(await read("znacka/index.html"));
+  assert.equal(querySelectorAll(brand, "section#pravidla").length, 1);
+});
+
 test("Homepage search content and navigation", async () => {
   const doc = parse(await read("index.html"));
   const text = (node) =>
@@ -91,6 +102,11 @@ test("Homepage search content and navigation", async () => {
   const registration = new URL("/registrace", login).href;
   assert.equal(href("Registrovat se"), registration);
   const github = href("GitHub");
+  if ("PUBLIC_REPOSITORY_URL" in process.env) {
+    assert.equal(github, process.env.PUBLIC_REPOSITORY_URL.trim().replace(/\/+$/, "") || undefined);
+  }
+  assert.equal(app.sameAs, github);
+  assert.equal(app.license, github && `${github}/blob/main/LICENSE`);
   const main = querySelectorAll(doc, "main")[0];
   const actions = querySelectorAll(main, 'a[data-slot="button"]');
   assert.deepEqual(
@@ -105,7 +121,13 @@ test("Homepage search content and navigation", async () => {
   }
   assert.deepEqual(
     querySelectorAll(doc, "details a").map((a) => a.attributes.href),
-    github ? [`${github}/blob/main/docs/self-hosting.md`] : []
+    github
+      ? [
+          `${github}/blob/main/docs/self-hosting.md`,
+          `${github}/blob/main/LICENSE`,
+          "/znacka#pravidla",
+        ]
+      : []
   );
   assert.equal(querySelectorAll(doc, 'main a[href="/vzor-faktury.pdf"]').length, 1);
   const sample = await readFile(new URL("vzor-faktury.pdf", dist));

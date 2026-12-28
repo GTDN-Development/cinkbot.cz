@@ -1,6 +1,8 @@
 # Cinkbot
 
-[GTDN](https://www.gtdn.online/) is building Cinkbot for Czech freelancers and small businesses. The goal is to issue an invoice on a phone, send it as a PDF and see when the customer pays.
+Cinkbot is an open source invoicing app for Czech freelancers and small businesses, built by [GTDN](https://www.gtdn.online/). Issue an invoice from your phone, send a PDF and track payments.
+
+[Use Cinkbot for free](https://cinkbot.cz/) · [Self-host with Docker Compose](docs/self-hosting.md) · [MIT License](LICENSE) · [Brand rules](BRAND.md)
 
 The [SvelteKit app](apps/app) supports sign-in, multiple invoicing profiles, supplier settings, team access, customers, a price list and CZK invoices. The app, REST, MCP and WebMCP share [directory](docs/architecture.md#directory-interfaces) and [invoice operations](docs/architecture.md#invoice-interfaces). The [Astro website](apps/web) and app share [design assets](packages/ui).
 
@@ -125,7 +127,7 @@ Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The [brand 
 
 Registration and sign-in link to [the local app](http://127.0.0.1:5174) during development and [app.cinkbot.cz](https://app.cinkbot.cz) in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
 
-Leave `PUBLIC_REPOSITORY_URL` unset while the repository is private. Once the source code is public and licensed, set it to the GitHub repository URL before building to show links to the code and the self-hosting guide on `main`. The invoice screenshots use synthetic data. Review the draft privacy and cookie notices with the service operator before launch.
+Set `PUBLIC_REPOSITORY_URL=https://github.com/GTDN-Development/cinkbot.cz` before building to show the GitHub, license and self-hosting links. Omit it to hide the repository links. The invoice screenshots use synthetic data. Review the draft privacy and cookie notices with the service operator before launch.
 
 The [branding build](apps/web/scripts/social-images.mjs) generates 1200 × 630 PNG link previews for the homepage and the brand page. Both images ship in the brand kit. Run `pnpm build:web` and `pnpm --filter @cinkbot/web test:seo` to check the static output.
 
@@ -150,6 +152,12 @@ To run a subset of browser tests, append a file name or filter such as `pnpm tes
 [Release verification](docs/releases.md) covers the required GitHub check, worker readiness and upgrades from an older database. Independent checkouts can run browser tests on different loopback ports by setting `CINKBOT_TEST_PORT` (default 5184). Each checkout needs its own build output.
 
 Use English for code and project documentation. The website, app and invoice copy are in Czech.
+
+## License and brand
+
+The original code and documentation are available under the [MIT License](LICENSE). You can run, modify and distribute Cinkbot commercially. Include the copyright and license notice in copies or substantial portions of the software.
+
+The [brand rules](BRAND.md) apply separately to the names, logos and artwork. You can keep them for your own installation. Use a distinct identity if you offer your own service. Third-party components retain their licenses.
 
 ## Interface and assets
 

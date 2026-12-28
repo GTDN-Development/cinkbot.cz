@@ -7,6 +7,7 @@ import Palette from "../components/brand/Palette.astro";
 import CopyFeedback from "../components/brand/CopyFeedback.astro";
 import Typeface from "../components/brand/Typeface.astro";
 import { brandColors, uiColors } from "../data/colors";
+import { contactUrl, repositoryUrl } from "../site";
 
 const variants = [
   { background: "paper", label: "na světlém", logo: "logo", symbol: "symbol" },
@@ -26,6 +27,9 @@ const variants = [
       <div>
         <h1 class="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl">Značka Cinkbot</h1>
         <p class="mt-5 text-lg xl:text-xl">Švestková, limetková a&nbsp;zvonek se dvěma očima.</p>
+        <a href="#pravidla" class="inline-flex min-h-11 items-center underline underline-offset-4">
+          Jak používat značku a&nbsp;logo
+        </a>
       </div>
       <Button
         href="/znacka/cinkbot.zip"
@@ -116,6 +120,43 @@ const variants = [
     <section id="pismo">
       <h2 class="text-3xl xl:text-4xl">Písmo</h2>
       <Typeface />
+    </section>
+    <section id="pravidla" class="scroll-mt-4">
+      <h2 class="text-3xl xl:text-4xl">Jak používat značku a&nbsp;logo</h2>
+      <div class="grid gap-6 text-base leading-relaxed md:grid-cols-3">
+        <div>
+          <h3 class="mb-2 text-lg font-semibold">Pro sebe a&nbsp;svůj tým</h3>
+          <p>
+            Pro vlastní potřebu můžete používat název i&nbsp;logo Cinkbotu i&nbsp;po úpravách
+            aplikace. Zvonek na vystavených fakturách můžete ponechat.
+          </p>
+        </div>
+        <div>
+          <h3 class="mb-2 text-lg font-semibold">V&nbsp;článcích a&nbsp;návodech</h3>
+          <p>
+            Při psaní o&nbsp;Cinkbotu můžete použít naše logo i&nbsp;snímky aplikace. U&nbsp;loga
+            zachovejte barvy a&nbsp;poměr stran.
+          </p>
+        </div>
+        <div>
+          <h3 class="mb-2 text-lg font-semibold">Pro vlastní službu</h3>
+          <p>
+            Pokud aplikaci nabízíte jako svou službu, použijte vlastní název, logo, ikony
+            a&nbsp;doménu. Klidně uveďte „Postaveno na Cinkbotu“.
+          </p>
+        </div>
+      </div>
+      <div class="mt-6 flex flex-wrap gap-x-6 font-medium underline underline-offset-4">
+        <a
+          class="inline-flex min-h-11 items-center"
+          href={repositoryUrl ? `${repositoryUrl}/blob/main/BRAND.md` : "/znacka/BRAND.md"}
+        >
+          Úplná pravidla značky
+        </a>
+        <a class="inline-flex min-h-11 items-center" href={contactUrl}>
+          Domluvit jiné použití
+        </a>
+      </div>
     </section>
     <Button href="#top" variant="link" class="mb-6 h-11 gap-2 px-0">
       Zpět nahoru{" "}

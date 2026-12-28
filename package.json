@@ -1,6 +1,7 @@
 {
   "name": "cinkbot-cz",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "packageManager": "pnpm@12.28.0",
   "engines": {
