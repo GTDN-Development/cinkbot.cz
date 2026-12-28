@@ -985,6 +985,8 @@ test("send a specific invoice PDF to a one-off recipient and keep the email afte
   await expectTools(page, true);
   await invoke(page, "update_customer", { ...customer, email: "corrected@example.test" });
   await page.goto(list);
+  // The row is server-rendered, but the actions menu needs the hydrated page.
+  await expectTools(page, true);
   await button("Akce pro " + number).click();
   await page.getByRole("menuitem", { name: "Odeslat e-mailem" }).click();
   await expect(dialog).toBeVisible();

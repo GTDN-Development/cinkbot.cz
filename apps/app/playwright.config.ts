@@ -5,7 +5,12 @@ const baseURL = "http://127.0.0.1:" + port;
 
 export default defineConfig({
   testDir: "./tests",
-  use: { baseURL, extraHTTPHeaders: { "x-test-client": "127.0.0.1" } },
+  use: {
+    baseURL,
+    extraHTTPHeaders: { "x-test-client": "127.0.0.1" },
+    // Keep DOM snapshots and network events without recording video frames on shared runners.
+    trace: process.env.CI ? { mode: "retain-on-failure", screenshots: false } : "off",
+  },
   webServer: {
     command: "node --import ./tests/ares.ts scripts/server.mjs",
     // The test server simulates distinct clients so parallel suites keep the real sign-up limits.
