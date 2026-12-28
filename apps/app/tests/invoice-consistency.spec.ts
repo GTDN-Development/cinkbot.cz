@@ -26,10 +26,15 @@ test("manual tax date survives an intermediate matching day during keyboard entr
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
   const { path } = await currentProfile(page);
   await page.goto(path + "/faktury/nova");
+  // Hydration can reset WebKit's selection between select-all and the initial fill.
+  const interactive = page.getByRole("button", { name: /Přepnout fakturační profil/ });
+  await expect(interactive).toBeVisible();
   const issue = page.getByRole("textbox", { name: "Datum vystavení" });
   const tax = page.getByRole("textbox", { name: "Datum zdanitelného plnění" });
   await issue.fill("20. 2. 2028");
   await tax.fill("2. 2. 2028");
+  await expect(issue).toHaveValue("20. 2. 2028");
+  await expect(tax).toHaveValue("2. 2. 2028");
   await issue.focus();
   await issue.evaluate((n: HTMLInputElement) => n.setSelectionRange(0, 2));
   await issue.pressSequentially("21");
@@ -37,6 +42,7 @@ test("manual tax date survives an intermediate matching day during keyboard entr
   await button("Uložit koncept").click();
   await expect(page).toHaveURL(/\/upravit$/);
   await page.reload();
+  await expect(interactive).toBeVisible();
   await expect(tax).toHaveValue("2. 2. 2028");
   await issue.fill("21. 11. 2028");
   await tax.fill("21. 1. 2028");
