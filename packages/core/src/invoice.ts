@@ -7,6 +7,7 @@ import { invoiceSettlement } from "./invoice-payment.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
 import { calculateDraftTotals, maxUnitPriceHalere } from "./draft-totals.ts";
 import { catalogRecord } from "./directory.ts";
+import { reportPeriod } from "./report-period.ts";
 import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./supplier.ts";
 
 export { invoiceTagKey } from "./invoice-tag-names.ts";
@@ -533,6 +534,43 @@ export const invoiceList = z.strictObject({
   overdueCount: z.int().nonnegative(),
 });
 export type InvoiceList = z.output<typeof invoiceList>;
+
+export const invoiceActivityInput = z.strictObject({
+  organizationId,
+  period: reportPeriod,
+  search: invoiceListInput.shape.search,
+  tag: invoiceListInput.shape.tag,
+  status: invoiceListInput.shape.status,
+});
+export type InvoiceActivityInput = z.input<typeof invoiceActivityInput>;
+export const invoiceActivityPageSize = 20;
+export const invoiceActivity = billed.extend({
+  today: dated,
+  paidHalere: billingAmount,
+  paymentCount: z.int().nonnegative(),
+  refundCount: z.int().nonnegative(),
+});
+export type InvoiceActivity = z.output<typeof invoiceActivity>;
+
+export const invoiceActivityRowsInput = invoiceActivityInput.extend({
+  kind: z.enum(["invoiced", "received"]),
+  offset: invoiceListInput.shape.offset,
+});
+export const invoiceActivityRows = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      number: z.string(),
+      customerName: z.string(),
+      date: dated,
+      issueDate: dated,
+      amountHalere: billingAmount,
+    })
+  ),
+  hasMore: z.boolean(),
+});
+export type InvoiceActivityRows = z.output<typeof invoiceActivityRows>;
+export type InvoiceActivityRow = InvoiceActivityRows["items"][number];
 
 // The app's list and quick actions use only a projection of the invoice.
 // Full documents, including all lines and historical snapshots, stay available via list_invoices.

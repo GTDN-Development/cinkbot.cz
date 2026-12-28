@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reportPeriod } from "./report-period.ts";
 
 const count = z.int().nonnegative();
 const amount = z
@@ -75,3 +76,13 @@ export const dashboard = z.strictObject({
   inactiveCustomers: z.array(customer.extend({ lastIssueDate: z.iso.date() })).max(4),
 });
 export type Dashboard = z.output<typeof dashboard>;
+
+export const overview = dashboard.omit({ months: true, years: true }).extend({
+  period: reportPeriod,
+  rows: z.array(
+    dashboardPeriod.extend({ period: z.union([dashboardPeriod.shape.period, z.iso.date()]) })
+  ),
+  refundCount: count.describe("Unreversed refunds included in the payment counts."),
+  customerCount: count.describe("Distinct customers invoiced in the selected period."),
+});
+export type Overview = z.output<typeof overview>;

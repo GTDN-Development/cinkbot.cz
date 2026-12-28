@@ -6,13 +6,14 @@ import type { RemoteQuery } from "$app/server";
 // has fresh server data. Watch the query identity, never its own loading state.
 export function refreshOnReuse(
   read: () => Pick<RemoteQuery<unknown>, "loading" | "refresh"> | undefined,
-  preloaded?: () => boolean
+  preloaded?: false | (() => boolean)
 ) {
   let first = true;
   $effect(() => {
     const request = read();
     untrack(() => {
-      const initialLoad = first && (!navigating.from || preloaded?.());
+      // Lazy reports are never part of the server response.
+      const initialLoad = first && preloaded !== false && (!navigating.from || preloaded?.());
       first = false;
       if (!initialLoad && request && !request.loading)
         void request.refresh().catch(() => undefined);
@@ -22,15 +23,25 @@ export function refreshOnReuse(
 
 // Returning to a tab can fire visibilitychange, focus and online in one burst.
 // A restored document can also come from the browser's back/forward cache.
-export function onResume(refresh: () => void) {
+export function onResume(refresh: () => void, currentDay?: () => string) {
   onMount(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
     let timer: number | undefined;
+    // The local clock only triggers a refresh. All date boundaries are decided on the server.
+    let day = currentDay?.();
+    const clock =
+      currentDay &&
+      window.setInterval(() => {
+        if (!document.hidden && navigator.onLine && currentDay() !== day) schedule();
+      }, 60_000);
     function schedule() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        if (!document.hidden && navigator.onLine) refresh();
+        if (!document.hidden && navigator.onLine) {
+          day = currentDay?.();
+          refresh();
+        }
       }, 100);
     }
     document.addEventListener("visibilitychange", schedule, options);
@@ -45,6 +56,7 @@ export function onResume(refresh: () => void) {
     );
     return () => {
       controller.abort();
+      window.clearInterval(clock);
       window.clearTimeout(timer);
     };
   });

@@ -23,6 +23,7 @@
   import ListLoading from "../components/ListLoading.svelte";
   import ListPagination from "../components/ListPagination.svelte";
   import { rememberPageSize } from "../page-size.ts";
+  import { today } from "../invoices/format.ts";
   import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import {
@@ -39,12 +40,16 @@
   import DirectoryDetails from "./DirectoryDetails.svelte";
   import DirectoryFallback from "./DirectoryFallback.svelte";
   import DirectoryList from "./DirectoryList.svelte";
+  import { reportPreferences } from "../dashboard/preferences.svelte.ts";
+  import { linkPeriod } from "../dashboard/report.ts";
+  import ReportToggle from "../dashboard/ReportToggle.svelte";
   import CustomerRankings from "./CustomerRankings.svelte";
 
   type Row = Customer | CatalogItem;
   let { view, profile }: { view: "customers" | "catalog"; profile: WorkspaceData["profile"] } =
     $props();
   const workspace = getWorkspace();
+  const report = reportPreferences();
   const organizationId = $derived(profile.id);
   const editable = $derived(profile.role !== "accountant");
   const customers = $derived(view === "customers");
@@ -65,7 +70,11 @@
   const params = $derived({ ...filters, offset, limit });
   const listing = $derived(customers ? findCustomers(params) : findCatalogItems(params));
   let chartsFor = $state.raw<typeof filters>();
-  const rankings = $derived(chartsFor === filters ? getCustomerRankings(filters) : undefined);
+  const rankings = $derived(
+    !report.hidden && chartsFor === filters
+      ? getCustomerRankings({ ...filters, period: report.period })
+      : undefined
+  );
   // Render the first page with the document. On the client, keep the query
   // reactive and leave search, filters and retry available during requests.
   const serverPage = $derived(
@@ -91,7 +100,9 @@
 
   function showList(changes: Partial<DirectoryFilters>, replace = false) {
     cancelLink?.();
-    const href = directoryHref(url.pathname, { search, archived, offset, limit, ...changes });
+    let href = directoryHref(url.pathname, { search, archived, offset, limit, ...changes });
+    if (customers && linkPeriod(url.searchParams.get("period")))
+      href += (href.includes("?") ? "&" : "?") + "period=" + report.period;
     if (href === url.pathname + url.search) return;
     return goto(href, { shallow: true, replace, state: page.state });
   }
@@ -128,13 +139,16 @@
   });
 
   refreshOnReuse(() => listing, workspace.listPreloaded);
-  refreshOnReuse(() => rankings);
+  refreshOnReuse(() => rankings, false);
 
   // Another tab, a colleague or an integration may have changed the list. An
   // open editor retains its original copy and version until the user closes it.
-  onResume(() => {
-    if (!pending && !searching) void refresh();
-  });
+  onResume(
+    () => {
+      if (!pending && !searching) void refresh();
+    },
+    untrack(() => customers) ? today : undefined
+  );
   onMount(() => {
     workspace.refresh = refresh;
     return () => {
@@ -260,7 +274,17 @@
     </h1>
     <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
       {#if customers}
-        Lidé a firmy v profilu {profile.name}
+        <span class="flex flex-wrap items-center justify-between gap-x-3 sm:justify-start">
+          <span class="min-w-0 wrap-anywhere">Lidé a firmy v profilu {profile.name}</span>
+          <ReportToggle
+            charts
+            hidden={report.hidden}
+            onclick={() => {
+              chartsFor = undefined;
+              report.toggle();
+            }}
+          />
+        </span>
       {:else}
         <span class="sm:hidden">Položky profilu {profile.name}</span>
         <span class="max-sm:hidden">
@@ -474,25 +498,34 @@
   {/each}
 </Tabs.Root>
 
-{#if customers && result?.items.length && text.trim() === search}
-  {#if !rankings}
-    <div {@attach loadCharts}></div>
-  {:else if rankings.error}
-    <div role="alert" class="mt-6 flex flex-wrap items-center gap-2 text-muted-foreground">
-      Grafy kontaktů se nepodařilo načíst.
-      <Button
-        variant="outline"
-        size="sm"
-        class="max-md:h-11"
-        disabled={rankings.loading}
-        onclick={() => rankings?.refresh().catch(() => undefined)}
-      >
-        Obnovit grafy
-      </Button>
-    </div>
-  {:else if rankings.current}
-    <CustomerRankings data={rankings.current} slug={profile.slug} />
-  {/if}
+{#if customers}
+  <div id="customer-rankings" hidden={report.hidden}>
+    {#if !report.hidden && result?.items.length && text.trim() === search}
+      {#if !rankings}
+        <div {@attach loadCharts}></div>
+      {:else if rankings.error}
+        <div role="alert" class="mt-6 flex flex-wrap items-center gap-2 text-muted-foreground">
+          Grafy kontaktů se nepodařilo načíst.
+          <Button
+            variant="outline"
+            size="sm"
+            class="max-md:h-11"
+            disabled={rankings.loading}
+            onclick={() => rankings?.refresh().catch(() => undefined)}
+          >
+            Obnovit grafy
+          </Button>
+        </div>
+      {:else}
+        <CustomerRankings
+          data={rankings.current}
+          slug={profile.slug}
+          period={report.period}
+          onchange={report.select}
+        />
+      {/if}
+    {/if}
+  </div>
 {/if}
 
 {#snippet editorStatus(failed = false)}

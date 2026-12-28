@@ -1,12 +1,17 @@
 export * from "./ares.ts";
 export * from "./auth.ts";
 export * from "./business.ts";
-export { readDashboard, readOwnerDashboard } from "./dashboard-operations.ts";
-export { readCustomerBilling, readCustomerRankings } from "./customer-billing-operations.ts";
+export { readDashboard, readOwnerDashboard, readOverview } from "./dashboard-operations.ts";
+export {
+  readCustomerBilling,
+  readCustomerRankings,
+  readCustomerRankingReport,
+} from "./customer-billing-operations.ts";
 export { previewCustomerCorrections, applyCustomerCorrections } from "./customer-corrections.ts";
 export * from "./directory-operations.ts";
 export { searchWorkspace } from "./workspace-search.ts";
 export * from "./invoice-operations.ts";
+export { readInvoiceActivity, readInvoiceActivityRows } from "./invoice-list-operations.ts";
 export { deleteInvoiceDrafts, setInvoiceLocks } from "./invoice-batch.ts";
 export { prepareInvoiceCopy } from "./invoice-copy.ts";
 export { previewInvoiceRenumbering, applyInvoiceRenumbering } from "./renumber-operations.ts";

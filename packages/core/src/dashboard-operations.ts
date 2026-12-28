@@ -3,6 +3,7 @@ import { z } from "zod";
 import { customer, invoice, invoicePayment, supplierSettings as settings } from "@cinkbot/db";
 import {
   dashboard,
+  overview,
   type Dashboard,
   type DashboardInvoice,
   type DashboardPeriod,
@@ -10,48 +11,56 @@ import {
 import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { businessInput, defineOperation, type Transaction } from "./operations.ts";
 import { readLists } from "./read-lists.ts";
+import { reportPeriod, reportRange, type ReportPeriod } from "./report-period.ts";
 import { missingSupplierFields, supplierSettings } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
 const customerName = sql<string>`${invoice.customer} -> 'fields' ->> 'name'`;
 
-function emptyPeriod(period: string): DashboardPeriod {
-  return { period, invoicedHalere: "0", receivedHalere: "0", invoiceCount: 0, paymentCount: 0 };
+type Range = ReturnType<typeof reportRange>;
+const formats = { day: sql`'YYYY-MM-DD'`, month: sql`'YYYY-MM'`, year: sql`'YYYY'` };
+type Unit = keyof typeof formats;
+
+function reportUnit(period: ReportPeriod): Unit {
+  if (period === "month" || period === "previousMonth") return "day";
+  if (period === "all" || period === "fiveYears") return "year";
+  return "month";
 }
 
-async function activity(tx: Transaction, organizationId: string, today: string) {
-  const year = Number(today.slice(0, 4));
-  const years = Array.from({ length: 5 }, (_, i) => emptyPeriod(String(year - 4 + i)));
-  const months = Array.from({ length: 12 }, (_, i) =>
-    emptyPeriod(year + "-" + String(i + 1).padStart(2, "0"))
-  );
-  const first = years[0].period + "-01-01";
-  const issueMonth = sql<string>`to_char(${invoice.issueDate}, 'YYYY-MM')`;
+function issuedIn({ from, to }: Range) {
+  return and(from ? gte(invoice.issueDate, from) : undefined, lte(invoice.issueDate, to));
+}
+
+async function activity(
+  tx: Transaction,
+  organizationId: string,
+  range: Range,
+  unit: Unit,
+  paidThrough = range.to
+) {
+  const issued = sql<string>`to_char(${invoice.issueDate}, ${formats[unit]})`;
   const invoices = tx
     .select({
-      period: issueMonth,
+      period: issued,
       payment: sql<boolean>`false`,
       count: count(),
+      refunds: sql<number>`0`,
       amount: sql<string>`sum(${invoice.grossHalere})::text`,
     })
     .from(invoice)
     .where(
-      and(
-        eq(invoice.organizationId, organizationId),
-        isNotNull(invoice.number),
-        gte(invoice.issueDate, first),
-        lt(invoice.issueDate, year + 1 + "-01-01")
-      )
+      and(eq(invoice.organizationId, organizationId), isNotNull(invoice.number), issuedIn(range))
     )
-    .groupBy(issueMonth);
+    .groupBy(issued);
 
   // The invoice can predate the entire chart. Restrict only the payment date.
-  const paidMonth = sql<string>`to_char(${invoicePayment.paidOn}, 'YYYY-MM')`;
+  const paid = sql<string>`to_char(${invoicePayment.paidOn}, ${formats[unit]})`;
   const payments = tx
     .select({
-      period: paidMonth,
+      period: paid,
       payment: sql<boolean>`true`,
       count: count(),
+      refunds: sql<number>`(count(*) filter (where ${invoicePayment.refund}))::int`,
       amount: sql<string>`sum(${signedPayment})::text`,
     })
     .from(invoicePayment)
@@ -67,26 +76,49 @@ async function activity(tx: Transaction, organizationId: string, today: string) 
         eq(invoicePayment.organizationId, organizationId),
         isNotNull(invoice.number),
         isNull(invoicePayment.reversedAt),
-        gte(invoicePayment.paidOn, first),
-        lte(invoicePayment.paidOn, today)
+        range.from ? gte(invoicePayment.paidOn, range.from) : undefined,
+        lte(invoicePayment.paidOn, paidThrough)
       )
     )
-    .groupBy(paidMonth);
+    .groupBy(paid);
+  return invoices.unionAll(payments);
+}
 
-  // At most 60 rows per series. Keep aggregates exact even when the sum
-  // of individually safe amounts exceeds the safe integer range.
-  const periods = new Map([...years, ...months].map((row) => [row.period, row]));
-  for (const row of await invoices.unionAll(payments)) {
+// An open range starts in the first year with either an invoice or a receipt.
+// The calendar is already in Prague dates. Advance in UTC to avoid DST gaps.
+function series(range: Range, unit: Unit, groups: Awaited<ReturnType<typeof activity>>) {
+  const from =
+    range.from ??
+    groups.reduce((first, row) => (row.period < first ? row.period : first), range.to.slice(0, 4)) +
+      "-01-01";
+  const date = new Date(from);
+  const end = new Date(range.to);
+  const width = { day: 10, month: 7, year: 4 }[unit];
+  const periods = new Map<string, DashboardPeriod>();
+  if (unit !== "day") date.setUTCDate(1);
+  while (date <= end) {
+    const period = date.toISOString().slice(0, width);
+    periods.set(period, {
+      period,
+      invoicedHalere: "0",
+      receivedHalere: "0",
+      invoiceCount: 0,
+      paymentCount: 0,
+    });
+    if (unit === "day") date.setUTCDate(date.getUTCDate() + 1);
+    else date.setUTCMonth(date.getUTCMonth() + (unit === "year" ? 12 : 1));
+  }
+  // The public dashboard rolls the same monthly aggregates up into years.
+  // Keep the addition exact even above the safe integer range.
+  for (const row of groups) {
+    const bucket = periods.get(row.period.slice(0, width));
+    if (!bucket) continue;
     const countKey = row.payment ? "paymentCount" : "invoiceCount";
     const amountKey = row.payment ? "receivedHalere" : "invoicedHalere";
-    for (const key of [row.period.slice(0, 4), row.period]) {
-      const bucket = periods.get(key);
-      if (!bucket) continue;
-      bucket[countKey] += row.count;
-      bucket[amountKey] = String(BigInt(bucket[amountKey]) + BigInt(row.amount));
-    }
+    bucket[countKey] += row.count;
+    bucket[amountKey] = String(BigInt(bucket[amountKey]) + BigInt(row.amount));
   }
-  return { months, years };
+  return [...periods.values()];
 }
 
 async function balances(tx: Transaction, organizationId: string, today: string) {
@@ -191,9 +223,8 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
   return overpayments.count ? summary : totals;
 }
 
-async function customers(tx: Transaction, organizationId: string, today: string) {
+async function customers(tx: Transaction, organizationId: string, today: string, range: Range) {
   const issued = and(eq(invoice.organizationId, organizationId), isNotNull(invoice.number));
-  const year = Number(today.slice(0, 4));
   // Window totals include every invoice. DISTINCT ON then retains only the
   // latest billed identity for each customer, independent of directory edits.
   const newest = [
@@ -203,7 +234,7 @@ async function customers(tx: Transaction, organizationId: string, today: string)
     desc(invoice.issuedAt),
     desc(invoice.id),
   ];
-  const annual = tx
+  const billed = tx
     .selectDistinctOn([invoice.customerId], {
       id: sql<string>`${invoice.customerId}`.as("customer_id"),
       name: customerName.as("customer_name"),
@@ -215,26 +246,20 @@ async function customers(tx: Transaction, organizationId: string, today: string)
       ),
     })
     .from(invoice)
-    .where(
-      and(
-        issued,
-        gte(invoice.issueDate, year + "-01-01"),
-        lt(invoice.issueDate, year + 1 + "-01-01")
-      )
-    )
+    .where(and(issued, issuedIn(range)))
     .orderBy(...newest)
-    .as("annual");
+    .as("billed");
   const top = tx
     .select({
-      id: sql<string>`${annual.id}`.as("id"),
-      name: sql<string>`${annual.name}`.as("name"),
-      count: sql<number>`${annual.count}`.as("count"),
+      id: sql<string>`${billed.id}`.as("id"),
+      name: sql<string>`${billed.name}`.as("name"),
+      count: sql<number>`${billed.count}`.as("count"),
       // Keep the text projection distinct from the numeric ORDER BY column.
-      amountHalere: sql<string>`${annual.amount}::text`.as("amountHalere"),
+      amountHalere: sql<string>`${billed.amount}::text`.as("amountHalere"),
       customerCount: sql<number>`count(*) over ()`.as("customerCount"),
     })
-    .from(annual)
-    .orderBy(desc(annual.amount), asc(annual.id))
+    .from(billed)
+    .orderBy(desc(billed.amount), asc(billed.id))
     .limit(5);
 
   const last = tx
@@ -279,17 +304,36 @@ export const readDashboard = defineOperation({
   output: dashboard,
   async run({ tx }, { organizationId }) {
     const today = pragueToday();
+    // Keep the public calendar's full issue year, including future-dated invoices.
+    const year = Number(today.slice(0, 4));
+    const annual = { from: year + "-01-01", to: year + "-12-31" };
+    const history = { from: year - 4 + "-01-01", to: annual.to };
+    const groups = await activity(tx, organizationId, history, "month", today);
     return {
       today,
-      ...(await activity(tx, organizationId, today)),
+      months: series(annual, "month", groups),
+      years: series(history, "year", groups),
       ...(await balances(tx, organizationId, today)),
-      ...(await customers(tx, organizationId, today)),
+      ...(await customers(tx, organizationId, today, annual)),
     };
   },
 });
 
 // Only the owner's setup panel displays supplier fields and the next number.
 // Keep these out of the dashboard API and skip numbering on a populated profile.
+async function setup(
+  { tx, business }: Parameters<typeof readDashboard.run>[0],
+  { recent, today }: Pick<Dashboard, "recent" | "today">
+) {
+  if (business.role !== "owner") return null;
+  const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+  if (recent.length && row && !missingSupplierFields({ ...row, name: business.name }).length)
+    return null;
+  const year = Number(today.slice(0, 4));
+  const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
+  return supplier;
+}
+
 export const readOwnerDashboard = defineOperation({
   name: "read_owner_dashboard",
   description: "Read the owner's dashboard and any setup information it needs.",
@@ -299,17 +343,36 @@ export const readOwnerDashboard = defineOperation({
   input: businessInput,
   output: z.strictObject({ dashboard, settings: supplierSettings.nullable() }),
   async run(context, input) {
-    const { tx, business } = context;
     const dashboard = await readDashboard.run(context, input);
-    const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
-    if (
-      dashboard.recent.length &&
-      row &&
-      !missingSupplierFields({ ...row, name: business.name }).length
-    )
-      return { dashboard, settings: null };
-    const year = Number(dashboard.today.slice(0, 4));
-    const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
-    return { dashboard, settings: supplier };
+    return { dashboard, settings: await setup(context, dashboard) };
+  },
+});
+
+export const readOverview = defineOperation({
+  name: "read_overview",
+  description:
+    "Read the selected period's activity and customer rankings alongside the current balances.",
+  permission: "dashboard:read",
+  // Only UI sessions have business:read. A delegated owner's dashboard scope
+  // must never grant access to supplier setup, including through WebMCP.
+  additionalPermissions: ["business:read"],
+  kind: "read",
+  input: businessInput.extend({ period: reportPeriod }),
+  output: z.strictObject({ dashboard: overview, settings: supplierSettings.nullable() }),
+  async run(context, { organizationId, period }) {
+    const { tx } = context;
+    const today = pragueToday();
+    const range = reportRange(period, today);
+    const unit = reportUnit(period);
+    const groups = await activity(tx, organizationId, range, unit);
+    const dashboard = {
+      today,
+      period,
+      rows: series(range, unit, groups),
+      refundCount: groups.reduce((sum, group) => sum + group.refunds, 0),
+      ...(await balances(tx, organizationId, today)),
+      ...(await customers(tx, organizationId, today, range)),
+    };
+    return { dashboard, settings: await setup(context, dashboard) };
   },
 });

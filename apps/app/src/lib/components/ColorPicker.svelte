@@ -23,6 +23,17 @@
     compact?: boolean;
     extra?: Snippet;
   } = $props();
+
+  // A native radio can be selected before hydration. Group binding adopts
+  // that selection and forwards it to the same editor as later changes.
+  const selection = {
+    get current() {
+      return value;
+    },
+    set current(next: string | undefined) {
+      if (next !== undefined && next !== value) onchange(next);
+    },
+  };
 </script>
 
 <div class="@container/swatches min-w-0">
@@ -51,9 +62,8 @@
           {name}
           aria-label={option.label ?? text}
           value={option.value}
-          checked={value === option.value}
+          bind:group={selection.current}
           {disabled}
-          onchange={() => onchange(option.value)}
         />
         <span
           data-color-sample

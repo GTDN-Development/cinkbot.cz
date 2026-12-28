@@ -11,11 +11,15 @@
   import ListLoading from "../components/ListLoading.svelte";
   import ListPagination from "../components/ListPagination.svelte";
   import { rememberPageSize } from "../page-size.ts";
+  import { today } from "../invoices/format.ts";
   import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import { addPagination, defaultPageSize } from "../pagination.ts";
   import InvoiceSummary from "./InvoiceSummary.svelte";
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
-  import { getInvoices } from "../invoices.remote.ts";
+  import ReportToggle from "../dashboard/ReportToggle.svelte";
+  import { reportPreferences } from "../dashboard/preferences.svelte.ts";
+  import { linkPeriod } from "../dashboard/report.ts";
+  import { getInvoices, getInvoiceActivity } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
   import { trackInvoiceReturn } from "./list-context.ts";
@@ -50,6 +54,8 @@
   let columns = $state.raw(defaultColumns);
   let statusSelect = $state<HTMLButtonElement | null>(null);
   const workspace = getWorkspace();
+  const report = reportPreferences();
+  let cards = $state<InvoiceSummary>();
   const editable = $derived(profile.role !== "accountant");
   const resize = rememberPageSize(() => (customer ? "faktury" : ""));
 
@@ -61,6 +67,10 @@
   // Refreshing a contact or its billing year does not change the invoice query.
   const organizationId = $derived(profile.id);
   const customerId = $derived(customer?.id);
+  const filters = $derived({ organizationId, status, search, tag, period: report.period });
+  const activity = $derived(
+    !customer && status !== "draft" && !report.hidden ? getInvoiceActivity(filters) : undefined
+  );
   const labels = $derived(getInvoiceTags({ organizationId }));
   const listing = $derived(
     getInvoices({
@@ -79,7 +89,11 @@
   // reactive and leave search, filters and retry available during requests.
   const serverPage = $derived(
     typeof window === "undefined"
-      ? await Promise.all([listing.catch(() => undefined), labels.catch(() => undefined)])
+      ? await Promise.all([
+          listing.catch(() => undefined),
+          labels.catch(() => undefined),
+          activity?.catch(() => undefined),
+        ])
       : undefined
   );
   const result = $derived(listing.error ? undefined : serverPage ? serverPage[0] : listing.current);
@@ -137,6 +151,8 @@
   function href(tab: Group, term: string, start = 0, filter = tag, by: InvoiceOrder = order) {
     const params = new URLSearchParams();
     if (customer && year) params.set("year", year);
+    if (!customer && linkPeriod(url.searchParams.get("period")))
+      params.set("period", report.period);
     if (tab !== "all") params.set("status", tab);
     if (filter) params.set("tag", filter);
     if (term.trim()) params.set("search", term.trim());
@@ -189,7 +205,8 @@
     const remaining = checked.filter((id) => visible.has(id));
     if (remaining.length !== checked.length) checked = remaining;
   });
-  const listPage = $derived(url.pathname + url.search);
+  // The report range never changes row membership or an in-progress selection.
+  const listPage = $derived(JSON.stringify([scope, status, offset, limit, sort, direction]));
   // Shallow history traversals can update the URL without calling onNavigate.
   $effect(() => {
     void listPage;
@@ -283,12 +300,19 @@
 
   refreshOnReuse(() => listing, workspace.listPreloaded);
   refreshOnReuse(() => labels, workspace.listPreloaded);
+  refreshOnReuse(() => activity);
+  function refreshActivity() {
+    void activity?.refresh().catch(() => undefined);
+    void cards?.refreshRows();
+  }
 
   async function refreshAfterAction() {
+    refreshActivity();
     await Promise.all([listing.refresh(), onrefresh?.()]);
   }
 
   function refresh() {
+    refreshActivity();
     void listing.refresh().catch(() => {
       // The query exposes its error and the list offers an explicit retry.
     });
@@ -298,7 +322,7 @@
     if (!loading) refresh();
     if (!labels.loading) void labels.refresh().catch(() => {});
     if (!navigating.to) void onrefresh?.();
-  });
+  }, today);
   onMount(() => {
     // A write can finish while an older list request is still in flight.
     const changed = () => {
@@ -404,9 +428,12 @@
   >
     <div class="contents sm:block sm:min-w-0 sm:flex-1">
       <h1 class="text-2xl font-semibold tracking-tight max-[23rem]:text-xl">Faktury</h1>
-      <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
-        Doklady profilu {profile.name}
-      </p>
+      <div
+        class="order-last flex min-w-0 basis-full flex-wrap items-center gap-x-3 text-muted-foreground max-sm:justify-between"
+      >
+        <span class="min-w-0 wrap-anywhere">Doklady profilu {profile.name}</span>
+        {#if status !== "draft"}<ReportToggle hidden={report.hidden} onclick={report.toggle} />{/if}
+      </div>
     </div>
     <div class="ml-auto flex items-center gap-2">
       {#if status !== "draft"}
@@ -424,12 +451,41 @@
   </header>
 {/if}
 
-{#if !customer && status !== "draft" && !listing.error}
-  <InvoiceSummary
-    {summary}
-    unpaidHref={status === "all" || status === "issued" ? href("unpaid", search) : undefined}
-    overdueHref={status !== "overdue" ? href("overdue", search) : undefined}
-  />
+{#if !customer && status !== "draft"}
+  <div id="invoice-summary" hidden={report.hidden} class="mb-4 sm:mb-5">
+    {#if activity && !listing.error}
+      {#if tag || search || status !== "all"}
+        <div class="mb-2 flex flex-wrap items-center gap-x-3 text-[13px] text-muted-foreground">
+          Souhrn podle filtrů seznamu
+          <Button
+            variant="link"
+            size="sm"
+            class="h-auto p-0 max-md:min-h-11"
+            href={href("all", "", 0, "")}
+          >
+            Zrušit filtry
+          </Button>
+        </div>
+      {/if}
+      {#if activity.error}
+        <div role="alert" class="flex flex-wrap items-center gap-2">
+          Souhrn se nepodařilo načíst.
+          <Button size="sm" variant="outline" onclick={refreshActivity}>Obnovit souhrn</Button>
+        </div>
+      {:else}
+        <InvoiceSummary
+          bind:this={cards}
+          {filters}
+          slug={profile.slug}
+          activity={serverPage ? serverPage[2] : activity.current}
+          balances={summary}
+          onperiod={report.select}
+          unpaidHref={status === "all" || status === "issued" ? href("unpaid", search) : undefined}
+          overdueHref={status !== "overdue" ? href("overdue", search) : undefined}
+        />
+      {/if}
+    {/if}
+  </div>
 {/if}
 
 <noscript>
@@ -548,14 +604,24 @@
         href={sortHref}
       />
     </div>
-    <InvoiceColumns
-      {userId}
-      profileId={profile.id}
-      drafts={status === "draft"}
-      customer={!!customer}
-      hasTags={tagColumn}
-      bind:columns
-    />
+    <div class="flex items-center justify-between gap-3 max-[54rem]:hidden">
+      {#if !customer && status !== "draft" && !report.hidden}
+        <span class="text-[13px] text-muted-foreground max-lg:hidden">Všechny roky</span>
+      {/if}
+      <InvoiceColumns
+        {userId}
+        profileId={profile.id}
+        drafts={status === "draft"}
+        customer={!!customer}
+        hasTags={tagColumn}
+        bind:columns
+      />
+    </div>
+    {#if !customer && status !== "draft" && !report.hidden}<span
+        class="col-span-full text-xs text-muted-foreground lg:hidden"
+      >
+        Seznam faktur · všechny roky
+      </span>{/if}
   </div>
   {#if order}
     <Button

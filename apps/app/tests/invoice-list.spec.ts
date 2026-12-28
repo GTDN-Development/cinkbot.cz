@@ -63,14 +63,14 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   const totals = main.getByLabel("Souhrn vystavených dokladů po filtrování");
   await expect(main.getByRole("button", { name: "Součty", exact: true })).toHaveCount(0);
   await expect(totals.locator("dt")).toHaveText([
-    "Fakturováno",
-    "Uhrazeno",
+    "Vyfakturováno",
+    "Přijaté úhrady",
     "Zbývá uhradit",
-    "Po splatnosti",
+    "Z toho po splatnosti",
   ]);
   await expect(totals.locator("dd:last-child")).toHaveText([
-    "2 doklady",
-    "0 plateb",
+    "2 doklady · podle data vystavení",
+    "0 plateb · podle data platby",
     "2 faktury",
     "0 faktur",
   ]);
@@ -82,8 +82,8 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
     .getByRole("button", { name: "Archivace", exact: true })
     .click();
   await expect(totals.locator("dd:last-child")).toHaveText([
-    "1 doklad",
-    "0 plateb",
+    "1 doklad · podle data vystavení",
+    "0 plateb · podle data platby",
     "1 faktura",
     "0 faktur",
   ]);

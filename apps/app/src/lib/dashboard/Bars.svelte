@@ -13,7 +13,7 @@
   } = $props();
   const config = {
     invoiced: { label: "Vyfakturováno", color: "var(--chart-1)" },
-    received: { label: "Uhrazeno", color: "var(--chart-2)" },
+    received: { label: "Přijaté úhrady", color: "var(--chart-2)" },
   } satisfies Chart.ChartConfig;
   const series = $derived(
     Object.entries(config)
@@ -26,6 +26,16 @@
   });
   let width = $state(0);
   function label(name: string) {
+    // Daily, multi-year and rolling ranges can have more ticks than the chart can fit.
+    if (/^\d+\. \d+\.$/.test(name) || /^\d{4}$/.test(name) || / \d{4}$/.test(name)) {
+      const capacity = Math.max(2, Math.floor((width - 60) / (/ \d{4}$/.test(name) ? 52 : 34)));
+      const step = Math.ceil(rows.length / capacity);
+      if (rows.findIndex((row) => row.period === name) % step) return "";
+      if (/^\d+\. \d+\.$/.test(name)) return name.split(" ")[0];
+      if (/ \d{4}$/.test(name))
+        return shortMonths[months.indexOf(name.split(" ")[0])] + " " + name.slice(-2);
+      return name;
+    }
     const index = months.indexOf(name);
     if (index < 0) return width < 360 ? name.replace("čtvrtletí", "čtvrt.") : name;
     if (width < 460) return String(index + 1);

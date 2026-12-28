@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { invalidate } from "$app/navigation";
   import { ChartPie, ChevronRight, CircleAlert, FileMinus2, FileText } from "@lucide/svelte";
-  import type { Dashboard, DashboardInvoice } from "@cinkbot/core/dashboard";
+  import type { Overview, DashboardInvoice } from "@cinkbot/core/dashboard";
   import Trend from "./Trend.svelte";
   import Customers from "./Customers.svelte";
   import { Badge } from "@cinkbot/ui/badge";
@@ -13,7 +12,19 @@
   import { customerHref, invoiceHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
 
-  let { profile, data }: { profile: WorkspaceData["profile"]; data: Dashboard } = $props();
+  let {
+    profile,
+    data,
+    quarters,
+    onquarters,
+    refresh,
+  }: {
+    profile: WorkspaceData["profile"];
+    data: Overview;
+    quarters: boolean;
+    refresh: () => Promise<void>;
+    onquarters: (value: boolean) => void;
+  } = $props();
   let quickActions = $state<InvoiceQuickActions>();
 
   const editable = $derived(profile.role === "owner" || profile.role === "clerk");
@@ -215,7 +226,7 @@
     </Card.Root>
   </div>
   <div class="grid min-w-0 gap-4">
-    <Trend {data} />
+    <Trend {data} {quarters} {onquarters} />
     <div class="grid min-w-0 items-start gap-4 sm:grid-cols-2">
       <Customers {data} slug={profile.slug} />
       <Card.Root size="sm" role="region" aria-labelledby="inactive-title" class="min-w-0 gap-2">
@@ -275,7 +286,7 @@
   <InvoiceQuickActions
     bind:this={quickActions}
     {profile}
-    refresh={() => invalidate("app:dashboard", true)}
+    {refresh}
     fallback={() => document.getElementById("due-title")}
   />
 {/if}

@@ -60,13 +60,11 @@ Downloads also have a 24 MiB input budget, a 64 MiB file limit and a 90-second p
 
 ## Choosing an import path
 
-Check how the destination handles credits. Cinkbot exports a positive amount with ISDOC document type 2. Verify that the program subtracts it once and links the credit to the original invoice.
-
-Some importers use a separate register for credits. Check the destination program’s support for standalone ISDOC before uploading a batch.
-
 Check that the destination accepts standalone ISDOC files for **issued invoices**. A reader for received invoices, a vendor-specific XML format or a PDF with embedded data may use a different import path. Cinkbot exports separate PDF and ISDOC files. Import each invoice once.
 
-Direct vendor imports remain unverified. In a test company, import a sample into **issued invoices**. Check the supplier and customer, number, dates, VAT breakdown, gross amount, bank account and variable symbol. Import a matching credit and verify the link and the decrease in the balance. Repeat the import and try a correction to establish how the program handles duplicates and revisions.
+Check how the destination handles credits. Cinkbot exports a positive amount with ISDOC document type 2. Verify that the program subtracts it once and links the credit to the original invoice. Some importers use a separate register for credits.
+
+Direct vendor imports remain unverified. In a test company, import a sample into **issued invoices**. Check the supplier and customer, number, dates, VAT breakdown, gross amount, bank account and variable symbol. Include a matching credit in the test. Repeat the import and try a correction to establish how the program handles duplicates and revisions.
 
 ## Checking the XML
 

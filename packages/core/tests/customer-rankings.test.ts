@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { readCustomerRankings } from "../src/customer-billing-operations.ts";
+import {
+  readCustomerRankings,
+  readCustomerRankingReport,
+} from "../src/customer-billing-operations.ts";
 import { setCustomerArchived, updateCustomer } from "../src/directory-operations.ts";
 import {
   correctInvoice,
@@ -56,6 +59,34 @@ it("ranks all issued documents after credits and sums only positive balances per
     invoiced: [{ ...contact, count: 4, amountHalere: "1250" }],
     outstanding: [{ ...contact, count: 2, amountHalere: "550" }],
   });
+});
+
+it("restricts only billing to the selected period, even at Prague New Year", async () => {
+  const { actor, organizationId, issue, customer, create, pay } = await customerBillingFixture();
+  const old = await issue(1300);
+  await pay(old, 200, "2041-01-01");
+  const other = await create();
+  await issue(450, {
+    customer: copyCustomer(organizationId, other),
+    issueDate: "2041-01-01",
+    dueDate: "2041-01-15",
+  });
+  const current = await execute(db, actor, readCustomerRankingReport, {
+    organizationId,
+    period: "year",
+  });
+  const previous = await execute(db, actor, readCustomerRankingReport, {
+    organizationId,
+    period: "previousYear",
+  });
+  expect(current.invoiced).toEqual([
+    { id: other.id, name: other.name, count: 1, amountHalere: "450" },
+  ]);
+  expect(previous.invoiced).toEqual([
+    { id: customer.id, name: customer.name, count: 1, amountHalere: "1300" },
+  ]);
+  expect(current.outstanding).toEqual(previous.outstanding);
+  expect(current.outstanding.map((x) => x.amountHalere)).toEqual(["1100", "450"]);
 });
 
 it("ranks numerically across the filtered directory and uses current names even for namesakes", async () => {

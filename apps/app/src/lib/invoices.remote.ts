@@ -7,6 +7,8 @@ import {
   readInvoiceWriteReceipt,
   readInvoiceForEdit,
   listInvoiceRows,
+  readInvoiceActivity,
+  readInvoiceActivityRows,
   readCustomerBilling,
   previewAccountingExport,
   listInvoiceBankAccounts,
@@ -36,6 +38,12 @@ export const getInvoiceBankAccounts = query(listInvoiceBankAccounts.input, (inpu
   read(listInvoiceBankAccounts, input)
 );
 export const getInvoices = query(listInvoiceRows.input, (input) => read(listInvoiceRows, input));
+export const getInvoiceActivity = query(readInvoiceActivity.input, (input) =>
+  read(readInvoiceActivity, input)
+);
+export const getInvoiceActivityRows = query(readInvoiceActivityRows.input, (input) =>
+  read(readInvoiceActivityRows, input)
+);
 export const getCustomerBilling = query(readCustomerBilling.input, (input) =>
   read(readCustomerBilling, input)
 );
