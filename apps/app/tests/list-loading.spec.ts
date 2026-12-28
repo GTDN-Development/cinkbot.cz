@@ -124,17 +124,20 @@ test("phones receive cards in the HTML and keep the first row in place on hydrat
     });
     const resume = await pauseAppScripts(tab);
     const card = tab.getByRole("list", { name, exact: true }).getByRole("listitem").first();
+    const actions = card.getByRole("button", { name: /^Akce pro / });
     const table = tab.getByRole("table", { name, exact: true });
     const profile = tab.locator('header [aria-label$="Přepnout fakturační profil"]');
     try {
       await tab.goto(path + "/" + section, { waitUntil: "commit" });
       await expect(card).toBeVisible();
+      await expect(actions).toBeDisabled();
       await expect(table).toHaveCount(0);
       await waitForText(tab);
       await expect(profile.and(tab.locator("summary"))).toBeVisible();
       const bounds = await card.boundingBox();
       resume();
       await expect(profile.and(tab.locator("button"))).toBeVisible();
+      await expect(actions).toBeEnabled();
       expect(await card.boundingBox(), section).toEqual(bounds);
       await tab.setViewportSize({ width: 1280, height: 844 });
       await expect(table).toBeVisible();

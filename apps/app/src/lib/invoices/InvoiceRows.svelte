@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import {
     ArrowDown,
     ArrowUp,
@@ -72,6 +73,10 @@
     management?: ManagementActions;
   } = $props();
 
+  let mounted = $state(false);
+  onMount(() => {
+    mounted = true;
+  });
   const displayedOrder = $derived(order ?? defaultOrder);
   const showTags = $derived(columns.tags && (hasTags || rows.some((row) => row.tags.length)));
   const editable = $derived(profile.role !== "accountant");
@@ -129,7 +134,7 @@
   {@const PdfIcon = invoice.status === "draft" ? FileText : Download}
   {#if editable}
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
+      <DropdownMenu.Trigger disabled={!mounted}>
         {#snippet child({ props })}
           <Button
             {...props}

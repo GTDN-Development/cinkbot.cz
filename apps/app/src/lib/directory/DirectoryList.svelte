@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { Archive, ArchiveRestore, Ellipsis, Pencil } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
@@ -29,6 +30,10 @@
     archive: (row: Row) => void;
   } = $props();
 
+  let mounted = $state(false);
+  onMount(() => {
+    mounted = true;
+  });
   const compact = compactLayout("(width < 40rem)");
   const label = $derived(customers ? "Kontakty" : "Ceník");
 </script>
@@ -59,15 +64,9 @@
 
 {#snippet actions(row: Row)}
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
+    <DropdownMenu.Trigger disabled={!mounted || pending}>
       {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon-sm"
-          class="data-open:bg-muted max-md:size-11"
-          disabled={pending}
-        >
+        <Button {...props} variant="ghost" size="icon-sm" class="data-open:bg-muted max-md:size-11">
           <Ellipsis /><span class="sr-only">Akce pro {row.name}</span>
         </Button>
       {/snippet}
