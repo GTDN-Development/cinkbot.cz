@@ -92,9 +92,17 @@ test("Homepage search content and navigation", async () => {
   assert.equal(href("Registrovat se"), registration);
   assert.equal(querySelectorAll(doc, `main a[href="${registration}"]`).length, 1);
   const github = href("GitHub");
+  const sourceLinks = querySelectorAll(doc, 'main a[data-slot="button"]').filter(
+    (a) => a.attributes.href !== registration
+  );
+  assert.deepEqual(
+    sourceLinks.map((a) => a.attributes.href),
+    github ? [github] : []
+  );
+  assert.equal(text(querySelectorAll(doc, "main")[0]).includes("open source"), !!github);
   assert.deepEqual(
     querySelectorAll(doc, "details a").map((a) => a.attributes.href),
-    github ? [github, `${github}/blob/main/docs/self-hosting.md`] : []
+    github ? [`${github}/blob/main/docs/self-hosting.md`] : []
   );
   assert.equal(querySelectorAll(doc, 'main a[href="/vzor-faktury.pdf"]').length, 1);
   const sample = await readFile(new URL("vzor-faktury.pdf", dist));
