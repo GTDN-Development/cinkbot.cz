@@ -13,13 +13,20 @@ const read = (file) => readFile(new URL(file, dist), "utf8");
 for (const [path, name] of [
   ["/", "sdileni.png"],
   ["/znacka", "sdileni-znacka.png"],
+  ["/soukromi", "sdileni.png"],
+  ["/cookies", "sdileni.png"],
 ]) {
   test(`Link preview for ${path}`, async () => {
-    const doc = parse(await read(path === "/" ? "index.html" : "znacka/index.html"));
+    const doc = parse(await read(path === "/" ? "index.html" : path.slice(1) + "/index.html"));
     function one(selector) {
       const matches = querySelectorAll(doc, selector);
       assert.equal(matches.length, 1, selector);
       return matches[0];
+    }
+    one("main#obsah");
+    one("h1");
+    for (const href of ["/soukromi", "/cookies", "/znacka"]) {
+      one(`footer a[href="${href}"]`);
     }
     const meta = (key) =>
       one(`meta[${key.startsWith("og:") ? "property" : "name"}="${key}"]`).attributes.content;

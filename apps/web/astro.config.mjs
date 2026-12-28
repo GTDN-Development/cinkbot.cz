@@ -9,7 +9,7 @@ export default defineConfig({
   trailingSlash: "never",
   devToolbar: { enabled: false },
   integrations: [
-    sitemap({ filter: (url) => new URL(url).pathname !== "/znacka" }),
+    sitemap({ filter: (url) => new URL(url).pathname === "/" }),
     {
       name: "cinkbot-branding",
       hooks: {

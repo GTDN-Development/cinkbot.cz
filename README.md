@@ -125,6 +125,8 @@ Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The [brand 
 
 Registration and sign-in link to [the local app](http://127.0.0.1:5174) during development and [app.cinkbot.cz](https://app.cinkbot.cz) in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
 
+Leave `PUBLIC_REPOSITORY_URL` unset while the repository is private. Once the source code is public and licensed, set it to the GitHub repository URL before building to show links to the code and the self-hosting guide on `main`. The invoice screenshots use synthetic data. Review the draft privacy and cookie notices with the service operator before launch.
+
 The [branding build](apps/web/scripts/social-images.mjs) generates 1200 × 630 PNG link previews for the homepage and the brand page. Both images ship in the brand kit. Run `pnpm build:web` and `pnpm --filter @cinkbot/web test:seo` to check the static output.
 
 The website currently allows selected link preview crawlers while blocking search crawlers. At launch, update `apps/web/public/robots.txt`, the robots meta in `Seo.astro` and the `X-Robots-Tag` in `apps/web/vercel.json` together. Publish the sitemap link at `https://cinkbot.cz/sitemap-index.xml` and adjust the pre-launch checks. Keep deployment previews, `/znacka` and the billing app out of search.

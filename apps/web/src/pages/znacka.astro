@@ -21,7 +21,7 @@ const variants = [
   image="/znacka/sdileni-znacka.png"
   imageAlt="Značka Cinkbot – logo, barvy a písmo. Švestkový symbol zvonku na limetkovém pozadí."
 >
-  <main class="wrapper">
+  <main id="obsah" class="wrapper">
     <div class="flex flex-wrap items-end justify-between gap-7 pt-[clamp(2rem,6vw,5rem)] pb-[clamp(2rem,4vw,3rem)]">
       <div>
         <h1 class="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl">Značka Cinkbot</h1>
@@ -117,6 +117,12 @@ const variants = [
       <h2 class="text-3xl xl:text-4xl">Písmo</h2>
       <Typeface />
     </section>
+    <Button href="#top" variant="link" class="mb-6 h-11 gap-2 px-0">
+      Zpět nahoru{" "}
+      <span class="-rotate-90">
+        <Icon name="arrow" size={16} />
+      </span>
+    </Button>
   </main>
   <CopyFeedback />
 </SiteLayout>

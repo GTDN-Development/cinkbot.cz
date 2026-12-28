@@ -5,7 +5,7 @@ import LogoInverse from "@cinkbot/ui/brand/logo-inverse.svg";
 import Seo from "../components/Seo.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
-import { loginUrl } from "../site";
+import { contactUrl, loginUrl } from "../site";
 import "../styles/global.css";
 
 type Props = ComponentProps<typeof Seo>;
@@ -32,10 +32,16 @@ const Wordmark = home ? LogoInverse : Logo;
       home && "home bg-plum text-white",
     ]}
   >
+    <a
+      href="#obsah"
+      class="fixed top-3 left-3 z-10 -translate-y-[150%] rounded-lg bg-white p-3 text-plum focus:translate-y-0"
+    >
+      Přejít na obsah
+    </a>
     <header
       class:list={[
-        "wrapper flex items-center justify-between gap-4",
-        home ? "pt-6 md:pt-9" : "py-5 sm:py-8",
+        "wrapper flex items-center justify-between gap-3",
+        home ? "pt-5 md:pt-8" : "py-5 sm:py-8",
       ]}
     >
       <a
@@ -43,13 +49,7 @@ const Wordmark = home ? LogoInverse : Logo;
         aria-label="Cinkbot – úvodní stránka"
         class="inline-flex min-w-0 items-center max-md:min-h-11"
       >
-        <Wordmark
-          class:list={[
-            "h-auto",
-            home ? "w-[clamp(7rem,15vw,12rem)]" : "w-[clamp(9rem,26vw,11.5rem)]",
-          ]}
-          aria-hidden="true"
-        />
+        <Wordmark class="h-auto w-28 sm:w-40 lg:w-44" aria-hidden="true" />
       </a>
       {home ? (
         <nav
@@ -57,18 +57,18 @@ const Wordmark = home ? LogoInverse : Logo;
           aria-label="Hlavní navigace"
         >
           <a
-            href="/znacka"
-            class="inline-flex items-center py-2 text-sm max-md:min-h-11 underline-offset-6 hover:underline sm:text-base"
+            href="#ukazka"
+            class="inline-flex min-h-11 items-center text-sm underline-offset-6 hover:underline max-[359px]:hidden sm:text-base"
           >
-            Značka
+            Ukázka
           </a>
           <Button
             href={loginUrl}
             variant="ghost"
-            class="h-10 gap-2 rounded-full border-current/30 px-4 font-semibold tracking-tight hover:bg-white/10 hover:text-white sm:h-12 sm:px-6 sm:text-base max-[360px]:px-3"
+            class="h-10 gap-2 rounded-full border-current/30 px-4 font-semibold tracking-tight hover:bg-white/10 hover:text-white sm:h-12 sm:px-6 sm:text-base"
           >
             Přihlásit se{" "}
-            <span class="max-[380px]:hidden">
+            <span class="max-[400px]:hidden">
               <Icon name="external" size={18} />
             </span>
           </Button>
@@ -83,30 +83,25 @@ const Wordmark = home ? LogoInverse : Logo;
       )}
     </header>
     <slot />
-    <footer
-      class:list={[
-        "wrapper flex flex-wrap items-center justify-between gap-4 text-sm",
-        home ? "py-6 font-medium tracking-tight md:py-9" : "border-t border-border py-5 sm:py-8",
-      ]}
-    >
-      <span class:list={[home ? "opacity-70" : "text-muted-foreground"]}>
-        © {new Date().getFullYear()} Cinkbot
-      </span>
-      {home ? (
+    <footer class="mt-auto bg-plum text-white">
+      <div class="wrapper flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-6 text-sm font-medium tracking-tight md:py-8">
+        <span class="text-white/75">© {new Date().getFullYear()} Cinkbot</span>
+        <nav
+          class="grid grid-cols-[auto_1fr] gap-x-6 text-white/90 max-md:order-last max-md:w-full sm:flex sm:flex-wrap"
+          aria-label="Patička"
+        >
+          <a href={contactUrl}>Kontakt</a>
+          <a href="/soukromi">Ochrana osobních údajů</a>
+          <a href="/znacka">Značka</a>
+          <a href="/cookies">Cookies</a>
+        </nav>
         <a
           href="https://www.gtdn.online/"
-          class="inline-flex items-center gap-2 max-md:min-h-11 opacity-70 transition-opacity hover:opacity-100"
+          class="gap-2 opacity-80 transition-opacity hover:opacity-100"
         >
           Od týmu <img src="/gtdn.svg" alt="GTDN" width="56" height="16" />
         </a>
-      ) : (
-        <Button href="#top" variant="link" class="h-11 gap-2 px-0">
-          Zpět nahoru{" "}
-          <span class="-rotate-90">
-            <Icon name="arrow" size={16} />
-          </span>
-        </Button>
-      )}
+      </div>
     </footer>
   </body>
 </html>
@@ -114,22 +109,24 @@ const Wordmark = home ? LogoInverse : Logo;
 <style>
   .home {
     background-image:
-      radial-gradient(ellipse 42% 72% at 75% 48%, #5d366b88, transparent),
+      radial-gradient(ellipse 42% 23rem at 73% 23rem, #5d366b88, transparent),
       linear-gradient(120deg, #26142f, var(--plum) 65%);
   }
 
-  @media (max-height: 760px) {
-    .home header {
-      padding-top: 1.25rem;
-    }
-    .home footer {
-      padding-block: 1.25rem;
-    }
+  footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    text-underline-offset: 0.25em;
   }
 
-  @media (max-width: 720px) {
+  footer nav a:hover {
+    text-decoration: underline;
+  }
+
+  @media (max-width: 48rem) {
     .home {
-      background-image: radial-gradient(ellipse 75% 39% at 50% 73%, #5d366b88, transparent);
+      background-image: radial-gradient(ellipse 52% 13rem at 80% 13rem, #5d366b88, transparent);
     }
   }
 </style>

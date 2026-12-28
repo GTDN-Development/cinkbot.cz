@@ -1,0 +1,46 @@
+---
+import TextLayout from "../layouts/TextLayout.astro";
+import { contactUrl } from "../site";
+---
+
+<TextLayout
+  title="Ochrana osobních údajů"
+  description="Jak Cinkbot pracuje s údaji při návštěvě webu, založení účtu, vystavení a odeslání faktury."
+>
+  <p>
+    Web cinkbot.cz si můžete prohlédnout bez účtu. Když začnete fakturovat na app.cinkbot.cz,
+    ukládáte do aplikace také údaje o svém podnikání a odběratelích.
+  </p>
+  <h2>Účet a přihlášení</h2>
+  <p>
+    Pro založení účtu potřebujeme jméno, e‑mailovou adresu a heslo. Na e‑mail vám přijde ověřovací
+    kód. Kvůli zabezpečení účtu aplikace při přihlášení zaznamenává také IP adresu a informace o
+    prohlížeči.
+  </p>
+  <p>
+    Při registraci může služba Cloudflare Turnstile ověřit, že požadavek neodesílá automat.
+    Informace o ukládání údajů do prohlížeče najdete na stránce <a href="/cookies">Cookies</a>.
+  </p>
+  <h2>Faktury a odběratelé</h2>
+  <p>
+    V profilu spravujete své fakturační údaje, kontakty na odběratele, vystavené doklady a záznamy o
+    úhradách. Přístup k nim mají členové týmu podle oprávnění, která jim přidělíte.
+  </p>
+  <p>
+    Když si vyžádáte doplnění údajů z registru ARES, odešleme mu zadané IČO. Při odeslání faktury
+    e‑mailem předáme zprávu s přílohou poskytovateli e‑mailové služby, aby ji doručil na zvolenou
+    adresu.
+  </p>
+  <h2>Vaše práva</h2>
+  <p>
+    Můžete požádat o přístup ke svým osobním údajům a o opravu nepřesností. Podle okolností můžete
+    také požádat o výmaz, omezení zpracování nebo přenos údajů, případně vznést námitku. Stížnost
+    můžete podat u <a href="https://uoou.gov.cz/">Úřadu pro ochranu osobních údajů</a>.
+  </p>
+  <h2>Kam se obrátit</h2>
+  <p>
+    Pokud jste obdrželi fakturu a potřebujete opravit údaje na ní, obraťte se přímo na jejího
+    vystavitele. S dotazem na údaje ve vašem účtu se můžete obrátit na{" "}
+    <a href={contactUrl}>tým GTDN</a>.
+  </p>
+</TextLayout>

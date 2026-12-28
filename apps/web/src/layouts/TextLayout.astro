@@ -1,0 +1,43 @@
+---
+import SiteLayout from "./SiteLayout.astro";
+import { tagline } from "../data/brand";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+---
+
+<SiteLayout
+  title={`${title} – Cinkbot`}
+  description={description}
+  image="/znacka/sdileni.png?v=3"
+  imageAlt={`Cinkbot – Vystavit. Poslat. Cink! ${tagline}`}
+>
+  <main id="obsah" class="wrapper">
+    <article class="typeset mx-auto max-w-[65ch] pt-8 pb-16 text-base leading-relaxed text-pretty md:pt-16 md:pb-24 md:text-lg">
+      <h1 class="text-4xl leading-tight font-semibold tracking-tight text-balance sm:text-5xl">
+        {title}
+      </h1>
+      <p class="text-sm font-medium text-muted-foreground">Pracovní verze pro náhled webu</p>
+      <slot />
+    </article>
+  </main>
+</SiteLayout>
+
+<style>
+  @reference "../styles/global.css";
+
+  .typeset :global(h2) {
+    @apply mt-10 text-2xl font-semibold tracking-tight;
+  }
+
+  .typeset :global(p) {
+    @apply mt-4;
+  }
+
+  .typeset :global(a) {
+    @apply underline decoration-plum/40 underline-offset-4 hover:decoration-plum;
+  }
+</style>

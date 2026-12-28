@@ -30,12 +30,6 @@
   }
 
   .home .wrapper {
-    width: min(86%, 86rem);
-  }
-
-  @media (max-width: 800px) {
-    .home .wrapper {
-      width: 89%;
-    }
+    @apply w-full max-w-7xl px-5 sm:px-6 lg:px-8;
   }
 }

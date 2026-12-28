@@ -1,1 +1,1 @@
-export const tagline = "Česká a open source fakturace zdarma";
+export const tagline = "Česká fakturace zdarma";
