@@ -126,9 +126,11 @@
         {/if}
       </p>
       {#key form?.invitationUrl}
+        <!-- Leave the native disclosure alone during hydration. A user may
+             already be entering an invitation before the app script loads. -->
         <details
           class="group mt-3 @xl/team:mt-0"
-          open={form?.action === "inviteMember" && !!form.error}
+          {...form?.action === "inviteMember" && form.error ? { open: true } : {}}
         >
           <summary
             class={buttonVariants({

@@ -63,6 +63,39 @@ test("a cold invoice page keeps links usable but only enables actions after hydr
   }
 });
 
+test("an invitation opened before hydration keeps its email and intended role", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.226" });
+  const { path } = await prepareInvoiceProfile(page);
+  const tab = await browser.newPage({
+    baseURL,
+    storageState: await page.context().storageState(),
+    serviceWorkers: "block",
+  });
+  const resume = await pauseAppScripts(tab);
+  try {
+    await tab.goto(path + "/nastaveni/tym", { waitUntil: "commit" });
+    const search = tab.getByRole("button", { name: "Hledat v aplikaci" });
+    await expect(search).toBeDisabled();
+    await tab.getByText("Pozvat uživatele", { exact: true }).click();
+    const email = tab.getByLabel("E-mail", { exact: true });
+    const role = tab.getByRole("combobox", { name: "Role v profilu" });
+    await email.fill("accountant@example.test");
+    await role.selectOption("accountant");
+    resume();
+    await expect(search).toBeEnabled();
+    await expect(email).toBeVisible();
+    await expect(email).toHaveValue("accountant@example.test");
+    await expect(role).toHaveValue("accountant");
+  } finally {
+    resume();
+    await tab.close();
+  }
+});
+
 test("reuses server lists on hydration, coalesces tab wake-ups and refreshes on back", async ({
   page,
 }) => {
