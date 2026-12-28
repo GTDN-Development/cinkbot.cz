@@ -1,25 +1,32 @@
 <script lang="ts">
   import { ChevronRight, Users } from "@lucide/svelte";
-  import type { Dashboard } from "@cinkbot/core/dashboard";
+  import { sum, customers } from "./format.ts";
+  import { rangeLabel } from "./report.ts";
+  import { reportRange } from "@cinkbot/core/report-period";
+  import type { Overview } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
   import { Button } from "@cinkbot/ui/button";
-  import { customers } from "./format.ts";
   import CustomerBars from "./CustomerBars.svelte";
   import { viewHref } from "../navigation.ts";
 
-  let { data, slug }: { data: Dashboard; slug: string } = $props();
+  let { data, slug }: { data: Overview; slug: string } = $props();
   const href = $derived(viewHref(slug, "customers"));
+  const selectedYear = $derived(
+    data.period === "year" || data.period === "previousYear"
+      ? reportRange(data.period, data.today).to.slice(0, 4)
+      : undefined
+  );
   const rows = $derived.by(() => {
     const listed = data.topCustomers;
     if (listed.length === data.customerCount) return listed;
-    const year = data.years.at(-1)!;
+    const total = sum(data.rows);
     const rest = {
       id: "",
       name: "Ostatní · " + customers(data.customerCount - listed.length),
-      count: year.invoiceCount - listed.reduce((sum, c) => sum + c.count, 0),
+      count: total.invoiceCount - listed.reduce((sum, c) => sum + c.count, 0),
       amountHalere: String(
-        BigInt(year.invoicedHalere) - listed.reduce((sum, c) => sum + BigInt(c.amountHalere), 0n)
+        BigInt(total.invoicedHalere) - listed.reduce((sum, c) => sum + BigInt(c.amountHalere), 0n)
       ),
     };
     return [...listed, rest];
@@ -36,20 +43,18 @@
     <Card.Title>
       <h2 id="top-customers" class="text-base font-semibold">Kontakty podle obratu</h2>
     </Card.Title>
-    <Card.Description class="text-[13px]">letos</Card.Description>
+    <Card.Description class="text-[13px]">{rangeLabel(data.period, data.today)}</Card.Description>
   </Card.Header>
   {#if rows.length}
     <Card.Content>
-      <CustomerBars {rows} {slug} />
+      <CustomerBars {rows} {slug} year={selectedYear} />
     </Card.Content>
   {:else}
     <Empty.Root class="min-h-32 px-4 py-5">
       <Empty.Header>
         <Empty.Media variant="icon"><Users /></Empty.Media>
-        <Empty.Title>Letos zatím bez faktur</Empty.Title>
-        <Empty.Description>
-          Po vystavení první faktury tu uvidíte kontakty podle vyfakturované částky.
-        </Empty.Description>
+        <Empty.Title>Ve zvoleném období bez faktur</Empty.Title>
+        <Empty.Description>Zkuste zvolit delší období v horním souhrnu.</Empty.Description>
       </Empty.Header>
     </Empty.Root>
   {/if}

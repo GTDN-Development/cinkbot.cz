@@ -1,7 +1,8 @@
 import { error } from "@sveltejs/kit";
 import { execute, invoiceFromAddress, readTeam } from "@cinkbot/core";
 import { getBankOverview, getBankConnections } from "../bank.remote.ts";
-import { getDashboard, getOwnerDashboard } from "../dashboard.remote.ts";
+import { linkPeriod } from "../dashboard/report.ts";
+import { getOverview } from "../dashboard.remote.ts";
 import { getSupplierSettings } from "../supplier.remote.ts";
 import { readIdentity, measureRead } from "./read-request.ts";
 import { services } from "./services.ts";
@@ -12,20 +13,15 @@ type ProfilePage = { parent: () => Promise<WorkspaceData> };
 export async function overview({
   parent,
   depends,
-}: ProfilePage & { depends: (key: string) => void }) {
+  url,
+}: ProfilePage & { depends: (key: string) => void; url: URL }) {
   depends("app:dashboard");
-  const { profile, bankMatching } = await parent();
+  const { profile, bankMatching, report } = await parent();
   const input = { organizationId: profile.id };
-  if (profile.role !== "owner")
-    return {
-      dashboard: await getDashboard(input),
-      settings: null,
-      bankBalances: [],
-      bankPending: 0,
-    };
+  const period = linkPeriod(url.searchParams.get("period"), true) ?? report.period;
   if (bankMatching) depends("app:bank");
   const [overview, bank] = await Promise.all([
-    getOwnerDashboard(input),
+    getOverview({ ...input, period }),
     bankMatching ? getBankOverview(input) : null,
   ]);
   return { ...overview, bankBalances: bank?.balances ?? [], bankPending: bank?.pending ?? 0 };

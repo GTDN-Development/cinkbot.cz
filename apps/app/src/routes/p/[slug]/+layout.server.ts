@@ -4,9 +4,10 @@ import { measureRead, readIdentity } from "#lib/server/read-request.ts";
 import { resolveView, routeView, viewHref } from "#lib/navigation.ts";
 import { resolveBusiness, requireSignIn } from "#lib/server/profiles.ts";
 import { services } from "#lib/server/services.ts";
+import { reportSettings } from "#lib/dashboard/report.ts";
 import type { LayoutServerLoad } from "./$types";
 
-export const load = (async ({ request, route, url, params, depends }) => {
+export const load = (async ({ request, route, url, params, depends, cookies }) => {
   depends("app:profiles");
   const current = await readIdentity(request);
   if (!current) requireSignIn(url);
@@ -32,6 +33,16 @@ export const load = (async ({ request, route, url, params, depends }) => {
   if (view !== allowed) redirect(303, viewHref(selected.slug, allowed));
   return {
     user: current.user,
+    report: reportSettings(
+      cookies,
+      current.user.id,
+      id,
+      routeId === "/p/[slug]/kontakty/[id]"
+        ? "contact"
+        : view === "customers" || view === "invoices"
+          ? view
+          : "overview"
+    ),
     testTransactions,
     bankMail,
     bankMatching,

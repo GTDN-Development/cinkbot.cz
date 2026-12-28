@@ -32,7 +32,7 @@ test("contact rankings include later pages, follow search and update when a paym
   await issue(customer, 90_000);
   await page.goto(path + "/kontakty?limit=10");
   await expectTools(page, true);
-  const turnover = page.getByRole("region", { name: "Nejvyšší obrat" });
+  const turnover = page.getByRole("region", { name: "Nejvyšší fakturace" });
   const balances = page.getByRole("region", { name: "Nejvyšší pohledávky" });
   await expect(page.getByRole("table", { name: "Kontakty" })).not.toContainText(garden.name);
   await page.getByRole("navigation", { name: "Stránky kontaktů" }).scrollIntoViewIfNeeded();
@@ -64,7 +64,9 @@ test("contact rankings include later pages, follow search and update when a paym
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   const list = new URL(page.url());
   await turnover.getByRole("link").click();
-  await expect(page).toHaveURL(path + "/kontakty/" + garden.id);
+  await expect(page).toHaveURL(
+    path + "/kontakty/" + garden.id + "?year=" + invoice.issueDate.slice(0, 4)
+  );
   await expect(
     page.getByRole("main").getByRole("link", { name: "Kontakty", exact: true })
   ).toHaveAttribute("href", list.pathname + list.search);

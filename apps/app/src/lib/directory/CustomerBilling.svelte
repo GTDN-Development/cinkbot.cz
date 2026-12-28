@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { reportPreferences } from "../dashboard/preferences.svelte.ts";
+  import { today } from "../invoices/format.ts";
   import { goto } from "$app/navigation";
   import { page, navigating } from "$app/state";
   import { CircleAlert, LoaderCircle } from "@lucide/svelte";
@@ -10,6 +12,7 @@
   import { amount, count, documents, invoices, months } from "../dashboard/format.ts";
 
   let { data }: { data: CustomerBilling } = $props();
+  const report = reportPreferences();
   const hasChart = $derived(
     data.issued.count > 1 && data.months.some((month) => month.grossHalere !== "0")
   );
@@ -30,6 +33,8 @@
   );
 
   function changeYear(year: string) {
+    if (year === String(data.year)) return;
+    report.update({ year: year === today().slice(0, 4) ? undefined : Number(year) });
     const target = new URL(url.href);
     target.searchParams.set("year", year);
     target.hash = "";
@@ -77,7 +82,9 @@
               bind:value={() => String(data.year), changeYear}
             >
               {#each years as year}
-                <NativeSelect.Option value={String(year)}>{year}</NativeSelect.Option>
+                <NativeSelect.Option value={String(year)}>
+                  {year}{year === Number(today().slice(0, 4)) ? " · letos" : ""}
+                </NativeSelect.Option>
               {/each}
             </NativeSelect.Root>
             <noscript>
@@ -161,7 +168,7 @@
             "uhrazené faktury",
             "uhrazených faktur",
             "uhrazených faktur"
-          )}
+          )} · za celou dobu
         {:else}Zatím bez plně uhrazených faktur{/if}
       </p>
     </Card.Header>

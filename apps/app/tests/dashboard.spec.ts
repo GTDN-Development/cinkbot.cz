@@ -45,8 +45,8 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await expect(page).toHaveURL(path);
 
   const summary = page.getByRole("region", { name: "Souhrn faktur", exact: true });
-  const unpaid = summary.getByRole("link", { name: "Čeká na úhradu" });
-  const overdue = summary.getByRole("link", { name: "Po splatnosti" });
+  const unpaid = summary.getByRole("link", { name: "Zbývá uhradit" });
+  const overdue = summary.getByRole("link", { name: "Z toho po splatnosti" });
   const balances = summary.locator('[data-slot="card-title"]');
   const graph = page.getByRole("region", { name: "Fakturace a úhrady" });
   const due = page.getByRole("region", { name: "Splatnosti" });
@@ -93,9 +93,9 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   }
 
   const current = await issue("Ateliér Javor", today, defaults.dueDate, 12300045);
-  await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "0 Kč", "123 000,45 Kč"]);
+  await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "123 000,45 Kč", "0 Kč"]);
   const previous = await issue("Dílna Borovice", year - 1 + "-01-01", year - 1 + "-01-15", 50099);
-  await expect(balances).toHaveText(["123 501,44 Kč", "500,99 Kč", "0 Kč", "123 000,45 Kč"]);
+  await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "123 501,44 Kč", "500,99 Kč"]);
   expect(
     await invoke(page, "record_invoice_payment", {
       id: previous.invoice.id,
@@ -107,13 +107,13 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
       method: "cash",
     })
   ).toMatchObject({ amountHalere: 15020 });
-  await expect(balances).toHaveText(["123 351,24 Kč", "350,79 Kč", "150,20 Kč", "123 000,45 Kč"]);
+  await expect(balances).toHaveText(["123 000,45 Kč", "150,20 Kč", "123 351,24 Kč", "350,79 Kč"]);
   await expect(due).toContainText("Část uhrazena");
   await expect(due.getByRole("link", { name: previous.customer.name })).toContainText("350,79 Kč");
   const top = page.getByRole("region", { name: "Kontakty podle obratu" });
   await expect(top.getByRole("link", { name: current.customer.name })).toHaveAttribute(
     "href",
-    path + "/kontakty/" + current.customer.id
+    path + "/kontakty/" + current.customer.id + "?year=" + year
   );
   await expect(top).not.toContainText(previous.customer.name);
   const inactive = page.getByRole("region", { name: "Dlouho bez faktury" });
@@ -136,7 +136,7 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
 
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.locator('[data-slot="chart"] svg').first()).toBeVisible();
-  const table = panel.getByRole("table");
+  const table = graph.getByRole("table");
   async function showTable(tab: string, rows: number, invoiced: string) {
     const trigger = graph.getByRole("tab", { name: tab });
     await trigger.click();
@@ -151,21 +151,25 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
     new Date(today)
   );
   const quarter = Math.ceil(month / 3);
-  await showTable("Měsíce", 12, "123 000,45 Kč");
+  await showTable("Měsíce", month, "123 000,45 Kč");
   await expect(
     table
       .locator("tbody tr")
       .nth(month - 1)
       .getByRole("cell")
   ).toHaveText([new RegExp(monthName, "i"), "123 000,45 Kč", "150,20 Kč"]);
-  await showTable("Čtvrtletí", 4, "123 000,45 Kč");
+  await showTable("Čtvrtletí", quarter, "123 000,45 Kč");
   await expect(
     table
       .locator("tbody tr")
       .nth(quarter - 1)
       .getByRole("cell")
   ).toHaveText([quarter + ". čtvrtletí", "123 000,45 Kč", "150,20 Kč"]);
-  await showTable("Roky", 5, "123 501,44 Kč");
+  const period = summary.getByRole("combobox", { name: "Období fakturace a úhrad" });
+  await period.selectOption("fiveYears");
+  await expect(graph.locator("dd strong")).toHaveText(["123 501,44 Kč", "150,20 Kč"]);
+  await graph.getByText("Zobrazit čísla v tabulce").click();
+  await expect(table.locator("tbody tr")).toHaveCount(5);
   await expect(table.getByRole("row", { name: String(year - 1) }).getByRole("cell")).toHaveText([
     String(year - 1),
     "500,99 Kč",
@@ -177,6 +181,32 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
     "150,20 Kč",
   ]);
 
+  await period.selectOption("month");
+  await expect(graph.locator("dd strong")).toHaveText(["123 000,45 Kč", "150,20 Kč"]);
+  await graph.scrollIntoViewIfNeeded();
+  await expect(graph.locator('[data-slot="chart"] svg').first()).toBeVisible();
+  await graph.getByText("Zobrazit čísla v tabulce").click();
+  await expect(table.locator("tbody tr")).toHaveCount(Number(today.slice(8)));
+  await period.selectOption("rollingYear");
+  await expect(graph.getByText("Zobrazit čísla v tabulce")).toBeVisible();
+  await expect(graph.getByRole("tab")).toHaveCount(0);
+  await graph.getByText("Zobrazit čísla v tabulce").click();
+  await expect(table.locator("tbody tr").last()).toContainText(String(year));
+  await period.selectOption("previousYear");
+  await expect(balances).toHaveText(["500,99 Kč", "0 Kč", "123 351,24 Kč", "350,79 Kč"]);
+  await expect(top).toContainText(previous.customer.name);
+  await expect(top).not.toContainText(current.customer.name);
+  await page.goto(path);
+  await expect(period).toHaveValue("previousYear");
+  await period.selectOption("year");
+  await expect(top).toContainText(current.customer.name);
+  await expect(graph.getByRole("tab", { name: "Čtvrtletí" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await page.goto(path);
+  await expect(period).toHaveValue("year");
+  await expect(due).toContainText(previous.customer.name);
   const historyLength = await page.evaluate(() => window.history.length);
   const remind = due.getByRole("button", {
     name: "Poslat upomínku k faktuře " + previous.invoice.number,
@@ -197,7 +227,7 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await expect(page).toHaveURL(path);
   await payment.getByRole("button", { name: "Uložit úhradu" }).click();
   await expect(payment).toBeHidden();
-  await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "500,99 Kč", "123 000,45 Kč"]);
+  await expect(balances).toHaveText(["123 000,45 Kč", "500,99 Kč", "123 000,45 Kč", "0 Kč"]);
   await expect(due).not.toContainText(previous.customer.name);
   await expect(page).toHaveURL(path);
   expect(await page.evaluate(() => window.history.length)).toBe(historyLength);

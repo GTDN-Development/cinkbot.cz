@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./dashboard": "./src/dashboard.ts",
+    "./report-period": "./src/report-period.ts",
     "./directory": "./src/directory.ts",
     "./customer-corrections": "./src/customer-correction-inputs.ts",
     "./recurring": "./src/recurring.ts",

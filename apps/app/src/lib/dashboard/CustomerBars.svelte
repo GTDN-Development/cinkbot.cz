@@ -6,14 +6,16 @@
   let {
     rows,
     slug,
+    year,
     outstanding = false,
   }: {
     rows: Dashboard["topCustomers"];
     slug: string;
+    year?: string;
     outstanding?: boolean;
   } = $props();
 
-  // Only the bar geometry uses floating point. The annual view can include negative credits.
+  // Only the bar geometry uses floating point. A period can contain more credits than invoices.
   const values = $derived(rows.map((row) => Number(row.amountHalere)));
   const min = $derived(Math.min(0, ...values));
   const range = $derived(Math.max(0, ...values) - min || 1);
@@ -59,7 +61,7 @@
       {#if row.id}
         <a
           class="group focus-visible:outline-ring grid min-w-0 content-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-11"
-          href={customerHref(slug, row.id)}
+          href={customerHref(slug, row.id) + (year ? "?year=" + year : "")}
         >
           {@render bar()}
         </a>

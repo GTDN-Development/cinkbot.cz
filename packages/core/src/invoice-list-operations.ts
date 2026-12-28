@@ -9,6 +9,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   or,
   sql,
   type SQLWrapper,
@@ -16,6 +17,11 @@ import {
 import type { z } from "zod";
 import { invoice, invoiceDelivery, invoicePayment as payment, invoiceTagLink } from "@cinkbot/db";
 import {
+  invoiceActivity,
+  invoiceActivityInput,
+  invoiceActivityPageSize,
+  invoiceActivityRows,
+  invoiceActivityRowsInput,
   invoiceExport,
   invoiceExportInput,
   invoiceList,
@@ -25,7 +31,8 @@ import {
   type InvoiceRow,
 } from "./invoice.ts";
 import { defineOperation, OperationError, type Transaction } from "./operations.ts";
-import { paymentTotals, settlement } from "./invoice-payment-operations.ts";
+import { paymentTotals, settlement, signedPayment } from "./invoice-payment-operations.ts";
+import { reportRange } from "./report-period.ts";
 import { assignedInvoiceTags, invoiceTagFilter } from "./invoice-tag-operations.ts";
 import { pragueToday } from "./supplier-operations.ts";
 import { invoiceSearch } from "./search-queries.ts";
@@ -85,7 +92,11 @@ function mailSummary(tx: Transaction) {
   });
 }
 
-function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInput>) {
+function invoiceSelection(
+  tx: Transaction,
+  input: Omit<z.output<typeof invoiceListInput>, "limit" | "offset">,
+  today = pragueToday()
+) {
   const { where, order } = invoiceSearch(input);
   const matches = and(
     where,
@@ -110,7 +121,7 @@ function invoiceSelection(tx: Transaction, input: z.output<typeof invoiceListInp
     isNull(invoice.creditOfId),
     sql`${due} <= ${totals.paidHalere} and (${invoice.creditedHalere} = 0 or ${totals.paidHalere} > 0)`
   );
-  const overdue = and(unpaid, lt(invoice.dueDate, pragueToday()));
+  const overdue = and(unpaid, lt(invoice.dueDate, today));
   const filter = { all: undefined, issued, draft, overdue, unpaid, paid }[input.status];
   return { matches, order, source, totals, due, issued, draft, overdue, unpaid, paid, filter };
 }
@@ -291,6 +302,120 @@ function listMetadata({ row, totals, tags, summary }: PageRow) {
     settlement: row.number ? settlement(row.grossHalere, totals) : null,
   };
 }
+
+function activityScope(tx: Transaction, input: z.output<typeof invoiceActivityInput>) {
+  const today = pragueToday();
+  const { from, to } = reportRange(input.period, today);
+  const { matches, issued, filter, source } = invoiceSelection(tx, input, today);
+  // Filter on the current invoice status before selecting dates. Only status
+  // filters based on the balance need to aggregate the entire payment history.
+  const documents = tx
+    .select({
+      id: invoice.id,
+      number: sql<string>`${invoice.number}`.as("number"),
+      customerName: listFields.name.as("customer_name"),
+      issueDate: sql<string>`${invoice.issueDate}`.as("issue_date"),
+      grossHalere: invoice.grossHalere,
+    })
+    .from(invoice);
+  const selected = (
+    ["paid", "unpaid", "overdue"].includes(input.status)
+      ? documents.leftJoin(source, eq(source.invoiceId, invoice.id))
+      : documents
+  )
+    .where(and(matches, issued, filter))
+    .as("documents");
+  return {
+    today,
+    selected,
+    invoiced: from ? between(selected.issueDate, from, to) : lte(selected.issueDate, to),
+    received: and(
+      eq(payment.organizationId, input.organizationId),
+      isNull(payment.reversedAt),
+      from ? between(payment.paidOn, from, to) : lte(payment.paidOn, to)
+    ),
+  };
+}
+
+export const readInvoiceActivity = defineOperation({
+  name: "read_invoice_activity",
+  description:
+    "Summarize issued documents by issue date and net receipts by payment date, using the current invoice filters.",
+  permission: "invoice:read",
+  additionalPermissions: ["invoice:payments:read"],
+  kind: "read",
+  input: invoiceActivityInput,
+  output: invoiceActivity,
+  async run({ tx }, input) {
+    const { today, selected, invoiced, received } = activityScope(tx, input);
+    // Aggregate separately so multiple payments never multiply an invoice
+    // and receipts on invoices from earlier periods still count.
+    const billed = tx
+      .select({
+        count: count().as("count"),
+        grossHalere: sql<string>`coalesce(sum(${selected.grossHalere}), 0)::text`.as("gross"),
+      })
+      .from(selected)
+      .where(invoiced)
+      .as("billed");
+    const receipts = tx
+      .select({
+        paidHalere: sql<string>`coalesce(sum(${signedPayment}), 0)::text`.as("net"),
+        paymentCount: sql`count(*) filter (where not ${payment.refund})`
+          .mapWith(Number)
+          .as("payments"),
+        refundCount: sql`count(*) filter (where ${payment.refund})`.mapWith(Number).as("refunds"),
+      })
+      .from(payment)
+      .innerJoin(selected, eq(payment.invoiceId, selected.id))
+      .where(received)
+      .as("receipts");
+    const [summary] = await tx.select().from(billed).crossJoin(receipts);
+    return { today, ...summary.billed, ...summary.receipts };
+  },
+});
+
+export const readInvoiceActivityRows = defineOperation({
+  name: "read_invoice_activity_rows",
+  description:
+    "List matching invoices and credits or individual payments and refunds, newest first. Each row links to its invoice.",
+  permission: "invoice:read",
+  additionalPermissions: ["invoice:payments:read"],
+  kind: "read",
+  input: invoiceActivityRowsInput,
+  output: invoiceActivityRows,
+  async run({ tx }, input) {
+    const { selected, invoiced, received } = activityScope(tx, input);
+    const { id, number, customerName, issueDate } = selected;
+    const document = { id, number, customerName, issueDate };
+    const query =
+      input.kind === "invoiced"
+        ? tx
+            .select({
+              ...document,
+              date: issueDate,
+              amountHalere: sql<string>`${selected.grossHalere}::text`,
+            })
+            .from(selected)
+            .where(invoiced)
+            .orderBy(desc(issueDate), desc(number), desc(id))
+        : tx
+            .select({
+              ...document,
+              date: payment.paidOn,
+              amountHalere: sql<string>`(${signedPayment})::text`,
+            })
+            .from(payment)
+            .innerJoin(selected, eq(payment.invoiceId, id))
+            .where(received)
+            .orderBy(desc(payment.paidOn), desc(payment.createdAt), desc(payment.id));
+    const rows = await query.limit(invoiceActivityPageSize + 1).offset(input.offset);
+    return {
+      items: rows.slice(0, invoiceActivityPageSize),
+      hasMore: rows.length > invoiceActivityPageSize,
+    };
+  },
+});
 
 export const listInvoices = defineOperation({
   name: "list_invoices",

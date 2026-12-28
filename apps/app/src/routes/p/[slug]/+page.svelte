@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { invalidate } from "$app/navigation";
+  import type { ReportPeriod } from "@cinkbot/core/report-period";
+  import { navigating, page } from "$app/state";
+  import { goto, invalidate } from "$app/navigation";
   import { FilePenLine, Plus } from "@lucide/svelte";
   import { missingSupplierFields } from "@cinkbot/core/supplier";
   import { Badge } from "@cinkbot/ui/badge";
@@ -8,7 +10,9 @@
   import Activity from "#lib/dashboard/Activity.svelte";
   import BankBalances from "#lib/dashboard/BankBalances.svelte";
   import GettingStarted from "#lib/dashboard/GettingStarted.svelte";
-  import OverviewCards from "#lib/dashboard/OverviewCards.svelte";
+  import InvoiceSummary from "#lib/invoices/InvoiceSummary.svelte";
+  import { reportPreferences } from "#lib/dashboard/preferences.svelte.ts";
+  import { sum } from "#lib/dashboard/format.ts";
   import { today } from "#lib/invoices/format.ts";
   import { invoiceHref, viewHref } from "#lib/navigation.ts";
   import { onResume } from "#lib/refresh.svelte.ts";
@@ -19,6 +23,25 @@
   const workspace = getWorkspace();
   const profile = $derived(data.profile);
   const dashboard = $derived(data.dashboard);
+  const report = reportPreferences();
+  const total = $derived(sum(dashboard.rows));
+  const period = $derived(dashboard.period);
+  let cards = $state<InvoiceSummary>();
+  const switching = $derived(
+    navigating.to?.url.pathname === page.url.pathname &&
+      navigating.to.url.searchParams.get("period") !== page.url.searchParams.get("period")
+  );
+  function changePeriod(next: ReportPeriod) {
+    const target = new URL(page.url.href);
+    target.searchParams.set("period", next);
+    report.update({ period: next });
+    void goto(target, { reset: false, replace: true });
+  }
+  const oldestDays = $derived(
+    dashboard.overdue.oldestDueDate
+      ? (Date.parse(dashboard.today) - Date.parse(dashboard.overdue.oldestDueDate)) / 86400000
+      : 0
+  );
   const bankBalances = $derived(data.bankMail ? data.bankBalances : []);
   const invoices = $derived(viewHref(profile.slug, "invoices"));
   const incomplete = $derived(data.settings && missingSupplierFields(data.settings).length > 0);
@@ -34,30 +57,24 @@
   async function refresh() {
     try {
       await invalidate("app:dashboard", true);
+      void cards?.refreshRows();
       stale = false;
     } catch {
       stale = true;
     }
   }
 
-  // Use the browser clock only to notice midnight. The server decides which invoices are overdue.
-  let seenDay = today();
   let waking = false;
   async function wake() {
     if (waking || document.hidden || !navigator.onLine) return;
     waking = true;
-    seenDay = today();
     await refresh();
     waking = false;
   }
-  onResume(wake);
+  onResume(wake, today);
   onMount(() => {
-    const timer = setInterval(() => {
-      if (today() !== seenDay) void wake();
-    }, 60_000);
     workspace.refresh = refresh;
     return () => {
-      clearInterval(timer);
       if (workspace.refresh === refresh) delete workspace.refresh;
     };
   });
@@ -99,7 +116,31 @@
   {#if incomplete || !dashboard.recent.length}
     <GettingStarted {profile} settings={data.settings} year={Number(dashboard.today.slice(0, 4))} />
   {/if}
-  <OverviewCards data={dashboard} href={invoices} />
+  <InvoiceSummary
+    bind:this={cards}
+    overview
+    busy={switching}
+    {oldestDays}
+    filters={{ organizationId: profile.id, period }}
+    slug={profile.slug}
+    activity={{
+      today: dashboard.today,
+      count: total.invoiceCount,
+      grossHalere: total.invoicedHalere,
+      paidHalere: total.receivedHalere,
+      paymentCount: total.paymentCount - dashboard.refundCount,
+      refundCount: dashboard.refundCount,
+    }}
+    balances={{
+      outstandingHalere: dashboard.outstanding.amountHalere,
+      unpaidCount: dashboard.outstanding.count,
+      overdueCount: dashboard.overdue.count,
+      overdueHalere: dashboard.overdue.amountHalere,
+    }}
+    unpaidHref={invoices + "?status=unpaid"}
+    overdueHref={invoices + "?status=overdue"}
+    onperiod={changePeriod}
+  />
   {#if data.bankMatching && profile.role === "owner" && (data.bankPending > 0 || bankBalances.length)}
     <BankBalances
       balances={bankBalances}
@@ -109,6 +150,12 @@
     />
   {/if}
   {#if dashboard.recent.length}
-    <Activity {profile} data={dashboard} />
+    <Activity
+      {profile}
+      {refresh}
+      data={dashboard}
+      quarters={report.quarters}
+      onquarters={(quarters) => report.update({ quarters })}
+    />
   {/if}
 </div>

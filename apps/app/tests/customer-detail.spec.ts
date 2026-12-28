@@ -147,7 +147,7 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await link.click();
 
   await page.setViewportSize({ width: 320, height: 740 });
-  await yearSelector.selectOption(String(year));
+  await expect(yearSelector).toHaveValue(String(year));
   await expect(chart.locator("svg").first()).toBeVisible();
   await expect(invoices.getByRole("listitem")).toHaveCount(5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

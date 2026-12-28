@@ -59,7 +59,7 @@
       <Table.Row>
         <Table.Head class="pl-0">Období</Table.Head>
         <Table.Head class="text-right">Vyfakturováno</Table.Head>
-        {#if !invoicedOnly}<Table.Head class="pr-0 text-right">Uhrazeno</Table.Head>{/if}
+        {#if !invoicedOnly}<Table.Head class="pr-0 text-right">Přijaté úhrady</Table.Head>{/if}
       </Table.Row>
     </Table.Header>
     <Table.Body>

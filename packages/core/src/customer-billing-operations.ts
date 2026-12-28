@@ -1,5 +1,5 @@
-import { and, between, count, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import type { z } from "zod";
+import { and, between, count, desc, eq, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
+import { z } from "zod";
 import { customer, invoice, invoicePayment as payment } from "@cinkbot/db";
 import { customerRankings, type CustomerRankings } from "./dashboard.ts";
 import { directoryQuery } from "./directory.ts";
@@ -7,6 +7,7 @@ import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { customerBilling, customerBillingInput, type CustomerBilling } from "./invoice.ts";
 import { defineOperation, type Transaction } from "./operations.ts";
 import { directorySearch } from "./search-queries.ts";
+import { reportPeriod, reportRange } from "./report-period.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
 function annualTotals(rows: CustomerBilling["months"]) {
@@ -150,6 +151,7 @@ export const readCustomerBilling = defineOperation({
   },
 });
 
+const rankingsInput = directoryQuery.omit({ offset: true, limit: true });
 export const readCustomerRankings = defineOperation({
   name: "read_customer_rankings",
   description:
@@ -157,62 +159,93 @@ export const readCustomerRankings = defineOperation({
   permission: "directory:read",
   additionalPermissions: ["invoice:read"],
   kind: "read",
-  input: directoryQuery.omit({ offset: true, limit: true }),
+  input: rankingsInput,
   output: customerRankings,
   async run({ tx }, input) {
-    const { where } = directorySearch(customer, input);
-    const issued = and(where, isNotNull(invoice.number));
-    const { source, fields } = paymentTotals(tx, input.organizationId);
-    const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
-    const open = sql`${remaining} > 0`;
-    // Share one pass over the matching invoices. Ignore overpayments before
-    // summing so that they cannot hide a different invoice's open balance.
-    const contacts = tx.$with("contacts").as(
-      tx
-        .select({
-          id: customer.id,
-          name: customer.name,
-          billedCount: count().as("billed_count"),
-          billed: sql<string>`sum(${invoice.grossHalere})`.as("billed"),
-          openCount: sql`count(*) filter (where ${open})`.mapWith(Number).as("open_count"),
-          due: sql<string>`sum(${remaining}) filter (where ${open})`.as("due"),
-        })
-        .from(customer)
-        .innerJoin(
-          invoice,
-          and(
-            eq(invoice.organizationId, customer.organizationId),
-            eq(invoice.customerId, customer.id)
-          )
-        )
-        .leftJoin(source, eq(source.invoiceId, invoice.id))
-        .where(issued)
-        .groupBy(customer.id, customer.name)
-    );
-    const top = (kind: "invoiced" | "outstanding") => {
-      const billed = kind === "invoiced";
-      const amount = billed ? contacts.billed : contacts.due;
-      return tx
-        .select({
-          kind: sql<typeof kind>`${kind}::text`.as("kind"),
-          id: contacts.id,
-          name: contacts.name,
-          count: billed ? contacts.billedCount : contacts.openCount,
-          amountHalere: sql<string>`${amount}`.as("amount"),
-        })
-        .from(contacts)
-        .where(sql`${amount} > 0`)
-        .orderBy(desc(amount), contacts.id)
-        .limit(5);
-    };
-    const ranked = top("invoiced").unionAll(top("outstanding")).as("ranked");
-    const rows = await tx
-      .with(contacts)
-      .select()
-      .from(ranked)
-      .orderBy(desc(ranked.amountHalere), ranked.id);
-    const result: CustomerRankings = { invoiced: [], outstanding: [] };
-    for (const { kind, ...contact } of rows) result[kind].push(contact);
-    return result;
+    return rankCustomers(tx, input);
   },
 });
+
+export const readCustomerRankingReport = defineOperation({
+  ...readCustomerRankings,
+  name: "read_customer_ranking_report",
+  description:
+    "Rank matching contacts by billing in the selected period and by open balances across all years.",
+  input: rankingsInput.extend({ period: reportPeriod }),
+  output: customerRankings.extend({ today: z.iso.date() }),
+  async run({ tx }, input) {
+    const today = pragueToday();
+    return { today, ...(await rankCustomers(tx, input, reportRange(input.period, today))) };
+  },
+});
+
+async function rankCustomers(
+  tx: Transaction,
+  input: z.output<typeof rankingsInput>,
+  range?: ReturnType<typeof reportRange>
+) {
+  const { where } = directorySearch(customer, input);
+  const issued = and(where, isNotNull(invoice.number));
+  // Keep old debts in scope, even for contacts with no invoices in the selected period.
+  const billedInPeriod = range?.from
+    ? between(invoice.issueDate, range.from, range.to)
+    : range
+      ? lte(invoice.issueDate, range.to)
+      : sql`true`;
+  const { source, fields } = paymentTotals(tx, input.organizationId);
+  const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
+  const open = sql`${remaining} > 0`;
+  // Share one pass over the matching invoices. Ignore overpayments before
+  // summing so that they cannot hide a different invoice's open balance.
+  const contacts = tx.$with("contacts").as(
+    tx
+      .select({
+        id: customer.id,
+        name: customer.name,
+        billedCount: sql`count(*) filter (where ${billedInPeriod})`
+          .mapWith(Number)
+          .as("billed_count"),
+        billed: sql<string>`sum(${invoice.grossHalere}) filter (where ${billedInPeriod})`.as(
+          "billed"
+        ),
+        openCount: sql`count(*) filter (where ${open})`.mapWith(Number).as("open_count"),
+        due: sql<string>`sum(${remaining}) filter (where ${open})`.as("due"),
+      })
+      .from(customer)
+      .innerJoin(
+        invoice,
+        and(
+          eq(invoice.organizationId, customer.organizationId),
+          eq(invoice.customerId, customer.id)
+        )
+      )
+      .leftJoin(source, eq(source.invoiceId, invoice.id))
+      .where(issued)
+      .groupBy(customer.id, customer.name)
+  );
+  const top = (kind: "invoiced" | "outstanding") => {
+    const billed = kind === "invoiced";
+    const amount = billed ? contacts.billed : contacts.due;
+    return tx
+      .select({
+        kind: sql<typeof kind>`${kind}::text`.as("kind"),
+        id: contacts.id,
+        name: contacts.name,
+        count: billed ? contacts.billedCount : contacts.openCount,
+        amountHalere: sql<string>`${amount}`.as("amount"),
+      })
+      .from(contacts)
+      .where(sql`${amount} > 0`)
+      .orderBy(desc(amount), contacts.id)
+      .limit(5);
+  };
+  const ranked = top("invoiced").unionAll(top("outstanding")).as("ranked");
+  const rows = await tx
+    .with(contacts)
+    .select()
+    .from(ranked)
+    .orderBy(desc(ranked.amountHalere), ranked.id);
+  const result: CustomerRankings = { invoiced: [], outstanding: [] };
+  for (const { kind, ...contact } of rows) result[kind].push(contact);
+  return result;
+}

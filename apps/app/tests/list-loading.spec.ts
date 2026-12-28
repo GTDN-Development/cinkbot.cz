@@ -158,6 +158,10 @@ test("contact and invoice rows arrive with HTML even when the JS bundle is slow"
       );
       await expect(page.locator("main tbody tr a").first()).toBeVisible();
       if (section === "faktury") {
+        await expect(
+          page.getByRole("combobox", { name: "Období fakturace a úhrad" })
+        ).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Skrýt souhrn" })).toBeDisabled();
         await expect(page.getByLabel("Souhrn vystavených dokladů po filtrování")).toContainText(
           "150,02"
         );

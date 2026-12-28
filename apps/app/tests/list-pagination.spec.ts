@@ -45,6 +45,20 @@ test("invoice page size retains filters, resets selection and respects explicit 
   await expect(page.getByText("11–12 z 12")).toBeVisible();
   const select = page.getByRole("checkbox", { name: "Vybrat všechny faktury na stránce" });
   await select.click();
+  const period = page.getByRole("combobox", { name: "Období fakturace a úhrad" });
+  const billed = page
+    .getByRole("region", { name: "Souhrn vystavených dokladů po filtrování" })
+    .locator("dd")
+    .first();
+  await expect(billed).toHaveText("1 800,24 Kč");
+  await period.selectOption("previousYear");
+  await expect(billed).toHaveText("0 Kč");
+  await expect(page).toHaveURL(list + filters + "&offset=10");
+  await expect(rows).toHaveCount(2);
+  await expect(select).toBeChecked();
+  await period.selectOption("year");
+  await expect(billed).toHaveText("1 800,24 Kč");
+  await expect(select).toBeChecked();
   await resize(page, 50);
   await expect(page).toHaveURL(list + filters + "&limit=50");
   await expect(rows).toHaveCount(12);
