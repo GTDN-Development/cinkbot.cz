@@ -9,7 +9,7 @@
 
 ## Postup pro agenta
 
-- Před zápisem vyhledej fakturu přes `list_invoices` se stejnou dvojicí `source` a `externalId`. Pro více účtů v jednom profilu zvol pro každý účet stálé vlastní označení zdroje.
+- Před zápisem vyhledej fakturu přes `list_invoices` se stejnou dvojicí `source` a `externalId`. Pro každý zdrojový účet zvol stálé označení. Pokud už jsi část dokladů přenesl, zachovej původní hodnotu `source`. Změna štítku nemění identitu dokladu.
 - Vezmi kostru z `prepare_invoice` a vazbu na odběratele z `read_invoice_sources`. Zachovej identifikátory a verze v Cinkbotu. Do `invoice.customer.fields` a `invoice.supplier.fields` zapiš skutečné historické údaje. Vyplň původní data, způsob platby a položky. Ruční položky mají vlastní UUID a obě vazby na ceník nastavené na `null`.
 - Účet vytištěný na původní faktuře ulož do `invoice.supplier.fields.bankAccount` ve tvaru `123456/0800` nebo s předčíslím. Nastav `invoice.bankAccountOverride: null`. Při importu může být účet mimo dnešní profil. Zůstane jen na dokladu. Pokud účet neznáš, u převodu ho nejprve ověř v originálu. Nová faktura i duplikát začnou s výchozím účtem profilu.
 - Slevu nebo zaokrouhlení přenes jako samostatnou položku s původním popisem, kladným množstvím a záporným `priceHalere`. Při zaokrouhlení −0,44 Kč použij `quantity: "1"`, `priceHalere: -44` a původní sazbu DPH. U procentní slevy předej její skutečnou částku v haléřích. Po odečtení musí zůstat kladná částka bez daně a celková DPH alespoň nula. Doklady se záporným řádkem lze opravit, ale zatím k nim nelze vydat dobropis ani storno.
