@@ -20,24 +20,38 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
 >
   <main id="obsah">
     <div class="wrapper">
-      <div class="relative py-9 sm:py-12 lg:pt-14 lg:pb-16">
+      <div
+        class:list={[
+          "relative",
+          repositoryUrl ? "pt-8 pb-7 sm:pb-9 lg:pt-10 lg:pb-12" : "py-9 sm:py-12 lg:pt-14 lg:pb-16",
+        ]}
+      >
         <h1 class="text-3xl min-[20rem]:text-4xl leading-[1.05] font-[650] tracking-[-0.043em] min-[22.5rem]:text-5xl sm:text-6xl lg:text-7xl">
           Fakturace <br class="lg:hidden" />
           online <span class="text-lime">zdarma</span>
         </h1>
-        <p class="mt-5 max-w-2xl text-lg leading-snug tracking-tight text-pretty text-white/80 sm:max-lg:w-[70%] md:text-xl lg:text-2xl">
-          {repositoryUrl ? (
-            <>
-              Česká open source aplikace pro živnostníky a&nbsp;malé firmy. Fakturu vystavíte
-              a&nbsp;pošlete e‑mailem i&nbsp;z&nbsp;mobilu.
-            </>
-          ) : (
-            <>
-              Česká aplikace pro živnostníky a&nbsp;malé firmy. Vystavte fakturu, pošlete ji
-              e‑mailem a&nbsp;hlídejte splatnosti i&nbsp;z&nbsp;mobilu.
-            </>
-          )}
-        </p>
+        {repositoryUrl ? (
+          <>
+            <p class="mt-4 max-w-3xl text-lg leading-snug tracking-tight text-pretty text-white/80 sm:w-[74%] md:text-xl lg:text-2xl">
+              Cinkbot je open source pro OSVČ a&nbsp;malé firmy. Fakturujte u&nbsp;nás, nebo si ho
+              spusťte na&nbsp;svém serveru a&nbsp;upravte podle sebe.
+            </p>
+            <Button
+              href={repositoryUrl}
+              variant="ghost"
+              class="mt-4 h-auto min-h-11 max-w-full gap-2.5 rounded-full border-white/35 px-5 py-2.5 text-center text-base font-semibold tracking-tight whitespace-normal text-white hover:bg-white/10 hover:text-white"
+            >
+              <GitHub class="size-5" aria-hidden="true" />
+              Ukradněte nám kód. Legálně.
+              <span class="sr-only">Zdrojový kód na GitHubu</span>
+            </Button>
+          </>
+        ) : (
+          <p class="mt-5 max-w-2xl text-lg leading-snug tracking-tight text-pretty text-white/80 sm:max-lg:w-[70%] md:text-xl lg:text-2xl">
+            Česká aplikace pro živnostníky a&nbsp;malé firmy. Vystavte fakturu, pošlete ji e‑mailem
+            a&nbsp;hlídejte splatnosti i&nbsp;z&nbsp;mobilu.
+          </p>
+        )}
         <div class="mascot absolute max-[20rem]:hidden">
           <Bell />
         </div>
@@ -172,7 +186,9 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
                   <a href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}>
                     návodu k&nbsp;instalaci
                   </a>{" "}
-                  najdete i&nbsp;postup pro nastavení e‑mailů, aktualizace a&nbsp;zálohy.
+                  najdete i&nbsp;postup pro nastavení e‑mailů, aktualizace a&nbsp;zálohy. Logo na
+                  fakturách změníte v&nbsp;nastavení. Logo celé aplikace si můžete vyměnit ve
+                  zdrojovém kódu.
                 </p>
               </details>
             )}
@@ -183,48 +199,18 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
 
     <div class="wrapper">
       <div class="flex flex-wrap items-center justify-between gap-6 border-b border-white/15 py-12 sm:py-14 lg:py-16">
-        {repositoryUrl ? (
-          <div class="max-w-2xl">
-            <h2 class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">
-              U nás zdarma. <span class="text-lime max-sm:block">U sebe po svém.</span>
-            </h2>
-            <p class="mt-4 max-w-xl text-lg tracking-tight text-pretty text-white/80 lg:text-xl">
-              Cinkbot je open source. Založte si účet a&nbsp;provoz nechte na&nbsp;nás. Nebo si
-              aplikaci spusťte na&nbsp;vlastním serveru, vyměňte logo a&nbsp;upravte kód podle sebe.
-            </p>
-          </div>
-        ) : (
-          <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl lg:text-6xl">
-            Vystavit. Poslat. <span class="text-lime">Cink!</span>
-          </p>
-        )}
-        <div
-          class:list={[
-            "flex max-w-full gap-3",
-            repositoryUrl && "flex-col sm:flex-row lg:flex-col",
-          ]}
+        <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl lg:text-6xl">
+          Vystavit. Poslat. <span class="text-lime">Cink!</span>
+        </p>
+        <Button
+          href={registerUrl}
+          class="h-auto min-h-14 max-w-full gap-5 rounded-full bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
         >
-          <Button
-            href={registerUrl}
-            class="h-auto min-h-14 max-w-full gap-5 rounded-full bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
-          >
-            Začít fakturovat{" "}
-            <span class="max-[20rem]:hidden">
-              <Icon name="arrow" size={21} />
-            </span>
-          </Button>
-          {repositoryUrl && (
-            <Button
-              href={repositoryUrl}
-              variant="ghost"
-              class="h-auto min-h-14 max-w-full gap-2.5 rounded-full border-white/35 px-5 py-3 text-center text-base font-semibold tracking-tight whitespace-normal text-white hover:bg-white/10 hover:text-white"
-            >
-              <GitHub class="size-5" aria-hidden="true" />
-              Ukradněte nám kód. Legálně.
-              <span class="sr-only">Zdrojový kód na GitHubu</span>
-            </Button>
-          )}
-        </div>
+          Začít fakturovat{" "}
+          <span class="max-[20rem]:hidden">
+            <Icon name="arrow" size={21} />
+          </span>
+        </Button>
       </div>
     </div>
   </main>

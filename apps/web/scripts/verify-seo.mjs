@@ -90,16 +90,19 @@ test("Homepage search content and navigation", async () => {
   assert.equal(login.pathname, "/");
   const registration = new URL("/registrace", login).href;
   assert.equal(href("Registrovat se"), registration);
-  assert.equal(querySelectorAll(doc, `main a[href="${registration}"]`).length, 1);
   const github = href("GitHub");
-  const sourceLinks = querySelectorAll(doc, 'main a[data-slot="button"]').filter(
-    (a) => a.attributes.href !== registration
-  );
+  const main = querySelectorAll(doc, "main")[0];
+  const actions = querySelectorAll(main, 'a[data-slot="button"]');
   assert.deepEqual(
-    sourceLinks.map((a) => a.attributes.href),
-    github ? [github] : []
+    actions.map((a) => a.attributes.href),
+    github ? [github, registration] : [registration]
   );
-  assert.equal(text(querySelectorAll(doc, "main")[0]).includes("open source"), !!github);
+  assert.equal(text(main).includes("open source"), !!github);
+  assert.match(text(main), /Vystavit\. Poslat\. Cink!/);
+  if (github) {
+    assert.match(text(actions[0]), /Ukradněte nám kód\. Legálně\./);
+    assert.ok(actions[0].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
+  }
   assert.deepEqual(
     querySelectorAll(doc, "details a").map((a) => a.attributes.href),
     github ? [`${github}/blob/main/docs/self-hosting.md`] : []
