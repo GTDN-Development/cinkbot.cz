@@ -36,6 +36,10 @@ async function checkNavigation(page: Page) {
   const { path } = await currentProfile(page);
   await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
   await expect(page.getByRole("button", { name: "Hledat v aplikaci" })).toBeVisible();
+  // The keyboard shortcut is registered when the shell replaces its native switcher.
+  await expect(
+    page.locator("header button[aria-label*='Přepnout fakturační profil']")
+  ).toBeVisible();
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Hledat v aplikaci" });
   const search = dialog.getByRole("searchbox", { name: "Hledat stránku" });

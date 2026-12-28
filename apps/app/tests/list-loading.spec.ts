@@ -28,6 +28,45 @@ async function pauseAppScripts(page: Page) {
   return scripts.resolve;
 }
 
+test("a profile color selected before hydration is still selected and can be saved", async ({
+  page: setup,
+  browser,
+  baseURL,
+}) => {
+  await setup.setExtraHTTPHeaders({ "x-test-client": "127.0.0.213" });
+  const { path } = await prepareInvoiceProfile(setup);
+  const page = await browser.newPage({
+    baseURL,
+    storageState: await setup.context().storageState(),
+    serviceWorkers: "block",
+  });
+  try {
+    const resume = await pauseAppScripts(page);
+    const choice = page.getByRole("radio", { name: "Jablko", exact: true });
+    try {
+      await page.goto(path + "/nastaveni/fakturacni-udaje", { waitUntil: "commit" });
+      await expect(
+        page.locator("header summary[aria-label*='Přepnout fakturační profil']")
+      ).toBeVisible();
+      await choice.check();
+      await expect(choice).toBeChecked();
+    } finally {
+      resume();
+    }
+    await expect(
+      page.locator("header button[aria-label*='Přepnout fakturační profil']")
+    ).toBeVisible();
+    await expect(choice).toBeChecked();
+    await expect(page.getByRole("status")).toContainText("Neuložené změny");
+    await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
+    await expect(page.getByRole("status")).toContainText("Uloženo v");
+    await page.reload();
+    await expect(choice).toBeChecked();
+  } finally {
+    await page.close();
+  }
+});
+
 test("a cold invoice page keeps links usable but only enables actions after hydration", async ({
   page: setup,
   browser,
