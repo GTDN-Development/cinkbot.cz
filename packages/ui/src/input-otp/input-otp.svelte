@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PinInput } from "bits-ui";
+  import { PinInput, REGEXP_ONLY_DIGITS } from "bits-ui";
   import { onMount } from "svelte";
   import { Input } from "../input/index.js";
   import { cn } from "../utils.js";
@@ -36,7 +36,12 @@
     maxlength={6}
     inputmode="numeric"
     autocomplete="one-time-code"
-    pattern="[0-9]*"
+    pattern={REGEXP_ONLY_DIGITS}
+    oninput={({ currentTarget }) => {
+      // Input methods can insert text without a keydown. Bits 2.24.3 rejects
+      // invalid text in the binding but leaves it in the native field.
+      if (currentTarget.validity.patternMismatch) currentTarget.value = value;
+    }}
     pasteTransformer={(text) => text.replace(/\s/g, "")}
     bind:value
     required

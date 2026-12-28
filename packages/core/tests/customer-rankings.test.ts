@@ -35,7 +35,12 @@ it("ranks all issued documents after credits and sums only positive balances per
   });
   const other = await issue(500);
   await pay(other, 500, "2040-12-10");
-  await execute(db, actor, correctInvoice, { ...write(300), id: other.id, version: other.version });
+  await execute(db, actor, correctInvoice, {
+    ...write(300),
+    paymentVersion: 1,
+    id: other.id,
+    version: other.version,
+  });
   const reversed = await issue(150);
   const payment = await pay(reversed, 150, "2040-12-03");
   await execute(db, actor, reverseInvoicePayment, {

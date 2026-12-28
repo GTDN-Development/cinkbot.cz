@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
 import { expect, it } from "vitest";
+import { operationEvent } from "@cinkbot/db";
 import {
   previewCustomerCorrections,
   applyCustomerCorrections,
@@ -32,7 +34,7 @@ async function setup() {
     street: "Ulice 12",
     city: "Písek",
     postalCode: "397 01",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
   });
   const details = {
     organizationId,
@@ -165,6 +167,18 @@ it("refreshes selected customer fields by exact contact and inclusive issue date
   await expect(execute(db, actor, applyCustomerCorrections, approval)).rejects.toMatchObject({
     code: "conflict",
   });
+  const audit = await db
+    .select()
+    .from(operationEvent)
+    .where(
+      and(
+        eq(operationEvent.organizationId, selection.organizationId),
+        eq(operationEvent.operation, applyCustomerCorrections.name)
+      )
+    );
+  expect(audit.map((event) => event.recordId).sort()).toEqual([first.id, second.id].sort());
+  expect(audit[0].batchId).toBeTruthy();
+  expect(audit[1].batchId).toBe(audit[0].batchId);
   expect(await read(earlier.id)).toEqual(earlier);
   expect(await read(first.id, 1)).toEqual(first);
   for (const original of [first, second]) {

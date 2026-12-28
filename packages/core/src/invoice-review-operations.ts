@@ -53,7 +53,8 @@ export const setInvoiceLock = defineOperation({
     lockVersion: revision,
     lockedAt: z.iso.datetime().nullable(),
   }),
-  async run({ tx, actor }, input) {
+  async run(context, input) {
+    const { tx, actor } = context;
     const { organizationId, id, locked, lockVersion, version, requestId } = input;
     const current = await issued(tx, input);
     const [existing] = await tx
@@ -99,6 +100,7 @@ export const setInvoiceLock = defineOperation({
       userId: actor.userId,
       surface: actor.surface ?? "ui",
     });
+    context.auditRecordIds?.push(id);
     return { id, lockVersion: next, lockedAt: lockedAt?.toISOString() ?? null };
   },
 });

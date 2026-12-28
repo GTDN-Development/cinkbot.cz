@@ -115,7 +115,7 @@ export async function saveSettings(event: RequestEvent) {
   const profileColor = color.data;
   const reject = (status: number, message: string) =>
     failure(status, message, draft, address, profileColor?.value);
-  const parsed = validateSupplier(draft, settings.nextNumber);
+  const parsed = validateSupplier(draft, settings);
   if (!parsed.value) {
     return reject(400, saveErrors.invalid_input);
   }

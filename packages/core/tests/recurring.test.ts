@@ -56,7 +56,7 @@ async function example() {
     postalCode: "397 01",
     dic: "CZ01234567",
     vatStatus: "payer",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
   });
   const buyer = await execute(db, actor, createCustomer, {
     organizationId,

@@ -170,7 +170,7 @@ export async function changeInvoiceTags(
   add: z.output<typeof invoiceTagsInput>,
   remove: string[] = []
 ) {
-  if (!add.length && !remove.length) return 0;
+  if (!add.length && !remove.length) return [];
   const rows = await tx
     .select({ id: invoice.id })
     .from(invoice)
@@ -224,7 +224,7 @@ export async function changeInvoiceTags(
       if (over) throw new OperationError("invalid_input", [{ field: "add", code: "too_big" }]);
     }
   }
-  return changed.size;
+  return [...changed];
 }
 
 export const updateInvoiceTags = defineOperation({
@@ -248,8 +248,9 @@ export const updateInvoiceTags = defineOperation({
       return keys.length > 0 && keys.length === new Set(keys).size;
     }),
   output: z.strictObject({ updated: z.int().nonnegative() }),
-  async run({ tx }, { organizationId, ids, add, remove }) {
-    return { updated: await changeInvoiceTags(tx, organizationId, ids, add, remove) };
+  async run(context, { organizationId, ids, add, remove }) {
+    context.auditRecordIds = await changeInvoiceTags(context.tx, organizationId, ids, add, remove);
+    return { updated: context.auditRecordIds.length };
   },
 });
 
@@ -271,13 +272,13 @@ export const assignInvoiceTag = defineOperation({
   async run(context, { organizationId, ids, tag, action }) {
     if (action === "create") await saveInvoiceTag.run(context, { organizationId, tag });
     else await reviewedKey(context.tx, organizationId, tag);
-    const updated = await changeInvoiceTags(
+    context.auditRecordIds = await changeInvoiceTags(
       context.tx,
       organizationId,
       ids,
       action === "remove" ? [] : [tag],
       action === "remove" ? [tag.name] : []
     );
-    return { updated };
+    return { updated: context.auditRecordIds.length };
   },
 });

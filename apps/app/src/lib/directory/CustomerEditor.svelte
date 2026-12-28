@@ -35,6 +35,7 @@
 
   // Keep the profile and version the user opened even if the list refreshes.
   const { initial, profile } = untrack(() => ({ initial: record, profile: organizationId }));
+  const requestId = initial ? undefined : crypto.randomUUID();
   let customer = $state.raw(initial);
   function formValues(customer: Customer | null): CustomerFields {
     return {
@@ -116,7 +117,9 @@
     submitted = true;
     if (!validation.success) return;
     const data = { organizationId: profile, ...validation.data };
-    return saveCustomer(customer ? { ...data, id: customer.id, version: customer.version } : data);
+    return saveCustomer(
+      customer ? { ...data, id: customer.id, version: customer.version } : { ...data, requestId }
+    );
   }
 </script>
 
@@ -193,7 +196,7 @@
   {dirty}
   waiting={aresPending}
   {save}
-  {compare}
+  compare={customer ? compare : undefined}
   {onsaved}
   {onclose}
   {onrefresh}

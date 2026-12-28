@@ -44,7 +44,7 @@
   let reason = $state("");
   let issueDate = $state("");
   let taxDate = $state("");
-  let previousDate = "";
+  let taxDateLinked = true;
   let amounts = $state<Record<string, string>>({});
   let pending = $state(false);
   let submitted = $state(false);
@@ -68,7 +68,8 @@
     if (value) {
       version = invoice.version;
       paymentVersion = settlement.paymentVersion;
-      issueDate = previousDate = today();
+      issueDate = today();
+      taxDateLinked = true;
       taxDate = payer ? issueDate : "";
       fillAmounts(false);
       reason = problem = "";
@@ -81,8 +82,12 @@
   function setIssueDate(value: string) {
     issueDate = value;
     if (!creditNoteInput.shape.issueDate.safeParse(value).success) return;
-    if (payer && taxDate === previousDate) taxDate = value;
-    previousDate = value;
+    if (payer && taxDateLinked) taxDate = value;
+  }
+
+  function setTaxDate(value: string) {
+    taxDateLinked = false;
+    taxDate = value;
   }
 
   const reasonError = $derived(
@@ -231,7 +236,11 @@
             class="max-h-40 min-h-16 resize-y"
           />
           {#if reasonError}
-            <Field.Error id="credit-reason-hint">Doplňte důvod opravy.</Field.Error>
+            <Field.Error id="credit-reason-hint">
+              {reason.trim()
+                ? "Odstraňte nepovolený znak z důvodu opravy."
+                : "Doplňte důvod opravy."}
+            </Field.Error>
           {:else}
             <Field.Description id="credit-reason-hint">
               Důvod se zobrazí na dokladu.
@@ -266,7 +275,7 @@
               <DatePicker
                 id="credit-tax-date"
                 label="DUZP opravy"
-                bind:value={taxDate}
+                bind:value={() => taxDate, setTaxDate}
                 max={creditNoteInput.shape.issueDate.safeParse(issueDate).success
                   ? issueDate
                   : today()}

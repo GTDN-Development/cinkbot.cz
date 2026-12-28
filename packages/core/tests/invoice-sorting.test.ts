@@ -32,7 +32,7 @@ async function setup() {
     city: "Písek",
     postalCode: "397 01",
     email: "supplier@example.test",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
   });
   const base = await execute(db, actor, prepareInvoice, { organizationId });
   const draft = await execute(db, actor, saveInvoiceDraft, {

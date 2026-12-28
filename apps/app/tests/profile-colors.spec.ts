@@ -73,6 +73,26 @@ async function colors(
   }, token);
 }
 
+test("inactive tabs stay legible in every workspace palette", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.5.244" });
+  const path = await setup(page);
+  await page.goto(path + "/kontakty");
+  const tab = page.getByRole("tab", { selected: false }).first();
+  await expect(tab).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
+    for (const key of paletteKeys) {
+      const color = profileColorFor(key);
+      await page.locator("[data-profile-color]").evaluate((el, color) => {
+        el.setAttribute("data-profile-color", color);
+      }, color);
+      await tab.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      expect((await colors(tab)).contrast, scheme + " " + color).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 test("all profile colors preview in both modes, with readable initials and a reversible selection", async ({
   page,
 }) => {

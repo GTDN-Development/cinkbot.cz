@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
+import { readCustomerBilling } from "../src/customer-billing-operations.ts";
+import { readDashboard } from "../src/dashboard-operations.ts";
 import {
   createCatalogItem,
   createCustomer,
@@ -22,17 +24,18 @@ import {
   readInvoiceForEdit,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
-import { recordInvoicePayment } from "../src/invoice-payment-operations.ts";
+import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
+import type { InvoiceSettlement } from "../src/invoice-payment.ts";
 import { copyCustomer, type CreditNoteInput } from "../src/invoice.ts";
 import { execute } from "../src/operations.ts";
 import { updateSupplierSettings } from "../src/supplier-operations.ts";
-import { defaultSupplierSettings } from "../src/supplier.ts";
+import { currentYear, defaultSupplierSettings } from "../src/supplier.ts";
 import { searchWorkspace } from "../src/workspace-search.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
 const conflict = { code: "conflict" };
 
-async function example(payer = false) {
+async function example(payer = false, year = 2022) {
   const profile = await fixture();
   const { actor, organizationId } = profile;
   await execute(db, actor, updateSupplierSettings, {
@@ -43,7 +46,7 @@ async function example(payer = false) {
     postalCode: "397 01",
     ...(payer ? { dic: "CZ01234567", vatStatus: "payer" } : {}),
     email: "supplier@example.test",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
     emailTemplate: "Zaplaťte prosím {částka}",
   });
   const customer = await execute(db, actor, createCustomer, {
@@ -64,9 +67,9 @@ async function example(payer = false) {
   };
   const invoice = {
     ...(await execute(db, actor, prepareInvoice, { organizationId })),
-    issueDate: "2022-03-01",
-    dueDate: "2022-03-15",
-    taxDate: payer ? "2022-03-01" : "",
+    issueDate: `${year}-03-01`,
+    dueDate: `${year}-03-15`,
+    taxDate: payer ? `${year}-03-01` : "",
     customer: copyCustomer(organizationId, customer),
     items: payer
       ? [item, { ...item, id: randomUUID(), quantity: "1", priceHalere: 3, vatRate: 21 }]
@@ -85,8 +88,8 @@ async function example(payer = false) {
     version: original.version,
     paymentVersion: 0,
     reason: "Vrácení zboží",
-    issueDate: "2022-04-04",
-    taxDate: payer ? "2022-04-03" : "",
+    issueDate: `${year}-04-04`,
+    taxDate: payer ? `${year}-04-03` : "",
     lines: [{ id: item.id, netHalere: 10000 }],
   };
   return { ...profile, original, invoice, key, input };
@@ -521,87 +524,129 @@ it("rejects foreign, incomplete, duplicate, stale and excessive requests before 
   expect(results.filter((x) => x.status === "rejected")).toMatchObject([{ reason: conflict }]);
 });
 
-it("requires a fresh balance and distinguishes crediting a paid invoice from actually refunding money", async () => {
-  const { actor, key, input } = await example();
+it("keeps all balances consistent across payment, cancellation, refund and refund reversal", async () => {
+  // Keep the entire sequence in a completed year on the dashboard's five-year chart.
+  const year = currentYear() - 1;
+  const { actor, key, input, invoice, organizationId } = await example(false, year);
+  const profile = { organizationId };
+  async function checkBalances(expected: InvoiceSettlement, refundCount = 0) {
+    const { paidHalere, outstandingHalere, overpaidHalere, creditedHalere } = expected;
+    const count = creditedHalere ? 2 : 1;
+    const grossHalere = creditedHalere ? "0" : "10000";
+    const balance = { count: outstandingHalere ? 1 : 0, amountHalere: String(outstandingHalere) };
+    const detail = await execute(db, actor, readInvoice, key);
+    expect(detail.settlement).toEqual(expected);
+
+    const list = await execute(db, actor, listInvoices, profile);
+    expect(list.items.find((row) => row.id === key.id)?.settlement).toEqual(expected);
+    expect(list.issuedSummary).toEqual({
+      count,
+      paymentCount: 1,
+      refundCount,
+      grossHalere,
+      paidHalere: String(paidHalere),
+      outstandingHalere: balance.amountHalere,
+      unpaidCount: balance.count,
+      overdueCount: balance.count,
+      overdueHalere: balance.amountHalere,
+    });
+
+    const dashboard = await execute(db, actor, readDashboard, profile);
+    expect(dashboard.years.find((row) => row.period === String(year))).toMatchObject({
+      invoiceCount: count,
+      invoicedHalere: grossHalere,
+      paymentCount: 1 + refundCount,
+      receivedHalere: String(paidHalere),
+    });
+    expect(dashboard.outstanding).toEqual(balance);
+    expect(dashboard.overdue).toMatchObject(balance);
+    if (overpaidHalere) {
+      expect(dashboard.overpayments).toMatchObject({
+        count: 1,
+        amountHalere: String(overpaidHalere),
+        items: [{ id: key.id, overpaidHalere }],
+      });
+    } else expect(dashboard.overpayments).toBeUndefined();
+
+    const customer = await execute(db, actor, readCustomerBilling, {
+      ...profile,
+      customerId: invoice.customer.sourceId,
+      year,
+    });
+    expect(customer.issued).toEqual({ count, grossHalere });
+    expect(customer.outstanding).toEqual(balance);
+    expect(customer.overdue).toEqual(balance);
+
+    const exported = await execute(db, actor, exportInvoices, {
+      ...profile,
+      from: invoice.issueDate,
+      to: input.issueDate,
+    });
+    expect(exported).toMatchObject({ total: count, grossHalere });
+    expect(exported.items.find((row) => row.id === key.id)?.settlement).toEqual(expected);
+  }
+
   const payment = {
     ...key,
     requestId: randomUUID(),
     version: 1,
     paymentVersion: 0,
     amountHalere: 8000,
-    paidOn: "2022-04-01",
+    paidOn: `${year}-04-01`,
     method: "bank",
   };
   await execute(db, actor, recordInvoicePayment, payment);
+  const partial: InvoiceSettlement = {
+    status: "partial",
+    paymentVersion: 1,
+    paidHalere: 8000,
+    outstandingHalere: 2000,
+    overpaidHalere: 0,
+  };
+  await checkBalances(partial);
   await expect(execute(db, actor, previewCreditNote, input)).rejects.toMatchObject({
     code: "conflict",
     issues: [{ field: "paymentVersion", code: "stale" }],
   });
   await expect(execute(db, actor, issueCreditNote, input)).rejects.toMatchObject(conflict);
   const preview = await execute(db, actor, previewCreditNote, { ...input, paymentVersion: 1 });
+  const overpaid: InvoiceSettlement = {
+    status: "overpaid",
+    paymentVersion: 2,
+    creditedHalere: 10000,
+    paidHalere: 8000,
+    outstandingHalere: 0,
+    overpaidHalere: 8000,
+  };
   expect(preview).toMatchObject({
     type: "cancellation",
     totals: { netHalere: -10000, vatHalere: 0, grossHalere: -10000 },
-    settlementBefore: {
-      status: "partial",
-      outstandingHalere: 2000,
-      paidHalere: 8000,
-      overpaidHalere: 0,
-    },
-    settlementAfter: {
-      status: "overpaid",
-      outstandingHalere: 0,
-      paidHalere: 8000,
-      overpaidHalere: 8000,
-    },
+    settlementBefore: partial,
+    settlementAfter: overpaid,
   });
   const note = await execute(db, actor, issueCreditNote, { ...input, paymentVersion: 1 });
-  expect((await execute(db, actor, readInvoice, key)).settlement).toEqual(preview.settlementAfter);
-  const summary = async () =>
-    (await execute(db, actor, listInvoices, { organizationId: key.organizationId })).issuedSummary;
-  expect(await summary()).toEqual({
-    count: 2,
-    paymentCount: 1,
-    refundCount: 0,
-    grossHalere: "0",
-    paidHalere: "8000",
-    outstandingHalere: "0",
-    unpaidCount: 0,
-    overdueCount: 0,
-    overdueHalere: "0",
-  });
-  expect((await execute(db, actor, readInvoice, key)).settlement).toMatchObject({
-    paidHalere: 8000,
-    overpaidHalere: 8000,
-    status: "overpaid",
-    paymentVersion: 2,
-  });
+  await checkBalances(overpaid);
   const refund = {
     ...payment,
     requestId: randomUUID(),
     refund: true,
-    paidOn: "2022-04-05",
+    paidOn: `${year}-04-05`,
     paymentVersion: 2,
   };
   await expect(
     execute(db, actor, recordInvoicePayment, { ...refund, id: note.id, paymentVersion: 0 })
   ).rejects.toMatchObject({ code: "invalid_input" });
-  await execute(db, actor, recordInvoicePayment, refund);
-  expect(await summary()).toEqual({
-    count: 2,
-    paymentCount: 1,
-    refundCount: 1,
-    grossHalere: "0",
-    paidHalere: "0",
-    outstandingHalere: "0",
-    unpaidCount: 0,
-    overdueCount: 0,
-    overdueHalere: "0",
-  });
-  expect((await execute(db, actor, readInvoice, key)).settlement).toMatchObject({
-    paidHalere: 0,
-    overpaidHalere: 0,
-    status: "credited",
+  const returned = await execute(db, actor, recordInvoicePayment, refund);
+  await checkBalances(
+    { ...overpaid, status: "credited", paymentVersion: 3, paidHalere: 0, overpaidHalere: 0 },
+    1
+  );
+  await execute(db, actor, reverseInvoicePayment, {
+    ...key,
+    version: payment.version,
+    paymentId: returned.id,
     paymentVersion: 3,
+    requestId: randomUUID(),
   });
+  await checkBalances({ ...overpaid, paymentVersion: 4 });
 });

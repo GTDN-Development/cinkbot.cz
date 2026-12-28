@@ -109,10 +109,10 @@ it("preserves private preferences, appearance and secondary accounts on partial 
   const profile = await fixture();
   const { actor, organizationId } = profile;
   const agent = await delegateGrant(profile, permissions);
-  const secondary = "123456/0800";
+  const secondary = "123457/0800";
   const saved = await execute(db, actor, updateSupplierSettings, {
     ...defaultSupplierSettings(organizationId, "Firma"),
-    bankAccount: "123456/0100",
+    bankAccount: "123457/0100",
     additionalBankAccounts: [secondary],
     numberFormat: "custom",
     numberPrefix: "D",

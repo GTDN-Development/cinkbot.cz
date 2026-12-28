@@ -32,9 +32,7 @@ export const recurringInvoice = pgTable(
     version: integer("version").notNull(),
     userId: text("user_id").notNull(),
     name: text("name").notNull(),
-    customerId: uuid("customer_id")
-      .notNull()
-      .references(() => customer.id),
+    customerId: uuid("customer_id").notNull(),
     status: text("status", { enum: ["active", "paused", "ended", "blocked", "deleted"] }).notNull(),
     problem: text("problem"),
     startDate: date("start_date").notNull(),
@@ -51,6 +49,11 @@ export const recurringInvoice = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.organizationId, table.id] }),
+    foreignKey({
+      name: "recurring_invoice_profile_customer_fk",
+      columns: [table.organizationId, table.customerId],
+      foreignColumns: [customer.organizationId, customer.id],
+    }),
     index("recurring_invoice_due_idx")
       .on(table.nextDate, table.organizationId, table.id)
       .where(sql`${table.status} = 'active'`),
@@ -104,7 +107,7 @@ export const invoice = pgTable(
     creditedHalere: bigint("credited_halere", { mode: "number" }).default(0).notNull(),
     creditVersion: integer("credit_version").default(0).notNull(),
     supplier: jsonb("supplier").notNull(),
-    customerId: uuid("customer_id").references(() => customer.id),
+    customerId: uuid("customer_id"),
     customer: jsonb("customer"),
     issueDate: date("issue_date"),
     dueDate: date("due_date"),
@@ -125,6 +128,11 @@ export const invoice = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.organizationId, table.id] }),
+    foreignKey({
+      name: "invoice_profile_customer_fk",
+      columns: [table.organizationId, table.customerId],
+      foreignColumns: [customer.organizationId, customer.id],
+    }),
     foreignKey({
       name: "invoice_recurring_fk",
       columns: [table.organizationId, table.recurringId],
@@ -335,6 +343,9 @@ export const invoiceDelivery = pgTable(
     kind: text("kind", { enum: ["invoice", "reminder"] })
       .default("invoice")
       .notNull(),
+    // New invoice emails record zero when no credits were reviewed. Older
+    // deliveries lack this snapshot and are safe only on uncredited invoices.
+    creditVersion: integer("credit_version"),
     // A reminder must still refer to the approved balance at SMTP handoff.
     paymentVersion: integer("payment_version"),
     outstandingHalere: bigint("outstanding_halere", { mode: "number" }),
@@ -371,17 +382,18 @@ export const invoiceDelivery = pgTable(
     check(
       "invoice_delivery_kind",
       sql`(
-        ${table.kind} = 'invoice' and ${table.paymentVersion} is null and ${table.outstandingHalere} is null
+        ${table.kind} = 'invoice' and (${table.creditVersion} is null or ${table.creditVersion} >= 0)
+        and ${table.paymentVersion} is null and ${table.outstandingHalere} is null
       ) or (
-        ${table.kind} = 'reminder'
+        ${table.kind} = 'reminder' and ${table.creditVersion} is null
         and ${table.paymentVersion} is not null and ${table.paymentVersion} >= 0
         and ${table.outstandingHalere} is not null and ${table.outstandingHalere} between 1 and 9007199254740991
       )`
     ),
     check(
       "invoice_delivery_status",
-      sql`((${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown')
-          or (${table.status} = 'cancelled' and ${table.kind} = 'reminder')) and ${table.bouncedAt} is null)
+      sql`(${table.status} in ('queued', 'sending', 'sent', 'failed', 'unknown', 'cancelled')
+          and ${table.bouncedAt} is null)
         or (${table.status} = 'bounced' and ${table.sentAt} is not null and ${table.bouncedAt} is not null)`
     ),
     uniqueIndex("invoice_delivery_request_uidx").on(table.organizationId, table.requestId),

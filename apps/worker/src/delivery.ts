@@ -1,10 +1,16 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Job } from "graphile-worker";
-import { currentReminderInvoice, getIssuedRevision, type Transaction } from "@cinkbot/core";
+import {
+  currentReminderInvoice,
+  deliveryCreditsCurrent,
+  getIssuedRevision,
+  type Transaction,
+} from "@cinkbot/core";
 import type { Invoice } from "@cinkbot/core/invoice";
 import { invoiceDelivery, organization, type Database } from "@cinkbot/db";
 import { isInvoicePdf } from "@cinkbot/documents";
 import type { DeliveryOutcome } from "./smtp.ts";
+import { reportDeliveryProblem } from "./monitoring.ts";
 
 export type Delivery = typeof invoiceDelivery.$inferSelect;
 type DeliveryJob = Pick<Job, "id" | "attempts" | "max_attempts" | "locked_by">;
@@ -55,7 +61,7 @@ async function recoverQueued(db: Database) {
 // SMTP can accept a message just before the process dies. Do not send again
 // if there is any uncertainty about that handoff.
 export async function recoverInterrupted(db: Database) {
-  await db
+  const interrupted = await db
     .update(invoiceDelivery)
     .set({ status: "unknown" })
     .where(
@@ -64,10 +70,11 @@ export async function recoverInterrupted(db: Database) {
         lt(invoiceDelivery.startedAt, sql`now() - interval '10 minutes'`)
       )
     );
+  reportDeliveryProblem("unknown", interrupted.rowCount);
   await recoverQueued(db);
   // Keep scheduled retries and a fresh final attempt. A crashed final attempt
   // that never claimed SMTP can safely be retried by the user.
-  await db
+  const abandoned = await db
     .update(invoiceDelivery)
     .set({ status: "failed" })
     .where(
@@ -81,6 +88,7 @@ export async function recoverInterrupted(db: Database) {
         )`
       )
     );
+  reportDeliveryProblem("failed", abandoned.rowCount);
 }
 
 // A slow renderer can wake up after recovery. Lock first, then check ownership
@@ -112,10 +120,11 @@ async function ownsJob(db: Database | Transaction, id: string, job: DeliveryJob)
 }
 
 async function failQueued(db: Database, id: string, job: DeliveryJob) {
-  await db.transaction(async (tx) => {
+  const failed = await db.transaction(async (tx) => {
     if (await lockQueued(tx, id, job))
-      await tx.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
+      return tx.update(invoiceDelivery).set({ status: "failed" }).where(withStatus(id, "queued"));
   });
+  if (failed) reportDeliveryProblem("failed", failed.rowCount);
 }
 
 async function claim(tx: Transaction, id: string) {
@@ -133,35 +142,7 @@ function deliveryInvoice({ importedFrom: _, ...invoice }: Invoice) {
   return invoice;
 }
 
-async function claimReminder(db: Database, { id, organizationId }: Delivery, job: DeliveryJob) {
-  return db.transaction(async (tx) => {
-    // Take the same profile lock as execute(). Check the balance after acquiring
-    // it so a payment or correction cannot slip between this check and the claim.
-    await tx
-      .select({ id: organization.id })
-      .from(organization)
-      .where(eq(organization.id, organizationId))
-      .for("no key update");
-    const queued = await lockQueued(tx, id, job);
-    if (!queued) return;
-    const invoice = await currentReminderInvoice(tx, queued);
-    if (!invoice) {
-      await tx.update(invoiceDelivery).set({ status: "cancelled" }).where(withStatus(id, "queued"));
-      return;
-    }
-
-    // The original PDF and QR code can ask for more than the remaining balance.
-    const delivery = await claim(tx, id);
-    if (delivery) return { delivery, invoice: deliveryInvoice(invoice), pdf: null };
-  });
-}
-
-async function claimInvoice(
-  db: Database,
-  queued: Delivery,
-  transport: Transport,
-  job: DeliveryJob
-) {
+async function renderAttachment(db: Database, queued: Delivery, transport: Transport) {
   const revision = await getIssuedRevision(db, {
     organizationId: queued.organizationId,
     id: queued.invoiceId,
@@ -170,10 +151,34 @@ async function claimInvoice(
   const invoice = deliveryInvoice(revision);
   const pdf = await transport.render(invoice);
   if (!isInvoicePdf(pdf)) throw new Error("Invalid invoice PDF.");
-  const delivery = await db.transaction(async (tx) => {
-    if (await lockQueued(tx, queued.id, job)) return claim(tx, queued.id);
+  return { invoice, pdf };
+}
+
+async function claimDelivery(db: Database, row: Delivery, transport: Transport, job: DeliveryJob) {
+  const { id, organizationId } = row;
+  // Render the approved revision outside the lock. Reminders never attach
+  // the original PDF or QR code, which can ask for more than the balance.
+  const attachment = row.kind === "invoice" ? await renderAttachment(db, row, transport) : null;
+  return db.transaction(async (tx) => {
+    // Take the same profile lock as execute(). A credit or payment cannot
+    // slip between the final review check and the SMTP claim.
+    await tx
+      .select({ id: organization.id })
+      .from(organization)
+      .where(eq(organization.id, organizationId))
+      .for("no key update");
+    const queued = await lockQueued(tx, id, job);
+    if (!queued) return;
+    const invoice = attachment?.invoice ?? (await currentReminderInvoice(tx, queued));
+    if (!invoice || (attachment && !(await deliveryCreditsCurrent(tx, queued)))) {
+      await tx.update(invoiceDelivery).set({ status: "cancelled" }).where(withStatus(id, "queued"));
+      return;
+    }
+
+    const delivery = await claim(tx, id);
+    if (delivery)
+      return { delivery, invoice: deliveryInvoice(invoice), pdf: attachment?.pdf ?? null };
   });
-  if (delivery) return { delivery, invoice, pdf };
 }
 
 export async function deliverInvoice(
@@ -203,10 +208,7 @@ export async function deliverInvoice(
 
   let claimed;
   try {
-    claimed =
-      delivery.kind === "reminder"
-        ? await claimReminder(db, delivery, job)
-        : await claimInvoice(db, delivery, transport, job);
+    claimed = await claimDelivery(db, delivery, transport, job);
   } catch {
     // Don't put customer data, renderer details or SMTP replies into job logs.
     if (!lastAttempt)
@@ -234,11 +236,13 @@ export async function deliverInvoice(
       .where(withStatus(id, "sending"));
     throw new Error("Temporary SMTP rejection.");
   }
-  await db
+  const status = outcome === "retry" ? "failed" : outcome;
+  const finished = await db
     .update(invoiceDelivery)
     .set({
-      status: outcome === "retry" ? "failed" : outcome,
+      status,
       sentAt: outcome === "sent" ? sql`now()` : null,
     })
     .where(withStatus(id, "sending"));
+  if (status !== "sent") reportDeliveryProblem(status, finished.rowCount);
 }

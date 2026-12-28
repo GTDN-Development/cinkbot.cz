@@ -220,7 +220,7 @@ test("settings keep the active section across profile switches on desktop and mo
   const section = (name: string) => settings.getByRole("link", { name, exact: true });
   const bank = page.getByLabel("Číslo účtu a kód banky");
   await section("Banka a platby").click();
-  await bank.fill("123456789/0100");
+  await bank.fill("123456796/0100");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await profileButton(page, "Ateliér").click();
@@ -252,7 +252,7 @@ test("settings keep the active section across profile switches on desktop and mo
   await picker.click();
   await section("Banka a platby").click();
   await expect(picker).toContainText("Banka a platby");
-  await expect(bank).toHaveValue("123456789/0100");
+  await expect(bank).toHaveValue("123456796/0100");
   await profileButton(page, "Ateliér").click();
   await page.getByRole("link", { name: "Upravit fakturační profil" }).click();
   await expect(page).toHaveURL(second.path + "/nastaveni/fakturacni-udaje");
@@ -388,6 +388,8 @@ test("membership is limited to the invited business and ends on the next request
   page: owner,
   browser,
 }) => {
+  // This includes two accounts, several profiles and mobile sharing in a second tab.
+  test.slow();
   const id = randomUUID().slice(0, 8);
   const memberEmail = `member-${id}@example.test`;
   const shared = `Tiskárna ${id}`;
@@ -557,7 +559,7 @@ test("membership is limited to the invited business and ends on the next request
     await expect(member.getByText("Pozvat uživatele", { exact: true })).toHaveCount(0);
     const response = await member.goto(company.path + "/nastaveni/banka");
     await expect(member).toHaveURL(company.path + "/nastaveni/tym");
-    expect(await response?.text()).not.toContain("123456789/0100");
+    expect(await response?.text()).not.toContain("123456796/0100");
     await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
 
     await owner.reload();

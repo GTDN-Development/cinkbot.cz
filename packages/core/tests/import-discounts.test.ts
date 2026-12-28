@@ -35,7 +35,7 @@ async function example() {
     street: "Ulice 12",
     city: "Písek",
     postalCode: "397 01",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
   });
   const customer = await execute(db, actor, createCustomer, { organizationId, name: "Dílna" });
   const key = { organizationId, id: randomUUID() };

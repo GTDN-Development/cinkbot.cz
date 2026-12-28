@@ -292,6 +292,7 @@ it("uses corrected totals without offsetting debts with overpayments or reorderi
     organizationId,
     id: overpaid.id,
     version: overpaid.version,
+    paymentVersion: 1,
     requestId: randomUUID(),
     invoice: form("2039-12-01", 300),
   });
@@ -329,6 +330,7 @@ it("uses corrected totals without offsetting debts with overpayments or reorderi
     organizationId,
     id: paid.id,
     version: paid.version,
+    paymentVersion: 1,
     requestId: randomUUID(),
     invoice: form("2039-10-01", 50),
   });

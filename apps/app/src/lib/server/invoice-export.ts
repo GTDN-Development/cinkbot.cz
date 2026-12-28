@@ -155,7 +155,7 @@ export async function downloadInvoices(
     signal.throwIfAborted();
     if (isFullExport(selection.data)) {
       await execute(services().db, actor, recordAccountingExport, { ...selection.data, snapshot });
-    } else if (selection.data.selected) {
+    } else {
       // PDF rendering can outlast an edit. Recheck the reviewed selection
       // before returning the file, without advancing the accounting baseline.
       await execute(services().db, actor, exportInvoices, {

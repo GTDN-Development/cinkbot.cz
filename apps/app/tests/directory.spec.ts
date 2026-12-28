@@ -53,6 +53,41 @@ async function archiveAndRestore(page: Page, name: string, record: Locator) {
   await expect(record).toBeVisible();
 }
 
+test("retrying a lost creation response keeps one contact or catalog item", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.98" });
+  await openDirectory(page, "Kontakty");
+  const dialog = page.getByRole("dialog");
+  const name = "Dílna bez IČO";
+  for (const customer of [true, false]) {
+    if (!customer) {
+      await page
+        .getByRole("navigation", { name: "Hlavní navigace" })
+        .getByRole("link", { name: "Ceník" })
+        .click();
+    }
+    await button(page, customer ? "Nový kontakt" : "Přidat položku").click();
+    await dialog.getByLabel(customer ? "Jméno nebo název firmy" : "Název položky").fill(name);
+    if (!customer) await dialog.getByLabel("Cena za jednotku").fill("850");
+    const save = button(page, customer ? "Uložit kontakt" : "Uložit položku");
+    await page.route(
+      /\/remote\/[^/]+\/(saveCustomer|saveCatalogItem)(\?|$)/,
+      async (route) => {
+        expect((await route.fetch({ maxRetries: 0 })).ok()).toBe(true);
+        await route.abort();
+      },
+      { times: 1 }
+    );
+    await save.click();
+    await expect(dialog.getByRole("alert")).toContainText("Nepodařilo se ověřit uložení");
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("tab", { name: /Aktivní\s*1/ })).toBeVisible();
+    await expect(
+      customer ? page.getByRole("link", { name, exact: true }) : button(page, name)
+    ).toBeVisible();
+  }
+});
+
 test("manual customer entry works without ARES, and stale edits never overwrite newer details", async ({
   page,
 }) => {

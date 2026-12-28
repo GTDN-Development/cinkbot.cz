@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
-import { catalogItem, customer } from "@cinkbot/db";
+import { catalogItem, customer, directoryReceipt } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import {
   catalogFields,
@@ -138,22 +139,76 @@ export const lookupCustomerInAres = defineOperation({
   permission: "directory:read",
 });
 
+const createInput = businessInput.extend({
+  requestId: z
+    .uuid()
+    .optional()
+    .describe(
+      "Use a fresh UUID per creation. Reuse it with unchanged fields on the same connection only to retry a lost response."
+    ),
+});
+type Context = Parameters<typeof getCustomer.run>[0];
+
+// execute() serializes creates under the profile lock. A write-only client must
+// never learn later edits by replaying a request for the original version.
+async function createOnce<T extends { id: string; version: number }>(
+  context: Context,
+  kind: "customer" | "catalog",
+  input: z.output<typeof createInput> & Record<string, unknown>,
+  read: (context: Context, key: Key) => Promise<T>,
+  save: () => Promise<T>
+) {
+  const { organizationId, requestId, ...fields } = input;
+  if (!requestId) return save();
+  const { tx, actor, memberId } = context;
+  const grant = "oauth" in actor ? actor.oauth.grantId : null;
+  const values = Object.keys(fields)
+    .sort()
+    .map((key) => [key, fields[key]]);
+  const requestHash = createHash("sha256")
+    .update(JSON.stringify([kind, memberId, actor.userId, actor.surface ?? "ui", grant, values]))
+    .digest("hex");
+  const [receipt] = await tx
+    .select()
+    .from(directoryReceipt)
+    .where(
+      and(
+        eq(directoryReceipt.organizationId, organizationId),
+        eq(directoryReceipt.requestId, requestId)
+      )
+    );
+  if (receipt) {
+    if (receipt.requestHash !== requestHash) throw new OperationError("conflict");
+    const saved = await read(context, { organizationId, id: receipt.recordId });
+    if (saved.version !== 1) throw new OperationError("conflict");
+    return saved;
+  }
+  const saved = await save();
+  await tx
+    .insert(directoryReceipt)
+    .values({ organizationId, requestId, requestHash, recordId: saved.id });
+  return saved;
+}
+
 export const createCustomer = defineOperation({
   name: "create_customer",
   description:
     "Create a customer in this invoicing profile. An IČO must be unique within the profile, including archived customers.",
   permission: "directory:write",
   kind: "write",
-  input: customerFields.extend({ ...businessInput.shape, dic: importedDic.default("") }),
+  input: customerFields.extend({ ...createInput.shape, dic: importedDic.default("") }),
   output: customerRecord,
-  async run({ tx }, input) {
-    const [saved] = await tx
-      .insert(customer)
-      .values({ ...input, searchText: customerSearch(input) })
-      .onConflictDoNothing()
-      .returning(customerColumns);
-    if (!saved) throw new OperationError("duplicate");
-    return saved;
+  async run(context, input) {
+    return createOnce(context, "customer", input, getCustomer.run, async () => {
+      const { requestId: _, ...fields } = input;
+      const [saved] = await context.tx
+        .insert(customer)
+        .values({ ...fields, searchText: customerSearch(fields) })
+        .onConflictDoNothing()
+        .returning(customerColumns);
+      if (!saved) throw new OperationError("duplicate");
+      return saved;
+    });
   },
 });
 
@@ -254,14 +309,17 @@ export const createCatalogItem = defineOperation({
   description: "Create a reusable invoice item. Unit prices are integer haléře (100 = 1 CZK).",
   permission: "directory:write",
   kind: "write",
-  input: catalogFields.extend(businessInput.shape),
+  input: catalogFields.extend(createInput.shape),
   output: catalogRecord,
-  async run({ tx }, input) {
-    const [saved] = await tx
-      .insert(catalogItem)
-      .values({ ...input, searchText: catalogSearch(input) })
-      .returning(catalogColumns);
-    return saved;
+  async run(context, input) {
+    return createOnce(context, "catalog", input, getCatalogItem.run, async () => {
+      const { requestId: _, ...fields } = input;
+      const [saved] = await context.tx
+        .insert(catalogItem)
+        .values({ ...fields, searchText: catalogSearch(fields) })
+        .returning(catalogColumns);
+      return saved;
+    });
   },
 });
 

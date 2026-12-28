@@ -9,6 +9,7 @@ import { connectionAccess } from "../src/lib/integration-permissions.ts";
 import { prepareInvoiceProfile, recurringInput } from "./invoice-profile.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
+import { expectToolPermissions, expectToolSchemas, type Contract } from "./tool-contracts.ts";
 
 const headers = { "x-test-client": "127.0.0.88" };
 test.use({ extraHTTPHeaders: headers });
@@ -120,7 +121,6 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   const business = await prepareInvoiceProfile(page);
   // Compare exact catalogs, including tools with multiple required scopes. A count
   // alone misses an operation disappearing when another is added at the same time.
-  type Contract = { operationId: string; "x-required-scopes": string[] };
   const schema = await request.get("/api/v1/openapi.json");
   expect(schema.ok()).toBe(true);
   const { paths }: { paths: Record<string, Record<string, Contract>> } = await schema.json();
@@ -132,9 +132,17 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       .sort();
   const fullCatalog = namesFor(scopes);
   expect(new Set(fullCatalog).size).toBe(operations.length);
+  expectToolPermissions(operations);
   await expect
     .poll(() => page.evaluate(() => [...window.testTools.keys()].sort()))
     .toEqual(fullCatalog);
+  const webTools = await page.evaluate(() =>
+    [...window.testTools.values()].map(({ name, naturalLanguageProperties }) => ({
+      name,
+      ...naturalLanguageProperties,
+    }))
+  );
+  expectToolSchemas(operations, "webmcp", business.organizationId, webTools);
   const original = {
     id: business.id,
     requestId: randomUUID(),
@@ -182,7 +190,10 @@ test("MCP clients use independent grants and only the checked permissions", asyn
     const client = new Client({ name: "migration", version: "1.0" });
     try {
       await client.connect(transport(access));
-      const names = await toolNames(client);
+      const { tools } = await client.listTools();
+      const names = tools.map((tool) => tool.name).sort();
+      if (migration === "start")
+        expectToolSchemas(operations, "mcp", business.organizationId, tools);
       if (!migration) return names;
       const call = async (name: string, args: Record<string, unknown> = {}) => {
         const result = await client.callTool({ name, arguments: args });

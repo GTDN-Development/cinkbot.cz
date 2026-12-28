@@ -64,7 +64,7 @@ function editable(invoice: Invoice): InvoiceInput {
 
 export function invoiceEditor(mode: "new" | "copy" | "edit") {
   return async ({ parent, params, url }: Page & { url: URL }) => {
-    const { profile } = await parent();
+    const { profile, user } = await parent();
     const organizationId = profile.id;
     if (profile.role === "accountant") {
       redirect(
@@ -83,6 +83,8 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
         updatedAt: source.updatedAt,
         issued: source.status === "issued" ? source : null,
         paidHalere: saved.paidHalere,
+        paymentVersion: saved.paymentVersion,
+        userId: user.id,
         draft: editable(source),
         // A changed profile image is an option, never an automatic edit to the saved document.
         profileStampId: saved.profileStampId,
@@ -122,6 +124,8 @@ export function invoiceEditor(mode: "new" | "copy" | "edit") {
       updatedAt: "",
       issued: null,
       paidHalere: 0,
+      paymentVersion: 0,
+      userId: user.id,
       draft,
       profileStampId: draft.appearance?.stampId,
       defaultUnit: defaults.defaultUnit,

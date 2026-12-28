@@ -411,12 +411,11 @@
 
 {#if compact.current}
   <Item.Group aria-label="Faktury" class="gap-0 overflow-hidden rounded-xl border">
-    {#each rows as row, index (row.id)}
-      {#if index > 0}<Item.Separator class="my-0 bg-foreground/15" />{/if}
+    {#each rows as row (row.id)}
       <Item.Root
         role="listitem"
         data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}
-        class="data-[state=selected]:bg-accent/40 relative min-w-0 items-start gap-1.5 rounded-none border-none px-4 pt-2.5 pb-3"
+        class="data-[state=selected]:bg-accent/40 relative min-w-0 items-start gap-1.5 rounded-none border-0 border-foreground/15 px-4 pt-2.5 pb-3 not-first:border-t"
       >
         {#if canSelect}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
             {@render choose(row)}

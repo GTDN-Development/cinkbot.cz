@@ -57,7 +57,7 @@ function invalidGrant(): never {
   throw new APIError("BAD_REQUEST", { error: "invalid_grant" });
 }
 
-export function oauthProvider(db: Database, origin: string) {
+export function oauthProvider(db: Database | Transaction, origin: string) {
   async function check(userId: string, clientId: string, grantId: string, scopes: string[]) {
     const grant = await activeGrant(db, userId, clientId, grantId);
     const current = role.safeParse(grant?.role);

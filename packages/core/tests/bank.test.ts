@@ -29,8 +29,8 @@ import { updateSupplierSettings } from "../src/supplier-operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
-const primary = "1234567/0100";
-const account = "7654321/0100";
+const primary = "1234570/0100";
+const account = "7654322/0100";
 const conflict = { code: "conflict" };
 const invalid = { code: "invalid_input" };
 const denied = { code: "access_denied" };

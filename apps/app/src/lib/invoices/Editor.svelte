@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
+  import { isHttpError } from "@sveltejs/kit";
   import { ArrowLeft, CircleAlert, Ellipsis, FileText, RefreshCw, Trash2 } from "@lucide/svelte";
   import {
     hasNegativeLines,
@@ -8,6 +9,7 @@
     invoiceChanges,
     invoiceInput,
     invoiceIssues,
+    invalidInvoiceAccount,
     type Invoice,
     type InvoiceInput,
   } from "@cinkbot/core/invoice";
@@ -21,6 +23,7 @@
   import {
     correct,
     getInvoiceBankAccounts,
+    getInvoiceForEdit,
     getInvoiceWriteReceipt,
     issue,
     saveDraft,
@@ -46,6 +49,8 @@
       version: number;
       issued: Invoice | null;
       paidHalere: number;
+      paymentVersion: number;
+      userId: string;
       draft: InvoiceInput;
       defaultUnit: string;
       profileStampId?: string | null;
@@ -70,6 +75,8 @@
   let draft = $state<InvoiceInput>(copy);
   let baseline = $state.raw<InvoiceInput | null>(start.version ? start.draft : null);
   let version = $state(start.version);
+  let paymentVersion = $state(start.paymentVersion);
+  let paidHalere = $state(start.paidHalere);
   let savedAt = $state(start.updatedAt);
   const accounts = $derived(getInvoiceBankAccounts({ organizationId }));
   const removedAccount = $derived.by(() => {
@@ -104,7 +111,7 @@
   let sources: SourceChanges;
   let deleting = $state(false);
   let problem = $state("");
-  let problemKind = $state<"supplier" | "duplicate" | "conflict" | null>(null);
+  let problemKind = $state<"supplier" | "duplicate" | "conflict" | "session" | null>(null);
   let message = $state("");
   let checking = $state(false);
   let errorArea: HTMLDivElement;
@@ -163,6 +170,12 @@
       return;
     }
     const issues = issuing ? invoiceIssues(result.data) : [];
+    if (issuing && invalidInvoiceAccount(result.data, issued)) {
+      report(
+        "Číslo účtu neprošlo kontrolou. Vyberte jiný účet nebo opravte číslo v nastavení banky a aktualizujte údaje dodavatele."
+      );
+      return;
+    }
     if (issues.length) {
       if (
         missingSupplierFields(result.data.supplier.fields).length ||
@@ -201,16 +214,22 @@
       message = "Údaje se oproti uložené verzi nezměnily.";
       return;
     }
-    const key = JSON.stringify([issuing, version, invoice]);
+    const key = JSON.stringify([issuing, version, paymentVersion, invoice]);
     // Reuse a receipt if the server response was lost. Never retry a write automatically.
     if (retry?.key !== key) retry = { key, requestId: crypto.randomUUID() };
     pending = issuing ? "issue" : "save";
     problem = "";
     const firstSave = !version;
     try {
-      const submit = issued ? correct : issuing ? issue : saveDraft;
       const action = { organizationId, id, version, requestId: retry.requestId };
-      const result = await submit({ ...action, invoice }).catch(async (failure) => {
+      const input = { ...action, invoice, userId: start.userId };
+      const submitted = issued
+        ? correct({ ...input, paymentVersion })
+        : issuing
+          ? issue(input)
+          : saveDraft(input);
+      const result = await submitted.catch(async (failure) => {
+        if (isHttpError(failure, 401)) throw failure;
         // Only read back a receipt. A missing receipt may still mean a pending
         // commit, so keep the same request ID for an explicit retry.
         const record = await getInvoiceWriteReceipt({
@@ -222,6 +241,23 @@
       });
       retry = undefined;
       if (!result.ok) {
+        if (
+          issued &&
+          result.reason === "conflict" &&
+          result.issues?.some((issue) => issue.field === "paymentVersion")
+        ) {
+          const current = getInvoiceForEdit({ organizationId, id });
+          await current.refresh();
+          const refreshed = current.current;
+          if (refreshed?.invoice.version === version) {
+            paidHalere = refreshed.paidHalere;
+            paymentVersion = refreshed.paymentVersion;
+            report(
+              "Platby se mezitím změnily. Zkontrolujte aktualizovaný souhrn a potvrďte změny znovu."
+            );
+            return;
+          }
+        }
         if (result.reason === "conflict" || result.reason === "not_found") void checkSources();
         report(
           {
@@ -243,8 +279,14 @@
       baseline = invoice;
       saved = current;
       leaving = firstSave || issuing || !!issued;
-    } catch {
-      report("Výsledek se nepodařilo ověřit. Zkontrolujte připojení a zopakujte stejnou akci.");
+    } catch (cause) {
+      if (isHttpError(cause, 401))
+        report(
+          "Přihlaste se v nové kartě ke stejnému účtu. Pak se vraťte sem a zopakujte stejnou akci.",
+          "session"
+        );
+      else
+        report("Výsledek se nepodařilo ověřit. Zkontrolujte připojení a zopakujte stejnou akci.");
       return;
     } finally {
       if (!leaving) pending = null;
@@ -373,7 +415,7 @@
   class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 xl:gap-10 noscript:hidden"
 >
   <Summary
-    paidHalere={initial.paidHalere}
+    {paidHalere}
     {profile}
     draft={values}
     {issued}
@@ -397,7 +439,13 @@
       {:else if problem}
         <Alert.Root class="mb-5" variant="destructive">
           <CircleAlert /><Alert.Title>{problem}</Alert.Title>
-          {#if version && problemKind === "conflict"}
+          {#if problemKind === "session"}
+            <Alert.Description>
+              <Button size="sm" variant="outline" href="/" target="_blank" rel="noopener">
+                Přihlásit se v nové kartě
+              </Button>
+            </Alert.Description>
+          {:else if version && problemKind === "conflict"}
             <Alert.Description class="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" href={detail} target="_blank" rel="noopener">
                 Otevřít uloženou verzi

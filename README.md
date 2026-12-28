@@ -145,10 +145,18 @@ The website currently allows selected link preview crawlers while blocking searc
 
 To run a subset of browser tests, append a file name or filter such as `pnpm test:browser mcp-clients.spec.ts`. Both test suites require Docker. Install Chromium once with `pnpm --filter @cinkbot/app exec playwright install chromium`. For additional browser coverage, install the WebKit and Firefox engines with `pnpm --filter @cinkbot/app exec playwright install webkit firefox`. Run `pnpm test:browser --browser=webkit` and `pnpm test:browser --browser=firefox` separately. For deterministic request interception in WebKit, block service workers in specs that simulate failures with `page.route`. The PWA suite exercises the real worker by stopping and restarting its own local server.
 
+[Release verification](docs/releases.md) covers the required GitHub check, worker readiness and upgrades from an older database. Independent checkouts can run browser tests on different loopback ports by setting `CINKBOT_TEST_PORT` (default 5184). Each checkout needs its own build output.
+
 Use English for code and project documentation. The website, app and invoice copy are in Czech.
 
 ## Interface and assets
 
 The app uses the [shadcn-svelte Vega registry](https://github.com/huntabyte/shadcn-svelte/tree/7da90a37/docs/static/registry/styles/vega) in [packages/ui](packages/ui/src) under the [upstream MIT license](packages/ui/LICENSE.shadcn-svelte). The sign-in and sign-up forms follow the `login-02` and `signup-02` examples. The [Astro button](apps/web/src/components/ui/Button.astro) and Svelte button use the same [Vega variants](packages/ui/src/button/variants.ts) and [theme](packages/ui/src/styles/theme.css). The website renders semantic HTML without loading Svelte.
+
+When updating a Vega component, compare that family against the pinned registry and preserve local behavior.
+
+- [InputOTP](packages/ui/src/input-otp/input-otp.svelte) keeps a native field for users who start typing before hydration. It also handles spaced codes and input methods that omit key events.
+- [Calendar](packages/ui/src/calendar/calendar.svelte) and the close buttons in dialogs and sheets use Czech accessible names. [Tabs](packages/ui/src/tabs/tabs-trigger.svelte) use the profile's contrast-tested text color.
+- The [selection bar](packages/ui/src/action-bar/action-bar.svelte) uses the Bits UI toolbar for keyboard navigation and lets open menus handle Escape first.
 
 The [brand guide](docs/brand/README.md#rights) covers rights to the Cinkbot and GTDN artwork. Instrument Sans ships under the [SIL Open Font License 1.1](packages/ui/src/fonts/OFL.txt).

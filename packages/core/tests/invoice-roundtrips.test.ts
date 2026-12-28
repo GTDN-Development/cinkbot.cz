@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import * as database from "@cinkbot/db";
 import { readOwnerDashboard } from "../src/dashboard-operations.ts";
 import { createCatalogItem } from "../src/directory-operations.ts";
+import { listInvoiceEmails } from "../src/invoice-email-operations.ts";
 import {
   correctInvoice,
   issueInvoice,
@@ -170,7 +171,46 @@ it("keeps the PDF representation scoped and audited as read_invoice", async () =
     .select()
     .from(database.operationEvent)
     .where(eq(database.operationEvent.grantId, rest.oauth.grantId));
-  expect(audit).toMatchObject([{ operation: "read_invoice", surface: "rest" }]);
+  expect(audit).toMatchObject([
+    { operation: "read_invoice", surface: "rest", recordId: invoice.id },
+  ]);
+});
+
+it("links agent reads to the invoice and a payment write to its own record", async () => {
+  const profile = await customerBillingFixture();
+  const { actor, organizationId, issue, pay } = profile;
+  const invoice = await issue(500);
+  const payment = await pay(invoice, 500, "2040-12-05");
+  const key = { organizationId, id: invoice.id.toUpperCase() };
+  const mcp = await delegateGrant(profile, ["invoice:read"]);
+  const webmcp = { ...actor, surface: "webmcp" as const };
+  await execute(db, mcp, readInvoice, key);
+  await execute(db, webmcp, listInvoiceEmails, key);
+  await execute(db, webmcp, listInvoicePayments, key);
+  const events = await db
+    .select()
+    .from(database.operationEvent)
+    .where(eq(database.operationEvent.organizationId, organizationId));
+  expect(events).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        operation: "read_invoice",
+        recordId: invoice.id,
+        grantId: mcp.oauth.grantId,
+      }),
+      expect.objectContaining({
+        operation: "list_invoice_emails",
+        recordId: invoice.id,
+        surface: "webmcp",
+      }),
+      expect.objectContaining({
+        operation: "list_invoice_payments",
+        recordId: invoice.id,
+        surface: "webmcp",
+      }),
+      expect.objectContaining({ operation: "record_invoice_payment", recordId: payment.id }),
+    ])
+  );
 });
 
 it("can save a first draft without settings, an existing document, a receipt or a customer", async () => {

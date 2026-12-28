@@ -86,10 +86,11 @@ async function example() {
   function reverse(paymentId: string, paymentVersion: number) {
     return { ...key, version: issued.version, paymentVersion, paymentId, requestId: randomUUID() };
   }
-  function correct(priceHalere: number, version = issued.version) {
+  function correct(priceHalere: number, paymentVersion: number, version = issued.version) {
     return execute(db, actor, correctInvoice, {
       ...key,
       version,
+      paymentVersion,
       requestId: randomUUID(),
       invoice: { ...invoice, items: [{ ...invoice.items[0], priceHalere }] },
     });
@@ -244,7 +245,7 @@ it("rejects stale document and payment versions independently and preserves paym
     execute(db, actor, reverseInvoicePayment, reverse(first.id, 0))
   ).rejects.toMatchObject(conflict);
 
-  const reduced = await correct(3_999);
+  const reduced = await correct(3_999, 1);
   const overpaid = {
     paymentVersion: 1,
     paidHalere: 4_000,
@@ -269,7 +270,7 @@ it("rejects stale document and payment versions independently and preserves paym
     amountHalere: 1,
   };
   await expect(execute(db, actor, recordInvoicePayment, next)).rejects.toMatchObject(invalid);
-  const raised = await correct(4_001, reduced.version);
+  const raised = await correct(4_001, 1, reduced.version);
   await expect(execute(db, actor, recordInvoicePayment, next)).rejects.toMatchObject(conflict);
   await expect(
     execute(db, actor, reverseInvoicePayment, reverse(first.id, 1))
@@ -286,7 +287,7 @@ it("rejects stale document and payment versions independently and preserves paym
 
 it("treats a zero total as settled without requiring a payment", async () => {
   const { actor, key, command, correct, organizationId } = await example();
-  const free = await correct(0);
+  const free = await correct(0, 0);
   const settlement = { ...unpaid, status: "paid", outstandingHalere: 0 };
   expect((await execute(db, actor, readInvoice, key)).settlement).toEqual(settlement);
   const list = await execute(db, actor, listInvoices, { organizationId, status: "paid" });
@@ -310,7 +311,7 @@ it("records an actual refund only within the overpayment and preserves a nonnega
     refund: true,
   };
   await expect(execute(db, actor, recordInvoicePayment, request)).rejects.toMatchObject(invalid);
-  const { version } = await correct(3_900);
+  const { version } = await correct(3_900, 1);
   const refund = { ...request, version };
   await expect(
     execute(db, actor, recordInvoicePayment, { ...refund, amountHalere: 101 })
@@ -358,7 +359,7 @@ it("deduplicates concurrent retries and rejects request ID reuse for different c
   const remove = () => execute(db, actor, reverseInvoicePayment, undo);
   const [removed, repeated] = await Promise.all([remove(), remove()]);
   expect(repeated).toEqual(removed);
-  const corrected = await correct(15_000);
+  const corrected = await correct(15_000, 2);
   expect((await add()).id).toBe(first.id);
   expect(await remove()).toEqual(removed);
   await expect(
@@ -524,7 +525,7 @@ it("filters and counts outstanding and settled invoices, excluding drafts and fu
     amountHalere: paid.totals.grossHalere,
   });
   await execute(db, actor, recordInvoicePayment, command);
-  await correct(3_999);
+  await correct(3_999, 1);
   const list = (status: string, search = "") =>
     execute(db, actor, listInvoices, { organizationId, status, search });
   const all = await list("all");
@@ -675,4 +676,38 @@ it("reconciles an imported selection exactly across pages beyond Number precisio
   ).toMatchObject({
     issuedSummary: { count: 1, grossHalere: "500", paidHalere: "500", outstandingHalere: "0" },
   });
+});
+
+it("requires a reviewed balance for amount corrections and recovers receipts after a later payment", async () => {
+  const { actor, command, key, issue } = await example();
+  const amount = {
+    ...key,
+    version: 1,
+    requestId: randomUUID(),
+    invoice: { ...issue.invoice, items: [{ ...issue.invoice.items[0], priceHalere: 5000 }] },
+  };
+  await execute(db, actor, recordInvoicePayment, command);
+  for (const paymentVersion of [0, undefined]) {
+    await expect(
+      execute(db, actor, correctInvoice, { ...amount, paymentVersion })
+    ).rejects.toMatchObject({
+      code: "conflict",
+      issues: [{ field: "paymentVersion", code: "stale" }],
+    });
+  }
+  const note = await execute(db, actor, correctInvoice, {
+    ...amount,
+    paymentVersion: 0,
+    invoice: { ...issue.invoice, note: "Změna textu" },
+  });
+  const reviewed = { ...amount, version: note.version, paymentVersion: 1, requestId: randomUUID() };
+  const saved = await execute(db, actor, correctInvoice, reviewed);
+  await execute(db, actor, recordInvoicePayment, {
+    ...command,
+    version: saved.version,
+    amountHalere: 1000,
+    paymentVersion: 1,
+    requestId: randomUUID(),
+  });
+  expect(await execute(db, actor, correctInvoice, reviewed)).toEqual(saved);
 });

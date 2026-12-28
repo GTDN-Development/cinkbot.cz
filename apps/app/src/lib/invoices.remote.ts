@@ -1,4 +1,5 @@
 import { command, query } from "$app/server";
+import { z } from "zod";
 import {
   prepareInvoiceEditor,
   prepareInvoiceCopy,
@@ -56,10 +57,18 @@ export const getInvoiceDefaults = query(prepareInvoiceEditor.input, (input) =>
 export const getInvoiceWriteReceipt = command(readInvoiceWriteReceipt.input, (input) =>
   read(readInvoiceWriteReceipt, input)
 );
-export const saveDraft = command(saveInvoiceDraft.input, (input) => write(saveInvoiceDraft, input));
-export const issue = command(issueInvoice.input, (input) => write(issueInvoice, input));
+// A sign-in in another tab must not silently change the author of an open editor.
+const editor = { userId: z.string().min(1) };
+export const saveDraft = command(saveInvoiceDraft.input.extend(editor), ({ userId, ...input }) =>
+  write(saveInvoiceDraft, input, userId)
+);
+export const issue = command(issueInvoice.input.extend(editor), ({ userId, ...input }) =>
+  write(issueInvoice, input, userId)
+);
 export const issueCreditNote = command(createCredit.input, (input) => write(createCredit, input));
-export const correct = command(correctInvoice.input, (input) => write(correctInvoice, input));
+export const correct = command(correctInvoice.input.extend(editor), ({ userId, ...input }) =>
+  write(correctInvoice, input, userId)
+);
 export const deleteDraft = command(deleteInvoiceDraft.input, (input) =>
   write(deleteInvoiceDraft, input)
 );

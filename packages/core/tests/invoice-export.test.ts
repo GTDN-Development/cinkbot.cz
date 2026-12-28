@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { member } from "@cinkbot/db";
+import { member, operationEvent } from "@cinkbot/db";
 import { previewAccountingExport, recordAccountingExport } from "../src/accounting-operations.ts";
 import { createCustomer, updateCustomer } from "../src/directory-operations.ts";
 import {
@@ -95,6 +95,12 @@ it("filters by tag without multiplying totals or revising historical documents",
     execute(db, writer, updateInvoiceTags, batch),
   ]);
   expect(writes.map((row) => row.updated).sort()).toEqual([0, 2]);
+  const events = await db
+    .select()
+    .from(operationEvent)
+    .where(eq(operationEvent.grantId, writer.oauth.grantId));
+  // The repeated call succeeded without changing either invoice.
+  expect(events.map(({ recordId }) => recordId).sort()).toEqual([first.id, draft.id, null].sort());
   const filtered = { ...period, tag: "  archivace " };
   const before = await execute(db, reader, exportInvoices, filtered);
   expect(before).toMatchObject({

@@ -17,12 +17,22 @@ Open [Cinkbot](http://127.0.0.1:5180) and create an account. Enter the six-digit
 
 - `init` generates a private `.env.standalone` and refuses to replace it. Store a separate encrypted copy, especially `CINKBOT_AUTH_SECRET`. Keep the generated database passwords in hex format. PostgreSQL applies them when initializing an empty volume.
 - `build` creates a single local image for the app, worker and migrations. With Buildx resource controls the build uses a quota of one CPU and 1800 MiB of memory. Older versions fall back to Compose build with the Docker host's limits.
-- `up` waits for PostgreSQL and RustFS, applies Drizzle and Graphile Worker migrations, initializes the private bucket and starts the app and worker after Gotenberg is healthy. An exited migration service with code 0 is expected. The app health check reads the invoice table. Check `./deploy/cinkbot logs --tail 50 migrate app worker` for startup or delivery errors.
+- `up` waits for PostgreSQL and RustFS, applies Drizzle and Graphile Worker migrations, initializes the private bucket and starts the app and worker after Gotenberg is healthy. An exited migration service with code 0 is expected. Check `./deploy/cinkbot logs --tail 50 migrate app worker` for startup or delivery errors.
 - `./deploy/cinkbot stop` stops containers and preserves both named volumes. Use `up` to resume. Never delete volumes to fix a migration error.
 
 Gotenberg starts Chromium with the service to reduce the wait for the first PDF. If deploying the renderer separately, set [`CHROMIUM_AUTO_START=true`](https://gotenberg.dev/docs/configuration#chromium-auto-start) and retain `CHROMIUM_DISABLE_JAVASCRIPT=true`. Allow memory for the idle browser. Invoice issuance does not wait for PDF rendering.
 
 The default project is `cinkbot-standalone`. Its volumes are `cinkbot-standalone_pgdata` and `cinkbot-standalone_assets`. To customize the project, configuration file or local image tag, export `CINKBOT_PROJECT`, `CINKBOT_ENV` (absolute path) or `CINKBOT_IMAGE` in the shell before running the helper. Keep these values consistent across commands and scheduled jobs. The default image is `cinkbot-local:standalone`. Avoid printing resolved Compose configuration in logs because it contains secrets.
+
+## Health and worker alerts
+
+`GET /healthz` checks PostgreSQL, the migration receipt and checksum required by this release, key invoice columns and the Graphile jobs view. It returns 503 while the schema is unavailable. The worker waits up to one minute for the same check before starting. Check the migration logs if it exits. App readiness remains independent of SMTP, PDF rendering and worker activity.
+
+Monitor the combined worker logs across replicas. Each successful minute run of the recurring invoice scheduler emits a JSON `Worker tick` with its completion time and issued count, including idle runs. Configure an alert if no tick arrives for five minutes. Check `dueRecurring` for a backlog of active templates due through today in Prague. A tick logs a warning if `oldestDueMailSeconds` reaches 600, any `exhaustedJobs` remain or `queueCheckFailed` is true. The mail age starts at the scheduled attempt time, excluding future retries.
+
+`Invoice delivery problem` logs count transitions to `failed` or `unknown`. Check with the recipient before resending an uncertain delivery. Set up alert routing in your log service.
+
+Set `CINKBOT_LOG_OPERATIONS=1` to emit a JSON `Operation` event for each call to the business operation registry. Group by `operation`, `surface` and `outcome` to count failures, including MCP errors inside HTTP 200 responses. `durationMs` covers validation, external preparation and the database call. Errors before dispatch, such as a rejected bearer token, are outside this metric. Logging is off by default. Review log volume before enabling it permanently.
 
 ## HTTPS and outgoing mail
 
@@ -142,7 +152,9 @@ The helper serializes changes within one checkout using `.local/PROJECT.lock`. I
 
 ## Upgrade and rehearse recovery
 
-Pause writes and allow pending deliveries to finish. Back up and verify the running installation. Stop it, switch to the new release, build the image and run `up`. For rollback, use the previous release and restore its backup to a fresh project. Keep the PostgreSQL major version pinned across ordinary upgrades.
+When crossing migration `0031`, pause writes and stop the old worker with `./deploy/cinkbot stop worker` before backing up. Leave pending invoice mail for the upgraded worker. The old worker does not check for a subsequent credit or cancellation. The new one cancels older queued messages on credited invoices so the sender can review the wording again.
+
+For other upgrades, pause writes and allow pending deliveries to finish. In either case, back up and verify the running installation. Stop it, switch to the new release, build the image and run `up`. For rollback, use the previous release and restore its backup to a fresh project. Keep the PostgreSQL major version pinned across ordinary upgrades.
 
 For a repeatable local recovery drill, install the development dependencies and Playwright Chromium, build the default standalone image, free ports 15180 and 15181 and run the [integration test](../apps/app/scripts/test-standalone.mjs).
 

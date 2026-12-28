@@ -29,6 +29,7 @@
   import { customerHref, invoiceHref, recurringHref, viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { date, money } from "./format.ts";
+  import { watchDelivery } from "./delivery-refresh.svelte.ts";
   import CreditDialog from "./CreditDialog.svelte";
   import InvoiceTags from "./InvoiceTags.svelte";
   import InvoiceTagPicker from "./InvoiceTagPicker.svelte";
@@ -119,11 +120,11 @@
 
   refreshOnReuse(() => emails);
 
-  $effect(() => {
-    if (!emails || emails.loading || !deliveries.some(isPending)) return;
-    const timer = setTimeout(() => void refreshEmails(), 2500);
-    return () => clearTimeout(timer);
-  });
+  watchDelivery(
+    () => deliveries.find(isPending)?.id,
+    () => !!emails?.loading,
+    refreshEmails
+  );
 </script>
 
 {#snippet address(fields: Party)}
@@ -557,7 +558,13 @@
     {/if}
     {#if latest}
       {#key invoice.id}
-        <InvoiceEmails {profile} {invoice} {deliveries} refresh={refreshEmails} />
+        <InvoiceEmails
+          {profile}
+          {invoice}
+          creditVersion={detail.credits?.length ?? 0}
+          {deliveries}
+          refresh={refreshEmails}
+        />
       {/key}
     {/if}
   </div>

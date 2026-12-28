@@ -17,6 +17,7 @@
   import type { ActionInvoice, InvoiceRow } from "./list-rows.ts";
   import PaymentDialog from "./PaymentDialog.svelte";
   import { showPdf } from "./print.ts";
+  import { watchDelivery } from "./delivery-refresh.svelte.ts";
 
   let {
     profile,
@@ -134,12 +135,13 @@
   );
   let refreshedDelivery: string | undefined;
   const sending = $derived(!!latest && isPending(latest));
+  watchDelivery(
+    () => (!selection && sending ? latest?.id : undefined),
+    () => !!emails?.loading,
+    refreshEmails
+  );
   $effect(() => {
-    if (!latest || selection || emails?.loading) return;
-    if (sending) {
-      const timer = setTimeout(() => void refreshEmails(), 2500);
-      return () => clearTimeout(timer);
-    }
+    if (!latest || selection || sending || emails?.loading) return;
     if (refreshedDelivery === latest.id) return;
     refreshedDelivery = latest.id;
     untrack(() => void update(""));
@@ -150,12 +152,16 @@
     delivery = undefined;
   }
 
+  // Keep the receipt while the tab is away, even if the send outlasts the toast.
+  let visibility = $state<DocumentVisibilityState>();
   $effect(() => {
-    if (selection || (!notice && !delivery)) return;
+    if (selection || (!notice && !delivery) || visibility === "hidden") return;
     const timer = setTimeout(dismiss, sending ? 30000 : 8000);
     return () => clearTimeout(timer);
   });
 </script>
+
+<svelte:document bind:visibilityState={visibility} />
 
 {#if selection}
   {@const { action, invoice, settlement } = selection}

@@ -97,7 +97,7 @@ async function example() {
     street: "U Lesa 8",
     city: "Písek",
     postalCode: "397 01",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
     nextNumber: 7,
     emailTemplate: "Private template",
   });
@@ -193,6 +193,27 @@ it("applies selections atomically, including draft, revision and lock checks", a
   await expect(lock(items)).resolves.toEqual({ count: 2 });
   await expect(lock(items)).resolves.toEqual({ count: 2 });
   expect(await versions()).toEqual([1, 1]);
+
+  // A full replay leaves a single batch event without a document. A mixed
+  // replay attributes only the newly locked document to the third batch.
+  const e = await execute(db, actor, issueInvoice, write(invoice));
+  const next = { ...draft(e), lockVersion: 0, requestId: randomUUID() };
+  await expect(lock([items[0], next])).resolves.toEqual({ count: 2 });
+  const audit = await db
+    .select({ recordId: operationEvent.recordId, batchId: operationEvent.batchId })
+    .from(operationEvent)
+    .where(
+      and(
+        eq(operationEvent.organizationId, organizationId),
+        eq(operationEvent.operation, setInvoiceLocks.name)
+      )
+    );
+  expect(audit.map(({ recordId }) => recordId).sort()).toEqual([c.id, d.id, null, e.id].sort());
+  expect(audit.every(({ batchId }) => batchId !== null)).toBe(true);
+  expect(new Set(audit.map(({ batchId }) => batchId)).size).toBe(3);
+  expect(audit.find((row) => row.recordId === c.id)?.batchId).toBe(
+    audit.find((row) => row.recordId === d.id)?.batchId
+  );
 });
 
 it("copies agreed prices with fresh references and live defaults, without creating a draft", async () => {
@@ -237,7 +258,7 @@ it("copies agreed prices with fresh references and live defaults, without creati
   const current = await execute(db, actor, readSupplierSettings, { organizationId });
   await execute(db, actor, updateSupplierSettings, {
     ...current,
-    bankAccount: "123456/0300",
+    bankAccount: "123457/0300",
     dueDays: settings.dueDays + 1,
     vatStatus: "payer",
     dic: "CZ01234567",
@@ -354,7 +375,7 @@ it("shares an agent draft with the editor and blocks draft writes after issuance
   await execute(db, actor, updateSupplierSettings, {
     ...settings,
     nextNumber: 8,
-    bankAccount: "7654321/0100",
+    bankAccount: "7654322/0100",
   });
   const detail = await execute(db, actor, readInvoice, key);
   expect(detail.invoice).toEqual(issued);
@@ -1210,8 +1231,8 @@ it("requires explicit invoice scopes and rechecks the profile role", async () =>
 it("limits bank choices to saved accounts in the acting profile and excludes them from billing snapshots", async () => {
   const profile = await example();
   const { actor, organizationId, settings, invoice, other } = profile;
-  const secondary = "12-34567/0300";
-  const foreign = "7654321/0800";
+  const secondary = "19-123457/0300";
+  const foreign = "7654322/0800";
   const writer = await delegateGrant(profile, ["invoice:write"]);
   const reader = await delegateGrant(profile, ["invoice:read"]);
   const key = { organizationId };
@@ -1267,7 +1288,7 @@ it("limits bank choices to saved accounts in the acting profile and excludes the
 
 it("keeps a draft's selected account for clients that omit the override unless explicitly reset", async () => {
   const { actor, organizationId, settings, invoice } = await example();
-  const account = "123456/0100";
+  const account = "123457/0100";
   const profile = await execute(db, actor, updateSupplierSettings, {
     ...settings,
     additionalBankAccounts: [account],
@@ -1326,7 +1347,7 @@ it.each(["updated", "issued"] as const)(
 
 it("retains a saved override after removal and does not offer it for new invoices", async () => {
   const { actor, organizationId, settings, invoice } = await example();
-  const account = "123456/0100";
+  const account = "123457/0100";
   const updated = await execute(db, actor, updateSupplierSettings, {
     ...settings,
     bankAccount: "",
@@ -1368,7 +1389,7 @@ it("previews and corrects amounts, VAT, dates and billing fields without renumbe
     conflict
   );
   const original = await execute(db, actor, issueInvoice, write(invoice, key.id, 1));
-  const account = "123456/0100";
+  const account = "123457/0100";
   const updated = await execute(db, actor, updateSupplierSettings, {
     ...settings,
     nextNumber: 8,
@@ -1483,7 +1504,7 @@ it("keeps draft previews and issued previews separate even with write-only grant
 
 it("requires an explicit account choice when previewing or saving a correction", async () => {
   const { actor, organizationId, invoice, settings } = await example();
-  const account = "123456/0100";
+  const account = "123457/0100";
   const updated = await execute(db, actor, updateSupplierSettings, {
     ...settings,
     additionalBankAccounts: [account],
@@ -1556,7 +1577,7 @@ it("rejects empty or incomplete corrections, forged snapshots and unrelated prof
   await expect(correct({ customer: null })).rejects.toMatchObject(invalid);
   await expect(correct({ items: [] })).rejects.toMatchObject(invalid);
   await expect(correct({ dueDate: "2001-01-01" })).rejects.toMatchObject(invalid);
-  await expect(correct({ bankAccountOverride: "7654321/0100" })).rejects.toMatchObject(conflict);
+  await expect(correct({ bankAccountOverride: "7654322/0100" })).rejects.toMatchObject(conflict);
   await expect(
     correct({ appearance: { ...defaultAppearance, logoId: "d".repeat(64) } })
   ).rejects.toMatchObject(conflict);
@@ -1767,7 +1788,7 @@ it("retains a historical account inline without enrolling it or allowing new pay
   expect(await execute(db, writer, importInvoice, input)).toEqual(original);
   const id = input.id;
   // A later edit must not use the historical exception for a different destination.
-  const unlisted = "123456/0300";
+  const unlisted = "123457/0300";
   for (const edit of [
     { ...values, bankAccountOverride: unlisted },
     {
@@ -2008,6 +2029,16 @@ it("reserves new series suffixes, keeps old reservations and treats duplicate sy
   expect(
     await execute(db, actor, applyInvoiceRenumbering, { ...second, approval: next.approval! })
   ).toEqual({ updated: 1 });
+  const audit = await db
+    .select()
+    .from(operationEvent)
+    .where(
+      and(
+        eq(operationEvent.organizationId, organizationId),
+        eq(operationEvent.operation, applyInvoiceRenumbering.name)
+      )
+    );
+  expect(audit.map(({ recordId }) => recordId).sort()).toEqual([a.id, b.id, a.id].sort());
   const key = { organizationId, id: a.id };
   expect((await execute(db, actor, readInvoice, key)).invoice).toMatchObject({
     version: 3,
@@ -2100,4 +2131,101 @@ it("checks duplicate destinations, grants, the exact review and locks before any
   ).rejects.toMatchObject(conflict);
   expect((await execute(db, actor, readInvoice, { organizationId, id: a.id })).invoice).toEqual(a);
   expect((await execute(db, actor, readInvoice, { organizationId, id: b.id })).invoice).toEqual(b);
+});
+
+it("rejects new accounts with invalid checksums without rewriting existing profile data", async () => {
+  const { actor, settings } = await example();
+  for (const change of [
+    { bankAccount: "123458/0710" },
+    { additionalBankAccounts: ["123457/0000"] },
+  ]) {
+    await expect(
+      execute(db, actor, updateSupplierSettings, { ...settings, ...change })
+    ).rejects.toMatchObject({
+      code: "invalid_input",
+      issues: [{ code: "invalid_bank_account" }],
+    });
+  }
+  expect(
+    (await execute(db, actor, readSupplierSettings, { organizationId: settings.organizationId }))
+      .bankAccount
+  ).toBe(settings.bankAccount);
+});
+
+it("checks ISDOC text at issuance, import, and correction without consuming a number", async () => {
+  const { actor, invoice } = await example();
+  const invalid = "A\u0001B";
+  const request = write({ ...invoice, note: invalid });
+  const expected = {
+    code: "invalid_input",
+    issues: [{ field: "invoice.note", code: "invalid_xml_character" }],
+  };
+  const draft = await execute(db, actor, saveInvoiceDraft, request);
+  await expect(
+    execute(db, actor, issueInvoice, write(request.invoice, draft.id, draft.version))
+  ).rejects.toMatchObject(expected);
+  await expect(
+    execute(db, actor, importInvoice, {
+      ...write(request.invoice),
+      number: "HIST-120",
+      source: "archivace",
+      externalId: "A123",
+    })
+  ).rejects.toMatchObject(expected);
+  const issued = await execute(
+    db,
+    actor,
+    issueInvoice,
+    write({ ...invoice, note: "České znaky & 🪙\nŘádek 2" }, draft.id, draft.version)
+  );
+  expect(issued.number).toMatch(/-007$/);
+  await expect(
+    execute(
+      db,
+      actor,
+      correctInvoice,
+      write(
+        { ...invoice, items: invoice.items.map((item) => ({ ...item, description: invalid })) },
+        issued.id,
+        issued.version
+      )
+    )
+  ).rejects.toMatchObject({
+    code: "invalid_input",
+    issues: [{ field: "invoice.items.0.description", code: "invalid_xml_character" }],
+  });
+});
+
+it("enforces the profile of an invoice customer even on direct database writes", async () => {
+  const { actor, organizationId, other, invoice } = await example();
+  const foreign = await execute(db, actor, createCustomer, {
+    organizationId: other,
+    name: "Jiný profil",
+  });
+  const issued = await execute(db, actor, issueInvoice, write(invoice));
+  await expect(
+    db
+      .update(invoices)
+      .set({ customerId: foreign.id })
+      .where(and(eq(invoices.organizationId, organizationId), eq(invoices.id, issued.id)))
+  ).rejects.toMatchObject({ cause: { code: "23503", constraint: "invoice_profile_customer_fk" } });
+});
+
+it("can read a legacy account and edit unrelated settings but cannot use it for new transfers", async () => {
+  const { actor, organizationId, invoice } = await example();
+  const invalidAccount = "123458/0710";
+  await db
+    .update(supplierSettings)
+    .set({ bankAccount: invalidAccount })
+    .where(eq(supplierSettings.organizationId, organizationId));
+  const saved = await execute(db, actor, readSupplierSettings, { organizationId });
+  const edited = await execute(db, actor, updateSupplierSettings, { ...saved, defaultUnit: "hod" });
+  expect(edited.bankAccount).toBe(invalidAccount);
+  const draft = { ...invoice, supplier: copySupplier(organizationId, edited) };
+  await expect(execute(db, actor, issueInvoice, write(draft))).rejects.toMatchObject({
+    code: "invalid_input",
+    issues: [{ field: "invoice.supplier.fields.bankAccount", code: "invalid_bank_account" }],
+  });
+  const cash = await execute(db, actor, issueInvoice, write({ ...draft, paymentMethod: "cash" }));
+  expect(cash.number).toMatch(/-007$/);
 });

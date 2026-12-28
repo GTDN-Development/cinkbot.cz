@@ -337,8 +337,8 @@ test("choosing a saved account stays with the draft and issued invoice without c
   await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.11" });
   const list = await begin(page);
   const { path } = await currentProfile(page);
-  const primary = "123456789/0100";
-  const selected = "19-7654321/0300";
+  const primary = "123456796/0100";
+  const selected = "19-7654322/0300";
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto(path + "/nastaveni/banka");
   await expectTools(page, true);

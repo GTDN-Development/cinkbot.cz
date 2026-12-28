@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:5184";
+const port = process.env.CINKBOT_TEST_PORT ?? "5184";
+const baseURL = "http://127.0.0.1:" + port;
 
 export default defineConfig({
   testDir: "./tests",
@@ -8,7 +9,7 @@ export default defineConfig({
   webServer: {
     command: "node --import ./tests/ares.ts scripts/server.mjs",
     // The test server simulates distinct clients so parallel suites keep the real sign-up limits.
-    env: { ADDRESS_HEADER: "x-test-client", HOST: "127.0.0.1", PORT: "5184", ORIGIN: baseURL },
+    env: { ADDRESS_HEADER: "x-test-client", HOST: "127.0.0.1", PORT: port, ORIGIN: baseURL },
     url: baseURL,
     reuseExistingServer: false,
   },

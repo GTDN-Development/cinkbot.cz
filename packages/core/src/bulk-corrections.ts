@@ -226,6 +226,7 @@ export const applyBulkCorrections = defineOperation({
         write,
         input.fields.includes("bankAccount") ? "paidAccount" : "billing"
       );
+    context.auditRecordIds = writes.map(({ id }) => id);
     return { updated: writes.length };
   },
 });

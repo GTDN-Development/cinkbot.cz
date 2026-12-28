@@ -101,6 +101,7 @@ it("uses the first date of full payment, recomputes after corrections and ignore
     ...write(400, { issueDate: "2039-10-12" }),
     id: split.id,
     version: split.version,
+    paymentVersion: 2,
   });
   const result = await read(2040);
   expect(result.years).toEqual([2039, 2040, 2041]);
@@ -127,6 +128,7 @@ it("uses the first date of full payment, recomputes after corrections and ignore
   });
   await execute(db, actor, correctInvoice, {
     ...write(650),
+    paymentVersion: 3,
     id: split.id,
     version: reduced.version,
   });

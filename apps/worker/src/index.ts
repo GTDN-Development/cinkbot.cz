@@ -6,10 +6,12 @@ import {
   deliverNotificationDigest,
 } from "@cinkbot/core";
 import { createDatabase } from "@cinkbot/db";
+import { databaseReady } from "@cinkbot/db/migrate";
 import { convertInvoice } from "@cinkbot/documents";
 import { deliverInvoice, recoverInterrupted, type Transport } from "./delivery.ts";
 import { mailTransport } from "./smtp.ts";
 import { sendDigest } from "./digest.ts";
+import { reportWorkerTick, waitForSchema } from "./monitoring.ts";
 
 // Issuing recurring invoices does not require an SMTP transport.
 let mail: ReturnType<typeof mailTransport> | undefined;
@@ -34,6 +36,7 @@ const transport: Transport = {
 
 const db = createDatabase(process.env.DATABASE_URL ?? "");
 try {
+  await waitForSchema(() => databaseReady(db));
   const runner = await run({
     pgPool: db.$client,
     concurrency: z.coerce
@@ -58,7 +61,8 @@ try {
         await deliverNotificationDigest(db, sendDigest, job);
       },
       async issue_recurring_invoices() {
-        await runRecurringInvoices(db);
+        const issued = await runRecurringInvoices(db);
+        await reportWorkerTick(db, issued);
       },
       async send_invoice_email(payload, { job }) {
         const { deliveryId } = z.strictObject({ deliveryId: z.uuid() }).parse(payload);

@@ -162,11 +162,12 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
   }
   const headers = (token: string) => ({ authorization: "Bearer " + token });
   const get = (token: string) => fetch(customers, { headers: headers(token) });
+  const restRequestId = randomUUID();
   const create = (token: string) =>
     fetch(customers, {
       method: "POST",
       headers: { ...headers(token), "content-type": "application/json" },
-      body: JSON.stringify({ name: "Test REST" }),
+      body: JSON.stringify({ name: "Test REST", requestId: restRequestId }),
     });
   const refresh = (refresh_token: string) =>
     fetch(baseURL + "/api/auth/oauth2/token", {
@@ -186,7 +187,9 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
   expect((await get(apiToken)).status).toBe(200);
   expect((await create(apiToken)).status).toBe(403);
   const { access_token: apiWriter } = await connect(writer, baseURL + "/api/v1");
-  expect((await create(apiWriter)).status).toBe(201);
+  const restContact = await create(apiWriter);
+  expect(restContact.status).toBe(201);
+  expect(await (await create(apiWriter)).json()).toEqual(await restContact.json());
 
   const { access_token: mcpToken } = await connect(id, mcp.href);
   expect((await get(mcpToken)).status).toBe(401);
@@ -209,7 +212,8 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
       { timeout: 5000 }
     );
     const { tools } = await client.listTools();
-    expect(client.getInstructions()).toContain("Omit organizationId");
+    expect(client.getInstructions()).toContain("Omit organizationId only at the top level");
+    expect(client.getInstructions()).toContain("Keep nested organizationId fields");
     expect(tools.find((t) => t.name === "list_customers")).toMatchObject({
       inputSchema: { properties: { organizationId: { const: business } }, required: [] },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -262,11 +266,15 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
       arguments: { organizationId: other, name: "Wrong profile" },
     });
     expect(mismatch.structuredContent).toMatchObject({ error: { code: "access_denied" } });
-    const created = await authorized.callTool({
+    const creation = {
       name: "create_customer",
-      arguments: { name: "Test MCP" },
-    });
+      arguments: { name: "Test MCP", requestId: randomUUID() },
+    };
+    const created = await authorized.callTool(creation);
     expect(created.structuredContent).toMatchObject({ name: "Test MCP", organizationId: business });
+    expect((await authorized.callTool(creation)).structuredContent).toEqual(
+      created.structuredContent
+    );
     expect((await (await get(apiToken)).json()).total).toBe(2);
     const { id: customerId } = customerRecord.parse(created.structuredContent);
     const record = customers + "/" + customerId;
@@ -293,6 +301,9 @@ test("REST and MCP honor the profile, scope, audience and lifetime of each conse
     expect(await (await update(apiWriter, "PUT", fields)).json()).toMatchObject({
       city: "Říčany",
       version: 2,
+    });
+    expect((await authorized.callTool(creation)).structuredContent).toMatchObject({
+      error: { code: "conflict" },
     });
     const stale = await update(apiWriter, "PATCH", { archived: true, version: 1 });
     expect(stale.status).toBe(409);

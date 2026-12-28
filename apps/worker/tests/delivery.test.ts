@@ -12,11 +12,13 @@ import {
   issueInvoice,
   issueCreditNote,
   prepareInvoice,
+  prepareInvoiceEmail,
   prepareInvoiceReminder,
   previewInvoiceRenumbering,
   readInvoice,
   readSupplierSettings,
   recordInvoicePayment,
+  retryInvoiceEmail,
   reverseInvoicePayment,
   saveInvoiceNote,
   sendInvoiceEmail,
@@ -192,6 +194,18 @@ async function queued(
   };
   const read = async () =>
     (await db.select().from(invoiceDelivery).where(eq(invoiceDelivery.id, delivery.id)))[0];
+  const credit = (netHalere: number, paymentVersion = 0) =>
+    execute(db, actor, issueCreditNote, {
+      organizationId,
+      id,
+      requestId: randomUUID(),
+      version: 1,
+      paymentVersion,
+      issueDate: "2002-03-22",
+      taxDate: "",
+      reason: "Vrácení zboží",
+      lines: [{ id: invoice.items[0].id, netHalere }],
+    });
   return {
     actor,
     id,
@@ -199,6 +213,7 @@ async function queued(
     delivery,
     invoice,
     payment,
+    credit,
     read,
     run,
     transport,
@@ -343,18 +358,8 @@ it.each([40000, 120000])(
 );
 
 it("cancels a queued reminder after a partial credit, even when the revision is unchanged", async () => {
-  const { actor, id, organizationId, invoice, run, send, read } = await queued("reminder");
-  await execute(db, actor, issueCreditNote, {
-    organizationId,
-    id,
-    requestId: randomUUID(),
-    version: 1,
-    paymentVersion: 0,
-    issueDate: "2002-03-22",
-    taxDate: "",
-    reason: "Sleva",
-    lines: [{ id: invoice.items[0].id, netHalere: 1 }],
-  });
+  const { credit, run, send, read } = await queued("reminder");
+  await credit(1);
   await run();
   expect(send).not.toHaveBeenCalled();
   expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
@@ -618,3 +623,85 @@ it("requires a protected SMTP connection outside the local capture service", () 
   );
   expect(smtpFailure({ code: "ESOCKET", command: "CONN" })).toBe("unknown");
 });
+
+it("requires a fresh review when a queued invoice is cancelled before the SMTP handoff", async () => {
+  const { credit, run, send, read } = await queued("invoice");
+  await credit(120000);
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
+});
+
+it("rechecks credits after rendering and sends a newly reviewed original with its full PDF", async () => {
+  const { actor, id, organizationId, credit, render, run, transport, send, read } = await queued();
+  render.mockImplementationOnce(async () => {
+    await credit(1);
+    return pdfBytes();
+  });
+  await run();
+  expect(send).not.toHaveBeenCalled();
+  expect(await read()).toMatchObject({ status: "cancelled", creditVersion: 0 });
+
+  const key = { organizationId, id };
+  const { fromAddress, ...form } = await execute(db, actor, prepareInvoiceEmail, key);
+  const reviewed = await execute(db, actor, sendInvoiceEmail, {
+    ...key,
+    ...form,
+    recipient: "customer@example.test",
+    expectedFromAddress: fromAddress,
+    requestId: randomUUID(),
+  });
+  expect(reviewed.creditVersion).toBe(1);
+  await deliverInvoice(db, reviewed.id, transport, await readJob(reviewed.id));
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ creditVersion: 1, message: form.message }),
+    expect.objectContaining({
+      version: 1,
+      totals: { netHalere: 120000, vatHalere: 0, grossHalere: 120000 },
+    }),
+    pdfBytes()
+  );
+});
+
+it("rejects a stale manual retry and cancels an already approved retry after a credit", async () => {
+  const { actor, id, organizationId, credit, delivery, run, transport, send } = await queued();
+  send.mockResolvedValueOnce("failed");
+  await run();
+  const retry = { id, organizationId, deliveryId: delivery.id, requestId: randomUUID() };
+  const next = await execute(db, actor, retryInvoiceEmail, retry);
+  await credit(120000);
+  await expect(
+    execute(db, actor, retryInvoiceEmail, { ...retry, requestId: randomUUID() })
+  ).rejects.toMatchObject({ code: "conflict" });
+  await deliverInvoice(db, next.id, transport, await readJob(next.id));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await execute(db, actor, retryInvoiceEmail, retry)).toMatchObject({
+    id: next.id,
+    status: "cancelled",
+  });
+});
+
+it("rechecks the original after a temporary SMTP rejection", async () => {
+  const { run, read, send, credit } = await queued();
+  send.mockResolvedValueOnce("retry");
+  await expect(run()).rejects.toThrow("Temporary SMTP rejection.");
+  await credit(1);
+  await run();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await read()).toMatchObject({ status: "cancelled", startedAt: null, sentAt: null });
+});
+
+it.each([false, true])(
+  "sends a legacy invoice only without credits (credited: %s)",
+  async (credited) => {
+    const { run, read, delivery, send, credit } = await queued();
+    await db
+      .update(invoiceDelivery)
+      .set({ creditVersion: null })
+      .where(eq(invoiceDelivery.id, delivery.id));
+    if (credited) await credit(1);
+    await run();
+    expect(send).toHaveBeenCalledTimes(credited ? 0 : 1);
+    expect((await read()).status).toBe(credited ? "cancelled" : "sent");
+  }
+);

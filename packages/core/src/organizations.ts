@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { slugTaken, suggestProfileSlug } from "./profile-slugs.ts";
 import { isAPIError } from "better-auth/api";
-import { and, eq } from "drizzle-orm";
-import { member, type Database } from "@cinkbot/db";
+import type { Database } from "@cinkbot/db";
 import { z } from "zod";
 import type { Auth } from "./auth.ts";
 import { businessInput, execute, id, OperationError, role } from "./operations.ts";
 import { cancelInvitation, readBusinessProfile } from "./business.ts";
+import { changeMembership } from "./membership.ts";
 
 const assignable = role.exclude(["owner"]);
 
@@ -96,6 +96,15 @@ export async function manageOrganization(
       });
       return {};
     }
+    if (command.action === "changeRole" || command.action === "removeMember") {
+      const { organizationId, memberId } = command;
+      const nextRole = command.action === "changeRole" ? command.role : null;
+      await execute(db, actor, changeMembership(auth, headers, nextRole), {
+        organizationId,
+        memberId,
+      });
+      return {};
+    }
     const current = await execute(db, actor, readBusinessProfile, {
       organizationId: command.organizationId,
     });
@@ -124,24 +133,5 @@ export async function manageOrganization(
       });
       return { organizationId: accepted.member.organizationId };
     }
-    case "changeRole":
-    case "removeMember": {
-      const { organizationId, memberId } = command;
-      const [target] = await db
-        .select({ role: member.role })
-        .from(member)
-        .where(and(eq(member.id, memberId), eq(member.organizationId, organizationId)));
-      if (!target || target.role === "owner") throw new OperationError("access_denied");
-      if (command.action === "changeRole") {
-        await api.updateMemberRole({
-          headers,
-          body: { organizationId, memberId, role: command.role },
-        });
-      } else {
-        await api.removeMember({ headers, body: { organizationId, memberIdOrEmail: memberId } });
-      }
-      break;
-    }
   }
-  return {};
 }

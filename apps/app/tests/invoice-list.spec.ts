@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { invoiceRecord } from "@cinkbot/core/invoice";
 import { expect, test } from "@playwright/test";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
+import { messagesFor } from "./mailpit.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.173" } });
@@ -105,7 +106,8 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
     if (width < 864) {
       const list = main.getByRole("list", { name: "Faktury", exact: true });
       await expect(list.getByRole("listitem")).toHaveCount(2);
-      await expect(list.locator('[data-slot="item-separator"]')).toBeVisible();
+      await expect(list.locator(':scope > :not([role="listitem"])')).toHaveCount(0);
+      await expect(list.getByRole("listitem").last()).toHaveCSS("border-top-width", "1px");
       await expect(list.locator("dl > div > dt", { hasText: "Vystaveno" })).toHaveCount(2);
       await expect(list).toContainText("Oprava");
       await expect(list).toContainText("Archivace");
@@ -144,6 +146,49 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   await page.goBack();
   await expect(status).toContainText("Vše");
   await expect(first).not.toBeChecked();
+});
+
+test.describe("mail status", () => {
+  test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.5.243" } });
+
+  test("pauses in a hidden tab and refreshes once on return", async ({ page }) => {
+    const { id, invoice, recipient } = await prepareInvoiceProfile(page);
+    const issued = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() })
+    );
+    await page.clock.install();
+    await page.getByRole("button", { name: "Akce pro " + issued.number }).click();
+    await page.getByRole("menuitem", { name: "Odeslat e-mailem" }).click();
+    const send = page.getByRole("button", { name: "Odeslat e-mail", exact: true });
+    await expect(send).toBeEnabled();
+    let reads = 0;
+    await page.route(/\/remote\/[^/]+\/getInvoiceEmails(\?|$)/, (route) => {
+      // Keep the queued receipt in view until the tab can read the final status.
+      return ++reads === 1 ? route.abort() : route.continue();
+    });
+    await send.click();
+    await expect(page.getByRole("status")).toContainText("Ve frontě");
+    await expect.poll(() => reads).toBe(1);
+    const hidden = (value: boolean) =>
+      page.evaluate((hidden) => {
+        Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          value: hidden ? "hidden" : "visible",
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, value);
+    await hidden(true);
+    await page.clock.fastForward(35_000);
+    await expect
+      .poll(async () => (await messagesFor(page.request, recipient)).length, { timeout: 15000 })
+      .toBe(1);
+    expect(reads).toBe(1);
+    await hidden(false);
+    await expect(page.getByRole("status")).toContainText("Odesláno");
+    await page.clock.fastForward(5000);
+    expect(reads).toBe(2);
+  });
 });
 
 test("returning from a correction keeps filters, and a live refresh keeps the open bulk edit", async ({

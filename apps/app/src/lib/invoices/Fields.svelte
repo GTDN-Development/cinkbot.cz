@@ -193,13 +193,18 @@
         : "";
   }
 
-  // Preserve the interval and a linked tax date through incomplete keyboard input.
-  let previousIssue = "";
+  // Only infer the link on opening the draft. A partially typed issue date
+  // can briefly equal a manually chosen tax date without restoring the link.
+  let taxDateLinked = untrack(() => !vat || draft.taxDate === draft.issueDate);
   function setIssueDate(value: string) {
-    if (validIssueDate) previousIssue = draft.issueDate;
     draft.issueDate = value;
-    if (validIssueDate && vat && draft.taxDate === previousIssue) draft.taxDate = value;
+    if (validIssueDate && vat && taxDateLinked) draft.taxDate = value;
     updateDueDate(days);
+  }
+
+  function setTaxDate(value: string) {
+    taxDateLinked = false;
+    draft.taxDate = value;
   }
 
   const customerError = $derived(issuing && !customer);
@@ -313,7 +318,7 @@
             id="invoice-tax-date"
             label="Datum zdanitelného plnění"
             {disabled}
-            bind:value={draft.taxDate}
+            bind:value={() => draft.taxDate, setTaxDate}
             invalid={taxError}
             describedBy={taxError ? "invoice-tax-error" : undefined}
           />

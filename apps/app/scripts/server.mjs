@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { isIP } from "node:net";
 import { getRequest, setResponse } from "@sveltejs/kit/node";
+import { databaseReady } from "@cinkbot/db/migrate";
 import { services } from "../src/lib/server/services.ts";
 
 // Allow a 2 MiB logo and a 2 MiB stamp with base64 and remote function framing.
@@ -44,8 +45,8 @@ const server = createServer(async (req, res) => {
   const { headers, method, url } = req;
   if (method === "GET" && url === "/healthz") {
     try {
-      await services().db.$client.query("select 1 from invoice limit 0");
-      res.writeHead(200, { "cache-control": "no-store" }).end("ok");
+      const ready = await databaseReady(services().db);
+      res.writeHead(ready ? 200 : 503, { "cache-control": "no-store" }).end(ready ? "ok" : "");
     } catch {
       res.writeHead(503, { "cache-control": "no-store" }).end();
     }

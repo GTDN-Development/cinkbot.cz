@@ -25,9 +25,9 @@ export const deleteInvoiceDrafts = defineOperation({
       .refine(distinct),
   }),
   output,
-  auditRecordIds: ({ items }) => items.map(({ id }) => id.toLowerCase()),
   async run(context, { organizationId, items }) {
     for (const item of items) await deleteInvoiceDraft.run(context, { organizationId, ...item });
+    context.auditRecordIds = items.map(({ id }) => id.toLowerCase());
     return { count: items.length };
   },
 });
@@ -46,8 +46,10 @@ export const setInvoiceLocks = defineOperation({
       .refine(distinct),
   }),
   output,
-  auditRecordIds: ({ items }) => items.map(({ id }) => id.toLowerCase()),
   async run(context, { organizationId, items, locked }) {
+    // Replayed requests still count toward the response, but only new lock
+    // events should contribute document IDs to this batch's audit.
+    context.auditRecordIds = [];
     for (const item of items)
       await setInvoiceLock.run(context, { organizationId, locked, ...item });
     return { count: items.length };

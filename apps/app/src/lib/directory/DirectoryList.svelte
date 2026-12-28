@@ -85,11 +85,10 @@
 
 {#if compact.current}
   <Item.Group aria-label={label} class="gap-0 overflow-hidden rounded-xl border">
-    {#each rows as row, index (row.id)}
-      {#if index}<Item.Separator class="my-0" />{/if}
+    {#each rows as row (row.id)}
       <Item.Root
         role="listitem"
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-none border-none px-4 pt-1.5 pb-3"
+        class="border-border grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-none border-0 px-4 pt-1.5 pb-3 not-first:border-t"
       >
         <Item.Content class="min-w-0">
           {@render title(row)}

@@ -276,7 +276,7 @@
           <Questionnaire.Input
             id="setup-account"
             maxlength={fieldLengths.bankAccount}
-            placeholder="123456789/0100"
+            placeholder="123456796/0100"
             autocomplete="off"
             value={draft.bankAccount}
             onChange={(event) =>

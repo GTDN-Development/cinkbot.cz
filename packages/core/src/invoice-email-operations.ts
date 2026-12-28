@@ -83,14 +83,27 @@ async function defaults(tx: Transaction, invoice: Invoice) {
 
 // A credit does not change the original PDF revision. Review it separately,
 // without exposing the payment ledger to a sender.
-async function reviewedCredits(tx: Transaction, invoice: Invoice) {
-  if (invoice.credit) return undefined;
+async function creditVersionFor(
+  tx: Transaction,
+  { organizationId, id }: z.output<typeof recordKey>
+) {
   const [row] = await tx
     .select({ version: invoices.creditVersion })
     .from(invoices)
-    .where(and(eq(invoices.organizationId, invoice.organizationId), eq(invoices.id, invoice.id)));
+    .where(and(eq(invoices.organizationId, organizationId), eq(invoices.id, id)));
   if (!row) throw new OperationError("not_found");
-  return row.version || undefined;
+  return row.version;
+}
+
+// Under the profile write lock, both manual retries and the worker compare
+// the approval to the current credit history, independently of PDF revisions.
+// An older delivery without a snapshot cannot prove approval of any credit.
+export async function deliveryCreditsCurrent(tx: Transaction, row: typeof delivery.$inferSelect) {
+  const current = await creditVersionFor(tx, {
+    organizationId: row.organizationId,
+    id: row.invoiceId,
+  });
+  return current === (row.creditVersion ?? 0);
 }
 
 function creditMessage(invoice: Invoice, creditVersion?: number) {
@@ -144,7 +157,7 @@ export const prepareInvoiceEmail = defineOperation({
     const invoice = await getIssuedRevision(tx, input);
     const { replyTo, settings } = await defaults(tx, invoice);
     // Keep dedicated corrective wording even when the owner customizes ordinary invoices.
-    const creditVersion = await reviewedCredits(tx, invoice);
+    const creditVersion = await creditVersionFor(tx, input);
     const message = creditMessage(invoice, creditVersion);
     return {
       version: invoice.version,
@@ -291,6 +304,7 @@ function visible({
     invoiceId: row.invoiceId,
     version: row.version,
     kind: row.kind,
+    ...(row.creditVersion ? { creditVersion: row.creditVersion } : {}),
     paymentVersion: row.paymentVersion,
     outstandingHalere: row.outstandingHalere,
     recipient: row.recipient,
@@ -354,7 +368,8 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
     if (
       original.kind !== "invoice" ||
       original.status !== "failed" ||
-      original.fromAddress !== from
+      original.fromAddress !== from ||
+      !(await deliveryCreditsCurrent(tx, original))
     )
       throw new OperationError("conflict");
     const { version, recipient, replyTo, subject, message } = original;
@@ -362,6 +377,7 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
     await getIssuedRevision(tx, { organizationId, id, version });
     return {
       version,
+      creditVersion: original.creditVersion ?? 0,
       recipient,
       replyTo,
       subject,
@@ -396,9 +412,18 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
       outstandingHalere: input.outstandingHalere,
     };
   }
-  if (input.creditVersion !== (await reviewedCredits(tx, invoice)))
-    throw new OperationError("conflict");
-  return { version, recipient, replyTo, subject, message, fromAddress: from, retryOf: null };
+  const creditVersion = input.creditVersion ?? 0;
+  if (creditVersion !== (await creditVersionFor(tx, input))) throw new OperationError("conflict");
+  return {
+    version,
+    creditVersion,
+    recipient,
+    replyTo,
+    subject,
+    message,
+    fromAddress: from,
+    retryOf: null,
+  };
 }
 
 async function enqueue({ tx, actor }: { tx: Transaction; actor: Actor }, input: MailRequest) {
@@ -478,7 +503,7 @@ export const sendInvoiceReminder = defineOperation({
 export const retryInvoiceEmail = defineOperation({
   name: "retry_invoice_email",
   description:
-    "Queue a failed invoice PDF again with its original recipient, message and revision. Reminders require a fresh review. Unknown deliveries cannot be retried this way.",
+    "Queue a failed invoice PDF again with its original recipient, message and revision. After a new credit or cancellation, use prepare_invoice_email to review a fresh message. Reminders require a fresh review. Unknown deliveries cannot be retried this way.",
   kind: "write",
   permission: "invoice:send",
   input: retryInput,

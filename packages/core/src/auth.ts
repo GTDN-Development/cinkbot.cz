@@ -8,9 +8,10 @@ import { jwt } from "better-auth/plugins/jwt";
 import { oauthProvider } from "./oauth.ts";
 import { sendAccountEmail, type AccountEmail } from "./smtp.ts";
 import type { Database } from "@cinkbot/db";
+import type { Transaction } from "./operations.ts";
 
 export function createAuth(
-  db: Database,
+  db: Database | Transaction,
   origin: string,
   secret: string,
   deliverCode: (message: Extract<AccountEmail, { otp: string }>) => Promise<void> = sendAccountEmail

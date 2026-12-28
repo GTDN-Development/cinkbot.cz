@@ -127,7 +127,8 @@ export const applyInvoiceRenumbering = defineOperation({
   kind: "write",
   input: renumberConfirmation,
   output: z.strictObject({ updated: z.int().positive() }),
-  async run({ tx, actor }, input) {
+  async run(context, input) {
+    const { tx, actor } = context;
     // execute() holds the profile write lock. Rebuild the preview under that
     // lock, including the versions, locks, linked credits and collisions.
     const { organizationId } = input;
@@ -193,6 +194,7 @@ export const applyInvoiceRenumbering = defineOperation({
       });
     }
     await tx.insert(invoiceChange).values(receipts);
+    context.auditRecordIds = writes.map(({ id }) => id);
     return { updated: writes.length };
   },
 });

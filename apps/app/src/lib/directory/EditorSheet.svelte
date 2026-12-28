@@ -38,7 +38,7 @@
     dirty: boolean;
     waiting?: boolean;
     save: () => PromiseLike<Result> | undefined;
-    compare: () => Promise<Review | null>;
+    compare?: () => Promise<Review | null>;
     onsaved: (record: T) => void;
     onclose: () => void;
     onrefresh?: () => void;
@@ -57,6 +57,10 @@
   let saved: T | undefined;
   let form: HTMLFormElement;
   let destination: URL | undefined;
+
+  function startReview() {
+    review = compare?.();
+  }
 
   // The keyboard can shrink the sheet after focus has already moved.
   function keepFieldVisible(body: HTMLElement) {
@@ -89,7 +93,7 @@
   function finish(visible: boolean) {
     if (visible) return;
     if (saved) return onsaved(saved);
-    if (stale || reviewed) onrefresh?.();
+    if (stale || reviewed || problem === "network") onrefresh?.();
     onclose();
   }
 
@@ -162,19 +166,18 @@
       <Sheet.Footer class="border-t pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
         {#if problem}
           <Alert.Root variant="destructive">
-            <CircleAlert /><Alert.Description>{errors[problem]}</Alert.Description>
+            <CircleAlert /><Alert.Description>
+              {problem === "conflict" && !compare
+                ? "Záznam už byl uložen. Zkontrolujte ho v seznamu a případné změny proveďte tam."
+                : errors[problem]}
+            </Alert.Description>
           </Alert.Root>
         {/if}
         <div
           class="flex flex-col gap-2 [@media(max-height:30rem)]:flex-row-reverse [@media(max-height:30rem)]:flex-wrap"
         >
-          {#if problem === "conflict"}
-            <Button
-              type="button"
-              class="max-md:h-11"
-              disabled={waiting}
-              onclick={() => (review = compare())}
-            >
+          {#if problem === "conflict" && compare}
+            <Button type="button" class="max-md:h-11" disabled={waiting} onclick={startReview}>
               Porovnat změny
             </Button>
           {:else if !stale}
@@ -199,10 +202,10 @@
       </Sheet.Footer>
     </form>
   </Sheet.Content>
-  {#if review}
+  {#if review && compare}
     <ReviewDialog
       request={review}
-      retry={() => (review = compare())}
+      retry={startReview}
       onclose={async (applied) => {
         review = undefined;
         if (!applied) return;

@@ -48,7 +48,24 @@ test("unverified users resume sign-in with a new code, including on mobile", asy
   await expect.poll(async () => (await messagesFor(page.request, email)).length).toBe(3);
   const latest = await verificationCode(page, email);
   const wrong = old !== latest ? old : latest === "000000" ? "000001" : "000000";
-  await page.getByLabel("Ověřovací kód").fill(wrong);
+  const field = page.getByLabel("Ověřovací kód");
+  await expect(field).toHaveAttribute("autocomplete", "one-time-code");
+  await field.pressSequentially("12x");
+  await expect(field).toHaveValue("12");
+  await page.keyboard.insertText("x");
+  await expect(field).toHaveValue("12");
+  await field.fill("");
+  await field.evaluate((input, code) => {
+    const paste = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: new DataTransfer(),
+    });
+    // Firefox creates its own DataTransfer for a synthetic clipboard event.
+    paste.clipboardData!.setData("text/plain", code.slice(0, 3) + " " + code.slice(3));
+    input.dispatchEvent(paste);
+  }, wrong);
+  await expect(field).toHaveValue(wrong);
   await page.getByRole("button", { name: "Ověřit e-mail" }).click();
   await expect(page.getByText(/Kód není správný/)).toBeVisible();
   await verifyEmail(page, email);

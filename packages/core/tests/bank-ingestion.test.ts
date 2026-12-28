@@ -69,7 +69,7 @@ async function example(autoMatch = true, trackBalance = true) {
     city: "Písek",
     postalCode: "397 01",
     bankAccount: account,
-    additionalBankAccounts: ["7654321/0100"],
+    additionalBankAccounts: ["7654322/0100"],
   });
   const customer = await execute(db, actor, createCustomer, { organizationId, name: "Pekárna" });
   const issued = await execute(db, actor, issueInvoice, {
@@ -220,7 +220,7 @@ it("serializes concurrent delivery, detects id conflicts and never re-posts a re
 
 it("holds internal transfers for review despite an exact match and still updates the balance", async () => {
   const { actor, text, scope, receive, payments, inbox, balances } = await example();
-  const internal = text.replace("789001/2010", "000000-0007654321/0100");
+  const internal = text.replace("789001/2010", "000000-0007654322/0100");
   expect(await receive(internal)).toBe(true);
   expect(await receive(internal)).toBe(true);
   const primary = text.replace("789001/2010", account).replace("810000000003", "810000000004");
@@ -235,13 +235,13 @@ it("holds internal transfers for review despite an exact match and still updates
     .select()
     .from(bankTransaction)
     .where(eq(bankTransaction.organizationId, scope.organizationId));
-  expect(JSON.stringify(stored)).not.toContain("7654321/0100");
+  expect(JSON.stringify(stored)).not.toContain("7654322/0100");
   expect((await payments()).items).toHaveLength(0);
   expect((await balances())[0].amountHalere).toBe(1809670);
 
   // The same base number at another bank is an external payment.
   const external = text
-    .replace("789001/2010", "7654321/2010")
+    .replace("789001/2010", "7654322/2010")
     .replace("810000000003", "810000000005");
   expect(await receive(external)).toBe(true);
   expect((await payments()).settlement.status).toBe("paid");
@@ -358,7 +358,7 @@ it("refuses stale, misrouted or unrecognized mail, revoked routes and removed ac
   ).rejects.toMatchObject({ code: "conflict" });
   expect(await receiveBankMail(db, updated.address, await signedNotice(address, text))).toBe(false);
   const settings = await execute(db, actor, readSupplierSettings, scope);
-  await execute(db, actor, updateSupplierSettings, { ...settings, bankAccount: "654321/3030" });
+  await execute(db, actor, updateSupplierSettings, { ...settings, bankAccount: "654338/3030" });
   expect(await receive(text, updated.address)).toBe(false);
   expect(await get()).toBeUndefined();
 });
@@ -427,7 +427,7 @@ it("never retroactively opts in a queued message and never posts an outgoing tra
 
 it("blocks unregistered accounts, preview-only banks and messages after disconnect or shutdown", async () => {
   const { actor, scope, route, get, receive, inbox, balances } = await example();
-  for (const candidate of ["123458/3030", "7654321/0100"]) {
+  for (const candidate of ["123458/3030", "7654322/0100"]) {
     await expect(
       execute(db, actor, changeBankConnection, {
         ...scope,

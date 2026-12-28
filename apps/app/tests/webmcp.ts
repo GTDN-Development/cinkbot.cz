@@ -5,6 +5,7 @@ type Tool = {
   name: string;
   naturalLanguageProperties: {
     inputSchema: { required: string[]; properties: { organizationId: { const: string } } };
+    outputSchema: object;
     annotations: { readOnlyHint: boolean; consequentialHint: boolean };
   };
   execute(input: object): Promise<unknown>;

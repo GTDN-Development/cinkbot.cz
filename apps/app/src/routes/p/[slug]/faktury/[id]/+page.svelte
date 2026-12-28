@@ -16,9 +16,40 @@
   const list = $derived(origin?.list ?? viewHref(data.profile.slug, "invoices"));
   const invoice = $derived(data.detail.invoice);
   let printing = $state(false);
-  let deleting = $state(false);
+  let deletion = $state<{
+    open: boolean;
+    organizationId: string;
+    id: string;
+    version: number;
+    description: string;
+  }>();
   let problem = $state<string>();
   let refreshFailed = $state(false);
+
+  function confirmDelete() {
+    const saved = new Date(invoice.updatedAt).toLocaleString("cs-CZ", {
+      timeZone: "Europe/Prague",
+    });
+    deletion = {
+      open: true,
+      organizationId: data.profile.id,
+      id: invoice.id,
+      version: invoice.version,
+      description: (invoice.customer?.fields.name || "Bez odběratele") + " · uloženo " + saved,
+    };
+  }
+
+  // A WebMCP write or navigation to another draft invalidates the consent.
+  $effect(() => {
+    if (
+      deletion &&
+      (deletion.organizationId !== data.profile.id ||
+        deletion.id !== invoice.id ||
+        deletion.version !== invoice.version ||
+        invoice.status !== "draft")
+    )
+      deletion = undefined;
+  });
 
   async function print() {
     if (printing) return;
@@ -35,7 +66,7 @@
   onResume(async () => {
     if (
       printing ||
-      deleting ||
+      deletion?.open ||
       document.querySelector('[role="dialog"], [role="alertdialog"], #internal-note')
     )
       return;
@@ -71,12 +102,15 @@
   problem={problem ??
     (refreshFailed ? "Detail se nepodařilo aktualizovat. Obnovte stránku." : undefined)}
   onprint={print}
-  ondelete={() => (deleting = true)}
+  ondelete={confirmDelete}
 />
-<DeleteDraft
-  bind:open={deleting}
-  organizationId={data.profile.id}
-  id={invoice.id}
-  version={invoice.version}
-  onremoved={() => goto(list, { replace: true })}
-/>
+{#if deletion}
+  <DeleteDraft
+    bind:open={deletion.open}
+    organizationId={deletion.organizationId}
+    id={deletion.id}
+    version={deletion.version}
+    description={deletion.description}
+    onremoved={() => goto(list, { replace: true })}
+  />
+{/if}

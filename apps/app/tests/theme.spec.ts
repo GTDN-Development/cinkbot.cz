@@ -112,6 +112,11 @@ test("workspace appearance follows footer, account and mobile choices across bre
   await account.click();
   await submenu.click();
   await expect(item("Podle systému")).toBeChecked();
+  await appearance.evaluate(async (el) => {
+    const menu = el.closest('[role="menu"]')!;
+    await Promise.all(menu.getAnimations().map((a) => a.finished));
+  });
+  await item("Světlý režim").hover();
   await item("Světlý režim").click();
   await expect(mode(page, "Světlý režim")).toBeChecked();
   await mode(page, "Tmavý režim").check();

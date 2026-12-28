@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   integer,
   jsonb,
+  uuid,
   check,
 } from "drizzle-orm/pg-core";
 
@@ -519,6 +520,13 @@ export const operationEvent = pgTable(
     surface: text("surface").notNull(),
     operation: text("operation").notNull(),
     recordId: text("record_id"),
+    batchId: uuid("batch_id"),
+    // Keep the target identifiable even after Better Auth deletes the membership.
+    membershipChange: jsonb("membership_change").$type<{
+      targetUserId: string;
+      previousRole: string;
+      nextRole: string | null;
+    }>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

@@ -420,7 +420,7 @@
         {@render textField(
           "bankAccount",
           "Číslo účtu a kód banky",
-          "123456789/0100",
+          "123456796/0100",
           "Máte-li předčíslí, oddělte ho pomlčkou."
         )}
       </div>
@@ -438,7 +438,7 @@
               name="additionalBankAccounts"
               maxlength={fieldLengths.bankAccount}
               autocomplete="off"
-              placeholder="123456789/0100"
+              placeholder="123456796/0100"
               class="min-w-40 flex-1 tabular-nums max-md:h-11"
               bind:value={draft.additionalBankAccounts[index]}
               aria-invalid={!!error}
@@ -486,7 +486,7 @@
             id="newBankAccount"
             name="newBankAccount"
             maxlength={fieldLengths.bankAccount}
-            placeholder="123456789/0100"
+            placeholder="123456796/0100"
             autocomplete="off"
           />
           <Field.Description>

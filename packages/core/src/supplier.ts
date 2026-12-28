@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { czechIban } from "./payment-qr.ts";
+import { isXmlText } from "./invoice-text.ts";
 import { fruitPalette, legacyPalette, paletteKeys, type PaletteKey } from "./profile-colors.ts";
 
 const line = (max: number) =>
@@ -223,6 +225,28 @@ export const supplierSettings = supplierWrite.safeExtend({
   reminderTemplate: message.default(""),
 });
 export type SupplierSettings = z.infer<typeof supplierSettings>;
+
+// Reads must accept legacy settings. An unrelated change must not force a
+// supplier to rewrite old accounts or lose their associated bank connections.
+export function supplierWriteIssues(
+  input: Pick<
+    z.output<typeof supplierWrite>,
+    "bankAccount" | "additionalBankAccounts" | "numberPrefix"
+  >,
+  saved: SupplierSettings
+) {
+  const issues: { field: string; code: string }[] = [];
+  if (input.bankAccount && input.bankAccount !== saved.bankAccount && !czechIban(input.bankAccount))
+    issues.push({ field: "bankAccount", code: "invalid_bank_account" });
+  const existing = new Set([saved.bankAccount, ...saved.additionalBankAccounts]);
+  input.additionalBankAccounts?.forEach((value, index) => {
+    if (!existing.has(value) && !czechIban(value))
+      issues.push({ field: "additionalBankAccounts." + index, code: "invalid_bank_account" });
+  });
+  if (input.numberPrefix !== saved.numberPrefix && !isXmlText(input.numberPrefix))
+    issues.push({ field: "numberPrefix", code: "invalid_xml_character" });
+  return issues;
+}
 
 // The web settings form also owns the URL, avatar, images, bank accounts and defaults.
 // Agents get an explicit field projection even for profiles still in onboarding.

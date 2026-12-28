@@ -52,12 +52,12 @@ async function recipient(tx: Transaction, memberId: string) {
   return viewer;
 }
 
-// Claim each event before touching SMTP. A second worker or a lost SMTP receipt
-// must never send a duplicate. Opening the alert is a separate, user-only action.
-async function claim(db: Database, memberId: string, day: string) {
+// Roll back the claim if preparation fails. Commit before SMTP so a second
+// worker or a lost SMTP receipt cannot cause a duplicate.
+async function claimAndPrepare(db: Database, memberId: string, day: string, origin: string) {
   return db.transaction(async (tx) => {
-    const viewer = await recipient(tx, memberId);
-    if (!viewer || (viewer.last && viewer.last >= day)) return false;
+    const candidate = await recipient(tx, memberId);
+    if (!candidate || (candidate.last && candidate.last >= day)) return;
     const [claimed] = await tx
       .update(preferences)
       .set({ lastDigestOn: day })
@@ -68,22 +68,17 @@ async function claim(db: Database, memberId: string, day: string) {
         )
       )
       .returning({ id: preferences.memberId });
-    if (!claimed) return false;
+    if (!claimed) return;
     const result = await tx.execute(sql`
-      ${notificationFeed(viewer)}
+      ${notificationFeed(candidate)}
       insert into ${receipt} (member_id, event_id, digest_on)
       select ${memberId}, id, ${day}::date from feed
-      where opened_at is null and digest_on is null and ${inArray(sql`kind`, viewer.kinds)}
+      where opened_at is null and digest_on is null and ${inArray(sql`kind`, candidate.kinds)}
       on conflict (member_id, event_id) do nothing
     `);
-    return !!result.rowCount;
-  });
-}
+    if (!result.rowCount) return;
 
-async function prepare(db: Database, memberId: string, day: string, origin: string) {
-  // Read the current address, membership, preferences and active alerts again
-  // immediately before handoff. No external I/O while holding database locks.
-  return db.transaction(async (tx) => {
+    // Recheck the address, membership, preferences and active alerts before handoff.
     const viewer = await recipient(tx, memberId);
     if (!viewer || viewer.last !== day) return;
     const { rows } = await tx.execute<{ kind: NotificationKind; count: string }>(sql`
@@ -142,8 +137,8 @@ export async function deliverNotificationDigest(
   const { memberId, day } = job;
   if (morning(now) !== day) return;
   const origin = z.url({ protocol: /^https?$/ }).safeParse(process.env.BETTER_AUTH_URL);
-  if (!origin.success || !(await claim(db, memberId, day))) return;
-  const message = await prepare(db, memberId, day, new URL(origin.data).origin);
+  if (!origin.success) return;
+  const message = await claimAndPrepare(db, memberId, day, new URL(origin.data).origin);
   if (!message) return;
   const outcome = await send(message);
   if (outcome === "retry") {

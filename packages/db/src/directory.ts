@@ -6,11 +6,27 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { organization } from "./schema.ts";
+
+// A single request key cannot create both a customer and a catalog item.
+// The hash binds the type, caller and parsed fields without keeping a second copy.
+export const directoryReceipt = pgTable(
+  "directory_receipt",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    requestHash: text("request_hash").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.organizationId, table.requestId] })]
+);
 
 function directoryColumns() {
   return {
@@ -39,6 +55,7 @@ export const customer = pgTable(
     note: text("note").notNull(),
   },
   (table) => [
+    uniqueIndex("customer_profile_id_uidx").on(table.organizationId, table.id),
     index("customer_profile_idx").on(table.organizationId, table.archived),
     uniqueIndex("customer_profile_ico_uidx")
       .on(table.organizationId, table.ico)

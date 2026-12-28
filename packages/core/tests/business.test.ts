@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, expect, it } from "vitest";
-import { createDatabase, invitation, user, verification } from "@cinkbot/db";
+import { createDatabase, invitation, operationEvent, user, verification } from "@cinkbot/db";
 import {
   createAuth,
   execute,
@@ -14,6 +14,7 @@ import {
   updateSupplierSettings,
 } from "../src/index.ts";
 import { defaultSupplierSettings } from "@cinkbot/core/supplier";
+import { changeMembership } from "../src/membership.ts";
 
 if (process.env.CINKBOT_TEST_DB !== "1")
   throw new Error("Run pnpm test from the workspace root with Docker running.");
@@ -183,9 +184,26 @@ it("limits invitations, role changes and removal to the owner and the intended b
   const memberId = members.find((m) => m.email === colleague.email)!.id;
   const ownerId = members.find((m) => m.role === "owner")!.id;
   const change = { action: "changeRole", memberId, organizationId, role: "accountant" };
+  const audit = () => db.select().from(operationEvent).where(eq(operationEvent.recordId, memberId));
   await expect(colleague.command(change)).rejects.toThrow();
   await expect(owner.command({ ...change, organizationId: other })).rejects.toThrow();
   await expect(owner.command({ ...change, memberId: ownerId })).rejects.toThrow();
+  expect(await audit()).toEqual([]);
+  const aborted = new Error("interrupted before commit");
+  for (const role of ["accountant", null] as const) {
+    await expect(
+      db.transaction(async (tx) => {
+        await execute(tx, owner.actor, changeMembership(auth, owner.headers, role), {
+          organizationId,
+          memberId,
+        });
+        throw aborted;
+      })
+    ).rejects.toBe(aborted);
+    expect(await audit()).toEqual([]);
+    expect((await colleague.profile(organizationId)).role).toBe("clerk");
+    expect((await colleague.current()).session.activeOrganizationId).toBe(organizationId);
+  }
   await owner.command(change);
   expect((await colleague.profile(organizationId)).role).toBe("accountant");
   expect(await listBusinesses(db, colleague.actor.userId)).toEqual([
@@ -202,6 +220,59 @@ it("limits invitations, role changes and removal to the owner and the intended b
   await owner.command({ action: "removeMember", memberId, organizationId });
   await expect(colleague.profile(organizationId)).rejects.toMatchObject({ code: "access_denied" });
   expect(await listBusinesses(db, colleague.actor.userId)).toEqual([]);
+  expect((await colleague.current()).session.activeOrganizationId).toBeNull();
+  const who = { userId: owner.actor.userId, organizationId, surface: "ui", recordId: memberId };
+  const targetUserId = colleague.actor.userId;
+  const events = await audit();
+  expect(events).toHaveLength(2);
+  expect(events).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        ...who,
+        operation: "change_member_role",
+        membershipChange: { targetUserId, previousRole: "clerk", nextRole: "accountant" },
+      }),
+      expect.objectContaining({
+        ...who,
+        operation: "remove_member",
+        membershipChange: { targetUserId, previousRole: "accountant", nextRole: null },
+      }),
+    ])
+  );
+});
+
+it("audits the final role on concurrent removal and keeps a different active profile", async () => {
+  const owner = await register();
+  const colleague = await register();
+  const organizationId = await owner.create("Team");
+  const { invite } = await owner.command({
+    action: "inviteMember",
+    email: colleague.email,
+    organizationId,
+    role: "clerk",
+  });
+  await colleague.command({ action: "acceptInvitation", invite });
+  const other = await colleague.create("Personal");
+  const { members } = await owner.team(organizationId);
+  const memberId = members.find((m) => m.email === colleague.email)!.id;
+  const [change, removal] = await Promise.allSettled([
+    owner.command({ action: "changeRole", organizationId, memberId, role: "accountant" }),
+    owner.command({ action: "removeMember", organizationId, memberId }),
+  ]);
+  expect(removal.status).toBe("fulfilled");
+  const updated = change.status === "fulfilled";
+  if (!updated) expect(change.reason).toMatchObject({ code: "access_denied" });
+  const events = await db
+    .select()
+    .from(operationEvent)
+    .where(eq(operationEvent.recordId, memberId));
+  expect(events).toHaveLength(updated ? 2 : 1);
+  expect(events.find((row) => row.operation === "remove_member")?.membershipChange).toEqual({
+    targetUserId: colleague.actor.userId,
+    previousRole: updated ? "accountant" : "clerk",
+    nextRole: null,
+  });
+  expect((await colleague.current()).session.activeOrganizationId).toBe(other);
 });
 
 it("keeps the supplier name in sync and billing details private to each owner", async () => {
@@ -220,7 +291,7 @@ it("keeps the supplier name in sync and billing details private to each owner", 
     ico: "01234567",
     dic: "CZ01234567",
     vatStatus: "payer",
-    bankAccount: "19-1234567890/0800",
+    bankAccount: "19-2000145399/0800",
     numberFormat: "custom",
     numberPrefix: "FV-",
     nextNumber: 42,

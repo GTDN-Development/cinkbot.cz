@@ -40,6 +40,9 @@ import {
   invoiceDetail,
   invoiceInput,
   invoiceIssues,
+  invalidInvoiceAccount,
+  invoiceTextIssue,
+  isXmlText,
   invoicePreviewInput,
   invoiceRecord,
   invoiceSettlement,
@@ -60,7 +63,12 @@ import {
 import { groupVatMarker } from "./directory.ts";
 import { billingCorrection, invoiceImport, invoiceImportPreview } from "./invoice-import.ts";
 import { invoicePayment } from "./invoice-payment.ts";
-import { paymentHistory, paymentTotals, settlement } from "./invoice-payment-operations.ts";
+import {
+  currentPaymentState,
+  paymentHistory,
+  paymentTotals,
+  settlement,
+} from "./invoice-payment-operations.ts";
 import { assignedInvoiceTags, changeInvoiceTags } from "./invoice-tag-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
 import {
@@ -373,6 +381,7 @@ export const readInvoiceForEdit = defineOperation({
     .strictObject({
       invoice: invoiceRecord,
       paidHalere: invoiceSettlement.shape.paidHalere,
+      paymentVersion: invoiceSettlement.shape.paymentVersion,
       defaultUnit: z.string(),
       profileStampId: invoiceAppearance.shape.stampId,
     })
@@ -383,6 +392,7 @@ export const readInvoiceForEdit = defineOperation({
       .select({
         row: invoice,
         paidHalere: payments.fields.paidHalere,
+        paymentVersion: payments.fields.paymentVersion,
         defaultUnit: supplierSettings.defaultUnit,
         profileStampId: sql<string | null>`${supplierSettings.appearance} ->> 'stampId'`,
       })
@@ -396,6 +406,7 @@ export const readInvoiceForEdit = defineOperation({
     return {
       invoice: toRecord(row),
       paidHalere,
+      paymentVersion: result.paymentVersion,
       defaultUnit: defaultUnit ?? defaultSupplierSettings(business.id, business.name).defaultUnit,
       profileStampId,
     };
@@ -825,6 +836,14 @@ function issueFields(
   };
 }
 
+function validateIssuedText(values: InvoiceInput, number: string) {
+  const problem = invoiceTextIssue(values);
+  if (problem || !isXmlText(number))
+    throw new OperationError("invalid_input", [
+      { field: problem ? "invoice." + problem.field : "number", code: "invalid_xml_character" },
+    ]);
+}
+
 export const previewInvoiceImport = defineOperation({
   name: "preview_invoice_import",
   description:
@@ -841,8 +860,9 @@ export const previewInvoiceImport = defineOperation({
     });
     const { bankAccountOverride, appearance, intro, totals } = checked;
     const values = { ...input.invoice, bankAccountOverride, appearance, intro };
-    if (invoiceIssues(values).length) throw new OperationError("invalid_input");
     const { number, variableSymbol } = issueFields(checked, input);
+    validateIssuedText(values, number);
+    if (invoiceIssues(values).length) throw new OperationError("invalid_input");
     const [existing] = await context.tx
       .select({ id: invoice.id })
       .from(invoice)
@@ -894,7 +914,7 @@ function invoiceRequestHash(
 
 async function persist(
   context: Context,
-  input: z.output<typeof invoiceWrite>,
+  input: z.output<typeof invoiceWrite> & { paymentVersion?: number },
   mode: WriteMode,
   {
     recurringId,
@@ -930,8 +950,15 @@ async function persist(
       allocateNumber: mode === "issue" && imported?.numbering !== "original",
       state,
     });
-  const values = { ...submitted, bankAccountOverride };
-  if (mode !== "save" && invoiceIssues(values).length) throw new OperationError("invalid_input");
+  const values = { ...submitted, bankAccountOverride, intro };
+  // Payments have their own version. Check it after receipt recovery, under
+  // the same profile lock as the payment writer, only if the balance will change.
+  if (mode === "correct" && previous && previous.totals.grossHalere !== totals.grossHalere) {
+    const { settlement } = await currentPaymentState(tx, { organizationId, id });
+    if (settlement.paymentVersion !== (input.paymentVersion ?? 0))
+      throw new OperationError("conflict", [{ field: "paymentVersion", code: "stale" }]);
+  }
+
   if (
     mode === "correct" &&
     previous &&
@@ -943,9 +970,21 @@ async function persist(
     mode === "issue"
       ? { ...issueFields({ supplier, nextNumber, year, totals }, imported), issuedAt: now }
       : null;
+  if (mode !== "save") {
+    validateIssuedText(values, issuance?.number ?? previous?.number ?? "");
+    if (!imported && invalidInvoiceAccount(values, mode === "correct" ? previous : null))
+      throw new OperationError("invalid_input", [
+        {
+          field: values.bankAccountOverride
+            ? "invoice.bankAccountOverride"
+            : "invoice.supplier.fields.bankAccount",
+          code: "invalid_bank_account",
+        },
+      ]);
+    if (invoiceIssues(values).length) throw new OperationError("invalid_input");
+  }
   const changes = {
     ...values,
-    intro,
     appearance: appearance ?? null,
     ...totals,
     ...issuance,
@@ -1185,6 +1224,9 @@ async function prepareCredit(
   const { supplier, nextNumber } = await supplierForYear(tx, business, year);
   if (nextNumber > 999999) throw new OperationError("duplicate");
   const number = formatInvoiceNumber({ ...supplier, nextNumber }, year);
+  validateIssuedText({ ...original, items, intro: "", note: "" }, number);
+  if (!isXmlText(credit.originalNumber))
+    throw new OperationError("invalid_input", [{ field: "id", code: "invalid_original_number" }]);
   const creditedHalere = row.creditedHalere - totals.grossHalere;
   return {
     row,

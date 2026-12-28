@@ -1,9 +1,12 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { invoiceExport, invoiceRecord } from "@cinkbot/core/invoice";
 import { unzipSync, strFromU8 } from "fflate";
 import { periodDates } from "../src/lib/invoices/export.ts";
+import { host, localApp } from "./local-app.ts";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
@@ -172,4 +175,62 @@ test("a complete export spans multiple pages and refuses an oversized PDF batch"
     const name = String(index + 1).padStart(3, "0") + "-faktura-" + number + "-v1.isdoc";
     expect(strFromU8(entries[name]!)).toContain("<ID>" + number + "</ID>");
   }
+});
+
+test("a payment during PDF rendering invalidates a filtered export", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.5.248" });
+  const { path, id, invoice } = await prepareInvoiceProfile(page);
+  const issued = invoiceRecord.parse(
+    await invoke(page, "issue_invoice", { id, version: 0, requestId: randomUUID(), invoice })
+  );
+  const selection = { from: issued.issueDate, to: issued.issueDate, status: "unpaid" };
+  const { snapshot, total } = invoiceExport.parse(await invoke(page, "export_invoices", selection));
+  expect(total).toBe(1);
+
+  // Hold the renderer after the server has read the reviewed selection.
+  // No sleeps and no assumptions about how long a real PDF takes to render.
+  const rendering = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await using renderer = createServer(async (request, response) => {
+    request.resume();
+    rendering.resolve();
+    await release.promise;
+    response.setHeader("Content-Type", "application/pdf");
+    response.end("%PDF-1.7\n%%EOF");
+  });
+  renderer.listen(0, host);
+  await once(renderer, "listening");
+  const address = renderer.address();
+  if (!address || typeof address === "string") throw new Error("Missing renderer address");
+  await using app = await localApp({
+    env: { GOTENBERG_URL: "http://" + host + ":" + address.port },
+  });
+  const download = page.request.post(app.origin + path + "/faktury/export?format=pdf", {
+    headers: { origin: app.origin },
+    data: { ...selection, snapshot },
+  });
+  try {
+    await Promise.race([
+      rendering.promise,
+      download.then((r) => {
+        throw new Error("Unexpected early export response " + r.status());
+      }),
+    ]);
+    expect(
+      await invoke(page, "record_invoice_payment", {
+        id,
+        version: issued.version,
+        paymentVersion: 0,
+        requestId: randomUUID(),
+        amountHalere: issued.totals.grossHalere,
+        paidOn: issued.issueDate,
+        method: "bank",
+      })
+    ).toMatchObject({ amountHalere: issued.totals.grossHalere });
+  } finally {
+    release.resolve();
+  }
+  const response = await download;
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toMatchObject({ error: { code: "conflict" } });
 });

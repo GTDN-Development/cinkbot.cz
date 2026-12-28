@@ -51,6 +51,9 @@ export const invoiceDelivery = invoiceEmailInput.extend({
   version: invoiceRecord.shape.version,
   fromAddress: z.email().max(254),
   kind: z.enum(["invoice", "reminder"]),
+  creditVersion: invoiceEmailForm.shape.creditVersion.describe(
+    "Credit history approved with this invoice email, if any."
+  ),
   paymentVersion: z.int().nonnegative().nullable(),
   outstandingHalere: z.int().positive().nullable(),
   status,

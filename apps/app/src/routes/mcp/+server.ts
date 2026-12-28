@@ -14,7 +14,8 @@ function transport(actor: OAuthActor, permissions: readonly Permission[]) {
         {
           capabilities: { tools: {} },
           instructions:
-            "Calls use the invoicing profile chosen at authorization. Omit organizationId. " +
+            "Calls use the invoicing profile chosen at authorization. Omit organizationId only at the top level. " +
+            "Keep nested organizationId fields in the invoice returned by prepare_invoice, including supplier and customer. " +
             "Use only the tools listed for this connection. Amounts in haléře are integers (100 = 1 CZK). " +
             "For historical invoices use preview_invoice_import when available, then import_invoice. " +
             "Use previews before saving templates, issuing credits or changing historical invoices. " +

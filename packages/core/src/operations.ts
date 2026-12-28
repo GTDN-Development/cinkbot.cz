@@ -35,6 +35,9 @@ type Context = {
   actor: Actor;
   memberId: string;
   business: z.output<typeof profile>;
+  // Batches report the records actually changed, including when some rows were skipped.
+  auditRecordIds?: string[];
+  membershipChange?: typeof operationEvent.$inferInsert.membershipChange;
 };
 
 export class OperationError extends Error {
@@ -109,9 +112,22 @@ type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodT
   kind: "read" | "write";
   input: I;
   output: O;
-  // Atomic selection commands need one audit reference per affected document.
-  auditRecordIds?(input: z.output<I>): string[];
   run(context: Context, input: z.output<I>): Promise<z.input<O>>;
+};
+
+type StagedWrite<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = Operation<
+  I,
+  O
+> & {
+  kind: "write";
+  // For immutable uploads only. Resolve the new references outside both
+  // transactions. The returned write must repeat all checks under the lock.
+  stage(input: z.output<I>):
+    | {
+        check(context: Context): Promise<void>;
+        prepare(): Promise<Operation<I, O>["run"]>;
+      }
+    | undefined;
 };
 
 // Public registry reads receive validated input, never a transaction or user credentials.
@@ -133,6 +149,10 @@ export function canExecute(
   );
 }
 
+export function defineOperation<
+  I extends z.ZodType<{ organizationId: string }>,
+  O extends z.ZodType,
+>(operation: StagedWrite<I, O>): StagedWrite<I, O>;
 export function defineOperation<
   I extends z.ZodType<{ organizationId: string }>,
   O extends z.ZodType,
@@ -285,11 +305,43 @@ export async function listPermissions(db: Database, actor: Actor, organizationId
   return (await authorize(db, actor, organizationId, "snapshot")).permissions;
 }
 
+const resultRecord = z.object({ id });
+const inputRecord = z.object({ id: z.uuid().toLowerCase() });
+
 // Only the authentication adapter supplies the actor. A selected company is never proof of access.
 export async function execute<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(
   db: Database | Transaction,
   actor: Actor,
-  operation: Operation<I, O> | PublicLookup<I, O>,
+  operation: Operation<I, O> | PublicLookup<I, O> | StagedWrite<I, O>,
+  raw: unknown
+): Promise<z.output<O>> {
+  if (process.env.CINKBOT_LOG_OPERATIONS !== "1") return perform(db, actor, operation, raw);
+  const start = performance.now();
+  let outcome: "ok" | "unavailable" | OperationError["code"] = "ok";
+  try {
+    return await perform(db, actor, operation, raw);
+  } catch (cause) {
+    outcome = cause instanceof OperationError ? cause.code : "unavailable";
+    throw cause;
+  } finally {
+    // Transport status alone misses MCP errors. Keep request data, error
+    // messages and identifiers out of logs even when input validation fails.
+    console.info(
+      JSON.stringify({
+        message: "Operation",
+        operation: operation.name,
+        surface: actor.surface ?? "ui",
+        outcome,
+        durationMs: Math.round(performance.now() - start),
+      })
+    );
+  }
+}
+
+async function perform<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(
+  db: Database | Transaction,
+  actor: Actor,
+  operation: Operation<I, O> | PublicLookup<I, O> | StagedWrite<I, O>,
   raw: unknown
 ): Promise<z.output<O>> {
   const input = operation.input.safeParse(raw);
@@ -306,6 +358,7 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
   }
 
   let fetched: z.input<O> | undefined;
+  let staged: Operation<I, O>["run"] | undefined;
   if ("fetchPublic" in operation) {
     // A nested transaction is only a savepoint. Its caller would still hold the locks.
     if (!("$client" in db))
@@ -313,6 +366,22 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
     const permissions = await listPermissions(db, actor, input.data.organizationId);
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     fetched = await operation.fetchPublic(input.data);
+  } else if ("stage" in operation) {
+    const uploads = operation.stage(input.data);
+    if (uploads) {
+      if (!("$client" in db)) throw new Error("Uploads require a database outside a transaction.");
+      await db.transaction(async (tx) => {
+        const { business, memberId, permissions } = await authorize(
+          tx,
+          actor,
+          input.data.organizationId,
+          "snapshot"
+        );
+        if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
+        await uploads.check({ tx, actor, business, memberId });
+      }, readSnapshot);
+      staged = await uploads.prepare();
+    }
   }
 
   const surface = actor.surface ?? "ui";
@@ -337,20 +406,24 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
     );
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     authorized = performance.now();
+    const context: Context = { tx, actor, business, memberId };
     const result = operation.output.parse(
-      "fetchPublic" in operation
-        ? fetched
-        : await operation.run({ tx, actor, business, memberId }, input.data)
+      "fetchPublic" in operation ? fetched : await (staged ?? operation.run)(context, input.data)
     );
     if (audit) {
       performed = performance.now();
-      const record = z.object({ id }).safeParse(result);
+      const record = resultRecord.safeParse(result).data?.id;
       const grant = "oauth" in actor ? actor.oauth : null;
       const connection =
         operation.permission === "integration:manage"
-          ? (record.data?.id ?? z.object({ grantId: id }).safeParse(input.data).data?.grantId)
+          ? (record ?? z.object({ grantId: id }).safeParse(input.data).data?.grantId)
           : undefined;
-      const records = operation.auditRecordIds?.(input.data) ?? [record.data?.id ?? connection];
+      // A payment or delivery has its own ID. Details and histories instead identify
+      // the document in the input. Preserve a single event even for a no-op batch.
+      const records = context.auditRecordIds?.length
+        ? context.auditRecordIds
+        : [record ?? connection ?? inputRecord.safeParse(input.data).data?.id];
+      const batchId = context.auditRecordIds ? randomUUID() : undefined;
       await tx.insert(operationEvent).values(
         records.map((recordId) => ({
           id: randomUUID(),
@@ -361,6 +434,8 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
           grantId: grant?.grantId ?? connection,
           operation: operation.name,
           recordId,
+          batchId,
+          membershipChange: context.membershipChange,
         }))
       );
       audited = performance.now();

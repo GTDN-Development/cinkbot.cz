@@ -12,6 +12,7 @@ import {
   billingProfile,
   billingProfileFields,
   supplierWrite,
+  supplierWriteIssues,
   invoiceImageChanges,
   type SupplierSettings,
 } from "./supplier.ts";
@@ -123,85 +124,124 @@ async function saveSettings(
   return record;
 }
 
+const settingsInput = supplierWrite.safeExtend(invoiceImageChanges);
+type SettingsInput = z.output<typeof settingsInput>;
+type SettingsContext = { tx: Transaction; business: { id: string; name: string } };
+
+async function checkSettings(
+  { tx, business }: SettingsContext,
+  { version, ...fields }: SettingsInput
+) {
+  const year = currentYear();
+  // A settings version can remain unchanged across New Year. Never apply
+  // December's displayed next number to a fresh January series.
+  if (fields.seriesYear !== year) throw new OperationError("conflict");
+  const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
+  const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
+  if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
+    throw new OperationError("conflict");
+  const issues = supplierWriteIssues(fields, supplier);
+  if (issues.length) throw new OperationError("invalid_input", issues);
+
+  // Older forms only sent the primary account. Keep secondary accounts, but
+  // reject a change that would duplicate one of them.
+  if (
+    !fields.additionalBankAccounts &&
+    supplier.additionalBankAccounts.includes(fields.bankAccount)
+  )
+    throw new OperationError("invalid_input");
+
+  // A settings form may echo the current reference, never attach a guessed key.
+  // Check both membership and version before decoding an image or writing to S3.
+  const appearance = { ...(fields.appearance ?? supplier.appearance) };
+
+  for (const key of ["logoId", "stampId"] as const) {
+    if (appearance[key] != null && appearance[key] !== supplier.appearance[key])
+      throw new OperationError("invalid_input");
+  }
+  return { year, row, supplier, appearance };
+}
+
+async function commitSettings(
+  context: SettingsContext,
+  input: SettingsInput,
+  uploaded: { logoId?: string; stampId?: string } = {}
+) {
+  const { tx, business } = context;
+  const { version, name, organizationId, logoChange, stampChange, ...fields } = input;
+  const { year, row, supplier, appearance } = await checkSettings(context, input);
+  const changes = { logoId: logoChange, stampId: stampChange };
+  for (const key of ["logoId", "stampId"] as const) {
+    const change = changes[key];
+    const previous = supplier.appearance[key];
+    if (change) {
+      const id = uploaded[key];
+      if (!id) throw new OperationError("invalid_input");
+      appearance[key] = id;
+    } else if (change === undefined && previous) appearance[key] = previous;
+    else delete appearance[key];
+  }
+  // Keep past, manually raised floors even when a year had no issued invoice.
+  // Normal saves and issuance need no additional database round trip.
+  const values = {
+    ...fields,
+    seriesYear: year,
+    appearance,
+    version: version + 1,
+    ...(row && row.seriesYear !== year && row.nextNumber > 1
+      ? { pastSeriesStarts: { ...row.pastSeriesStarts, [row.seriesYear]: row.nextNumber } }
+      : {}),
+  };
+  const record = await saveSettings(tx, business, name, version, values);
+  const updated = supplierSettings.parse({ ...record, name });
+  // A removed account must lose its routing address and private balance in
+  // this transaction, even if the mail listener is currently disabled.
+  const accounts = [updated.bankAccount, ...updated.additionalBankAccounts];
+  const previous = [supplier.bankAccount, ...supplier.additionalBankAccounts];
+  if (previous.some((account) => account && !accounts.includes(account))) {
+    await tx
+      .delete(bankConnection)
+      .where(
+        and(
+          eq(bankConnection.organizationId, organizationId),
+          notInArray(bankConnection.account, accounts)
+        )
+      );
+  }
+  // Changing the active series may bring historical numbers into scope.
+  if (formatInvoiceNumber(updated, year) !== formatInvoiceNumber(supplier, year)) {
+    updated.nextNumber = Math.min(
+      999999,
+      Math.max(updated.nextNumber, await nextSequence(tx, updated, year))
+    );
+  }
+  return updated;
+}
+
 export const updateSupplierSettings = defineOperation({
   name: "update_supplier_settings",
   description: "Save a supplier's billing details and invoice defaults at the expected version.",
   permission: "supplier:manage",
   kind: "write",
-  input: supplierWrite.safeExtend(invoiceImageChanges),
+  input: settingsInput,
   output: supplierSettings,
-  async run(
-    { tx, business },
-    { version, name, organizationId, logoChange, stampChange, ...fields }
-  ) {
-    const year = currentYear();
-    // A settings version can remain unchanged across New Year. Never apply
-    // December's displayed next number to a fresh January series.
-    if (fields.seriesYear !== year) throw new OperationError("conflict");
-    const [row] = await tx.select().from(settings).where(eq(settings.organizationId, business.id));
-    const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
-    if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
-      throw new OperationError("conflict");
-
-    // Older forms only sent the primary account. Keep secondary accounts, but
-    // reject a change that would duplicate one of them.
-    if (
-      !fields.additionalBankAccounts &&
-      supplier.additionalBankAccounts.includes(fields.bankAccount)
-    )
-      throw new OperationError("invalid_input");
-
-    // A settings form may echo the current reference, never attach a guessed key.
-    // Check both membership and version before decoding an image or writing to S3.
-    const appearance = { ...(fields.appearance ?? supplier.appearance) };
-    const changes = { logoId: logoChange, stampId: stampChange };
-    for (const key of ["logoId", "stampId"] as const) {
-      if (appearance[key] != null && appearance[key] !== supplier.appearance[key])
-        throw new OperationError("invalid_input");
-    }
-    for (const key of ["logoId", "stampId"] as const) {
-      const change = changes[key];
-      const previous = supplier.appearance[key];
-      if (change) appearance[key] = await storeLogo(organizationId, change);
-      else if (change === undefined && previous) appearance[key] = previous;
-      else delete appearance[key];
-    }
-    // Keep past, manually raised floors even when a year had no issued invoice.
-    // Normal saves and issuance need no additional database round trip.
-    const values = {
-      ...fields,
-      seriesYear: year,
-      appearance,
-      version: version + 1,
-      ...(row && row.seriesYear !== year && row.nextNumber > 1
-        ? { pastSeriesStarts: { ...row.pastSeriesStarts, [row.seriesYear]: row.nextNumber } }
-        : {}),
+  stage(input) {
+    const { organizationId, logoChange, stampChange } = input;
+    if (!logoChange && !stampChange) return;
+    return {
+      async check(context) {
+        await checkSettings(context, input);
+      },
+      async prepare() {
+        // Never delete an uncommitted content-addressed object here. A previous
+        // invoice or a concurrent save may reference exactly the same bytes.
+        const logoId = logoChange ? await storeLogo(organizationId, logoChange) : undefined;
+        const stampId = stampChange ? await storeLogo(organizationId, stampChange) : undefined;
+        return (context, values) => commitSettings(context, values, { logoId, stampId });
+      },
     };
-    const record = await saveSettings(tx, business, name, version, values);
-    const updated = supplierSettings.parse({ ...record, name });
-    // A removed account must lose its routing address and private balance in
-    // this transaction, even if the mail listener is currently disabled.
-    const accounts = [updated.bankAccount, ...updated.additionalBankAccounts];
-    const previous = [supplier.bankAccount, ...supplier.additionalBankAccounts];
-    if (previous.some((account) => account && !accounts.includes(account))) {
-      await tx
-        .delete(bankConnection)
-        .where(
-          and(
-            eq(bankConnection.organizationId, organizationId),
-            notInArray(bankConnection.account, accounts)
-          )
-        );
-    }
-    // Changing the active series may bring historical numbers into scope.
-    if (formatInvoiceNumber(updated, year) !== formatInvoiceNumber(supplier, year)) {
-      updated.nextNumber = Math.min(
-        999999,
-        Math.max(updated.nextNumber, await nextSequence(tx, updated, year))
-      );
-    }
-    return updated;
   },
+  run: commitSettings,
 });
 
 export const updateBillingProfile = defineOperation({

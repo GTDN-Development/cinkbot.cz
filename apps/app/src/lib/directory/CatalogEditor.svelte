@@ -25,6 +25,7 @@
   } = $props();
 
   const { initial, profile } = untrack(() => ({ initial: record, profile: organizationId }));
+  const requestId = initial ? undefined : crypto.randomUUID();
   let item = $state.raw(initial);
   function formValues(item: CatalogItem | null) {
     return {
@@ -80,7 +81,9 @@
     submitted = true;
     if (!validation.success) return;
     const data = { organizationId: profile, ...validation.data };
-    return saveCatalogItem(item ? { ...data, id: item.id, version: item.version } : data);
+    return saveCatalogItem(
+      item ? { ...data, id: item.id, version: item.version } : { ...data, requestId }
+    );
   }
 </script>
 
@@ -92,7 +95,7 @@
   submitLabel={item ? "Uložit změny" : "Uložit položku"}
   {dirty}
   {save}
-  {compare}
+  compare={item ? compare : undefined}
   {onsaved}
   {onclose}
   {onrefresh}

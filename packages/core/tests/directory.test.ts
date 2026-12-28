@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
-import { member, oauthClient, operationEvent } from "@cinkbot/db";
+import { directoryReceipt, member, oauthClient, operationEvent } from "@cinkbot/db";
 import { fixture, db, delegateGrant } from "./profile-fixture.ts";
 import { execute, listPermissions } from "../src/operations.ts";
 import { listGrants, revokeGrant } from "../src/oauth.ts";
@@ -22,6 +22,71 @@ import {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("replays one contact creation per profile without exposing edits to a write-only grant", async () => {
+  const profile = await fixture();
+  const { actor, organizationId, other } = profile;
+  const agent = await delegateGrant(profile, ["directory:write"]);
+  const requestId = randomUUID();
+  const input = { organizationId, requestId, name: "Dílna" };
+  const conflict = { code: "conflict" };
+  const [first, retry] = await Promise.all([
+    execute(db, agent, createCustomer, input),
+    execute(db, agent, createCustomer, {
+      ...input,
+      requestId: requestId.toUpperCase(),
+      name: " Dílna ",
+      email: "",
+    }),
+  ]);
+  expect(retry).toEqual(first);
+  expect(first).not.toHaveProperty("requestId");
+  expect((await execute(db, actor, listCustomers, { organizationId })).total).toBe(1);
+  const otherGrant = await delegateGrant(profile, ["directory:write"]);
+  await expect(execute(db, otherGrant, createCustomer, input)).rejects.toMatchObject(conflict);
+  await expect(
+    execute(db, agent, createCustomer, { ...input, note: "Different" })
+  ).rejects.toMatchObject(conflict);
+  await expect(
+    execute(db, agent, createCatalogItem, { ...input, unit: "ks", priceHalere: 0 })
+  ).rejects.toMatchObject(conflict);
+  const separate = await execute(db, actor, createCustomer, { ...input, organizationId: other });
+  expect(separate.id).not.toBe(first.id);
+  const { archived: _, ...edit } = first;
+  await execute(db, actor, updateCustomer, { ...edit, note: "Private update" });
+  await expect(execute(db, agent, createCustomer, input)).rejects.toMatchObject(conflict);
+  await execute(db, actor, revokeGrant, { organizationId, grantId: agent.oauth.grantId });
+  await expect(execute(db, agent, createCustomer, input)).rejects.toMatchObject({
+    code: "access_denied",
+  });
+});
+
+it("commits catalog entries and receipts together and preserves intentional duplicates", async () => {
+  const { actor, organizationId } = await fixture();
+  const requestId = randomUUID();
+  const input = { organizationId, requestId, name: "Konzultace", unit: "hod", priceHalere: 10000 };
+  const interrupted = new Error("interrupted before commit");
+  await expect(
+    db.transaction(async (tx) => {
+      await execute(tx, actor, createCatalogItem, input);
+      throw interrupted;
+    })
+  ).rejects.toBe(interrupted);
+  expect(
+    await db.select().from(directoryReceipt).where(eq(directoryReceipt.requestId, requestId))
+  ).toEqual([]);
+  const saved = await execute(db, actor, createCatalogItem, input);
+  expect(await execute(db, actor, createCatalogItem, input)).toEqual(saved);
+  await expect(
+    execute(db, actor, createCatalogItem, { ...input, priceHalere: 0 })
+  ).rejects.toMatchObject({ code: "conflict" });
+  const another = await execute(db, actor, createCatalogItem, {
+    ...input,
+    requestId: randomUUID(),
+  });
+  expect(another.id).not.toBe(saved.id);
+  expect((await execute(db, actor, listCatalogItems, { organizationId })).total).toBe(2);
 });
 
 it("allows manual entry when ARES fails and applies membership changes immediately", async () => {

@@ -156,6 +156,7 @@ export const applyCustomerCorrections = defineOperation({
       };
     });
     for (const write of writes) await correctInvoice.run(context, write);
+    context.auditRecordIds = writes.map(({ id }) => id);
     return { updated: writes.length };
   },
 });

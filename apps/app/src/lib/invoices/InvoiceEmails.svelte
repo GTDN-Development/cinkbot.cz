@@ -23,7 +23,7 @@
           : "Tuto verzi už na stejnou adresu odesíláme. Zkontrolujte historii.";
       case "conflict":
         return retry
-          ? "Původní e-mail už nelze odeslat znovu. Zkontrolujte odesílatele."
+          ? "Původní e-mail už nelze odeslat znovu. Připravte novou zprávu a zkontrolujte doklad i odesílatele."
           : "Zkontrolujte aktuální verzi dokladu a adresu pro odpovědi.";
       case "rate_limited":
         return "Za posledních 24 hodin jste z tohoto profilu zadali 100 e-mailů k odeslání. Zkuste to později.";
@@ -57,11 +57,13 @@
   let {
     profile,
     invoice,
+    creditVersion,
     deliveries,
     refresh,
   }: {
     profile: WorkspaceData["profile"];
     invoice: Invoice;
+    creditVersion: number;
     deliveries: InvoiceDelivery[];
     refresh: (confirmed?: InvoiceDelivery) => Promise<void>;
   } = $props();
@@ -111,6 +113,8 @@
         {@const at = item.sentAt ?? item.startedAt ?? item.createdAt}
         {@const failed = item.status === "failed"}
         {@const unknown = item.status === "unknown"}
+        {@const retryableInvoice = failed && item.kind === "invoice" && !retried.has(item.id)}
+        {@const staleCredits = retryableInvoice && (item.creditVersion ?? 0) !== creditVersion}
         <li class="grid min-w-0 gap-1 py-4 wrap-anywhere first:pt-0 last:pb-0">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             {#if item.kind === "reminder"}
@@ -194,13 +198,20 @@
             <p class="mt-1 text-[13px]">
               E-mail už mohl odejít. Před dalším odesláním to ověřte u příjemce.
             </p>
-          {:else if item.status === "cancelled"}
+          {:else if item.status === "cancelled" && item.kind === "reminder"}
             <p class="mt-1 text-[13px]">Údaje se před odesláním změnily. Upomínka neodešla.</p>
+          {:else if item.status === "cancelled" || staleCredits}
+            <p class="mt-1 text-[13px]">
+              E-mail neodešel. U faktury je potřeba zohlednit dobropis nebo storno.
+              {#if profile.role !== "accountant"}
+                Připravte nový e-mail a zkontrolujte jeho text.
+              {/if}
+            </p>
           {:else if failed && item.kind === "reminder" && profile.role !== "accountant"}
             <p class="mt-1 text-[13px]">
               Před další upomínkou zkontrolujte aktuální zůstatek v úhradách.
             </p>
-          {:else if failed && profile.role !== "accountant" && !retried.has(item.id)}
+          {:else if retryableInvoice && profile.role !== "accountant"}
             <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button
                 variant="outline"

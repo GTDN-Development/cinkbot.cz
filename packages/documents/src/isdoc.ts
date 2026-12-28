@@ -4,6 +4,7 @@ import {
   czechIban,
   invoiceBankAccount,
   invoiceIssues,
+  isXmlText,
   type DraftTotals,
   type Invoice,
   type InvoiceLine,
@@ -14,7 +15,7 @@ export class InvoiceIsdocError extends Error {}
 
 // In XML 1.0 these characters cannot be represented, even as character references.
 function xml(value: string) {
-  if (/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(value))
+  if (!isXmlText(value))
     throw new InvoiceIsdocError("The invoice contains a character not supported by XML 1.0.");
   return value
     .replaceAll("&", "&amp;")

@@ -15,6 +15,7 @@ import {
   draftSnapshot,
   invoiceInput,
   invoiceIssues,
+  invalidInvoiceAccount,
 } from "./invoice.ts";
 import { issueScheduledInvoice, previewInvoice } from "./invoice-operations.ts";
 import { defineOperation, OperationError, type Transaction } from "./operations.ts";
@@ -220,7 +221,7 @@ function contents(
     intro: expand(intro ?? ""),
     ...rest,
   });
-  if (!result.success || invoiceIssues(result.data).length)
+  if (!result.success || invoiceIssues(result.data).length || invalidInvoiceAccount(result.data))
     throw new OperationError("invalid_input");
   return result.data;
 }

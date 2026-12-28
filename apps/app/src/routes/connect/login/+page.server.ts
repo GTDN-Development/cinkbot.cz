@@ -27,12 +27,14 @@ export const actions: Actions = {
     });
     if (await needsVerification(result)) return beginVerification(event, email, { oauth: query });
     if (!result.ok)
-      return fail(result.status === 429 ? 429 : 400, {
+      return fail(result.status === 429 ? 429 : result.status >= 500 ? 503 : 400, {
         email,
         message:
           result.status === 429
             ? "Příliš mnoho pokusů. Zkuste to za chvíli."
-            : "E-mail nebo heslo nesouhlasí.",
+            : result.status >= 500
+              ? "Služba je dočasně nedostupná. Zkuste to znovu."
+              : "E-mail nebo heslo nesouhlasí.",
       });
     return continueOAuth(result);
   },

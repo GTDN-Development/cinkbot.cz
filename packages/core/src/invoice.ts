@@ -1,3 +1,5 @@
+import { invoiceTextIssue, isXmlText } from "./invoice-text.ts";
+import { czechIban } from "./payment-qr.ts";
 import { z } from "zod";
 import { invoiceTagKey, invoiceTagMaxLength, invoiceTagPattern } from "./invoice-tag-names.ts";
 import { palette, paletteKeys, type PaletteKey } from "./profile-colors.ts";
@@ -12,6 +14,7 @@ export * from "./draft-snapshots.ts";
 export * from "./draft-totals.ts";
 export { invoiceChanges } from "./invoice-changes.ts";
 export * from "./payment-qr.ts";
+export { isXmlText, invoiceTextIssue } from "./invoice-text.ts";
 export * from "./invoice-payment.ts";
 export * from "./invoice-credit.ts";
 
@@ -188,6 +191,11 @@ export type InvoicePreviewInput = z.input<typeof invoicePreviewInput>;
 export const invoiceCorrection = invoiceWrite.extend({
   id: z.uuid().describe("ID of the issued invoice."),
   version: version.positive().describe("Current version of the issued invoice."),
+  paymentVersion: invoiceSettlement.shape.paymentVersion
+    .optional()
+    .describe(
+      "Copy settlement.paymentVersion from read_invoice when changing the gross amount. Omission assumes no payment activity."
+    ),
   invoice: invoiceInput.safeExtend({
     bankAccountOverride: fields.bankAccountOverride
       .removeDefault()
@@ -213,7 +221,7 @@ export const creditNoteInput = z.strictObject({
   requestId: invoiceWrite.shape.requestId,
   issueDate: dated,
   taxDate: date.describe("Day of correction for VAT payers. Empty string for non-payers."),
-  reason,
+  reason: reason.refine(isXmlText, "Remove invalid XML characters."),
   lines: z
     .array(z.strictObject({ id: z.uuid(), netHalere: z.int().positive() }))
     .min(1)
@@ -643,11 +651,25 @@ export function invoiceBankAccount(invoice: InvoiceInput): string {
   return invoice.bankAccountOverride ?? invoice.supplier.fields.bankAccount;
 }
 
+// A newly issued transfer needs a usable payment destination. Historical
+// imports and unchanged accounts on issued records retain their printed value.
+export function invalidInvoiceAccount(input: InvoiceInput, issued?: Invoice | null) {
+  const account = invoiceBankAccount(input);
+  return (
+    input.paymentMethod === "bank" &&
+    !!account &&
+    !(issued?.paymentMethod === "bank" && account === invoiceBankAccount(issued)) &&
+    !czechIban(account)
+  );
+}
+
 // Drafts may be incomplete. Both the editor and final issuance check the same fields.
 export function invoiceIssues(input: InvoiceInput): string[] {
   const result: string[] = [];
   const supplier = input.supplier.fields;
   const missing = missingSupplierFields(supplier);
+  const textIssue = invoiceTextIssue(input);
+  if (textIssue) result.push(textIssue.message);
   if (missing.some((field) => field !== "name" && field !== "dic")) {
     result.push("Doplňte IČO a celou adresu dodavatele.");
   }

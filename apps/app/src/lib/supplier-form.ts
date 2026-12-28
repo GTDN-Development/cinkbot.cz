@@ -1,6 +1,10 @@
-import { supplierSettings, type SupplierSettings } from "@cinkbot/core/supplier";
+import {
+  supplierSettings,
+  supplierWriteIssues,
+  type SupplierSettings,
+} from "@cinkbot/core/supplier";
 
-const bankAccountError = "Zadejte číslo účtu včetně kódu banky, například 123456789/0100.";
+const bankAccountError = "Zadejte číslo účtu včetně kódu banky, například 123456796/0100.";
 const messages: Partial<Record<keyof SupplierSettings, string>> = {
   name: "Zadejte jméno nebo název do 100 znaků.",
   ico: "IČO musí mít 8 číslic.",
@@ -19,7 +23,8 @@ const messages: Partial<Record<keyof SupplierSettings, string>> = {
   additionalBankAccounts: "Zkontrolujte čísla účtů a kódy bank.",
 };
 
-export function validateSupplier(input: SupplierSettings, minimumNumber = 1) {
+export function validateSupplier(input: SupplierSettings, saved: SupplierSettings) {
+  const minimumNumber = saved.nextNumber;
   const parsed = supplierSettings.safeParse(input);
   const errors: Partial<Record<keyof SupplierSettings, string>> = {};
   const accountErrors: Record<number, string> = {};
@@ -40,10 +45,23 @@ export function validateSupplier(input: SupplierSettings, minimumNumber = 1) {
       });
     }
   }
+  if (parsed.success) {
+    const accountError =
+      "Zkontrolujte předčíslí, číslo účtu a kód banky. Číslo účtu neprošlo kontrolou.";
+    for (const { field } of supplierWriteIssues(parsed.data, saved)) {
+      if (field === "bankAccount") errors.bankAccount = accountError;
+      else if (field === "numberPrefix")
+        errors.numberPrefix = "Odstraňte nepovolený znak z předpony.";
+      else {
+        errors.additionalBankAccounts = accountError;
+        accountErrors[Number(field.split(".")[1])] = accountError;
+      }
+    }
+  }
   if (input.nextNumber < minimumNumber && !errors.nextNumber) {
     errors.nextNumber = `Číselnou řadu nelze vrátit zpět. Zadejte alespoň ${minimumNumber}.`;
   }
-  return { errors, accountErrors, value: errors.nextNumber ? undefined : parsed.data };
+  return { errors, accountErrors, value: Object.keys(errors).length ? undefined : parsed.data };
 }
 
 export function setDefaultBankAccount(draft: SupplierSettings, index: number) {

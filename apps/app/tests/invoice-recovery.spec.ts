@@ -143,3 +143,24 @@ for (const committed of [false, true]) {
     }
   );
 }
+
+test("an expired session keeps the editor and a retry is always explicit", async ({
+  page,
+  context,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.5.242" });
+  const button = await copyInvoice(page);
+  const note = page.getByLabel("Poznámka");
+  await note.fill("Zachovat po přihlášení");
+  const cookies = await context.cookies();
+  await context.clearCookies();
+  await button.click();
+  await expect(page.getByRole("link", { name: "Přihlásit se v nové kartě" })).toHaveAttribute(
+    "target",
+    "_blank"
+  );
+  await context.addCookies(cookies);
+  await expect(note).toHaveValue("Zachovat po přihlášení");
+  await button.click();
+  await expectOneNewInvoice(page);
+});

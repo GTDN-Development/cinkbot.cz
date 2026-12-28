@@ -16,6 +16,11 @@ async function waitForService(name, url) {
   }
 }
 
+// Separate checkouts may run browser suites concurrently on one host.
+const testPort = Number(process.env.CINKBOT_TEST_PORT ?? 5184);
+if (!Number.isInteger(testPort) || testPort < 1 || testPort > 65535)
+  throw new Error("Invalid CINKBOT_TEST_PORT.");
+
 // Give each run its own disposable PostgreSQL instance, regardless of the developer's .env.
 const password = randomBytes(24).toString("hex");
 const container = docker(
@@ -38,7 +43,8 @@ try {
     ...process.env,
     DATABASE_URL: `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`,
     CINKBOT_TEST_DB: "1",
-    BETTER_AUTH_URL: "http://127.0.0.1:5184",
+    BETTER_AUTH_URL: "http://127.0.0.1:" + testPort,
+    CINKBOT_TEST_PORT: String(testPort),
     BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
   };
   // Keep the disposable stack isolated from the developer's external services.
@@ -136,6 +142,9 @@ try {
   }
   const tests = spawn("pnpm", ["--filter", ...task], { env, stdio: "inherit" });
   const [status] = await once(tests, "exit");
+  if (worker && (worker.exitCode !== null || worker.signalCode !== null)) {
+    throw new Error("The test worker stopped before the browser suite finished.");
+  }
   process.exitCode = status ?? 1;
 } finally {
   if (worker && worker.exitCode === null && worker.signalCode === null) {

@@ -8,12 +8,14 @@
     organizationId,
     id,
     version,
+    description,
     onremoved,
   }: {
     open: boolean;
     organizationId: string;
     id: string;
     version: number;
+    description?: string;
     onremoved: () => void;
   } = $props();
 
@@ -51,7 +53,8 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Smazat koncept?</AlertDialog.Title>
-      <AlertDialog.Description>
+      <AlertDialog.Description class="wrap-anywhere">
+        {#if description}<span class="mb-2 block">{description}</span>{/if}
         Smažete celý koncept včetně neuložených změn. Tuto akci nelze vrátit zpět.
       </AlertDialog.Description>
     </AlertDialog.Header>

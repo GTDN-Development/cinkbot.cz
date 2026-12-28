@@ -27,6 +27,7 @@ import {
   updateSupplierSettings,
 } from "../src/index.ts";
 import { copyCustomer } from "../src/invoice.ts";
+import * as feed from "../src/notification-feed.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
 import { db, fixture } from "./profile-fixture.ts";
 
@@ -293,6 +294,41 @@ it("sends a single opted-in, unread morning digest for the verified member and d
   ).toBe(0);
   expect(await db.$count(notificationReceipt, eq(notificationReceipt.memberId, memberId))).toBe(0);
   await run("2026-12-19T06:00:00Z");
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("rolls back a failed digest preparation and allows one same-day retry", async () => {
+  const profile = await fixture();
+  const { actor, memberId, organizationId } = profile;
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
+  await pending(profile);
+  await execute(db, actor, setNotificationDigest, { organizationId, kinds: ["payment"] });
+  const job = { memberId, day: "2026-07-14" };
+  const now = new Date(job.day + "T05:10:00Z");
+  const send = vi.fn(async () => "sent" as const);
+  const run = () => deliverNotificationDigest(db, send, job, now);
+
+  // Let the receipt insert succeed, then fail while rechecking the feed.
+  const original = feed.notificationFeed;
+  const read = vi
+    .spyOn(feed, "notificationFeed")
+    .mockImplementationOnce(original)
+    .mockImplementationOnce(() => {
+      throw new Error("Digest preparation interrupted");
+    });
+  try {
+    await expect(run()).rejects.toThrow("Digest preparation interrupted");
+  } finally {
+    read.mockRestore();
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect(await db.$count(notificationReceipt, eq(notificationReceipt.memberId, memberId))).toBe(0);
+  const [preferences] = await db
+    .select()
+    .from(notificationPreferences)
+    .where(eq(notificationPreferences.memberId, memberId));
+  expect(preferences.lastDigestOn).toBeNull();
+  await Promise.all([run(), run()]);
   expect(send).toHaveBeenCalledTimes(1);
 });
 

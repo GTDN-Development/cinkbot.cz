@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
@@ -22,6 +23,38 @@ async function refresh(page: Page, status: number) {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   expect((await response).status()).toBe(status);
 }
+
+test.describe("contact creation", () => {
+  test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.97" } });
+
+  test("an explicit retry after a lost response shows one contact in the directory", async ({
+    page,
+  }) => {
+    await page
+      .getByRole("navigation", { name: "Hlavní navigace" })
+      .getByRole("link", { name: "Kontakty" })
+      .click();
+    await expect(page.getByRole("heading", { name: "Kontakty" })).toBeVisible();
+    await expectTools(page, true);
+    const input = { name: "Dílna bez IČO", requestId: randomUUID() };
+    await page.route(
+      /\/api\/webmcp\/create_customer\?business=/,
+      async (route) => {
+        const response = await route.fetch({ maxRetries: 0 });
+        expect(response.ok()).toBe(true);
+        await route.abort();
+      },
+      { times: 1 }
+    );
+    expect(await invoke(page, "create_customer", input)).not.toHaveProperty("id");
+    const saved = customerRecord.parse(await invoke(page, "create_customer", input));
+    expect(await invoke(page, "list_customers")).toMatchObject({ total: 1, items: [saved] });
+    await expect(page.getByRole("link", { name: input.name, exact: true })).toHaveAttribute(
+      "href",
+      new RegExp("/kontakty/" + saved.id + "$")
+    );
+  });
+});
 
 test("a temporary catalog failure keeps an in-flight write and retries only discovery", async ({
   page,

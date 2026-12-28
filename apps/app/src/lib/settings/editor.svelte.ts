@@ -54,7 +54,7 @@ export class SupplierEditor {
   revision = $state(0);
   minimumNumber = $derived(this.saved.nextNumber);
   savedAppearance = $derived(this.saved.appearance);
-  validation = $derived(validateSupplier(this.draft, this.minimumNumber));
+  validation = $derived(validateSupplier(this.draft, this.saved));
   dirty = $derived(
     this.addressChanged ||
       this.colorChanged ||

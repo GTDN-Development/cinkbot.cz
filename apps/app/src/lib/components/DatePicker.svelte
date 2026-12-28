@@ -122,6 +122,7 @@
           <Calendar
             bind:ref={calendar}
             type="single"
+            preventDeselect
             locale="cs-CZ"
             weekStartsOn={1}
             calendarLabel={label}

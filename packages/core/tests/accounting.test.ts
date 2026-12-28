@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { member } from "@cinkbot/db";
+import { member, operationEvent } from "@cinkbot/db";
 import {
   previewAccountingExport,
   readAccountingSettings,
@@ -50,7 +50,7 @@ async function example() {
     street: "Původní 12",
     postalCode: "397 01",
     city: "Písek",
-    bankAccount: "1234567/0100",
+    bankAccount: "1234570/0100",
     defaultIntro: "Zachovat i po opravě",
   });
   const customer = await execute(db, actor, createCustomer, { organizationId, name: "Pekárna" });
@@ -89,7 +89,7 @@ async function example() {
       street: "Nová 14",
       city: "Brno",
       name: "Nová firma",
-      bankAccount: "654321/0800",
+      bankAccount: "654338/0800",
     });
   const review = async () => {
     const result = await execute(db, actor, previewBulkCorrections, { ...selection, offset: 0 });
@@ -130,7 +130,7 @@ it("keeps supplier defaults, drafts and history separate from a delegated profil
   expect(
     await execute(db, agent, patchBillingProfile, { ...input, version: changed.version })
   ).toEqual(changed);
-  const fields = { name: "Nová firma", city: "Brno", bankAccount: "1234567/0100" };
+  const fields = { name: "Nová firma", city: "Brno", bankAccount: "1234570/0100" };
   expect(await execute(db, actor, prepareInvoice, { organizationId })).toMatchObject({
     supplier: { fields },
   });
@@ -158,6 +158,13 @@ it("keeps supplier defaults, drafts and history separate from a delegated profil
     );
   await expect(execute(db, corrector, patchBillingProfile, input)).rejects.toMatchObject(denied);
   expect(await execute(db, corrector, applyBulkCorrections, approval)).toEqual({ updated: 1 });
+  const audit = await db
+    .select()
+    .from(operationEvent)
+    .where(eq(operationEvent.grantId, corrector.oauth.grantId));
+  expect(audit).toMatchObject([
+    { operation: applyBulkCorrections.name, recordId: initial.id, surface: "mcp" },
+  ]);
   expect(await execute(db, actor, readInvoice, { organizationId, id: initial.id })).toMatchObject({
     invoice: { version: 2, supplier: { fields: { ...fields, name: "Původní firma" } } },
   });
@@ -665,7 +672,7 @@ it("restores only reviewed accounts on paid invoices and invalidates the batch o
     changes: [{ field: "bankAccount", before: override, after: bankAccount }],
   });
   expect(preview.items[1].changes).toEqual([
-    { field: "bankAccount", before: "1234567/0100", after: bankAccount },
+    { field: "bankAccount", before: "1234570/0100", after: bankAccount },
   ]);
   const [first, last] = approval.selected;
   for (const changes of [
