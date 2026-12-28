@@ -301,14 +301,13 @@
       </Button>
       {#if draft && editable}
         <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
+          <DropdownMenu.Trigger disabled={printing}>
             {#snippet child({ props })}
               <Button
                 {...props}
                 variant="outline"
                 size="icon"
                 class="max-md:size-11 noscript:hidden"
-                disabled={printing}
               >
                 <Ellipsis /><span class="sr-only">Další akce</span>
               </Button>

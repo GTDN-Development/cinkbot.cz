@@ -365,9 +365,9 @@
       {:else if savedAt && !issued}Koncept uložen v {time.format(new Date(savedAt))}{/if}
     </p>
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
+      <DropdownMenu.Trigger {disabled}>
         {#snippet child({ props })}
-          <Button {...props} variant="outline" size="icon" class="max-md:size-11" {disabled}>
+          <Button {...props} variant="outline" size="icon" class="max-md:size-11">
             <Ellipsis /><span class="sr-only">Další akce</span>
           </Button>
         {/snippet}

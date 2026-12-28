@@ -149,14 +149,13 @@
             <Plus />Nová faktura
           </Button>
           <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
+            <DropdownMenu.Trigger disabled={pending}>
               {#snippet child({ props })}
                 <Button
                   {...props}
                   variant="outline"
                   size="icon"
                   class="max-md:size-11 noscript:hidden"
-                  disabled={pending}
                   aria-label="Další akce kontaktu"
                 >
                   {#if pending}<LoaderCircle

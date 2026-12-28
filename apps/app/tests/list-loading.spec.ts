@@ -302,11 +302,14 @@ test("tab counters and controls stay in place during slow list requests", async 
     const page = await browser.newPage({ baseURL, storageState, serviceWorkers: "block" });
     try {
       const list = path + "/" + section;
+      const invoices = section === "faktury";
+      const status = page.getByRole("button", { name: "Stav faktur" });
       const resume = await pauseAppScripts(page);
       const search = page.getByRole("searchbox");
       try {
         await page.goto(list + "?search=Javor", { waitUntil: "commit" });
         await expect(search).toHaveValue("Javor");
+        if (invoices) await expect(status).toBeDisabled();
         await search.clear();
         await expect(search).toHaveValue("");
         await expect(search).toHaveJSProperty("defaultValue", "Javor");
@@ -316,10 +319,8 @@ test("tab counters and controls stay in place during slow list requests", async 
       }
       await expect(page.getByRole("button", { name: "Účet a odhlášení" })).toBeVisible();
       await expect(page).toHaveURL(list);
-      const invoices = section === "faktury";
-      const tabs = invoices
-        ? page.getByRole("button", { name: "Stav faktur" })
-        : page.getByRole("tablist");
+      if (invoices) await expect(status).toBeEnabled();
+      const tabs = invoices ? status : page.getByRole("tablist");
       const panel = invoices
         ? page.getByRole("region", { name: "Výsledky faktur" })
         : page.getByRole("tabpanel");
