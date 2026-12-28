@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { czechIban } from "./payment-qr.ts";
+import { accountKey } from "./bank-account.ts";
 import { isXmlText } from "./invoice-text.ts";
 import { fruitPalette, legacyPalette, paletteKeys, type PaletteKey } from "./profile-colors.ts";
 
@@ -228,7 +229,7 @@ export type SupplierSettings = z.infer<typeof supplierSettings>;
 
 // Reads must accept legacy settings. An unrelated change must not force a
 // supplier to rewrite old accounts or lose their associated bank connections.
-export function supplierWriteIssues(
+export function checkSupplierWrite(
   input: Pick<
     z.output<typeof supplierWrite>,
     "bankAccount" | "additionalBankAccounts" | "numberPrefix"
@@ -238,14 +239,34 @@ export function supplierWriteIssues(
   const issues: { field: string; code: string }[] = [];
   if (input.bankAccount && input.bankAccount !== saved.bankAccount && !czechIban(input.bankAccount))
     issues.push({ field: "bankAccount", code: "invalid_bank_account" });
-  const existing = new Set([saved.bankAccount, ...saved.additionalBankAccounts]);
-  input.additionalBankAccounts?.forEach((value, index) => {
-    if (!existing.has(value) && !czechIban(value))
-      issues.push({ field: "additionalBankAccounts." + index, code: "invalid_bank_account" });
-  });
+  // Keep the stored spelling for references in recurring invoices and bank
+  // connections. Never silently merge two aliases from a legacy profile.
+  const previous = [saved.bankAccount, ...saved.additionalBankAccounts];
+  const existing = new Set(previous);
+  const byKey = new Map<string, string | null>();
+  for (const account of previous) {
+    const key = accountKey(account);
+    byKey.set(key, byKey.has(key) ? null : account);
+  }
+  const additional = input.additionalBankAccounts ?? saved.additionalBankAccounts;
+  const seen = new Set<string>();
+  const [bankAccount, ...additionalBankAccounts] = [input.bankAccount, ...additional].map(
+    (value, index) => {
+      const field = index ? "additionalBankAccounts." + (index - 1) : "bankAccount";
+      const key = accountKey(value);
+      const original = byKey.get(key);
+      const identity = original === null ? value : key;
+      if (seen.has(identity) || (original === null && !existing.has(value)))
+        issues.push({ field, code: "duplicate_bank_account" });
+      else if (index && !existing.has(value) && !czechIban(value))
+        issues.push({ field, code: "invalid_bank_account" });
+      seen.add(identity);
+      return original ?? value;
+    }
+  );
   if (input.numberPrefix !== saved.numberPrefix && !isXmlText(input.numberPrefix))
     issues.push({ field: "numberPrefix", code: "invalid_xml_character" });
-  return issues;
+  return { issues, accounts: { bankAccount, additionalBankAccounts } };
 }
 
 // The web settings form also owns the URL, avatar, images, bank accounts and defaults.

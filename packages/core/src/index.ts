@@ -45,6 +45,7 @@ export * from "./organizations.ts";
 export {
   readBillingProfile,
   patchBillingProfile,
+  previewVatChange,
   readSupplierSettings,
   updateBillingProfile,
   updateSupplierSettings,

@@ -43,6 +43,7 @@
   const list = $derived(viewHref(profile.slug, "recurring"));
   const customer = $derived(template.customer.fields);
   const editable = $derived(profile.role !== "accountant");
+  const active = $derived(template.status === "active" && !template.problem);
   const paused = $derived(template.status === "paused");
   const ended = $derived(template.status === "ended");
   const address = $derived(
@@ -100,7 +101,7 @@
     <div class="min-w-0" aria-live="polite">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere">{template.name}</h1>
-        {#if template.status === "active"}
+        {#if active}
           <Badge
             variant="secondary"
             class="dark:bg-secondary dark:text-secondary-foreground bg-lime text-plum dark:[&_svg]:text-lime"
@@ -116,7 +117,7 @@
         {/if}
       </div>
       <p class="mt-1 text-muted-foreground">
-        {#if template.status === "active"}
+        {#if active}
           Příští vystavení <time
             class="font-medium whitespace-nowrap text-foreground"
             datetime={template.nextDate}
@@ -135,7 +136,7 @@
         {:else if ended}
           Další faktury se už nevystaví.
         {:else}
-          Nevystavená faktura z <time datetime={template.nextDate}>{date(template.nextDate)}</time>
+          Termín ke kontrole <time datetime={template.nextDate}>{date(template.nextDate)}</time>
         {/if}
       </p>
     </div>
@@ -216,15 +217,23 @@
 </header>
 
 <div class="grid min-w-0 gap-4">
-  {#if template.status === "blocked"}
+  {#if template.problem || template.status === "blocked"}
     <Alert.Root variant="destructive">
       <CircleAlert />
-      <Alert.Title>Automatické vystavování se zastavilo</Alert.Title>
+      <Alert.Title>
+        {template.status === "blocked"
+          ? "Vystavování je zastavené"
+          : "Před příštím termínem je potřeba oprava"}
+      </Alert.Title>
       <Alert.Description>
         {template.problem}
-        {editable
-          ? "Po opravě šablonu znovu uložte."
-          : "Požádejte o opravu vlastníka nebo fakturanta."}
+        {#if !editable}
+          Požádejte o opravu vlastníka nebo fakturanta.
+        {:else if template.status === "blocked"}
+          Po opravě šablonu znovu uložte, aby se vystavování obnovilo.
+        {:else}
+          Pokud problém přetrvá, faktura se v plánovaném termínu nevystaví.
+        {/if}
       </Alert.Description>
     </Alert.Root>
   {/if}

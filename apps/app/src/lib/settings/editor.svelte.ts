@@ -53,6 +53,8 @@ export class SupplierEditor {
   aresPending = $state(false);
   revision = $state(0);
   minimumNumber = $derived(this.saved.nextNumber);
+  savedVatStatus = $derived(this.saved.vatStatus);
+  vatChanged = $state(false);
   savedAppearance = $derived(this.saved.appearance);
   validation = $derived(validateSupplier(this.draft, this.saved));
   dirty = $derived(
@@ -124,6 +126,7 @@ export class SupplierEditor {
   }
 
   private restore(latest: SupplierSettings, draft: SupplierSettings) {
+    this.vatChanged = false;
     this.saved = latest;
     this.draft = copyDraft(draft);
     this.savedAt = "";
@@ -190,6 +193,7 @@ export class SupplierEditor {
         return;
       }
       const { settings } = result;
+      this.vatChanged = this.saved.vatStatus !== settings.vatStatus;
       const renamed = this.saved.name !== settings.name || this.saved.ico !== settings.ico;
       this.saved = settings;
       const moved = this.savedAddress !== slug;

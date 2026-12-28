@@ -32,7 +32,7 @@ import {
   runRecurringInvoices,
 } from "../src/recurring-operations.ts";
 import { type RecurringWrite } from "../src/recurring.ts";
-import { updateSupplierSettings } from "../src/supplier-operations.ts";
+import { previewVatChange, updateSupplierSettings } from "../src/supplier-operations.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
 import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
@@ -408,6 +408,41 @@ it("reports unexpected template errors without starving other profiles or duplic
   expect(await invoices(second)).toHaveLength(1);
 });
 
+it("previews VAT changes and leaves a reversible warning before the worker runs", async () => {
+  const { actor, input, key, supplier, organizationId, other } = await example();
+  const saved = await execute(db, actor, saveRecurringInvoice, {
+    ...input,
+    nextDate: "2032-02-01",
+  });
+  const preview = { organizationId, vatStatus: "nonpayer" as const };
+  expect(await execute(db, actor, previewVatChange, preview)).toEqual({ drafts: 0, recurring: 1 });
+  expect(await execute(db, actor, previewVatChange, { ...preview, organizationId: other })).toEqual(
+    { drafts: 0, recurring: 0 }
+  );
+  const updated = await execute(db, actor, updateSupplierSettings, {
+    ...supplier,
+    vatStatus: "nonpayer",
+    dic: "",
+  });
+  expect(await execute(db, actor, readRecurringInvoice, key)).toMatchObject({
+    version: saved.version,
+    nextDate: saved.nextDate,
+    status: "active",
+    problem: expect.stringMatching(/DPH/),
+  });
+  expect(await execute(db, actor, listRecurringInvoices, { organizationId })).toMatchObject({
+    activeCount: 0,
+    forecast: { total: { count: 0 } },
+    items: [{ id: key.id, status: "active", problem: expect.stringMatching(/DPH/) }],
+  });
+  await execute(db, actor, updateSupplierSettings, { ...supplier, version: updated.version });
+  expect(await execute(db, actor, readRecurringInvoice, key)).toEqual(saved);
+  expect(await execute(db, actor, listRecurringInvoices, { organizationId })).toMatchObject({
+    activeCount: 1,
+    items: [{ id: key.id, status: "active", problem: null }],
+  });
+});
+
 it("blocks an archived contact or changed VAT status without consuming a number or stopping other schedules", async () => {
   const { actor, input, key, buyer, supplier, organizationId } = await example();
   const future = { ...input, nextDate: "2032-02-01", endDate: "2032-02-01" };
@@ -423,6 +458,13 @@ it("blocks an archived contact or changed VAT status without consuming a number 
     id: buyer.id,
     version: buyer.version,
     archived: true,
+  });
+  expect(await execute(db, actor, listRecurringInvoices, { organizationId })).toMatchObject({
+    activeCount: 1,
+    items: [
+      { id: key.id, status: "active", problem: expect.stringMatching(/archivu/) },
+      { status: "active" },
+    ],
   });
   await runRecurringInvoices(db, "2032-02-01");
   const blocked = await execute(db, actor, readRecurringInvoice, key);

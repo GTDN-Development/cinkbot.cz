@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
-import { bankConnection, invoice, organization, supplierSettings as settings } from "@cinkbot/db";
+import {
+  bankConnection,
+  invoice,
+  organization,
+  recurringInvoice,
+  supplierSettings as settings,
+} from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { storeLogo } from "./logos.ts";
 import { updateBusinessProfile } from "./profile-slugs.ts";
@@ -12,7 +18,7 @@ import {
   billingProfile,
   billingProfileFields,
   supplierWrite,
-  supplierWriteIssues,
+  checkSupplierWrite,
   invoiceImageChanges,
   type SupplierSettings,
 } from "./supplier.ts";
@@ -93,6 +99,42 @@ export const readSupplierSettings = defineOperation({
   },
 });
 
+// Only fetch the counts when an owner actually previews a change. Reading
+// the impact never updates a document, its source version or a schedule.
+export const previewVatChange = defineOperation({
+  name: "preview_vat_change",
+  description:
+    "Count drafts with another VAT status and active schedules with incompatible VAT rates.",
+  permission: "supplier:manage",
+  kind: "read",
+  input: businessInput.extend({ vatStatus: supplierSettings.shape.vatStatus }),
+  output: z.object({ drafts: z.int().nonnegative(), recurring: z.int().nonnegative() }),
+  async run({ tx }, { organizationId, vatStatus }) {
+    const [counts] = await tx
+      .select({
+        drafts: tx.$count(
+          invoice,
+          and(
+            eq(invoice.organizationId, organizationId),
+            isNull(invoice.number),
+            sql`${invoice.supplier} #>> '{fields,vatStatus}' <> ${vatStatus}`
+          )
+        ),
+        recurring: tx.$count(
+          recurringInvoice,
+          and(
+            eq(recurringInvoice.organizationId, organizationId),
+            eq(recurringInvoice.status, "active"),
+            sql`(${recurringInvoice.terms} ->> 'payer')::boolean <> ${vatStatus === "payer"}`
+          )
+        ),
+      })
+      .from(organization)
+      .where(eq(organization.id, organizationId));
+    return counts;
+  },
+});
+
 // All profile edits share a single optimistic version, including changes to the name.
 // A delegated patch must not store a calculated sequence or reset the active series.
 async function saveSettings(
@@ -140,16 +182,8 @@ async function checkSettings(
   const { supplier } = await supplierForYear(tx, business, year, true, row ?? null);
   if (version !== supplier.version || fields.nextNumber < supplier.nextNumber)
     throw new OperationError("conflict");
-  const issues = supplierWriteIssues(fields, supplier);
+  const { issues, accounts } = checkSupplierWrite(fields, supplier);
   if (issues.length) throw new OperationError("invalid_input", issues);
-
-  // Older forms only sent the primary account. Keep secondary accounts, but
-  // reject a change that would duplicate one of them.
-  if (
-    !fields.additionalBankAccounts &&
-    supplier.additionalBankAccounts.includes(fields.bankAccount)
-  )
-    throw new OperationError("invalid_input");
 
   // A settings form may echo the current reference, never attach a guessed key.
   // Check both membership and version before decoding an image or writing to S3.
@@ -159,7 +193,7 @@ async function checkSettings(
     if (appearance[key] != null && appearance[key] !== supplier.appearance[key])
       throw new OperationError("invalid_input");
   }
-  return { year, row, supplier, appearance };
+  return { year, row, supplier, appearance, accounts };
 }
 
 async function commitSettings(
@@ -169,7 +203,13 @@ async function commitSettings(
 ) {
   const { tx, business } = context;
   const { version, name, organizationId, logoChange, stampChange, ...fields } = input;
-  const { year, row, supplier, appearance } = await checkSettings(context, input);
+  const {
+    year,
+    row,
+    supplier,
+    appearance,
+    accounts: registered,
+  } = await checkSettings(context, input);
   const changes = { logoId: logoChange, stampId: stampChange };
   for (const key of ["logoId", "stampId"] as const) {
     const change = changes[key];
@@ -185,6 +225,7 @@ async function commitSettings(
   // Normal saves and issuance need no additional database round trip.
   const values = {
     ...fields,
+    ...registered,
     seriesYear: year,
     appearance,
     version: version + 1,

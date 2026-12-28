@@ -1,14 +1,10 @@
+import { accountKey } from "../bank-account.ts";
 import { halere, type BalanceOnly, type NoticeFields } from "./fields.ts";
 
 function sameAmount(line: string | undefined, amount: string) {
   const detail = line?.match(/^Částka: ([\d ,]+) CZK$/)?.[1];
   const value = halere(amount);
   return detail && value !== undefined && value > 0 && halere(detail) === value;
-}
-
-// Compare the domestic prefix and base number without padding. Keep the bank code intact.
-function accountKey(account: string) {
-  return account.replace(/^0+-/, "").replace(/(^|-)0+(?=\d)/g, "$1");
 }
 
 // A credit to the available balance can also be the release of a card hold.

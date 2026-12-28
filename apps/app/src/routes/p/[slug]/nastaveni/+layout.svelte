@@ -13,6 +13,7 @@
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import ProfileAvatar from "#lib/components/ProfileAvatar.svelte";
   import { businessAvatarUrl, viewLabel, resolveView, viewHref } from "#lib/navigation.ts";
+  import { settingsSections } from "#lib/settings/sections.ts";
   import type { LayoutProps } from "./$types";
   let { data, children }: LayoutProps = $props();
   const profile = $derived(data.profile);
@@ -28,29 +29,76 @@
     { view: "account", icon: UserRound },
   ] as const;
   const visibleLinks = $derived(links.filter(({ view }) => resolveView(view, owner) === view));
+  const sections = $derived(settingsSections(data.view).filter((section) => !section.searchOnly));
+  let mobile = $state<HTMLDetailsElement>();
+
+  function closeOutside(event: Event) {
+    if (mobile?.open && !event.composedPath().includes(mobile)) mobile.open = false;
+  }
+
+  function closeMenu() {
+    if (mobile?.open) {
+      mobile.open = false;
+      mobile.querySelector("summary")?.focus({ preventScroll: true });
+    }
+  }
 </script>
+
+<svelte:document
+  onpointerdown={closeOutside}
+  onfocusin={(event) => {
+    // WebKit can focus <main tabindex="-1"> on pointerdown inside a link.
+    // Closing then would remove the link before the click reaches it.
+    if (event.target instanceof HTMLElement && event.target.tabIndex >= 0) closeOutside(event);
+  }}
+  onkeydown={(event) => {
+    if (event.key === "Escape" && !event.defaultPrevented) closeMenu();
+  }}
+/>
 
 {#snippet menu()}
   <div class="grid gap-0.5">
-    <div class="flex items-center gap-2.5 px-2.5 pt-1 pb-2 text-sm font-semibold">
+    <div
+      class="hidden items-center gap-2.5 px-2.5 pt-1 pb-2 text-sm font-semibold @min-[48rem]/section:flex"
+    >
       <ProfileAvatar business name={profile.name} src={businessAvatarUrl(profile.avatarId)} />
       <span>{profile.name}</span>
     </div>
     {#each visibleLinks as link (link.view)}
       {#if link.view === "account"}
-        <div class="mt-4 flex items-center gap-2.5 border-t px-2.5 pt-4 pb-2 text-sm font-semibold">
-          <ProfileAvatar name={data.user.name} src={data.user.avatar} />
-          <span>{data.user.name}</span>
+        <div class="my-1 border-t @min-[48rem]/section:mt-4">
+          <div
+            class="hidden items-center gap-2.5 px-2.5 pt-4 pb-1 text-sm font-semibold @min-[48rem]/section:flex"
+          >
+            <ProfileAvatar name={data.user.name} src={data.user.avatar} />
+            <span>{data.user.name}</span>
+          </div>
         </div>
       {/if}
       <Button
         class="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground h-auto min-h-11 justify-start gap-2.5 py-1.5 text-left font-normal whitespace-normal aria-[current=page]:font-medium @min-[48rem]/section:min-h-9"
         variant="ghost"
         href={viewHref(profile.slug, link.view)}
+        onclick={closeMenu}
         aria-current={data.view === link.view ? "page" : undefined}
       >
         <link.icon />{viewLabel(link.view, owner)}
       </Button>
+      {#if data.view === link.view && sections.length}
+        <div
+          class="ml-[1.1rem] grid gap-0.5 border-l pl-2 @min-[48rem]/section:my-1 noscript:hidden"
+        >
+          {#each sections as section (section.id)}
+            <a
+              class="hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-11 items-center rounded-md px-2 text-sm text-muted-foreground focus-visible:ring-2 focus-visible:outline-none @min-[48rem]/section:min-h-8"
+              href={"#" + section.id}
+              onclick={closeMenu}
+            >
+              {section.label}
+            </a>
+          {/each}
+        </div>
+      {/if}
     {/each}
   </div>
 {/snippet}
@@ -70,10 +118,8 @@
     >
       {#key data.view}
         <details
+          bind:this={mobile}
           class="scroll-mt-[calc(var(--header-height)+.5rem)] @min-[48rem]/section:hidden"
-          ontoggle={({ currentTarget }) => {
-            if (currentTarget.open) currentTarget.scrollIntoView({ block: "nearest" });
-          }}
         >
           <summary
             class={buttonVariants({
@@ -99,7 +145,7 @@
             <ChevronsUpDown />
           </summary>
           <div
-            class="mt-4 max-h-[calc(100dvh-var(--header-height)-7rem)] overflow-y-auto overscroll-contain border-b pb-3"
+            class="bg-popover text-popover-foreground absolute inset-x-4 top-full max-h-[calc(100dvh-var(--header-height)-9rem)] overflow-y-auto overscroll-contain rounded-xl border p-2 shadow-md noscript:static noscript:mt-2"
           >
             {@render menu()}
           </div>
@@ -108,6 +154,7 @@
       <div class="hidden @min-[48rem]/section:block">{@render menu()}</div>
     </nav>
     <div
+      data-settings-panel
       class="@container/panel max-w-[45rem] min-w-0 space-y-5 @max-[48rem]/section:[--settings-offset:9rem] @min-[48rem]/section:flex-1"
     >
       {@render children()}

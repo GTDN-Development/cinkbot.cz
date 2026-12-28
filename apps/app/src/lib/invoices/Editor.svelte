@@ -426,7 +426,7 @@
     onpreview={preview}
   />
   <div class="min-w-0 lg:col-start-1 lg:row-start-1">
-    <div bind:this={errorArea} class="scroll-mt-36 focus:outline-none" tabindex="-1">
+    <div bind:this={errorArea} class="focus:outline-none" tabindex="-1">
       {#if problemKind === "supplier"}
         <SupplierNotice
           {profile}

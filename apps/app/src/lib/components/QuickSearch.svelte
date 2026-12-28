@@ -15,6 +15,7 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import * as InputGroup from "@cinkbot/ui/input-group";
   import { Kbd } from "@cinkbot/ui/kbd";
+  import { settingsSections } from "../settings/sections.ts";
   import {
     customerHref,
     invoiceHref,
@@ -96,10 +97,8 @@
   const keywords: Partial<Record<View, string>> = $derived({
     invoices: "faktura faktury doklady koncepty štítky",
     customers: "odběratel odběratelé adresář zákazník",
-    supplier: "dodavatel fakturační údaje adresa profilu obrázek IČO DIČ DPH hromadná oprava",
-    accounting: "evidence paušální daň export podklady pro účetní",
-    defaults:
-      "nastavení faktur splatnost číselné řady šablony e-mailů upomínka jednotka způsob úhrady",
+    appearance: "logo razítko podpis QR platba barva faktury šablona faktury",
+    defaults: "nastavení faktur",
     team: "uživatelé a oprávnění účetní",
     notifications: "ranní souhrn nepřečtené" + (bankMatching ? " nespárované platby" : ""),
     matching: "párování plateb příchozí platby bankovní platby transakce",
@@ -107,16 +106,23 @@
     integrations: "propojené aplikace integrace MCP WebMCP OAuth agent",
     account: "můj profil heslo fotka",
   });
-  const matches = $derived(
-    (Object.keys(labels) as View[]).filter((page) => {
-      if (page === "matching" && !bankMatching) return false;
-      if (page === "setup" || resolveView(page, owner) !== page) return false;
+  const matches = $derived.by(() => {
+    const term = normalize(query);
+    return (Object.keys(labels) as View[]).flatMap((page) => {
+      if (page === "matching" && !bankMatching) return [];
+      if (page === "setup" || resolveView(page, owner) !== page) return [];
       const section = isSettingsView(page) ? "Nastavení" : "";
-      return normalize([section, viewLabel(page, owner), keywords[page]].join(" ")).includes(
-        normalize(query)
-      );
-    })
-  );
+      const label = viewLabel(page, owner);
+      const general = normalize([section, label, keywords[page]].join(" ")).includes(term);
+      const target =
+        term.length < 2
+          ? undefined
+          : settingsSections(page).find(({ label, keywords }) =>
+              normalize(label + " " + keywords).includes(term)
+            );
+      return general || target ? [{ page, target }] : [];
+    });
+  });
 
   function shortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
@@ -139,7 +145,9 @@
     const links = Array.from(results.querySelectorAll<HTMLElement>("a,button"));
     if (event.key === "Enter" && event.target === input) {
       event.preventDefault();
-      if (loading) openWhenReady = true;
+      // Section names are local. Only a query that could be an invoice
+      // number needs to wait for an exact match ahead of a known section.
+      if (loading && (!matches[0]?.target || /\d/.test(query))) openWhenReady = true;
       else links[0]?.click();
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -167,12 +175,14 @@
     class={buttonVariants({
       variant: "outline",
       class:
-        "justify-start gap-2 text-muted-foreground transition-colors max-xl:justify-center max-xl:border-none max-xl:px-0 max-xl:shadow-none max-lg:size-11 lg:max-xl:size-9 xl:w-66 noscript:hidden",
+        "justify-start gap-2 text-muted-foreground transition-colors max-lg:size-11 @max-[76rem]/appbar:justify-center @max-[76rem]/appbar:border-none @max-[76rem]/appbar:px-0 @max-[76rem]/appbar:shadow-none lg:@max-[76rem]/appbar:size-9 @max-[16rem]/appbar:max-w-[46px] @min-[76rem]/appbar:w-66 noscript:hidden",
     })}
   >
     <Search class="max-lg:size-5" />
-    <span class="hidden flex-1 text-left font-normal xl:block"> Hledat v aplikaci </span>
-    <Kbd class="hidden xl:inline-flex">⌘ K</Kbd>
+    <span class="hidden flex-1 text-left font-normal @min-[76rem]/appbar:block">
+      Hledat v aplikaci
+    </span>
+    <Kbd class="hidden @min-[76rem]/appbar:inline-flex">⌘ K</Kbd>
   </Dialog.Trigger>
   <Dialog.Content
     class="h-[min(32rem,85dvh)] grid-rows-[auto_auto_minmax(0,1fr)] gap-4 max-md:top-[min(5dvh,2rem)] max-md:translate-y-0 max-md:gap-3 max-md:p-4"
@@ -206,17 +216,24 @@
       class="-mx-1 grid min-w-0 auto-rows-max content-start overflow-y-auto overscroll-contain px-1 pb-1"
     >
       {#snippet pages()}
-        {#each matches as page (page)}
+        {#each matches as { page, target }, index (page)}
           <a
             class="focus-visible:bg-secondary aria-[current=page]:text-primary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
             aria-current={view === page ? "page" : undefined}
-            href={viewHref(slug, page)}
+            href={viewHref(slug, page) + (target ? "#" + target.id : "")}
             onkeydown={move}
             onclick={() => (open = false)}
           >
-            {viewLabel(page, owner)}
-            {#if !exactNumber && page === matches[0]}<ArrowRight
-                class="ml-auto size-4 text-muted-foreground"
+            {#if target}
+              <span class="grid min-w-0 py-1">
+                <span>{target.label}</span>
+                <span class="text-xs text-muted-foreground">{viewLabel(page, owner)}</span>
+              </span>
+            {:else}
+              {viewLabel(page, owner)}
+            {/if}
+            {#if !exactNumber && index === 0}<ArrowRight
+                class="ml-auto size-4 shrink-0 text-muted-foreground"
               />{/if}
           </a>
         {/each}

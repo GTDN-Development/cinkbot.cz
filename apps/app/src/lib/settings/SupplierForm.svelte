@@ -36,6 +36,7 @@
   import { viewHref, type SupplierView } from "../navigation.ts";
   import InvoiceImageField from "./InvoiceImageField.svelte";
   import BusinessProfile from "./BusinessProfile.svelte";
+  import VatImpact from "./VatImpact.svelte";
   import SupplierField, { fieldLengths, type TextField } from "./SupplierField.svelte";
 
   let {
@@ -56,11 +57,13 @@
     slug: string;
   } = $props();
   const draft = $derived(editor.draft);
+  const savedAccounts = $derived.by(() => {
+    const value = editor.validation.value;
+    return value && [value.bankAccount, ...value.additionalBankAccounts];
+  });
   const removedConnections = $derived.by(() => {
-    if (!connectedAccounts?.length || !editor.dirty) return [];
-    const accounts = [draft.bankAccount, ...draft.additionalBankAccounts].map((value) =>
-      value.trim()
-    );
+    const accounts = savedAccounts;
+    if (!connectedAccounts?.length || !editor.dirty || !accounts) return [];
     return connectedAccounts.filter((account) => !accounts.includes(account));
   });
   const year = $derived(draft.seriesYear);
@@ -187,6 +190,8 @@
     else if (view === "supplier" && editor.savedAddress !== slug) {
       await goto(viewHref(editor.savedAddress, "supplier"), { replace: true, refreshAll: true });
     } else if (view === "bank") onAccountsSaved?.();
+    else if (editor.vatChanged && !editor.dirty)
+      form.querySelector("#dopad-dph")?.scrollIntoView({ block: "nearest" });
   }
 
   async function addAccount() {
@@ -264,10 +269,17 @@
         class="has-data-checked:border-primary has-data-checked:ring-primary items-stretch has-data-checked:bg-background has-data-checked:ring-1"
       >
         <Field.Field orientation="horizontal" class="gap-2">
-          <RadioGroup.Item id={item.value} value={item.value} />
+          <RadioGroup.Item
+            id={item.value}
+            value={item.value}
+            aria-labelledby={item.value + "-label"}
+            aria-describedby={item.value + "-hint"}
+          />
           <Field.Content>
-            <Field.Title>{item.label}</Field.Title>
-            <Field.Description class="text-[13px]">{item.hint}</Field.Description>
+            <Field.Title id={item.value + "-label"}>{item.label}</Field.Title>
+            <Field.Description id={item.value + "-hint"} class="text-[13px]">
+              {item.hint}
+            </Field.Description>
           </Field.Content>
         </Field.Field>
       </Field.Label>
@@ -318,7 +330,7 @@
   onsubmit={submit}
   inert={!!editor.pending && editor.addressChanged}
   aria-busy={!!editor.pending}
-  class="grid min-w-0 gap-6 [&_:is(input,textarea,button)]:scroll-mt-[var(--settings-offset,6rem)] [&_:is(input,textarea,button)]:scroll-mb-24"
+  class="grid min-w-0 gap-6"
   novalidate
 >
   <input type="hidden" name="organizationId" value={draft.organizationId} />
@@ -513,6 +525,11 @@
         </Field.Field>
       {/if}
     </Field.Set>
+    {#if savedAccounts?.some((account, index) => account !== (index ? draft.additionalBankAccounts[index - 1] : draft.bankAccount).trim())}
+      <p class="text-sm text-muted-foreground" role="status">
+        Úvodní nuly číslo účtu nemění. Ponecháme původní zápis.
+      </p>
+    {/if}
     {#if removedConnections.length}
       <div
         role="alert"
@@ -526,9 +543,7 @@
       </div>
     {/if}
   {:else if view === "supplier"}
-    {#if editor.profile}<BusinessProfile {editor} profile={editor.profile()} />{/if}
-    <Separator />
-    <div>
+    <div id="dodavatel" tabindex="-1">
       <h2 class="text-lg font-semibold tracking-tight">Fakturační údaje</h2>
       <p class="text-sm text-muted-foreground">Tyto údaje se na fakturách zobrazí u dodavatele.</p>
     </div>
@@ -560,10 +575,25 @@
       </Field.Group>
     </Field.Set>
     <Separator />
-    <Field.Set class="gap-0">
+    <Field.Set id="dph" tabindex={-1} class="gap-0">
       {@render legend("DPH", "Vyberte režim pro nové faktury.")}
       <Field.Group class="gap-4">
         {@render choices("vatStatus", "Režim DPH", vatChoices)}
+        {#if draft.vatStatus !== editor.savedVatStatus || editor.vatChanged}
+          <VatImpact
+            organizationId={draft.organizationId}
+            vatStatus={draft.vatStatus}
+            {slug}
+            saved={draft.vatStatus === editor.savedVatStatus}
+          />
+        {:else}
+          <Field.Description class="text-[13px]">
+            Vystavené faktury a uložené koncepty si ponechají původní režim.
+            <span class="hidden noscript:inline">
+              Při změně plátcovství zkontrolujte i pravidelné faktury.
+            </span>
+          </Field.Description>
+        {/if}
         <div class="max-w-sm">
           {@render textField(
             "dic",
@@ -571,13 +601,14 @@
             "CZ…"
           )}
         </div>
-        <Field.Description class="text-[13px]">
-          Změna neovlivní už vystavené faktury.
-        </Field.Description>
       </Field.Group>
     </Field.Set>
+    {#if editor.profile}
+      <Separator />
+      <BusinessProfile {editor} profile={editor.profile()} />
+    {/if}
   {:else if view === "defaults"}
-    <div>
+    <div id="vychozi" tabindex="-1">
       <h2 class="text-lg font-semibold tracking-tight">Výchozí hodnoty</h2>
       <p class="text-sm text-muted-foreground">
         Předvyplněné údaje můžete na každé nové faktuře změnit.
@@ -668,7 +699,7 @@
       </Field.Group>
     </Field.Set>
     <Separator />
-    <div id="cislovani" class="scroll-mt-[var(--settings-offset,6rem)]">
+    <div id="cislovani" tabindex="-1">
       <h2 class="text-lg font-semibold tracking-tight">Číslování faktur</h2>
       <p class="text-sm text-muted-foreground">
         Číslo dostane faktura až při vystavení. Koncepty číslo nemají.
@@ -878,6 +909,7 @@
   {/if}
   {#if !ready || editor.dirty || editor.pending || editor.savedAt}
     <div
+      data-settings-actions
       class={[
         "sticky bottom-0 z-5 flex-wrap items-center justify-end gap-2 border-t bg-background py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]",
         ready ? "flex" : "hidden noscript:flex",

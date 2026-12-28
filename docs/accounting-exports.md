@@ -4,6 +4,20 @@ Open **Faktury → Exportovat** in the supplier’s profile. The dialog starts w
 
 To export individual invoices instead, check the rows on one page and choose **Hromadné akce → Exportovat výběr**. Review the numbers, recipients and amounts, then choose a format. Drafts are excluded. The file name contains `-vyber-`. If a selected invoice has been revised, refresh the list and review the selection again.
 
+## Flat-tax reference amounts
+
+Only the owner can select **Paušální daň** and a band under **Daně a účetnictví**. These preferences stay in the profile. They have no effect on VAT, invoice totals, files, payments or filing. **Paušální výdaje** is a separate choice. Invoices alone cannot establish eligibility, individual balances or savings.
+
+The app shows the standard advance for the current Prague month. At a rate boundary it also labels the next month separately. A published alternative such as the first-band EET OFF total is shown separately. A VAT payer sees a prompt to check eligibility. An unknown month shows a link to the Financial Administration without a guessed amount.
+
+### Updating the rates
+
+1. Compare all three bands with the [Financial Administration tables](https://financnisprava.gov.cz/cs/dane/dane/dan-z-prijmu/pausalni-dan/informace-k-institutu-pausalni-dane-pro-rok) and the [regime conditions](https://financnisprava.gov.cz/cs/dane/dane/dan-z-prijmu/pausalni-dan/obecne-informace). Review new announcements as they appear, including mid-year changes. The [July 2026 adjustment](https://financnisprava.gov.cz/cs/financni-sprava/media-a-verejnost/tiskove-zpravy-gfr/tiskove-zpravy-2026/poplatnikum-v-prvnim-pasmu-pausalniho-rezimu-snizeni-zalohy) illustrates why the app cannot infer a person's overpayment.
+2. Record the source, inclusive months and whole CZK amounts in [flat-tax.ts](../packages/core/src/flat-tax.ts). Split the period when rates change and avoid overlaps. Advance `flatTaxReviewedOn` only after a manual review. There is no runtime fetch or automatic publication.
+3. Update the [boundary tests](../packages/core/tests/flat-tax.test.ts) for the last covered month, the change and the first unknown month. Check the mobile preview, the VAT warning and the source link. Ship rate changes through the normal reviewed release.
+
+`pnpm check` also runs `node packages/core/scripts/check-flat-tax.ts`. It warns after 90 days without review or if any of the current and next two months lacks coverage. The existing weekly verification runs the same check. Warnings leave other releases unblocked.
+
 ## Checking for changes
 
 A complete file export sets the comparison point for everyone in the profile. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.

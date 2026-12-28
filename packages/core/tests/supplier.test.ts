@@ -17,10 +17,30 @@ import {
   formatVariableSymbol,
   missingSupplierFields,
   supplierSettings,
+  checkSupplierWrite,
   tagColors,
 } from "@cinkbot/core/supplier";
 
 const initial = defaultSupplierSettings("supplier", "Supplier");
+
+it("detects aliases within one submission but preserves old duplicate records on unrelated saves", () => {
+  const duplicate = {
+    ...initial,
+    bankAccount: "123457/3030",
+    additionalBankAccounts: ["000-00123457/3030"],
+  };
+  expect(checkSupplierWrite(duplicate, initial).issues).toEqual([
+    { field: "additionalBankAccounts.0", code: "duplicate_bank_account" },
+  ]);
+  expect(checkSupplierWrite(duplicate, duplicate).issues).toEqual([]);
+  expect(
+    checkSupplierWrite({ ...duplicate, bankAccount: "0123457/3030" }, duplicate).issues
+  ).toContainEqual({ field: "bankAccount", code: "duplicate_bank_account" });
+  const oldClient = { ...initial, bankAccount: "0123457/3030", additionalBankAccounts: undefined };
+  const saved = { ...duplicate, bankAccount: "123457/0710" };
+  expect(checkSupplierWrite(oldClient, saved).issues[0]?.code).toBe("duplicate_bank_account");
+  expect(checkSupplierWrite({ ...saved, bankAccount: "19-123457/3030" }, saved).issues).toEqual([]);
+});
 
 it("previews the original three-digit format for legacy clients", () => {
   const legacy = { numberFormat: "custom", numberPrefix: "FA-", nextNumber: 42 } as const;

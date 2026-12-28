@@ -26,6 +26,8 @@ The [verification policy](../packages/core/src/bank-mail.ts) accepts a single fu
 
 The receiver acknowledges only after the database transaction finishes. Temporary DNS or database failures return 451 for retry. Unknown recipients and unverified messages are rejected. An authenticated but unrecognized format, account mismatch or conflicting transaction ID leaves an owner warning until acknowledged. No receipt is posted in those cases. A receipt is identified by profile, source bank, destination account and transaction code. Retrying it after review, reversal or reconnection cannot post it again.
 
+Air Bank replay checks include historical zero-padded spellings of the same receiving account. New receipts retain the existing ID format for compatibility with earlier receivers. Two matching historical IDs are ambiguous and leave a warning. Simulator IDs stay opaque. Printed invoice details remain unchanged.
+
 Only booked incoming transfers can create payments. Daily reports, outgoing payments and supported card holds can supply a balance. **Přehled** shows the last observed bank figure and its bank-reported time. Incoming-only alerts miss spending. Older messages cannot replace newer amounts. Conflicting amounts for the same minute hide the amount until a later snapshot arrives. Switching off balances, disconnecting or removing the account erases the snapshot. Disconnecting leaves recorded payments and receipts intact. Raw messages, payer names and free text are discarded.
 
 ### Verification and other banks

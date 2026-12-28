@@ -6,6 +6,7 @@ import {
   operationEvent,
   organization,
   recurringInvoice as template,
+  supplierSettings,
   type Database,
 } from "@cinkbot/db";
 import {
@@ -51,11 +52,22 @@ const buyerJoin = and(
   eq(template.organizationId, customer.organizationId),
   eq(template.customerId, customer.id)
 );
+const profileJoin = eq(supplierSettings.organizationId, template.organizationId);
+const archivedProblem = "Odběratel je v archivu. Vyberte jiný kontakt nebo ho obnovte.";
+const vatProblem = "Změnilo se plátcovství DPH. Zkontrolujte sazby DPH na položkách.";
+
+// Show a known blocker before the next due date. This is a read projection
+// only. Restoring the profile or contact before the run needs no repair.
+const needsReview = sql<boolean>`(${template.status} = 'active' and (
+  ${customer.archived} or
+  (${template.terms} ->> 'payer')::boolean <> coalesce(${supplierSettings.vatStatus} = 'payer', false)
+))`;
+
 function period({ unit, every, monthEnd, anchorDay }: Interval) {
   return { unit, every, monthEnd, anchorDay };
 }
 
-function record(row: Row, buyer: typeof customer.$inferSelect): RecurringInvoice {
+function record(row: Row, buyer: typeof customer.$inferSelect, review = false): RecurringInvoice {
   const {
     organizationId,
     id,
@@ -82,7 +94,7 @@ function record(row: Row, buyer: typeof customer.$inferSelect): RecurringInvoice
     lastDate,
     endDate,
     status,
-    problem,
+    problem: review ? (buyer.archived ? archivedProblem : vatProblem) : problem,
     interval: period(row),
     ...terms,
     totals: calculateDraftTotals(terms.items),
@@ -100,9 +112,10 @@ function record(row: Row, buyer: typeof customer.$inferSelect): RecurringInvoice
 
 async function find(tx: Transaction, input: Key) {
   const [result] = await tx
-    .select({ row: template, buyer: customer })
+    .select({ row: template, buyer: customer, review: needsReview })
     .from(template)
     .innerJoin(customer, buyerJoin)
+    .leftJoin(supplierSettings, profileJoin)
     .where(and(key(input), ne(template.status, "deleted")));
   if (!result) throw new OperationError("not_found");
   return result;
@@ -117,8 +130,8 @@ export const readRecurringInvoice = defineOperation({
   input: recurringKey,
   output: recurringRecord,
   async run({ tx }, input) {
-    const { row, buyer } = await find(tx, input);
-    return record(row, buyer);
+    const { row, buyer, review } = await find(tx, input);
+    return record(row, buyer, review);
   },
 });
 
@@ -143,6 +156,7 @@ export const listRecurringInvoices = defineOperation({
         name: template.name,
         buyer: customer.name,
         status: template.status,
+        review: needsReview,
         nextDate: template.nextDate,
         endDate: template.endDate,
         netHalere: template.netHalere,
@@ -153,9 +167,11 @@ export const listRecurringInvoices = defineOperation({
       })
       .from(template)
       .innerJoin(customer, buyerJoin)
+      .leftJoin(supplierSettings, profileJoin)
       .where(and(eq(template.organizationId, organizationId), ne(template.status, "deleted")))
       .orderBy(
-        sql`case ${template.status} when 'blocked' then 0 when 'active' then 1 when 'paused' then 2 else 3 end`,
+        sql`case when ${needsReview} or ${template.status} = 'blocked' then 0
+          when ${template.status} = 'active' then 1 when ${template.status} = 'paused' then 2 else 3 end`,
         template.nextDate,
         template.name,
         template.id
@@ -164,7 +180,7 @@ export const listRecurringInvoices = defineOperation({
     const matches = query
       ? rows.filter((row) => fold(row.name + " " + row.buyer).includes(query))
       : rows;
-    const active = matches.filter((row) => row.status === "active");
+    const active = matches.filter((row) => row.status === "active" && !row.review);
     const page = matches.slice(offset, offset + limit);
     const details = page.length
       ? await tx
@@ -182,9 +198,12 @@ export const listRecurringInvoices = defineOperation({
             )
           )
       : [];
-    const byId = new Map(details.map(({ row, buyer }) => [row.id, record(row, buyer)]));
+    const byId = new Map(details.map((item) => [item.row.id, item]));
     return {
-      items: page.flatMap(({ id }) => byId.get(id) ?? []),
+      items: page.flatMap(({ id, review }) => {
+        const detail = byId.get(id);
+        return detail ? [record(detail.row, detail.buyer, review)] : [];
+      }),
       total: matches.length,
       activeCount: active.length,
       forecast: forecast(
@@ -246,13 +265,10 @@ async function issueDue(
 ) {
   const { nextDate, organizationId, id, userId } = row;
   const block = (problem: string) => update(tx, row, { status: "blocked", problem });
-  if (buyer.archived) return block("Odběratel je v archivu. Vyberte jiný kontakt nebo ho obnovte.");
+  if (buyer.archived) return block(archivedProblem);
   const terms = recurringTerms.parse(row.terms);
   const { supplier } = await supplierForYear(tx, business, Number(nextDate.slice(0, 4)), false);
-  if (terms.payer !== (supplier.vatStatus === "payer"))
-    return block(
-      "Změnilo se plátcovství DPH. Zkontrolujte sazby na položkách a šablonu znovu uložte."
-    );
+  if (terms.payer !== (supplier.vatStatus === "payer")) return block(vatProblem);
   try {
     const values = contents(terms, nextDate, copySupplier(organizationId, supplier), buyer);
     const next = followingDate(nextDate, period(row));

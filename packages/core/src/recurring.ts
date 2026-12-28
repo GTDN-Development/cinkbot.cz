@@ -77,7 +77,12 @@ export const recurringRecord = z.strictObject({
   startDate: date,
   lastDate: date.nullable(),
   status: z.enum(["active", "paused", "blocked", "ended"]),
-  problem: z.string().nullable(),
+  problem: z
+    .string()
+    .nullable()
+    .describe(
+      "For active schedules, a warning about the next run. Blocked schedules require a new save."
+    ),
   totals: invoiceRecord.shape.totals,
 });
 export type RecurringInvoice = z.output<typeof recurringRecord>;
@@ -98,7 +103,10 @@ const sum = z.strictObject({
 export const recurringList = z.strictObject({
   items: z.array(recurringRecord),
   total: z.int().nonnegative(),
-  activeCount: z.int().nonnegative(),
+  activeCount: z
+    .int()
+    .nonnegative()
+    .describe("Active schedules without a known blocker, included in the forecast."),
   forecast: z.strictObject({
     months: z.array(sum.extend({ month: z.string() })).length(12),
     next30: sum,

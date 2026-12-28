@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, CircleAlert, FileText } from "@lucide/svelte";
+  import { ArrowRight, Check, CircleAlert, FileText } from "@lucide/svelte";
   import type { Dashboard } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
   import { amount, count, documents, invoices, payments } from "./format.ts";
@@ -86,6 +86,10 @@
             >
               {card.label}
             </a>
+            <ArrowRight
+              class="mt-0.5 ml-auto size-3.5 shrink-0 text-muted-foreground max-[23rem]:hidden"
+              aria-hidden="true"
+            />
           {:else}
             <span>{card.label} <span class="max-sm:block">{names[index]}</span></span>
           {/if}

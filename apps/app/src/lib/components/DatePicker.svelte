@@ -23,6 +23,8 @@
   } = $props();
 
   let open = $state(false);
+  let anchor = $state<HTMLDivElement | null>(null);
+  let side = $state<"top" | "bottom">("bottom");
   let calendar = $state<HTMLElement | null>(null);
   let typing = $state<{ text: string; value: string }>();
   const selected = $derived.by(() => {
@@ -53,6 +55,19 @@
     value = next;
   }
 
+  function setOpen(next: boolean) {
+    // The pending text fits almost anywhere. Pick a side for the full calendar
+    // before the asynchronous grid arrives and the popover locks its height.
+    if (next && anchor) {
+      const { top, bottom } = anchor.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const start = viewport?.offsetTop ?? 0;
+      const end = start + (viewport?.height ?? window.innerHeight);
+      side = top - start > end - bottom ? "top" : "bottom";
+    }
+    open = next;
+  }
+
   function pick(day: DateValue | undefined) {
     typing = undefined;
     if (day) value = day.toString();
@@ -64,15 +79,21 @@
   $effect(() => {
     if (!open || !calendar) return;
     const frame = requestAnimationFrame(() => {
-      calendar
-        ?.querySelector<HTMLElement>('[data-bits-day][tabindex="0"]')
-        ?.focus({ preventScroll: true });
+      const day = calendar?.querySelector<HTMLElement>('[data-bits-day][tabindex="0"]');
+      if (!day) return;
+      day.focus({ preventScroll: true });
+      // Short windows can still clip the last week. Scroll only the popup.
+      const panel = day.closest<HTMLElement>("[data-popover-content]");
+      if (panel) {
+        const hidden = day.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
+        if (hidden > 0) panel.scrollTop += Math.ceil(hidden) + 4;
+      }
     });
     return () => cancelAnimationFrame(frame);
   });
 </script>
 
-<InputGroup.Root class="max-md:h-11">
+<InputGroup.Root bind:ref={anchor} class="max-md:h-11">
   <InputGroup.Input
     {id}
     {disabled}
@@ -89,12 +110,12 @@
     onkeydown={(event) => {
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        open = true;
+        setOpen(true);
       }
     }}
   />
   <InputGroup.Addon align="inline-end">
-    <Popover.Root bind:open>
+    <Popover.Root {open} onOpenChange={setOpen}>
       <Popover.Trigger {disabled}>
         {#snippet child({ props })}
           <InputGroup.Button
@@ -109,6 +130,7 @@
         {/snippet}
       </Popover.Trigger>
       <Popover.Content
+        {side}
         aria-label={label}
         class="max-h-(--bits-popover-content-available-height) w-auto overflow-y-auto p-0 data-open:has-[[data-pending]]:[animation-delay:150ms] data-open:has-[[data-pending]]:[animation-fill-mode:backwards]"
         align="end"

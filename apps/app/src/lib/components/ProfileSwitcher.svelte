@@ -36,15 +36,22 @@
   const title = $derived(
     `${data.profile.name}${active?.ico ? ", IČO " + active.ico : ""} · Přepnout fakturační profil`
   );
+  // The native summary and hydrated button must have the same size even
+  // during the first style calculation. Never animate padding or font metrics.
   const trigger = buttonVariants({
     variant: "ghost",
-    class: "max-w-52 gap-1 px-1.5 sm:gap-2 max-lg:h-11 lg:max-xl:max-w-40",
+    class:
+      "max-w-52 gap-1 px-1.5 transition-colors sm:gap-2 max-lg:h-11 lg:@max-[76rem]/appbar:max-w-40",
   });
 </script>
 
 {#snippet currentProfile()}
   <ProfileAvatar business name={data.profile.name} src={businessAvatarUrl(data.profile.avatarId)} />
-  <span class="max-w-36 truncate font-semibold max-sm:sr-only">{data.profile.name}</span>
+  <span
+    class="max-w-36 truncate font-semibold lg:@max-[58rem]/appbar:sr-only @max-[37rem]/appbar:sr-only"
+  >
+    {data.profile.name}
+  </span>
   {#if switchingTo}
     <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
   {:else}

@@ -303,7 +303,7 @@ New profile owners can complete a two-step [setup](../apps/app/src/lib/settings/
 
 Owners manage the default and additional CZK accounts in bank settings. A new invoice copies the default account into the supplier snapshot. An editor can choose a different saved account for that invoice alone. The server verifies each new choice against the profile and preserves previously saved choices even after removal. A null `bankAccountOverride` uses the embedded default. Copies start with the current profile default.
 
-The server checks new and changed domestic account numbers with the same checksum used for payment QR codes. It also checks the destination when issuing a bank transfer invoice. Historical imports preserve the account on the original. Older settings can still be read and edited without replacing an unchanged account.
+The server checks new and changed domestic account numbers with the same checksum used for payment QR codes. It also checks the destination when issuing a bank transfer invoice. Historical imports preserve the account on the original. Older settings can still be read and edited without replacing an unchanged account. The [account comparison](../packages/core/src/bank-account.ts) ignores padding on the prefix and base number and preserves the entire bank code. Settings reject new aliases of an existing account and keep its stored spelling to preserve bank connections.
 
 For a new logo or stamp, a short authorized read checks the submitted version and previous references. Image decoding and the immutable object upload run outside the profile lock. The write then rechecks the session, membership, version and references inside its transaction. A competing write can leave an unused object. Never delete an object on conflict because another profile revision or historical PDF can use the same content.
 
@@ -313,7 +313,9 @@ The supplier and customer forms use a [public ARES lookup](../packages/core/src/
 
 The last-number helper recognizes a prefix, the current four-digit year, an optional separator and one to six sequence digits. Number and variable-symbol previews share the issuance formatter. New manual lines use the profile unit. Catalog lines carry their own unit. The public introductory text (`intro`) is part of each invoice and recurring template. Send an empty string to clear it.
 
-Accounting preferences use a separate versioned row per profile. The accounting method and flat-tax band are optional. Only the preferred file format is included in the team's export preview. VAT status comes from the existing supplier settings.
+Accounting preferences use a separate versioned row per profile. The accounting method and flat-tax band are optional. Only the preferred file format is included in the team's export preview. The [rate table](accounting-exports.md#flat-tax-reference-amounts) supplies the owner with a dated reference amount. VAT status comes from the existing supplier settings.
+
+Before a VAT change the owner can see how many drafts have another VAT status and how many active schedules disagree with the proposed payer flag. Issued documents and saved drafts retain their snapshots. An active schedule with an archived buyer or mismatched payer flag returns a temporary `problem` and is excluded from the forecast. Restoring the profile or contact before the run clears this warning. Only a failed issuance writes `blocked`. Saving the corrected template restores scheduling.
 
 ## Invoice lifecycle
 

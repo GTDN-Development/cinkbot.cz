@@ -69,7 +69,17 @@ export function compareSources(
     if (current.sourceVersion > latest.sourceVersion) return;
     if (current.sourceVersion === latest.sourceVersion) {
       // A manual comparison can revisit fields kept in an earlier partial update.
-      if (!manual) return;
+      // A partial refresh can leave a draft with the latest supplier version
+      // but the old VAT status. Keep that difference visible on reopen.
+      if (
+        !manual &&
+        !(
+          current.kind === "supplier" &&
+          latest.kind === "supplier" &&
+          current.fields.vatStatus !== latest.fields.vatStatus
+        )
+      )
+        return;
       required = false;
     }
     const diff = previewRefresh(current, latest);

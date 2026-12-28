@@ -81,7 +81,11 @@
     },
   ] satisfies { target: View; icon: typeof FileText; label: string; current: boolean }[]);
 
-  const mobileTrigger = buttonVariants({ variant: "ghost", size: "icon", class: "size-11" });
+  const mobileTrigger = buttonVariants({
+    variant: "ghost",
+    size: "icon",
+    class: "size-11 @max-[16rem]/appbar:max-w-[46px]",
+  });
   const closeButton = buttonVariants({
     variant: "ghost",
     size: "icon-sm",
@@ -151,7 +155,7 @@
         onclick={() => (menu = false)}
         class={[
           "focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground flex items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2",
-          mobile ? "min-h-11 gap-3" : "h-9",
+          mobile ? "min-h-11 gap-3" : "h-9 @max-[58rem]/appbar:px-1.5",
         ]}
       >
         {#if mobile}<item.icon aria-hidden="true" class="size-[18px]" />{/if}
@@ -178,14 +182,18 @@
   <header
     class="sticky top-0 z-10 shrink-0 bg-background shadow-[inset_0_-1px_0_0_var(--border)] [@media(max-height:30rem)]:relative"
   >
-    <div class={[width, "relative flex h-16 items-center gap-1 lg:gap-3"]}>
+    <div class={[width, "@container/appbar relative flex h-16 items-center gap-1 lg:gap-3"]}>
       <a
         href={viewHref(slug, "overview")}
-        class="shrink-0 rounded-sm py-1 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 lg:mr-5"
+        class="shrink-0 rounded-sm py-1 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 @min-[58rem]/appbar:mr-5"
         aria-label="Cinkbot, na přehled"
       >
-        <span class="max-[23rem]:hidden"><Brand profile /></span>
-        <span class="min-[23rem]:hidden"><Brand profile compact width={26} /></span>
+        <span class="lg:@max-[51rem]/appbar:hidden @max-[21rem]/appbar:hidden">
+          <Brand profile />
+        </span>
+        <span class="hidden lg:@max-[51rem]/appbar:inline @max-[21rem]/appbar:inline">
+          <Brand profile compact width={26} />
+        </span>
       </a>
       {@render links(false)}
 
@@ -194,7 +202,7 @@
         <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
         <Separator
           orientation="vertical"
-          class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block noscript:hidden"
+          class="mx-3 hidden data-vertical:h-5 data-vertical:self-center sm:block lg:@max-[51rem]/appbar:hidden noscript:hidden"
         />
 
         {#key profileId}

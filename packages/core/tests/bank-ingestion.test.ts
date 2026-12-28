@@ -58,7 +58,7 @@ function daily(time: string, amount: string) {
   );
 }
 
-async function example(autoMatch = true, trackBalance = true) {
+async function example(autoMatch = true, trackBalance = true, registered = account) {
   const profile = await fixture();
   const { actor, organizationId } = profile;
   const scope = { organizationId };
@@ -68,7 +68,7 @@ async function example(autoMatch = true, trackBalance = true) {
     street: "U Lesa 8",
     city: "Písek",
     postalCode: "397 01",
-    bankAccount: account,
+    bankAccount: registered,
     additionalBankAccounts: ["7654322/0100"],
   });
   const customer = await execute(db, actor, createCustomer, { organizationId, name: "Pekárna" });
@@ -103,7 +103,7 @@ async function example(autoMatch = true, trackBalance = true) {
   const { id } = await execute(db, actor, changeBankConnection, {
     action: "connect",
     ...scope,
-    account,
+    account: registered,
     autoMatch,
     trackBalance,
   });
@@ -216,6 +216,55 @@ it("serializes concurrent delivery, detects id conflicts and never re-posts a re
   expect(await receive()).toBe(true);
   expect((await inbox()).items).toMatchObject([{ status: "reversed" }]);
   expect((await payments()).settlement).toMatchObject({ paidHalere: 0, paymentVersion: 2 });
+});
+
+it("recognizes the same recipient despite padding, including a retry of an old receipt", async () => {
+  const padded = "0000123457/3030";
+  const { receive, text, inbox, payments, scope, get } = await example(true, true, padded);
+  await receive(text.replace(account, "000000-" + account));
+  const { items } = await inbox();
+  expect(items).toMatchObject([
+    { account: padded, status: "matched", externalId: padded + ":810000000003" },
+  ]);
+  // The original receiver used the account as printed on the notice in its ID.
+  await db
+    .update(bankTransaction)
+    .set({ externalId: account + ":810000000003", account })
+    .where(
+      and(
+        eq(bankTransaction.organizationId, scope.organizationId),
+        eq(bankTransaction.id, items[0].id)
+      )
+    );
+  await receive();
+  await receive(text.replace(account, "00123457/3030"));
+  expect((await inbox()).items).toHaveLength(1);
+  expect((await payments()).settlement).toMatchObject({ paidHalere: 420050, paymentVersion: 1 });
+  expect((await get()).problem).toBeNull();
+  await receive(text.replaceAll("4 200,50", "1 200,50"));
+  expect((await get()).problem).toBe("conflict");
+  await receive(text.replace(account, "19-" + account));
+  expect((await get()).problem).toBe("account");
+});
+
+it("keeps the active route and balance when only padding changes and rejects duplicate accounts", async () => {
+  const { actor, scope, receive, address, get, balances } = await example();
+  await receive(daily("10:27", "120"));
+  const settings = await execute(db, actor, readSupplierSettings, scope);
+  const padded = "000000-0000123457/3030";
+  await expect(
+    execute(db, actor, updateSupplierSettings, {
+      ...settings,
+      additionalBankAccounts: [padded],
+    })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+  const saved = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    bankAccount: padded,
+  });
+  expect(saved.bankAccount).toBe(account);
+  expect((await get()).address).toBe(address);
+  expect(await balances()).toMatchObject([{ amountHalere: 12000 }]);
 });
 
 it("holds internal transfers for review despite an exact match and still updates the balance", async () => {

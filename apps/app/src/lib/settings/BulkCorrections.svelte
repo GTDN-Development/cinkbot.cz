@@ -214,7 +214,7 @@
   }
 </script>
 
-<section class="grid gap-3 border-t pt-5 noscript:hidden">
+<section id="opravy" tabindex="-1" class="grid gap-3 border-t pt-5 noscript:hidden">
   <h3 class="font-medium">Opravy vystavených faktur</h3>
   <p class="text-sm text-muted-foreground">
     Uložení profilu nemění starší doklady. Údaje dodavatele můžete opravit na jedné i více

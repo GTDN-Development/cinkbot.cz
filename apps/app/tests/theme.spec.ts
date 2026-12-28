@@ -120,6 +120,22 @@ test("workspace appearance follows footer, account and mobile choices across bre
   await item("Světlý režim").click();
   await expect(mode(page, "Světlý režim")).toBeChecked();
   await mode(page, "Tmavý režim").check();
+  // Increasing text size independently of viewport zoom must keep the menu
+  // and profile switcher reachable. The icon survives even without its label.
+  const largerText = await page.addStyleTag({ content: "html { font-size: 24px }" });
+  for (const width of [390, 640, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() => header.evaluate((e) => e.scrollWidth - e.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await expect(header.getByRole("button", { name: /Přepnout fakturační profil/ })).toBeInViewport(
+      { ratio: 1 }
+    );
+    await expect(width >= 1024 ? account : openMenu).toBeInViewport({ ratio: 1 });
+  }
+  await largerText.evaluate((node) => {
+    node.parentNode?.removeChild(node);
+  });
   for (const width of [1440, 1280, 1279, 1120, 1024, 1023, 640, 400, 320]) {
     await page.setViewportSize({ width, height: 720 });
     for (const region of [header, footer]) {

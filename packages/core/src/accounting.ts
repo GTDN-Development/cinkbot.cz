@@ -2,6 +2,7 @@ import { z } from "zod";
 import { invoiceListInput } from "./invoice.ts";
 import { czechIban } from "./payment-qr.ts";
 import { supplierBilling, supplierSettings } from "./supplier.ts";
+export { flatTaxAdvances, flatTaxInformation } from "./flat-tax.ts";
 
 export const exportFormat = z.enum(["bundle", "pdf", "isdoc", "excel", "csv"]);
 export type ExportFormat = z.infer<typeof exportFormat>;

@@ -7,10 +7,8 @@
   import { Button } from "@cinkbot/ui/button";
   import Activity from "#lib/dashboard/Activity.svelte";
   import BankBalances from "#lib/dashboard/BankBalances.svelte";
-  import Customers from "#lib/dashboard/Customers.svelte";
   import GettingStarted from "#lib/dashboard/GettingStarted.svelte";
   import OverviewCards from "#lib/dashboard/OverviewCards.svelte";
-  import Trend from "#lib/dashboard/Trend.svelte";
   import { today } from "#lib/invoices/format.ts";
   import { invoiceHref, viewHref } from "#lib/navigation.ts";
   import { onResume } from "#lib/refresh.svelte.ts";
@@ -111,10 +109,6 @@
     />
   {/if}
   {#if dashboard.recent.length}
-    <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <Trend data={dashboard} />
-      <Customers data={dashboard} slug={profile.slug} />
-    </div>
     <Activity {profile} data={dashboard} />
   {/if}
 </div>

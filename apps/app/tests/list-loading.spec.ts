@@ -28,6 +28,41 @@ async function pauseAppScripts(page: Page) {
   return scripts.resolve;
 }
 
+test("a cold invoice page keeps links usable but only enables actions after hydration", async ({
+  page: setup,
+  browser,
+  baseURL,
+}) => {
+  await setup.setExtraHTTPHeaders({ "x-test-client": "127.0.0.223" });
+  const { path, id, invoice } = await prepareInvoiceProfile(setup);
+  await invoke(setup, "issue_invoice", { id, version: 0, invoice, requestId: randomUUID() });
+  const page = await browser.newPage({
+    baseURL,
+    storageState: await setup.context().storageState(),
+    serviceWorkers: "block",
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const actions = ["Stornovat", "Odeslat e-mailem", "Zapsat úhradu", "Přidat štítek"];
+  try {
+    const resume = await pauseAppScripts(page);
+    try {
+      await page.goto(path + "/faktury/" + id, { waitUntil: "commit" });
+      await expect(page.getByRole("link", { name: "Upravit", exact: true })).toHaveAttribute(
+        "href",
+        path + "/faktury/" + id + "/upravit"
+      );
+      for (const action of actions) await expect(button(action)).toBeDisabled();
+    } finally {
+      resume();
+    }
+    for (const action of actions) await expect(button(action)).toBeEnabled();
+    await button("Stornovat").click();
+    await expect(page.getByRole("dialog", { name: "Stornovat fakturu" })).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
 test("reuses server lists on hydration, coalesces tab wake-ups and refreshes on back", async ({
   page,
 }) => {

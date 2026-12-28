@@ -9,6 +9,7 @@ import {
   type Database,
 } from "@cinkbot/db";
 import { bankMailDomain } from "./bank-connections.ts";
+import { accountKey } from "./bank-account.ts";
 import { verifyBankMail } from "./bank-mail.ts";
 import { parseBankNotice, type BankNotice } from "./bank-notices.ts";
 import { storeTransfer } from "./bank-operations.ts";
@@ -138,7 +139,7 @@ export async function receiveBankMail(
       return true;
     }
     if (!notice) return problem("format");
-    if (notice.account !== current.account.replace(/^0{1,6}-/, "")) return problem("account");
+    if (accountKey(notice.account) !== accountKey(current.account)) return problem("account");
 
     if (notice.transfer) {
       const { paidOn, reference, variableSymbol, amountHalere, uncertainDirection } =
@@ -153,7 +154,9 @@ export async function receiveBankMail(
         return problem("format");
       const transfer = transferFields.safeParse({
         account: current.account,
-        externalId: notice.account + ":" + reference,
+        // Keep the ID an older receiver would have written for this route,
+        // even during a rolling upgrade. Reads also check historical padding.
+        externalId: current.account.replace(/^0{1,6}-/, "") + ":" + reference,
         variableSymbol,
         amountHalere,
         paidOn,

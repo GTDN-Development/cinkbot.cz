@@ -2,6 +2,8 @@
   import { invalidate } from "$app/navigation";
   import { ChartPie, ChevronRight, CircleAlert, FileMinus2, FileText } from "@lucide/svelte";
   import type { Dashboard, DashboardInvoice } from "@cinkbot/core/dashboard";
+  import Trend from "./Trend.svelte";
+  import Customers from "./Customers.svelte";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
@@ -121,144 +123,153 @@
   </Card.Root>
 {/if}
 
-<div class="grid min-w-0 items-start gap-4 lg:grid-cols-3">
-  <Card.Root size="sm" role="region" aria-labelledby="due-title" class="min-w-0 gap-2">
-    <Card.Header>
-      <Card.Title>
-        <h2 id="due-title" tabindex="-1" class="text-base font-semibold">Splatnosti</h2>
-      </Card.Title>
-    </Card.Header>
-    <Card.Content>
-      {#if data.due.length}
-        <ul class="divide-y border-t">
-          {#each data.due as invoice (invoice.id)}
-            {@const overdue = invoice.dueDate < data.today}
-            {@const partial = invoice.paidHalere > 0}
-            <li class="grid gap-2 py-3 last:pb-1">
-              {@render invoiceLink(invoice, true)}
-              {#if invoice.outstandingHalere > 0 && (editable || overdue || partial)}
-                <div class="flex flex-wrap items-center gap-2">
-                  {#if overdue}
-                    <Badge variant="destructive">
-                      <CircleAlert data-icon="inline-start" />Po splatnosti
-                    </Badge>
-                  {/if}
-                  {#if partial}
-                    <Badge variant="secondary">
-                      <ChartPie data-icon="inline-start" />Část uhrazena
-                    </Badge>
-                  {/if}
-                  {#if editable}
-                    <div
-                      class={[
-                        "flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:flex-1 max-sm:justify-end",
-                        overdue && "basis-full",
-                      ]}
-                    >
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="max-md:h-11 noscript:hidden"
-                        onclick={(event) =>
-                          quickActions?.show("payment", invoice.id, event.currentTarget)}
-                        aria-label={"Zapsat úhradu faktury " + invoice.number}
+<div class="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)]">
+  <div class="grid min-w-0 gap-4">
+    <Card.Root size="sm" role="region" aria-labelledby="due-title" class="min-w-0 gap-2">
+      <Card.Header>
+        <Card.Title>
+          <h2 id="due-title" tabindex="-1" class="text-base font-semibold">Splatnosti</h2>
+        </Card.Title>
+      </Card.Header>
+      <Card.Content>
+        {#if data.due.length}
+          <ul class="divide-y border-t">
+            {#each data.due as invoice (invoice.id)}
+              {@const overdue = invoice.dueDate < data.today}
+              {@const partial = invoice.paidHalere > 0}
+              <li class="grid gap-2 py-3 last:pb-1">
+                {@render invoiceLink(invoice, true)}
+                {#if invoice.outstandingHalere > 0 && (editable || overdue || partial)}
+                  <div class="flex flex-wrap items-center gap-2">
+                    {#if overdue}
+                      <Badge variant="destructive">
+                        <CircleAlert data-icon="inline-start" />Po splatnosti
+                      </Badge>
+                    {/if}
+                    {#if partial}
+                      <Badge variant="secondary">
+                        <ChartPie data-icon="inline-start" />Část uhrazena
+                      </Badge>
+                    {/if}
+                    {#if editable}
+                      <div
+                        class={[
+                          "flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:justify-end",
+                          overdue ? "basis-full" : "max-sm:flex-1",
+                        ]}
                       >
-                        Zapsat úhradu
-                      </Button>
-                      {#if overdue}
                         <Button
                           size="sm"
-                          variant="link"
-                          class="px-0 max-md:h-11 noscript:hidden"
+                          variant="outline"
+                          class="max-md:h-11 noscript:hidden"
                           onclick={(event) =>
-                            quickActions?.show("reminder", invoice.id, event.currentTarget)}
-                          aria-label={"Poslat upomínku k faktuře " + invoice.number}
+                            quickActions?.show("payment", invoice.id, event.currentTarget)}
+                          aria-label={"Zapsat úhradu faktury " + invoice.number}
                         >
-                          Poslat upomínku
+                          Zapsat úhradu
                         </Button>
-                      {/if}
-                    </div>
+                        {#if overdue}
+                          <Button
+                            size="sm"
+                            variant="link"
+                            class="px-0 max-md:h-11 noscript:hidden"
+                            onclick={(event) =>
+                              quickActions?.show("reminder", invoice.id, event.currentTarget)}
+                            aria-label={"Poslat upomínku k faktuře " + invoice.number}
+                          >
+                            Poslat upomínku
+                          </Button>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="text-muted-foreground">Žádná faktura nečeká na úhradu.</p>
+        {/if}
+      </Card.Content>
+      {@render more(invoices + "?status=unpaid", "Všechny neuhrazené")}
+    </Card.Root>
+
+    <Card.Root size="sm" role="region" aria-labelledby="recent-title" class="min-w-0 gap-2">
+      <Card.Header>
+        <Card.Title>
+          <h2 id="recent-title" class="text-base font-semibold">Poslední faktury</h2>
+        </Card.Title>
+      </Card.Header>
+      <Card.Content>
+        {#if data.recent.length}
+          <ul class="divide-y border-t">
+            {#each data.recent as invoice (invoice.id)}
+              <li class="py-3 last:pb-1">{@render invoiceLink(invoice, false)}</li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="text-muted-foreground">Zatím tu nejsou žádné vystavené faktury.</p>
+        {/if}
+      </Card.Content>
+      {@render more(invoices, "Všechny faktury")}
+    </Card.Root>
+  </div>
+  <div class="grid min-w-0 gap-4">
+    <Trend {data} />
+    <div class="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+      <Customers {data} slug={profile.slug} />
+      <Card.Root size="sm" role="region" aria-labelledby="inactive-title" class="min-w-0 gap-2">
+        <Card.Header>
+          <Card.Title>
+            <h2 id="inactive-title" class="text-base font-semibold">Dlouho bez faktury</h2>
+          </Card.Title>
+          {#if data.inactiveCustomers.length}
+            <Card.Description class="text-xs">
+              Kontakty bez faktury déle než 60 dní
+            </Card.Description>
+          {/if}
+        </Card.Header>
+        <Card.Content>
+          {#if data.inactiveCustomers.length}
+            <ul class="divide-y border-t">
+              {#each data.inactiveCustomers as customer (customer.id)}
+                <li class="flex items-center justify-between gap-3 py-3 last:pb-1">
+                  <a
+                    href={customerHref(profile.slug, customer.id)}
+                    class="group focus-visible:outline-ring grid min-w-0 gap-0.5 rounded-sm wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <span class="font-medium group-hover:underline">{customer.name}</span>
+                    <span class="text-xs text-muted-foreground">
+                      Naposledy <time datetime={customer.lastIssueDate}>
+                        {date(customer.lastIssueDate)}
+                      </time>
+                      · {relativeDay(customer.lastIssueDate)}
+                    </span>
+                  </a>
+                  {#if editable}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="max-md:h-11"
+                      href={invoiceHref(profile.slug, "nova") + "?customer=" + customer.id}
+                      aria-label={"Vystavit fakturu pro " + customer.name}
+                    >
+                      Vystavit
+                    </Button>
                   {/if}
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="text-muted-foreground">Žádná faktura nečeká na úhradu.</p>
-      {/if}
-    </Card.Content>
-    {@render more(invoices + "?status=unpaid", "Všechny neuhrazené")}
-  </Card.Root>
-
-  <Card.Root size="sm" role="region" aria-labelledby="inactive-title" class="min-w-0 gap-2">
-    <Card.Header>
-      <Card.Title>
-        <h2 id="inactive-title" class="text-base font-semibold">Dlouho bez faktury</h2>
-      </Card.Title>
-      {#if data.inactiveCustomers.length}
-        <Card.Description class="text-xs">Kontakty bez faktury déle než 60 dní</Card.Description>
-      {/if}
-    </Card.Header>
-    <Card.Content>
-      {#if data.inactiveCustomers.length}
-        <ul class="divide-y border-t">
-          {#each data.inactiveCustomers as customer (customer.id)}
-            <li class="flex items-center justify-between gap-3 py-3 last:pb-1">
-              <a
-                href={customerHref(profile.slug, customer.id)}
-                class="group focus-visible:outline-ring grid min-w-0 gap-0.5 rounded-sm wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                <span class="font-medium group-hover:underline">{customer.name}</span>
-                <span class="text-xs text-muted-foreground">
-                  Naposledy <time datetime={customer.lastIssueDate}>
-                    {date(customer.lastIssueDate)}
-                  </time>
-                  · {relativeDay(customer.lastIssueDate)}
-                </span>
-              </a>
-              {#if editable}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="max-md:h-11"
-                  href={invoiceHref(profile.slug, "nova") + "?customer=" + customer.id}
-                  aria-label={"Vystavit fakturu pro " + customer.name}
-                >
-                  Vystavit
-                </Button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="text-muted-foreground">
-          Tady se zobrazí kontakty, kterým jste přes 60 dní nefakturovali.
-        </p>
-      {/if}
-    </Card.Content>
-    {@render more(customers, "Všechny kontakty")}
-  </Card.Root>
-
-  <Card.Root size="sm" role="region" aria-labelledby="recent-title" class="min-w-0 gap-2">
-    <Card.Header>
-      <Card.Title>
-        <h2 id="recent-title" class="text-base font-semibold">Poslední faktury</h2>
-      </Card.Title>
-    </Card.Header>
-    <Card.Content>
-      {#if data.recent.length}
-        <ul class="divide-y border-t">
-          {#each data.recent as invoice (invoice.id)}
-            <li class="py-3 last:pb-1">{@render invoiceLink(invoice, false)}</li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="text-muted-foreground">Zatím tu nejsou žádné vystavené faktury.</p>
-      {/if}
-    </Card.Content>
-    {@render more(invoices, "Všechny faktury")}
-  </Card.Root>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="text-muted-foreground">
+              Tady se zobrazí kontakty, kterým jste přes 60 dní nefakturovali.
+            </p>
+          {/if}
+        </Card.Content>
+        {@render more(customers, "Všechny kontakty")}
+      </Card.Root>
+    </div>
+  </div>
 </div>
 {#if editable}
   <InvoiceQuickActions

@@ -125,10 +125,17 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   const panel = graph.getByRole("tabpanel");
   await page.setViewportSize({ width: 375, height: 812 });
   await page.reload();
-  await expect(panel.locator('[data-slot="chart"] svg').first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  // An overdue payment should be actionable before scrolling through the charts.
+  await expect(
+    due.getByRole("button", {
+      name: "Zapsat úhradu faktury " + previous.invoice.number,
+    })
+  ).toBeInViewport({ ratio: 1 });
 
+  await panel.scrollIntoViewIfNeeded();
+  await expect(panel.locator('[data-slot="chart"] svg').first()).toBeVisible();
   const table = panel.getByRole("table");
   async function showTable(tab: string, rows: number, invoiced: string) {
     const trigger = graph.getByRole("tab", { name: tab });

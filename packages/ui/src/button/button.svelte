@@ -13,6 +13,8 @@
 </script>
 
 <script lang="ts">
+  import { useMounted } from "../mounted.svelte.js";
+  const mounted = useMounted();
   let {
     class: className,
     variant = "default",
@@ -45,7 +47,7 @@
     data-slot="button"
     class={cn(buttonVariants({ variant, size }), className)}
     {type}
-    {disabled}
+    disabled={disabled || (type === "button" && !!restProps.onclick && !mounted())}
     {...restProps}
   >
     {@render children?.()}

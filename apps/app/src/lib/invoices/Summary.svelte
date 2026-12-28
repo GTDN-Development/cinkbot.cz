@@ -124,7 +124,7 @@
       data-invoice-actions
       class={[
         editorPanel,
-        "max-lg:items-center max-sm:grid-cols-2",
+        "@container/actions max-lg:items-center max-sm:grid-cols-2",
         issued
           ? "sm:max-lg:grid-cols-[1fr_1fr_auto]"
           : "sm:max-lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]",
@@ -204,11 +204,11 @@
       {#if !issued}
         <Button
           size="lg"
-          class="h-11 max-sm:px-1.5 lg:-mt-2"
+          class="h-auto min-h-11 whitespace-normal max-sm:px-1.5 lg:-mt-2"
           disabled={!!pending}
           onclick={onissue}
         >
-          <FileCheck class="max-[23rem]:hidden" />{pending === "issue"
+          <FileCheck class="@max-[21rem]/actions:hidden" />{pending === "issue"
             ? "Vystavuji…"
             : "Vystavit fakturu"}
         </Button>

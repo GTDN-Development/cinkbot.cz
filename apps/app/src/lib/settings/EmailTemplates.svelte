@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { renderEmailTemplate } from "@cinkbot/core/invoice-email";
   import {
     formatInvoiceNumber,
@@ -42,7 +44,19 @@
       subjectLabel: "Předmět upomínky",
     },
   ] as const;
-  let selected = $state("invoice");
+  let selected = $derived(page.url.hash === "#upominky" ? "reminder" : "invoice");
+  function selectTemplate(value: string) {
+    if (!value || value === selected) return;
+    selected = value;
+    // Keep an existing deep link in sync. A repeat visit to the same hash only scrolls.
+    if (page.url.hash === "#sablony" || page.url.hash === "#upominky") {
+      void goto(value === "reminder" ? "#upominky" : "#sablony", {
+        replace: true,
+        reset: false,
+        state: page.state,
+      });
+    }
+  }
   const sampleNumber = $derived(!errors.nextNumber && !errors.numberPrefix && !errors.numberDigits);
   const preview = $derived(
     templates.map(({ kind, subject, body }) =>
@@ -59,8 +73,8 @@
   );
 </script>
 
-<section class="grid min-w-0 gap-4" aria-labelledby="mail-title">
-  <div>
+<section id="sablony" tabindex="-1" class="grid min-w-0 gap-4" aria-labelledby="mail-title">
+  <div id="upominky" tabindex="-1">
     <h2 class="text-lg font-semibold tracking-tight" id="mail-title">E-mailové šablony</h2>
     <p class="text-sm text-muted-foreground">
       Prázdná pole použijí výchozí text. Před odesláním můžete zprávu upravit.
@@ -73,9 +87,7 @@
     class="bg-secondary w-full max-w-sm rounded-lg p-1 noscript:hidden"
     spacing={1}
     value={selected}
-    onValueChange={(value) => {
-      if (value) selected = value;
-    }}
+    onValueChange={selectTemplate}
   >
     {#each templates as template (template.kind)}
       <ToggleGroup.Item

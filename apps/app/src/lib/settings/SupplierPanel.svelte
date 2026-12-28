@@ -186,11 +186,7 @@
 {/key}
 
 {#if data.bankConnections}
-  <section
-    id="aviza"
-    aria-labelledby="bank-notices-title"
-    class="grid min-w-0 scroll-mt-[var(--settings-offset,6rem)] gap-4 border-t pt-5"
-  >
+  <section id="aviza" aria-labelledby="bank-notices-title" class="grid min-w-0 gap-4 border-t pt-5">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="bank-notices-title" class="text-lg font-semibold tracking-tight">Bankovní avíza</h2>
       {#if data.bankConnections.length}

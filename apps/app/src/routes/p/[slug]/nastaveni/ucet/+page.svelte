@@ -146,7 +146,7 @@
     method="POST"
     action="?/changePassword"
     use:enhance={submit}
-    class="grid min-w-0 scroll-mt-[var(--settings-offset,6rem)] gap-5"
+    class="grid min-w-0 gap-5"
   >
     <input type="hidden" name="userId" value={user.id} />
     <input type="hidden" autocomplete="username" value={user.email} />

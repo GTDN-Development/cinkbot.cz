@@ -182,3 +182,40 @@ html:has([data-slot="action-bar"]) {
   --action-bar-space: var(--selection-space);
   scroll-padding-bottom: var(--action-bar-space);
 }
+
+/* When tabbing, browsers can consider a control behind a sticky bar visible.
+   Set the viewport's usable area for native focus and fragment navigation. */
+html:has([data-invoice-editor]):not(:has([data-popover-content])) {
+  scroll-padding-block: 8rem calc(var(--invoice-footer-height, 0px) + 1rem);
+}
+
+html:has([data-settings-panel]) {
+  scroll-padding-top: 4rem;
+}
+
+/* The settings switcher itself sits under the header. Reserve the second
+   row only for fields in the panel, so opening the switcher keeps position. */
+[data-settings-panel] [id][tabindex="-1"] {
+  scroll-margin-top: calc(var(--settings-offset, 6rem) - 4rem);
+}
+
+@media (width < 51rem) {
+  html:has([data-settings-panel] :focus:not([tabindex="-1"])) {
+    scroll-padding-top: 9rem;
+  }
+}
+
+html:has([data-settings-actions]) {
+  scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+
+/* The app header stops sticking in short windows. */
+@media (height <= 30rem) {
+  html:has([data-invoice-editor]):not(:has([data-popover-content])) {
+    scroll-padding-top: 1rem;
+  }
+
+  html:has([data-settings-panel] :focus:not([tabindex="-1"])) {
+    scroll-padding-top: 5rem;
+  }
+}

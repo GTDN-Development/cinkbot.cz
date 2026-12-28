@@ -71,7 +71,10 @@
   </a>
   <p class="mt-0.5 text-[13px] wrap-anywhere text-muted-foreground">{row.customer.fields.name}</p>
   {#if row.problem}
-    <p class="text-destructive mt-0.5 text-[13px] wrap-anywhere">{row.problem}</p>
+    <p class="text-destructive mt-0.5 text-[13px] wrap-anywhere">
+      {row.problem}
+      {#if row.status === "blocked"}Vystavování je zastavené.{/if}
+    </p>
   {/if}
 {/snippet}
 
@@ -150,7 +153,7 @@
 
   <div id="sablony" class="scroll-mt-[calc(var(--header-height)+1.5rem)]" aria-busy={loading}>
     {#each statuses as status}
-      {@const rows = list.items.filter((row) => row.status === status)}
+      {@const rows = list.items.filter((row) => (row.problem ? "blocked" : row.status) === status)}
       {#if rows.length}
         <section class="mt-6 min-w-0 max-md:first:mt-0">
           <h2 class="mb-3 text-lg font-semibold tracking-tight">{groups[status]}</h2>
@@ -162,8 +165,8 @@
                   <dl
                     class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-[13px] tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
                   >
-                    {#if status === "active"}
-                      <dt>Příští vystavení</dt>
+                    {#if status === "active" || status === "blocked"}
+                      <dt>{status === "blocked" ? "Plánovaný termín" : "Příští vystavení"}</dt>
                       <dd><time datetime={row.nextDate}>{date(row.nextDate)}</time></dd>
                     {/if}
                     <dt>Perioda</dt>
@@ -182,8 +185,10 @@
                 <Table.Header>
                   <Table.Row class="hover:bg-transparent">
                     <Table.Head scope="col" class="pl-4">Šablona a odběratel</Table.Head>
-                    {#if status === "active"}
-                      <Table.Head scope="col" class="w-[20%]">Příští vystavení</Table.Head>
+                    {#if status === "active" || status === "blocked"}
+                      <Table.Head scope="col" class="w-[20%]">
+                        {status === "blocked" ? "Plánovaný termín" : "Příští vystavení"}
+                      </Table.Head>
                     {/if}
                     <Table.Head scope="col" class="w-[18%]">Perioda</Table.Head>
                     <Table.Head scope="col" class="w-[22%] pr-4 text-right">Bez DPH</Table.Head>
@@ -193,7 +198,7 @@
                   {#each rows as row (row.id)}
                     <Table.Row class="tabular-nums [&>td]:wrap-anywhere [&>td]:whitespace-normal">
                       <Table.Cell class="py-3 pl-4">{@render title(row)}</Table.Cell>
-                      {#if status === "active"}
+                      {#if status === "active" || status === "blocked"}
                         <Table.Cell>
                           <time datetime={row.nextDate}>{date(row.nextDate)}</time>
                         </Table.Cell>

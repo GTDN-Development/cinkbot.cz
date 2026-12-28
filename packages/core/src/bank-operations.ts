@@ -18,6 +18,7 @@ import {
   type BankEntry,
 } from "./bank.ts";
 import { bankMailDomain, listBankBalances } from "./bank-connections.ts";
+import { accountKey, accountSpellings } from "./bank-account.ts";
 import { listInvoiceBankAccounts } from "./invoice-operations.ts";
 import {
   currentPaymentState,
@@ -198,7 +199,7 @@ type Target = { invoiceId: string; version: number; paymentVersion: number };
 
 function sameTransfer(existing: z.output<typeof transferFields>, input: Transfer) {
   return (
-    existing.account === input.account &&
+    accountKey(existing.account) === accountKey(input.account) &&
     existing.variableSymbol === input.variableSymbol &&
     existing.amountHalere === input.amountHalere &&
     existing.paidOn === input.paidOn
@@ -226,7 +227,7 @@ async function previousCustomer(tx: Transaction, organizationId: string, receipt
       and(
         eq(bank.organizationId, organizationId),
         eq(bank.source, receipt.source),
-        eq(bank.account, receipt.account),
+        inArray(bank.account, accountSpellings(receipt.account)),
         eq(bank.variableSymbol, receipt.variableSymbol),
         lte(bank.paidOn, receipt.paidOn),
         isNull(payment.reversedAt)
@@ -282,7 +283,7 @@ export const suggestBankInvoices = defineOperation({
           isNotNull(invoice.number),
           isNull(invoice.creditOfId),
           eq(invoice.paymentMethod, "bank"),
-          eq(invoiceAccount, receipt.account),
+          inArray(invoiceAccount, accountSpellings(receipt.account)),
           lte(invoice.issueDate, receipt.paidOn),
           sql`${open} > 0`,
           or(symbol, history, amount)
@@ -333,7 +334,7 @@ async function classify(
   const previous = await previousSymbolOwners(tx, organizationId, [variableSymbol]);
   if (previous.some((row) => row.id !== match.id)) return { reason: "ambiguous" };
   if (match.method !== "bank") return { reason: "cash" };
-  if (match.account !== account) return { reason: "account" };
+  if (accountKey(match.account) !== accountKey(account)) return { reason: "account" };
   if (!match.issueDate || paidOn < match.issueDate) return { reason: "date" };
   const { version, settlement } = await currentPaymentState(tx, { organizationId, id: match.id });
   if (!settlement.outstandingHalere) return { reason: "settled" };
@@ -383,7 +384,8 @@ export const previewTestTransaction = defineOperation({
       if (existing) return { status: sameTransfer(existing, input) ? "duplicate" : "conflict" };
     }
     if (input.paidOn > pragueToday()) return { status: "future" };
-    if (!(await accounts(context)).includes(input.account)) return { status: "unregistered" };
+    if (!(await accounts(context)).map(accountKey).includes(accountKey(input.account)))
+      return { status: "unregistered" };
     const result = await classify(tx, input);
     if ("reason" in result) return { status: "review", ...result };
 
@@ -459,11 +461,19 @@ export async function storeTransfer(
 ) {
   const { tx, actor } = context;
   const { organizationId, externalId } = input;
-  const [existing] = await receipts(
+  // Test IDs are opaque. Air Bank IDs used to include the literal account as
+  // printed on the notice. A replay must never create a second receipt.
+  const ids = new Set([externalId]);
+  if (source === "airbank") {
+    const suffix = externalId.slice(externalId.indexOf(":"));
+    for (const account of accountSpellings(input.account)) ids.add(account + suffix);
+  }
+  const [existing, ambiguous] = await receipts(
     tx,
     organizationId,
-    and(eq(bank.source, source), eq(bank.externalId, externalId))
-  );
+    and(eq(bank.source, source), inArray(bank.externalId, [...ids]))
+  ).limit(2);
+  if (ambiguous) return null;
   if (existing) return sameTransfer(existing, input) ? { record: existing, created: false } : null;
   const result: Awaited<ReturnType<typeof classify>> = ownTransfer
     ? { reason: "own_transfer" }
@@ -498,7 +508,10 @@ export const importTestTransaction = defineOperation({
   output: bankEntry,
   async run(context, input) {
     requireTestMode();
-    if (input.paidOn > pragueToday() || !(await accounts(context)).includes(input.account))
+    if (
+      input.paidOn > pragueToday() ||
+      !(await accounts(context)).map(accountKey).includes(accountKey(input.account))
+    )
       throw new OperationError("invalid_input");
     const receipt = await storeTransfer(context, input, "test", true);
     if (!receipt) throw new OperationError("conflict");

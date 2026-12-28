@@ -1,7 +1,6 @@
 import { fail, redirect } from "@sveltejs/kit";
 import { accountingPreferences } from "@cinkbot/core/accounting";
 import { getAccountingSettings, saveAccountingSettings } from "#lib/accounting.remote.ts";
-import { getSupplierSettings } from "#lib/supplier.remote.ts";
 import { profileActions } from "#lib/server/account-actions.ts";
 import { profileForAction } from "#lib/server/profiles.ts";
 import { viewHref } from "#lib/navigation.ts";
@@ -10,14 +9,8 @@ import type { Actions, PageServerLoad } from "./$types";
 
 export const load = (async ({ parent, url }) => {
   const { profile } = await parent();
-  const input = { organizationId: profile.id };
-  const [preferences, supplier] = await Promise.all([
-    getAccountingSettings(input),
-    getSupplierSettings(input),
-  ]);
   return {
-    preferences,
-    vatStatus: supplier.vatStatus,
+    accounting: await getAccountingSettings({ organizationId: profile.id }),
     saved: url.searchParams.get("saved") === "1",
   };
 }) satisfies PageServerLoad;

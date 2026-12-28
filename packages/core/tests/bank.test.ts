@@ -151,6 +151,10 @@ it("previews matches and discrepancies without storing receipts, payments or aud
     reason: "missing_symbol",
   });
   expect(await preview({ account: primary })).toEqual({ status: "review", reason: "account" });
+  expect(await preview({ account: "000-007654322/0100" })).toEqual({
+    status: "match",
+    invoiceNumber,
+  });
   expect(await preview({ account: "4444444/0100" })).toEqual({ status: "unregistered" });
   expect(await preview({ paidOn: "9999-12-31" })).toEqual({ status: "future" });
   await expect(preview({ amountHalere: -1 })).rejects.toMatchObject(invalid);
@@ -592,7 +596,7 @@ it("suggests open invoices by symbol, previous customer or outstanding amount on
   const { actor, organizationId, other, receive, issue, issued, transfer, payments, key } =
     await example();
   const suggest = (id: string) => execute(db, actor, suggestBankInvoices, { organizationId, id });
-  const unknown = await receive({ variableSymbol: "" });
+  const unknown = await receive({ variableSymbol: "", account: "000000-07654322/0100" });
   expect(await suggest(unknown.id)).toMatchObject([
     { id: issued.id, hint: "amount", outstandingHalere: 10_001 },
   ]);

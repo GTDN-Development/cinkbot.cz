@@ -42,17 +42,15 @@
 
 <section
   id="fakturacni-profil"
+  tabindex="-1"
   aria-labelledby="business-name"
-  class="grid min-w-0 scroll-mt-[var(--settings-offset,6rem)] gap-4 sm:gap-5"
+  class="grid min-w-0 gap-4 sm:gap-5"
 >
   <input type="hidden" name="userId" value={profile.userId} />
   <input type="hidden" name="originalAvatar" value={profile.avatarId ?? ""} />
   <div>
-    <h2
-      id="business-name"
-      class="text-lg font-semibold tracking-tight wrap-anywhere @max-[48rem]/section:sr-only"
-    >
-      Fakturační profil
+    <h2 id="business-name" class="text-lg font-semibold tracking-tight wrap-anywhere">
+      Profil v aplikaci
     </h2>
     <p class="mt-1 text-sm text-muted-foreground">
       Obrázek a barvu profilu uvidí celý tým. Logo a barvu dokladů nastavíte ve

@@ -10,10 +10,10 @@ The current release includes the following workflows for each billing profile.
 2. **Email templates** have separate subjects and bodies for invoices and reminders. The preview shows the sender, reply address and sample values. The amount on a reminder uses the outstanding balance. Template changes leave queued messages alone.
 3. **Tým a přístupy** explains the selected role and access to earlier documents and notes. See [invoice locks and internal notes](#invoice-locks-and-internal-notes) and [bulk corrections](#bulk-corrections-to-supplier-details).
 4. **Invoice defaults** include payment by bank transfer or cash, a unit for new manual lines and optional text above the items. Users can override them on the invoice. Catalog units and saved documents keep their own values.
-5. **Daně a účetnictví** stores an optional accounting method, applicable flat-tax band and preferred export format. VAT details remain in the supplier profile. The [accounting handoff](#accounting-handoff) compares completed periods.
+5. **Daně a účetnictví** stores an optional accounting method, applicable flat-tax band and preferred export format. An owner who selects a band can see [dated monthly amounts and their source](accounting-exports.md#flat-tax-reference-amounts). VAT details remain in the supplier profile. The [accounting handoff](#accounting-handoff) compares completed periods.
 6. The [notification center](#notification-center) tracks unread alerts and optional morning digests for each team member.
 
-**Later**, consider showing two-factor authentication status and adding a separate read-only role if users need access without accountant permissions. Per-section permissions, monthly tax and insurance advances, personal deductions, tax credits and tax returns remain outside this release.
+**Later**, consider showing two-factor authentication status and adding a separate read-only role if users need access without accountant permissions. Per-section permissions, individual tax and insurance calculations, regime recommendations, personal deductions, tax credits and tax returns remain outside this release.
 
 ## 1. Accounts and businesses
 

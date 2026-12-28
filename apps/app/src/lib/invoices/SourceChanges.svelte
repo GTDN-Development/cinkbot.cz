@@ -54,6 +54,11 @@
     )
   );
   const required = $derived(review.groups.some((group) => group.required));
+  const vatChange = $derived(
+    review.groups
+      .find((group) => group.key === "supplier")
+      ?.diff.changes.find((item) => item.field === "vatStatus")
+  );
   const options = $derived(
     review.groups.flatMap((group) =>
       group.locked ? [] : group.diff.changes.map((change) => group.key + "-" + change.field)
@@ -165,6 +170,14 @@
     <RefreshCw />
     <Alert.Title>Údaje na faktuře se liší od aktuálních záznamů</Alert.Title>
     <Alert.Description>
+      {#if vatChange}
+        <p class="font-medium text-foreground">
+          Na dokladu je „{displayValue("vatStatus", vatChange.before)}“, v profilu „{displayValue(
+            "vatStatus",
+            vatChange.after
+          )}“. Zkontrolujte režim DPH a sazby na položkách.
+        </p>
+      {/if}
       <p>{review.groups.map((group) => group.title).join(" · ")}</p>
       <div class="mt-2 flex flex-wrap gap-2">
         <Button

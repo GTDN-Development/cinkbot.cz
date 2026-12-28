@@ -247,11 +247,7 @@
   }
 </script>
 
-<fieldset
-  bind:this={root}
-  {disabled}
-  class="@container/editor grid min-w-0 gap-6 [&_:is(input,textarea,button,select)]:scroll-my-36 max-lg:[&_:is(input,textarea,button,select)]:scroll-mb-[calc(var(--invoice-footer-height,8rem)+1rem)]"
->
+<fieldset bind:this={root} {disabled} class="@container/editor grid min-w-0 gap-6">
   <Field.Field class="min-w-0 gap-2" data-invalid={customerError}>
     <Field.Label for="invoice-customer">Odběratel</Field.Label>
     <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
@@ -498,13 +494,13 @@
       <Button
         id="invoice-add-item"
         variant="outline"
-        class="max-md:h-11 max-sm:px-1.5"
+        class="max-md:h-auto max-md:min-h-11 max-md:whitespace-normal max-sm:px-1.5"
         disabled={limit}
         aria-invalid={issuing && !draft.items.length}
         aria-describedby={issuing && !draft.items.length ? "invoice-items-error" : undefined}
         onclick={addItem}
       >
-        <Plus class="max-[23rem]:hidden" />Přidat položku
+        <Plus class="@max-[21rem]/lines:hidden" />Přidat položku
       </Button>
       <DirectoryPicker
         organizationId={draft.organizationId}

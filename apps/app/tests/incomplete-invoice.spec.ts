@@ -201,6 +201,9 @@ test("mobile setup resumes, validates VAT details and explicitly saves one billi
   const day = calendar.locator('[data-bits-day][data-value="2028-02-28"]');
   await expect(day).toBeVisible();
   await calendar.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(calendar.locator('[data-bits-day][data-value="2028-02-29"]')).toBeInViewport({
+    ratio: 1,
+  });
   await day.click();
   await expect(calendar).toBeHidden();
   await expect(tax).toHaveValue("28. 2. 2028");

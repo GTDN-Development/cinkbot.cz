@@ -13,23 +13,45 @@
     label: string;
     invoicedOnly?: boolean;
   } = $props();
-  const chart = typeof window === "undefined" ? null : import("./Bars.svelte");
+  let chart = $state.raw<Promise<typeof import("./Bars.svelte")>>();
+
+  // Keep the table in the HTML. On long mobile pages the chart library is
+  // only useful once the user approaches the plot.
+  function loadChart(element: HTMLElement) {
+    if (!("IntersectionObserver" in window)) {
+      chart = import("./Bars.svelte");
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        chart = import("./Bars.svelte");
+      },
+      { rootMargin: "240px 0px" }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }
 </script>
 
-<div class={["min-w-0 noscript:hidden", invoicedOnly ? "h-40 sm:h-52" : "h-52 sm:h-60"]}>
-  {#await chart}
-    <Skeleton
-      role="status"
-      aria-label="Načítám graf…"
-      class="size-full motion-reduce:animate-none"
-    />
-  {:then component}
-    {#if component}
+<div
+  {@attach loadChart}
+  class={["min-w-0 noscript:hidden", invoicedOnly ? "h-40 sm:h-52" : "h-52 sm:h-60"]}
+>
+  {#if chart}
+    {#await chart}
+      <Skeleton
+        role="status"
+        aria-label="Načítám graf…"
+        class="size-full motion-reduce:animate-none"
+      />
+    {:then component}
       <component.default {rows} {invoicedOnly} />
-    {/if}
-  {:catch}
-    <p class="text-muted-foreground">Graf se nepodařilo načíst. Částky najdete v tabulce níže.</p>
-  {/await}
+    {:catch}
+      <p class="text-muted-foreground">Graf se nepodařilo načíst. Částky najdete v tabulce níže.</p>
+    {/await}
+  {/if}
 </div>
 <ChartTable>
   <Table.Root aria-label={label} class="mt-3 tabular-nums max-sm:text-xs">

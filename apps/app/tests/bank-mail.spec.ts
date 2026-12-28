@@ -75,6 +75,15 @@ test("opts in to Air Bank notices, changes settings, rotates and disconnects on 
   await expect(dialog).toBeHidden();
   await expect(notices).toContainText("Čekáme na první avízo od");
   await expect(notices.locator("time")).toHaveAttribute("datetime", /Z$/);
+  await account.fill("000000-0000123457/3030");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await expect(form.getByText(/Ponecháme původní zápis/)).toBeVisible();
+  await button("Uložit změny").tap();
+  await expect(account).toHaveValue(bankAccount);
+  await button("Přidat účet").tap();
+  await page.getByLabel("Další účet 1").fill("00123457/3030");
+  await expect(form.getByText("Tento účet už máte zadaný.")).toBeVisible();
+  await button("Zrušit změny").tap();
   await account.fill("123457/0710");
   await expect(form.getByRole("alert")).toContainText("vypnete příjem avíz pro " + bankAccount);
   await expect(configure).toBeDisabled();

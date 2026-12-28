@@ -1,6 +1,6 @@
 import {
   supplierSettings,
-  supplierWriteIssues,
+  checkSupplierWrite,
   type SupplierSettings,
 } from "@cinkbot/core/supplier";
 
@@ -46,9 +46,13 @@ export function validateSupplier(input: SupplierSettings, saved: SupplierSetting
     }
   }
   if (parsed.success) {
-    const accountError =
-      "Zkontrolujte předčíslí, číslo účtu a kód banky. Číslo účtu neprošlo kontrolou.";
-    for (const { field } of supplierWriteIssues(parsed.data, saved)) {
+    const { issues, accounts } = checkSupplierWrite(parsed.data, saved);
+    Object.assign(parsed.data, accounts);
+    for (const { field, code } of issues) {
+      const accountError =
+        code === "duplicate_bank_account"
+          ? "Tento účet už máte zadaný."
+          : "Zkontrolujte předčíslí, číslo účtu a kód banky. Číslo účtu neprošlo kontrolou.";
       if (field === "bankAccount") errors.bankAccount = accountError;
       else if (field === "numberPrefix")
         errors.numberPrefix = "Odstraňte nepovolený znak z předpony.";

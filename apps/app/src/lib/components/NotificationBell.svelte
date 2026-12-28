@@ -43,7 +43,7 @@
   aria-current={active ? "page" : undefined}
   aria-label={title}
   {title}
-  class="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground relative text-muted-foreground max-lg:size-11 noscript:hidden"
+  class="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground relative text-muted-foreground max-lg:size-11 @max-[16rem]/appbar:max-w-[46px] noscript:hidden"
 >
   <Bell class="max-lg:size-5" />
   {#if count}

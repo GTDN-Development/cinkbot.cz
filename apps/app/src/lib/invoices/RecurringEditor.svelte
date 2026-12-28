@@ -490,7 +490,7 @@
 >
   <div class="grid min-w-0 gap-6">
     {#if problem}
-      <Alert.Root id="recurring-error" tabindex={-1} variant="destructive" class="scroll-mt-36">
+      <Alert.Root id="recurring-error" tabindex={-1} variant="destructive">
         <CircleAlert />
         <Alert.Title>{problem}</Alert.Title>
         <Alert.Description>
@@ -534,7 +534,7 @@
         id="recurring-name"
         placeholder="Např. Roční hosting"
         maxlength={120}
-        class="scroll-my-36 max-md:h-11"
+        class="max-md:h-11"
         bind:value={name}
         aria-invalid={submitted && nameError}
         aria-describedby={submitted && nameError ? "recurring-name-error" : undefined}

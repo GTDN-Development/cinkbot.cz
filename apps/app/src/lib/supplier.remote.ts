@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   execute,
   OperationError,
+  previewVatChange,
   readSupplierSettings,
   updateBillingProfile,
   updateBusinessProfile,
@@ -24,6 +25,8 @@ async function actor() {
 export const getSupplierSettings = query(readSupplierSettings.input, (input) =>
   read(readSupplierSettings, input)
 );
+
+export const getVatImpact = query(previewVatChange.input, (input) => read(previewVatChange, input));
 
 const billingProfile = z.strictObject({
   settings: supplierWrite,

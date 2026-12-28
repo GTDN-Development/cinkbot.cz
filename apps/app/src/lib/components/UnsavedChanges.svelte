@@ -46,6 +46,20 @@
 
   beforeNavigate((navigation) => {
     if (!dirty && !pending && !busy) return;
+    // Programmatic section changes keep the same form mounted, just like anchor links.
+    const from = navigation.from?.url;
+    const to = navigation.to?.url;
+    if (
+      navigation.type === "goto" &&
+      !navigation.willUnload &&
+      from &&
+      to &&
+      from.hash !== to.hash &&
+      from.origin === to.origin &&
+      from.pathname === to.pathname &&
+      from.search === to.search
+    )
+      return;
     if (destination && navigation.to?.url.href === destination.href) return;
     navigation.cancel();
     const url = navigation.to?.url;
