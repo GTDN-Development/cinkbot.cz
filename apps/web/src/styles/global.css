@@ -30,6 +30,7 @@
   }
 
   .home .wrapper {
-    @apply w-full max-w-7xl px-5 sm:px-6 lg:px-8;
+    @apply w-full max-w-7xl px-5 max-[20rem]:px-3 sm:px-8 xl:px-12;
+    overflow-wrap: anywhere;
   }
 }

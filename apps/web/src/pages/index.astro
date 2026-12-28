@@ -3,49 +3,43 @@ import SiteLayout from "../layouts/SiteLayout.astro";
 import Bell from "../components/Bell.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
-import desktop from "../assets/faktury-desktop.webp";
-import mobile from "../assets/faktury-mobile.webp";
+import invoice from "../assets/vzor-faktury.webp";
+import desktop from "../assets/prehled-desktop.webp";
+import mobile from "../assets/prehled-mobile.webp";
 import { tagline } from "../data/brand";
-import { registerUrl, repositoryUrl } from "../site";
+import { contactUrl, registerUrl, repositoryUrl } from "../site";
 ---
 
 <SiteLayout
-  title={`Cinkbot – ${tagline}`}
-  description="Fakturace zdarma pro živnostníky a malé firmy. Vyhledejte odběratele podle IČO, pošlete fakturu e-mailem a mějte přehled o úhradách i z mobilu."
+  title="Fakturace online zdarma pro OSVČ a malé firmy | Cinkbot"
+  description="V Cinkbotu vystavíte fakturu v korunách a pošlete ji jako PDF s QR kódem. Podle IČO načtete údaje z registru ARES. Uvidíte, které faktury jsou po splatnosti."
   image="/znacka/sdileni.png?v=3"
   imageAlt={`Cinkbot – Vystavit. Poslat. Cink! ${tagline}`}
+  screenshot={desktop.src}
 >
   <main id="obsah">
     <div class="wrapper">
-      <div class="hero grid items-center pt-12 pb-14 sm:py-16 lg:py-20">
-        <h1 class="text-5xl leading-[0.96] font-[650] tracking-[-0.045em] min-[380px]:text-6xl min-[480px]:text-7xl md:text-8xl xl:text-9xl">
-          Vystavit.
-          <br />
-          Poslat.
-          <br />
-          <span class="text-lime">Cink!</span>
+      <div class="relative py-9 sm:py-12 lg:pt-14 lg:pb-16">
+        <h1 class="text-3xl min-[20rem]:text-4xl leading-[1.05] font-[650] tracking-[-0.043em] min-[22.5rem]:text-5xl sm:text-6xl lg:text-7xl">
+          Fakturace <br class="lg:hidden" />
+          online <span class="text-lime">zdarma</span>
         </h1>
-        <Bell />
-        <div class="col-span-full mt-6 sm:col-span-1 md:mt-8">
-          <p class="max-w-sm text-xl leading-snug tracking-tight text-balance text-[#e2d9e6] lg:text-2xl">
-            {tagline} pro živnostníky a&nbsp;malé firmy.
-          </p>
-          <Button
-            href={registerUrl}
-            class="mt-7 h-14 gap-5 rounded-full bg-lime px-7 text-lg font-semibold tracking-tight text-plum hover:bg-[#e6ff76] sm:mt-8 sm:h-16 sm:px-8 sm:text-xl"
-          >
-            Začít fakturovat <Icon name="arrow" size={23} />
-          </Button>
+        <p class="mt-5 max-w-2xl text-lg leading-snug tracking-tight text-pretty text-white/80 sm:max-lg:w-[70%] md:text-xl lg:text-2xl">
+          Česká aplikace pro živnostníky a&nbsp;malé firmy. Vystavte fakturu, pošlete ji e‑mailem
+          a&nbsp;hlídejte splatnosti i&nbsp;z&nbsp;mobilu.
+        </p>
+        <div class="mascot absolute max-[20rem]:hidden">
+          <Bell />
         </div>
       </div>
     </div>
 
-    <section id="ukazka" aria-labelledby="nadpis-ukazky" class="scroll-mt-6">
+    <div class="preview text-plum">
       <div class="wrapper">
-        <h2 id="nadpis-ukazky" class="sr-only">
-          Jak vypadá fakturace v Cinkbotu
-        </h2>
-        <picture class="preview mx-auto block overflow-hidden rounded-2xl bg-white max-sm:max-w-sm sm:rounded-3xl">
+        <picture
+          id="ukazka"
+          class="mx-auto block overflow-hidden rounded-xl bg-white max-sm:max-w-sm sm:rounded-2xl"
+        >
           <source
             media="(width < 40rem)"
             srcset={mobile.src}
@@ -57,85 +51,232 @@ import { registerUrl, repositoryUrl } from "../site";
             src={desktop.src}
             width={desktop.width}
             height={desktop.height}
-            alt="Ukázka seznamu faktur s fiktivními údaji. Ze 19 faktur zbývá uhradit čtyři, dvě z nich jsou po splatnosti."
+            fetchpriority="high"
+            alt="Přehled faktur v Cinkbotu s ukázkovými daty. Na úhradu čeká 18 800 Kč, z toho 6 500 Kč je po splatnosti."
           />
         </picture>
-        <div class="steps grid gap-8 pt-12 pb-14 tracking-tight md:grid-cols-3 md:gap-10 md:py-16 lg:gap-16 lg:py-20">
+
+        <section
+          id="funkce"
+          aria-labelledby="jak-funguje"
+          class="grid items-center gap-5 py-12 md:grid-cols-2 md:gap-12 md:py-16 lg:gap-20 lg:py-20"
+        >
           <div>
-            <h3>Stačí znát IČO</h3>
-            <p>
-              Zadejte IČO odběratele a&nbsp;Cinkbot dohledá název a&nbsp;adresu v&nbsp;registru
-              ARES.
-            </p>
+            <h2 id="jak-funguje" class="text-3xl font-semibold tracking-tight lg:text-4xl">
+              Jak funguje Cinkbot
+            </h2>
+            <ol class="steps mt-8 grid gap-7 lg:mt-10 lg:gap-8">
+              <li>
+                <Icon name="invoice" size={28} />
+                <h3>Odběratel podle IČO</h3>
+                <p>
+                  Název a&nbsp;adresu načtete z&nbsp;registru ARES. Zboží a&nbsp;služby vyberete
+                  z&nbsp;vlastního ceníku.
+                </p>
+              </li>
+              <li>
+                <Icon name="send" size={28} />
+                <h3>Faktura s&nbsp;QR kódem</h3>
+                <p>
+                  Vyberete si šablonu a&nbsp;přidáte logo i&nbsp;QR kód pro platbu převodem. PDF
+                  pošlete e‑mailem přímo z&nbsp;Cinkbotu.
+                </p>
+              </li>
+              <li>
+                <Icon name="payment" size={28} />
+                <h3>Úhrady a upomínky</h3>
+                <p>
+                  Zákazník zaplatil jen část? Zapište přijatou částku. Uvidíte, kolik zbývá doplatit
+                  a&nbsp;komu poslat upomínku.
+                </p>
+              </li>
+            </ol>
           </div>
+          <a
+            class="group invoice flex flex-col items-start md:items-center md:overflow-hidden md:rounded-3xl md:bg-[#f5f2f6] md:px-8 md:pt-4 lg:px-14 lg:pt-6"
+            href="/vzor-faktury.pdf"
+          >
+            <span class="text-link">
+              Prohlédnout vzor faktury v&nbsp;PDF <Icon name="external" size={16} />
+            </span>
+            <img
+              class="mt-5 hidden w-full -rotate-3 rounded-sm shadow-lg transition-transform motion-safe:group-hover:-translate-y-2 md:block"
+              alt=""
+              src={invoice.src}
+              width={invoice.width}
+              height={invoice.height}
+              loading="lazy"
+            />
+          </a>
+        </section>
+
+        <section
+          id="otazky"
+          aria-labelledby="otazky-nadpis"
+          class="grid gap-6 border-t border-border py-12 md:grid-cols-[1fr_2fr] md:gap-12 md:py-16 lg:py-20"
+        >
           <div>
-            <h3>PDF s&nbsp;QR kódem</h3>
-            <p>
-              Při platbě převodem přidejte na fakturu QR&nbsp;kód. PDF pošlete e-mailem přímo
-              z&nbsp;Cinkbotu.
-            </p>
+            <h2 id="otazky-nadpis" class="text-3xl font-semibold tracking-tight lg:text-4xl">
+              Časté dotazy
+            </h2>
+            <a href={contactUrl} class="text-link mt-3">
+              Napište nám <Icon name="external" size={16} />
+            </a>
           </div>
-          <div>
-            <h3>Kdo už zaplatil?</h3>
-            <p>
-              Zapište i&nbsp;částečnou úhradu. Hned uvidíte, kolik zbývá doplatit a&nbsp;komu poslat
-              upomínku.
-            </p>
+          <div class="md:-my-5">
+            <details>
+              <summary>
+                Můžu fakturovat s&nbsp;DPH i&nbsp;bez DPH? <Icon name="plus" />
+              </summary>
+              <p>
+                Ano. V&nbsp;profilu si nastavíte, jestli jste plátci DPH. Pokud ano, u&nbsp;každé
+                položky vyberete sazbu. Faktury vystavujete v&nbsp;českých korunách.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Umí Cinkbot vystavovat pravidelné faktury? <Icon name="plus" />
+              </summary>
+              <p>
+                Ano. Pokud každý měsíc fakturujete stejnou službu, nastavíte si opakování. Cinkbot
+                vystaví fakturu s&nbsp;novým číslem. Zkontrolujete ji a&nbsp;odešlete sami.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Jak předám faktury účetní? <Icon name="plus" />
+              </summary>
+              <p>
+                Stáhněte pro ni soubor ZIP s&nbsp;přehledem v&nbsp;CSV. Do jednoho souboru se vejde
+                až 100&nbsp;dokladů ve formátech PDF a&nbsp;ISDOC. Jako vlastník profilu můžete
+                účetní pozvat přímo do&nbsp;Cinkbotu.
+              </p>
+            </details>
+            {repositoryUrl && (
+              <details>
+                <summary>
+                  Můžu Cinkbot provozovat na vlastním serveru? <Icon name="plus" />
+                </summary>
+                <p>
+                  Ano. Cinkbot spustíte pomocí Docker Compose. Na GitHubu najdete{" "}
+                  <a href={repositoryUrl}>zdrojový kód</a> i&nbsp;
+                  <a href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}>
+                    návod k&nbsp;instalaci
+                  </a>
+                  .
+                </p>
+              </details>
+            )}
           </div>
-        </div>
-        {repositoryUrl && (
-          <p class="border-t border-border py-8 text-lg tracking-tight text-pretty md:text-xl">
-            Cinkbot je open source. <a href={repositoryUrl}>Zdrojový kód</a> i&nbsp;
-            <a href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}>
-              návod pro vlastní provoz
-            </a>{" "}
-            najdete na GitHubu.
-          </p>
-        )}
+        </section>
       </div>
-    </section>
+    </div>
+
+    <div class="wrapper">
+      <div class="flex flex-wrap items-center justify-between gap-6 border-b border-white/15 py-12 sm:py-14 lg:py-16">
+        <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl lg:text-6xl">
+          Vystavit. Poslat. <span class="text-lime">Cink!</span>
+        </p>
+        <Button
+          href={registerUrl}
+          class="h-auto min-h-14 max-w-full gap-5 rounded-full bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
+        >
+          Začít fakturovat{" "}
+          <span class="max-[20rem]:hidden">
+            <Icon name="arrow" size={21} />
+          </span>
+        </Button>
+      </div>
+    </div>
   </main>
 </SiteLayout>
 
 <style>
   @reference "../styles/global.css";
-  .hero {
-    grid-template-columns: max-content minmax(0, 1fr);
-    column-gap: 1rem;
-  }
 
-  #ukazka {
-    background: linear-gradient(transparent 8rem, white 8rem);
-    color: var(--plum);
+  .mascot {
+    right: 0;
+    top: 0.625rem;
+    width: min(22%, 4.375rem);
   }
-
+  @media (min-width: 40rem) {
+    .mascot {
+      top: 50%;
+      right: 2%;
+      width: 23%;
+      max-width: 13.5rem;
+      translate: 0 -50%;
+    }
+  }
+  @media (min-width: 64rem) {
+    .mascot {
+      width: 16%;
+    }
+  }
+  @media (min-width: 72rem) {
+    .mascot {
+      right: 4%;
+      width: 19%;
+    }
+  }
   .preview {
+    background: linear-gradient(transparent 10rem, white 10rem);
+  }
+  picture {
     box-shadow:
-      0 0 0 0.5rem #ffffff26,
-      0 1.25rem 4rem -1.5rem #2a183238,
+      0 0 0 0.4rem #ffffff25,
+      0 1.5rem 4rem -1.5rem #2a183238,
       0 0 0 1px #2a183214;
   }
-
-  @media (min-width: 40rem) {
-    .preview {
-      aspect-ratio: 1280 / 694;
-    }
-
-    .hero {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 2rem;
+  @media (min-width: 48rem) {
+    .invoice {
+      aspect-ratio: 1.12;
     }
   }
-
+  .steps li {
+    @apply grid grid-cols-[auto_1fr] gap-x-4;
+  }
+  .steps li > :global(svg) {
+    @apply row-span-2;
+  }
   .steps h3 {
-    @apply text-xl font-semibold lg:text-2xl;
+    @apply text-xl font-semibold tracking-tight lg:text-2xl;
   }
-
   .steps p {
-    @apply mt-2 text-base leading-relaxed text-pretty text-muted-foreground lg:text-lg;
+    @apply mt-2;
   }
-
-  #ukazka a {
-    @apply font-medium underline decoration-plum/40 underline-offset-4 hover:decoration-plum;
+  .steps p,
+  details p {
+    @apply text-base leading-relaxed text-pretty text-muted-foreground lg:text-lg;
+  }
+  .text-link {
+    @apply inline-flex min-h-11 items-center gap-1.5 font-semibold tracking-tight;
+  }
+  .text-link,
+  details a {
+    @apply text-plum underline decoration-plum/35 underline-offset-4;
+  }
+  a:hover .text-link,
+  .text-link:hover,
+  details a:hover {
+    @apply decoration-plum;
+  }
+  details {
+    @apply border-b border-border last:border-b-0;
+  }
+  summary {
+    @apply flex list-none items-center justify-between gap-4 py-4 text-lg font-semibold tracking-tight text-pretty hover:underline hover:underline-offset-4 focus-visible:outline-offset-0 md:py-5 lg:text-xl;
+  }
+  details p {
+    @apply pb-5;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary :global(svg) {
+    flex-shrink: 0;
+  }
+  details[open] :global(summary svg) {
+    rotate: 45deg;
   }
 </style>

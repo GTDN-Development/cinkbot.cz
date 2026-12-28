@@ -2,10 +2,12 @@
 import type { ComponentProps } from "astro/types";
 import Logo from "@cinkbot/ui/brand/logo.svg";
 import LogoInverse from "@cinkbot/ui/brand/logo-inverse.svg";
+import SymbolLime from "@cinkbot/ui/brand/symbol-lime.svg";
+import GitHub from "../assets/github.svg";
 import Seo from "../components/Seo.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
-import { contactUrl, loginUrl } from "../site";
+import { contactUrl, loginUrl, registerUrl, repositoryUrl } from "../site";
 import "../styles/global.css";
 
 type Props = ComponentProps<typeof Seo>;
@@ -40,38 +42,67 @@ const Wordmark = home ? LogoInverse : Logo;
     </a>
     <header
       class:list={[
-        "wrapper flex items-center justify-between gap-3",
-        home ? "pt-5 md:pt-8" : "py-5 sm:py-8",
+        "wrapper flex items-center justify-between",
+        home
+          ? "flex-wrap gap-2 py-4 max-[25rem]:gap-1 max-[25rem]:px-4 md:py-6"
+          : "gap-3 py-5 sm:py-8",
       ]}
     >
       <a
         href="/"
         aria-label="Cinkbot – úvodní stránka"
-        class="inline-flex min-w-0 items-center max-md:min-h-11"
+        class:list={["inline-flex items-center max-md:min-h-11", home ? "shrink-0" : "min-w-0"]}
       >
-        <Wordmark class="h-auto w-28 sm:w-40 lg:w-44" aria-hidden="true" />
+        <Wordmark
+          class:list={[
+            "h-auto w-28",
+            home ? "max-[24.375rem]:hidden sm:w-36 lg:w-40" : "sm:w-40 lg:w-44",
+          ]}
+          aria-hidden="true"
+        />
+        {home && <SymbolLime class="h-auto w-7 min-[24.375rem]:hidden" aria-hidden="true" />}
       </a>
       {home ? (
         <nav
-          class="flex items-center gap-4 font-medium tracking-tight sm:gap-9"
+          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-5 sm:text-base lg:gap-7"
           aria-label="Hlavní navigace"
         >
           <a
-            href="#ukazka"
-            class="inline-flex min-h-11 items-center text-sm underline-offset-6 hover:underline max-[359px]:hidden sm:text-base"
+            class="hidden min-h-11 items-center underline-offset-6 hover:underline lg:inline-flex"
+            href="#funkce"
           >
-            Ukázka
+            Jak to funguje
           </a>
-          <Button
-            href={loginUrl}
-            variant="ghost"
-            class="h-10 gap-2 rounded-full border-current/30 px-4 font-semibold tracking-tight hover:bg-white/10 hover:text-white sm:h-12 sm:px-6 sm:text-base"
+          <a
+            class="hidden min-h-11 items-center underline-offset-6 hover:underline lg:inline-flex"
+            href="#otazky"
           >
-            Přihlásit se{" "}
-            <span class="max-[400px]:hidden">
-              <Icon name="external" size={18} />
-            </span>
-          </Button>
+            Časté dotazy
+          </a>
+          {repositoryUrl && (
+            <a
+              href={repositoryUrl}
+              class="inline-flex min-h-11 min-w-9 sm:min-w-11 items-center justify-center gap-2 underline-offset-6 hover:underline"
+            >
+              <GitHub class="size-5" aria-hidden="true" />
+              <span class="max-sm:sr-only">GitHub</span>
+            </a>
+          )}
+          <div class="flex items-center gap-1 max-[20rem]:contents sm:gap-2">
+            <Button
+              href={loginUrl}
+              variant="ghost"
+              class="h-11 rounded-full px-1.5 font-semibold text-white hover:bg-white/10 hover:text-white sm:border-white/30 sm:px-5 sm:text-base"
+            >
+              Přihlásit se
+            </Button>
+            <Button
+              href={registerUrl}
+              class="h-11 gap-2 rounded-full bg-lime px-2.5 font-semibold text-plum hover:bg-[#e6ff76] sm:px-5 sm:text-base"
+            >
+              Registrovat se
+            </Button>
+          </div>
         </nav>
       ) : (
         <Button href="/" variant="link" class="h-11 gap-2 px-0 text-xs sm:text-sm">
@@ -109,7 +140,7 @@ const Wordmark = home ? LogoInverse : Logo;
 <style>
   .home {
     background-image:
-      radial-gradient(ellipse 42% 23rem at 73% 23rem, #5d366b88, transparent),
+      radial-gradient(ellipse 38% 23rem at 80% 16rem, #5d366b88, transparent),
       linear-gradient(120deg, #26142f, var(--plum) 65%);
   }
 
@@ -124,7 +155,7 @@ const Wordmark = home ? LogoInverse : Logo;
     text-decoration: underline;
   }
 
-  @media (max-width: 48rem) {
+  @media (max-width: 40rem) {
     .home {
       background-image: radial-gradient(ellipse 52% 13rem at 80% 13rem, #5d366b88, transparent);
     }

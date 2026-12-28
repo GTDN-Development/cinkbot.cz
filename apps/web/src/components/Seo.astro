@@ -4,9 +4,10 @@ interface Props {
   description: string;
   image: string;
   imageAlt: string;
+  screenshot?: string;
 }
 
-const { title, description, image, imageAlt } = Astro.props;
+const { title, description, image, imageAlt, screenshot } = Astro.props;
 const canonical = new URL(Astro.url.pathname.replace(/\/+$/, "") || "/", Astro.site);
 const imageUrl = new URL(image, Astro.site).href;
 const website = {
@@ -26,6 +27,7 @@ const app = {
   description,
   url: Astro.site?.href,
   image: imageUrl,
+  screenshot: screenshot && new URL(screenshot, Astro.site).href,
   offers: { "@type": "Offer", price: 0, priceCurrency: "CZK" },
 };
 const page = {

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { unzipSync } from "fflate";
 import sharp from "sharp";
-import { parse } from "ultrahtml";
+import { parse, TEXT_NODE } from "ultrahtml";
 import { querySelectorAll } from "ultrahtml/selector";
 
 const origin = "https://cinkbot.cz";
@@ -61,6 +61,45 @@ for (const [path, name] of [
     assert.deepEqual(Buffer.from(kit["Cinkbot/" + name]), png);
   });
 }
+
+test("Homepage search content and navigation", async () => {
+  const doc = parse(await read("index.html"));
+  const text = (node) =>
+    node.type === TEXT_NODE ? node.value : (node.children?.map(text).join("") ?? "");
+  const heading = text(querySelectorAll(doc, "h1")[0]).trim().replace(/\s+/g, " ");
+  assert.match(heading, /fakturace/i);
+  assert.ok(text(querySelectorAll(doc, "title")[0]).includes(heading));
+
+  const graph = JSON.parse(
+    querySelectorAll(doc, 'script[type="application/ld+json"]')[0].children[0].value
+  )["@graph"];
+  const app = graph.find((item) => item["@type"] === "WebPage").mainEntity;
+  const { src, alt } = querySelectorAll(doc, "picture img")[0].attributes;
+  assert.ok(alt.trim());
+  assert.equal(app.screenshot, new URL(src, origin).href);
+  const mobile = querySelectorAll(doc, "picture source")[0].attributes.srcset;
+  assert.notEqual(src, mobile);
+  for (const path of [src, mobile]) {
+    const { format } = await sharp(await readFile(new URL(path.slice(1), dist))).metadata();
+    assert.equal(format, "webp");
+  }
+
+  const links = querySelectorAll(doc, "header a");
+  const href = (name) => links.find((a) => text(a).trim() === name)?.attributes.href;
+  const login = new URL(href("Přihlásit se"));
+  assert.equal(login.pathname, "/");
+  const registration = new URL("/registrace", login).href;
+  assert.equal(href("Registrovat se"), registration);
+  assert.equal(querySelectorAll(doc, `main a[href="${registration}"]`).length, 1);
+  const github = href("GitHub");
+  assert.deepEqual(
+    querySelectorAll(doc, "details a").map((a) => a.attributes.href),
+    github ? [github, `${github}/blob/main/docs/self-hosting.md`] : []
+  );
+  assert.equal(querySelectorAll(doc, 'main a[href="/vzor-faktury.pdf"]').length, 1);
+  const sample = await readFile(new URL("vzor-faktury.pdf", dist));
+  assert.equal(sample.toString("ascii", 0, 5), "%PDF-");
+});
 
 test("Pre-launch search restrictions and the public sitemap", async () => {
   const robots = await read("robots.txt");
