@@ -117,7 +117,7 @@ test("Homepage search content and navigation", async () => {
   assert.equal(text(main).includes("open source"), !!github);
   assert.match(text(main), /Vystavit\. Poslat\. Cink!/);
   if (github) {
-    assert.match(text(actions[1]), /Ukradněte nám kód\. Legálně\./);
+    assert.match(text(actions[1]), /Zdroják\? Poslužte si\./);
     assert.ok(actions[1].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
   }
   assert.deepEqual(

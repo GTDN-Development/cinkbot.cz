@@ -7,9 +7,9 @@ import AgentPicker from "./AgentPicker.astro";
 import Dashboard from "./Dashboard.astro";
 ---
 
-<section aria-labelledby="headline">
-  <div class="wrapper grid grid-cols-1 items-center gap-x-8 gap-y-6 pt-4 pb-9 sm:grid-cols-[53fr_47fr] sm:py-10 lg:pt-12 lg:pb-16 xl:grid-cols-[48fr_52fr]">
-    <div class="min-w-0">
+<section class="overflow-x-clip" aria-labelledby="headline">
+  <div class="wrapper grid grid-cols-1 items-center gap-x-8 gap-y-6 pt-4 pb-9 sm:grid-cols-[53fr_47fr] sm:py-10 lg:pt-14 lg:pb-8 xl:grid-cols-[48fr_52fr]">
+    <div class="min-w-0 lg:pb-8">
       <h1
         id="headline"
         class="text-5xl leading-[0.99] font-[650] tracking-[-0.04em] min-[22rem]:text-6xl min-[28rem]:max-sm:text-7xl min-[54rem]:text-7xl xl:text-8xl"
@@ -38,8 +38,9 @@ import Dashboard from "./Dashboard.astro";
           class="mt-2 h-auto min-h-11 max-w-full gap-2.5 px-0 py-2 text-base font-semibold tracking-tight whitespace-normal text-white/80 hover:text-lime max-sm:w-full sm:mt-4"
         >
           <GitHub class="size-5" aria-hidden="true" />
-          Ukradněte nám kód. Legálně.
-          <span class="sr-only">Zdrojový kód na GitHubu</span>
+          Zdroják? Poslužte si.
+          <Icon name="external" size={16} />
+          <span class="sr-only">Otevřít zdrojový kód na GitHubu</span>
         </Button>
       )}
     </div>
