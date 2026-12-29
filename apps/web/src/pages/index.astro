@@ -3,11 +3,11 @@ import SiteLayout from "../layouts/SiteLayout.astro";
 import Hero from "../components/home/Hero.astro";
 import Features from "../components/home/Features.astro";
 import FaqIcon from "../components/home/FaqIcon.astro";
-import Button from "../components/ui/Button.astro";
+import RegisterButton from "../components/home/RegisterButton.astro";
 import Icon from "../components/ui/Icon.astro";
 import desktop from "../assets/prehled-desktop.webp";
 import { tagline } from "../data/brand";
-import { registerUrl, repositoryUrl } from "../site";
+import { repositoryUrl } from "../site";
 ---
 
 <SiteLayout
@@ -124,12 +124,7 @@ import { registerUrl, repositoryUrl } from "../site";
             </p>
           </div>
           <div class="flex flex-col items-center gap-4 text-center">
-            <Button
-              href={registerUrl}
-              class="h-auto min-h-12 max-w-full gap-3 rounded-full bg-lime px-6 py-2 text-base font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-md:min-h-12 max-sm:w-full max-sm:max-w-xs"
-            >
-              Začít fakturovat <Icon name="arrow" />
-            </Button>
+            <RegisterButton class="max-sm:w-full max-sm:max-w-xs">Začít fakturovat</RegisterButton>
             {repositoryUrl && (
               <p class="text-sm tracking-tight text-white/80 lg:text-base">
                 nebo{" "}
