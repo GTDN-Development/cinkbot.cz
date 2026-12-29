@@ -25,10 +25,8 @@ export const repositoryUrl =
   import.meta.env.PUBLIC_REPOSITORY_URL?.trim().replace(/\/+$/, "") || undefined;
 export { externalLink };
 
-// Account actions still open in a new tab, without an external-link icon.
+// Signing in and registering continue the same task on the app subdomain.
 export function linkAttributes(href: string) {
-  if (!isExternal(href)) return {};
-  return href === loginUrl || href === registerUrl
-    ? { ...externalLink, "data-account-link": "" }
-    : externalLink;
+  if (href === loginUrl || href === registerUrl) return {};
+  return isExternal(href) ? externalLink : {};
 }

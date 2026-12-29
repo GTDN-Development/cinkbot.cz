@@ -305,24 +305,24 @@ test("Contact links stay on the Cinkbot website and in its Markdown", async () =
   }
 });
 
-test("Internal links resolve in place and external links open in isolated tabs", () => {
+test("Internal links, sign-in and registration stay in the current tab", () => {
   const login = querySelectorAll(pages.get("/"), 'header a[data-slot="button"]')[0].attributes.href;
   const accountLinks = [login, new URL("/registrace", login).href];
   for (const [page, doc] of pages) {
     for (const { attributes } of querySelectorAll(doc, "a[href]")) {
       const url = new URL(attributes.href, origin + page);
       const { pathname, hash } = url;
+      if (accountLinks.includes(url.href)) {
+        assert.equal(attributes.target, undefined, `${page} → ${url}`);
+        assert.equal(attributes["aria-description"], undefined, `${page} → ${url}`);
+        continue;
+      }
       if (url.origin !== origin) {
         if (!["http:", "https:"].includes(url.protocol)) continue;
         if (url.hostname.replace(/^www\./, "") === "gtdn.online") {
           assert.doesNotMatch(pathname, /^\/kontakt(?:\/|$)/, page);
         }
         const rel = attributes.rel?.split(/\s+/) ?? [];
-        assert.equal(
-          "data-account-link" in attributes,
-          accountLinks.includes(url.href),
-          `${page} → ${url}`
-        );
         assert.equal(attributes.target, "_blank", `${page} → ${url}`);
         assert.ok(rel.includes("noopener") && rel.includes("noreferrer"), `${page} → ${url}`);
         continue;
