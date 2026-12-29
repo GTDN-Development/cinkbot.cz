@@ -1,10 +1,12 @@
 ---
-import Logo from "@cinkbot/ui/brand/logo-inverse.svg";
+import Logo from "@cinkbot/ui/brand/logo.svg";
+import LogoInverse from "@cinkbot/ui/brand/logo-inverse.svg";
 ---
 
 <div class="guide-brand">
   <a href="/" aria-label="Cinkbot – úvodní stránka">
-    <Logo aria-hidden="true" />
+    <Logo class="dark:sl-hidden print:block" aria-hidden="true" />
+    <LogoInverse class="light:sl-hidden print:hidden" aria-hidden="true" />
   </a>
   <a href="/docs">Nápověda</a>
 </div>

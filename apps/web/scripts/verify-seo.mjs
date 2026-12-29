@@ -274,6 +274,20 @@ test("Every public page advertises matching standalone Markdown", async () => {
   }
 });
 
+test("The help index and guides link to each section in both tables of contents", () => {
+  for (const page of guides) {
+    const doc = pages.get(page);
+    const sections = querySelectorAll(doc, "main h2[id]");
+    assert.ok(sections.length, page);
+    for (const toc of ["starlight-toc", "mobile-starlight-toc"]) {
+      const links = querySelectorAll(doc, `${toc} a[href]`).map((a) => a.attributes.href);
+      for (const { attributes } of sections) {
+        assert.ok(links.includes(`#${attributes.id}`), `${page} ${toc} #${attributes.id}`);
+      }
+    }
+  }
+});
+
 test("Starlight guides can be copied, opened, searched and read in bulk", async () => {
   const index = await read("llms.txt");
   const full = await read("llms-full.txt");

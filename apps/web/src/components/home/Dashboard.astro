@@ -16,7 +16,7 @@ const previews = await Promise.all(
     class="group relative isolate block cursor-zoom-in rounded-2xl lg:w-[56vw] xl:w-[clamp(45rem,54vw,62rem)]"
     aria-label="Zvětšit přehled faktur s ukázkovými daty"
   >
-    <picture class="block w-full rounded-2xl bg-white/15 p-1.5 group-hover:bg-white/25 max-lg:shadow-xl">
+    <picture class="block w-full rounded-2xl bg-white/55 p-1.5 ring-1 ring-plum/10 ring-inset transition-shadow group-hover:ring-plum/20">
       <source
         media="(width < 64rem)"
         srcset={mobile.src}
@@ -88,22 +88,37 @@ const previews = await Promise.all(
 </script>
 
 <style>
+  #ukazka img {
+    outline: 1px solid #2a18320d;
+  }
+
+  @media (width < 64rem) {
+    #ukazka a {
+      box-shadow:
+        0 10px 24px -8px #2a18321a,
+        0 2px 52px 10px #75418f1f;
+    }
+  }
+
   @media (width >= 64rem) {
     #prehled {
       width: min(94%, calc((100dvh - 5.5rem) * 256 / 159));
     }
 
+    /* Stop the glow above the part of the screenshot that fades into the page. */
     #ukazka a::before {
       content: "";
       position: absolute;
-      inset: -35% -8% 20% -24%;
+      inset: 0 0 27%;
       z-index: -1;
-      background: radial-gradient(ellipse closest-side, #bf90f438 20%, transparent);
+      border-radius: inherit;
+      background: #75418f38;
+      filter: blur(2.5rem);
       pointer-events: none;
     }
 
     #ukazka picture {
-      mask-image: linear-gradient(#000 61%, #000e 70%, #0007 81%, #0002 91%, transparent 99%);
+      mask-image: linear-gradient(#000 64%, #000e 72%, #0007 83%, #0002 92%, transparent 99%);
     }
   }
 
