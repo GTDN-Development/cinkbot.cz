@@ -78,8 +78,9 @@ test("Homepage search content and navigation", async () => {
   const text = (node) =>
     node.type === TEXT_NODE ? node.value : (node.children?.map(text).join("") ?? "");
   const heading = text(querySelectorAll(doc, "h1")[0]).trim().replace(/\s+/g, " ");
-  assert.match(heading, /fakturace/i);
-  assert.ok(text(querySelectorAll(doc, "title")[0]).includes(heading));
+  assert.match(heading, /faktura/i);
+  assert.match(text(querySelectorAll(doc, "title")[0]), /Fakturace online zdarma .*OSVČ.*Cinkbot/);
+  assert.match(querySelectorAll(doc, 'meta[name="description"]')[0].attributes.content, /MCP/);
 
   const graph = JSON.parse(
     querySelectorAll(doc, 'script[type="application/ld+json"]')[0].children[0].value
@@ -111,13 +112,13 @@ test("Homepage search content and navigation", async () => {
   const actions = querySelectorAll(main, 'a[data-slot="button"]');
   assert.deepEqual(
     actions.map((a) => a.attributes.href),
-    github ? [github, registration] : [registration]
+    github ? [registration, github, registration] : [registration, registration]
   );
   assert.equal(text(main).includes("open source"), !!github);
   assert.match(text(main), /Vystavit\. Poslat\. Cink!/);
   if (github) {
-    assert.match(text(actions[0]), /Ukradněte nám kód\. Legálně\./);
-    assert.ok(actions[0].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
+    assert.match(text(actions[1]), /Ukradněte nám kód\. Legálně\./);
+    assert.ok(actions[1].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
   }
   assert.deepEqual(
     querySelectorAll(doc, "details a").map((a) => a.attributes.href),
@@ -132,6 +133,37 @@ test("Homepage search content and navigation", async () => {
   assert.equal(querySelectorAll(doc, 'main a[href="/vzor-faktury.pdf"]').length, 1);
   const sample = await readFile(new URL("vzor-faktury.pdf", dist));
   assert.equal(sample.toString("ascii", 0, 5), "%PDF-");
+});
+
+test("Agent examples, setup guides and local navigation", async () => {
+  const doc = parse(await read("index.html"));
+  const ids = querySelectorAll(doc, "[id]").map((node) => node.attributes.id);
+  assert.equal(new Set(ids).size, ids.length, "IDs are unique");
+  for (const { attributes } of querySelectorAll(doc, 'a[href^="#"]')) {
+    assert.ok(ids.includes(attributes.href.slice(1)), attributes.href);
+  }
+  const endpoint = new URL(
+    "/mcp",
+    querySelectorAll(doc, 'header a[data-slot="button"]')[0].attributes.href
+  ).href;
+  const clients = querySelectorAll(doc, "a[data-client]");
+  assert.deepEqual(
+    clients.map((link) => link.attributes["data-client"]),
+    ["ChatGPT", "Claude", "Grok Bot", "Cursor", "Codex"]
+  );
+  for (const link of clients) {
+    const name = link.attributes["data-client"];
+    const guide = querySelectorAll(doc, `[data-guide="${name}"]`)[0];
+    assert.equal(link.attributes.href, `#${guide.attributes.id}`);
+    assert.match(querySelectorAll(guide, "a")[0].attributes.href, /^https:\/\//);
+    assert.ok(querySelectorAll(guide, "code")[0].children[0].value.includes(endpoint));
+  }
+  const examples = querySelectorAll(doc, '#agenti input[type="radio"]');
+  assert.equal(examples.length, 3);
+  for (const { attributes } of examples) {
+    assert.ok(ids.includes(attributes["aria-describedby"]));
+    assert.equal(querySelectorAll(doc, `label[for="${attributes.id}"]`).length, 1);
+  }
 });
 
 test("Pre-launch search restrictions and the public sitemap", async () => {

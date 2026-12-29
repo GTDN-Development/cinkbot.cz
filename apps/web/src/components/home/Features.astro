@@ -1,0 +1,182 @@
+---
+import desktop from "../../assets/prehled-desktop.webp";
+import { getImage, Image } from "astro:assets";
+import mobile from "../../assets/prehled-mobile.webp";
+import invoice from "../../assets/vzor-faktury.webp";
+import Icon from "../ui/Icon.astro";
+import Connect from "./Connect.astro";
+import AgentExamples from "./AgentExamples.astro";
+
+// Keep the full-size image for the expanded view and for sharing.
+const previews = await Promise.all(
+  [736, 1440].map((width) => getImage({ src: desktop, width, quality: 90 }))
+);
+---
+
+<section
+  id="funkce"
+  aria-label="Funkce Cinkbotu"
+  class="grid gap-4 py-6 sm:py-12 min-[54rem]:grid-cols-5 lg:gap-5 lg:py-16"
+>
+  <article class="feature screen group bg-[#eeeaf1] min-[54rem]:col-span-3" id="ukazka">
+    <h2>Kdo už zaplatil?</h2>
+    <p>
+      Přišla jen část peněz? Zapište, kolik dorazilo. Po splatnosti můžete poslat upomínku přímo
+      z&nbsp;přehledu.
+    </p>
+    <a class="action" href={desktop.src}>
+      Zvětšit přehled <Icon name="expand" size={16} />
+    </a>
+    <picture class="mt-auto mx-auto block aspect-[32/29] w-full shrink-0 overflow-hidden rounded-t-xl bg-white max-sm:max-w-xs sm:aspect-[2/1]">
+      <source
+        media="(width < 40rem)"
+        srcset={mobile.src}
+        width={mobile.width}
+        height={mobile.height}
+      />
+      <img
+        class="w-full"
+        src={desktop.src}
+        srcset={`${previews[0].src} 1x, ${previews[1].src} 2x`}
+        width={desktop.width}
+        height={desktop.height}
+        loading="lazy"
+        alt="Přehled faktur v Cinkbotu s ukázkovými daty. Na úhradu čeká 18 800 Kč, z toho 6 500 Kč je po splatnosti."
+      />
+    </picture>
+  </article>
+
+  <AgentExamples />
+  <article class="feature group bg-lime min-[54rem]:col-span-2">
+    <h2>Od IČO k&nbsp;PDF.</h2>
+    <p>
+      Údaje odběratele načtete podle IČO z&nbsp;ARES. Přidejte logo a&nbsp;QR kód pro platbu.
+      Hotovou fakturu pošlete e‑mailem.
+    </p>
+    <a class="action" href="/vzor-faktury.pdf">
+      Otevřít vzor faktury v&nbsp;PDF <Icon name="external" size={16} />
+    </a>
+    <div class="paper mx-auto w-full max-w-sm">
+      <Image
+        class="w-full -rotate-6"
+        src={invoice}
+        width={384}
+        densities={[1, 2]}
+        quality={88}
+        alt=""
+        loading="lazy"
+      />
+    </div>
+  </article>
+  <Connect />
+</section>
+
+<dialog
+  id="prehled"
+  class="m-auto max-h-[94dvh] w-[96%] max-w-7xl overscroll-contain rounded-xl bg-white text-plum shadow-xl backdrop:bg-plum/70"
+  aria-labelledby="prehled-titulek"
+>
+  <form
+    method="dialog"
+    class="sticky top-0 flex items-center justify-between border-b border-border bg-white px-4 py-1"
+  >
+    <h2 id="prehled-titulek" class="text-base font-semibold">
+      Přehled s ukázkovými daty
+    </h2>
+    <button
+      class="inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline"
+      autofocus
+    >
+      Zavřít <Icon name="close" size={18} />
+    </button>
+  </form>
+</dialog>
+
+<script>
+  const preview = document.querySelector<HTMLElement>("#ukazka")!;
+  const trigger = preview.querySelector("a")!;
+  const dialog = document.querySelector<HTMLDialogElement>("#prehled")!;
+  if (dialog.showModal) {
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (!dialog.querySelector("picture")) {
+        const image = preview.querySelector("picture")!.cloneNode(true) as HTMLPictureElement;
+        image.querySelector("img")!.removeAttribute("srcset");
+        image.className = "mx-auto block max-sm:max-w-sm";
+        dialog.append(image);
+      }
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    });
+
+    dialog.addEventListener("click", (event) => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (
+        event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom
+      )
+        dialog.close();
+    });
+  }
+</script>
+
+<style>
+  @reference "../../styles/global.css";
+
+  .feature {
+    position: relative;
+    @apply grid min-w-0 grid-rows-[auto_auto_auto_minmax(14rem,1fr)] overflow-hidden rounded-2xl px-6 pt-6 sm:px-8 sm:pt-8 lg:grid-rows-[auto_auto_auto_minmax(17rem,1fr)] xl:px-10 xl:pt-10;
+  }
+  .feature h2 {
+    @apply text-3xl font-semibold tracking-[-0.035em] lg:text-4xl;
+  }
+  p {
+    @apply mt-2 max-w-lg text-base leading-snug tracking-tight text-pretty text-plum/85 lg:text-lg;
+  }
+  .action {
+    @apply mt-2 mb-4 inline-flex min-h-11 w-fit items-center gap-2 font-semibold tracking-tight underline decoration-plum/40 underline-offset-4 group-hover:decoration-plum;
+  }
+  .action::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+  .screen img {
+    height: 100%;
+    object-fit: cover;
+    object-position: left bottom;
+  }
+  .screen {
+    display: flex;
+    flex-direction: column;
+  }
+  .paper,
+  .screen picture {
+    contain: size;
+  }
+  .paper img,
+  .screen picture {
+    transform-origin: 50% 20%;
+    box-shadow:
+      0 0 0 1px #2a18320d,
+      0 12px 34px #2a18321f;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .paper img,
+    .screen picture {
+      transition: translate 0.3s;
+    }
+    .feature:hover :is(.paper img, picture) {
+      translate: 0 -0.5rem;
+    }
+  }
+  :global(html:has(#prehled[open])) {
+    overflow: hidden;
+  }
+</style>

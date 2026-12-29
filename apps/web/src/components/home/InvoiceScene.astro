@@ -1,0 +1,173 @@
+---
+import Logo from "@cinkbot/ui/brand/logo.svg";
+import { Image } from "astro:assets";
+import bell from "../../assets/cinkbot.webp";
+---
+
+<div
+  class="scene relative mx-auto aspect-[600/500] w-full select-none"
+  role="img"
+  aria-label="Ukázka zadání pro AI agenta. Fakturuj studiu Lípa 18 hodin grafiky po 700 Kč. Výsledkem je faktura na 12 600 Kč."
+>
+  <svg class="absolute inset-0 size-full overflow-visible" viewBox="0 0 600 500" aria-hidden="true">
+    <defs>
+      <linearGradient id="paper" x2="0.9" y2="1">
+        <stop stop-color="#fff" offset="0.22" />
+        <stop stop-color="#f4f1f5" offset="1" />
+      </linearGradient>
+    </defs>
+
+    <g transform="translate(137 86) rotate(8 177 184)" fill="var(--plum)">
+      <g class="paper">
+        <path d="M-14 14H344V381H-14Z" fill="#c6bdcb" transform="rotate(-5 174 180)" />
+        <path fill="url(#paper)" d={`M0 0H360V362${"l-9 9-9-9".repeat(20)}Z`} />
+        <image x="24" y="24" width="116" height="25" href={Logo.src} />
+        <g transform="translate(336 43)">
+          <text class="text-sm font-medium tracking-wide" fill="#635869" text-anchor="end">
+            FAKTURA 2026-030
+          </text>
+        </g>
+        <path d="M24 70H336" stroke="var(--plum)" stroke-width="2" />
+        <g transform="translate(24 106)">
+          <text class="text-base font-medium" fill="#685f6d">
+            Odběratel
+          </text>
+        </g>
+        <g transform="translate(24 139)">
+          <text class="text-3xl font-semibold tracking-tight">Studio Lípa</text>
+        </g>
+        <path d="M24 163H336" stroke="#ded8e2" stroke-width="1.5" />
+        <g class="text-base font-medium">
+          <g transform="translate(24 195)">
+            <text>Grafické práce</text>
+          </g>
+          <g transform="translate(290 195)">
+            <text text-anchor="end">18 h × 700 Kč</text>
+          </g>
+        </g>
+        <path d="M0 221H360" stroke="#bdb4c4" stroke-width="1.5" stroke-dasharray="6 5" />
+        <g transform="translate(24 261)">
+          <text class="text-base font-medium" fill="#685f6d">
+            K úhradě
+          </text>
+        </g>
+        <g transform="translate(21 316)">
+          <text class="text-5xl font-bold tracking-[-0.045em]">12 600 Kč</text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(26 10) rotate(-4)" fill="var(--plum)">
+      <g class="prompt">
+        <path
+          fill="#e1cef6"
+          d="M0 16Q0 0 16 0H328Q344 0 344 16V71Q344 87 328 87H44L17 106V87Q0 87 0 71Z"
+        />
+        <g transform="translate(22 37)">
+          <text class="text-2xl font-semibold tracking-tight">Fakturuj studiu Lípa</text>
+        </g>
+        <g transform="translate(22 67)">
+          <text class="text-2xl font-semibold tracking-tight">18 hodin grafiky po 700 Kč.</text>
+        </g>
+      </g>
+    </g>
+
+    <g transform="translate(62 448) rotate(-12)">
+      <g class="stamp">
+        <rect width="175" height="52" rx="3" fill="var(--lime)" />
+        <rect
+          x="4"
+          y="4"
+          width="167"
+          height="44"
+          rx="2"
+          fill="none"
+          stroke="var(--plum)"
+          stroke-width="2"
+        />
+        <g transform="translate(87 34)">
+          <text text-anchor="middle" fill="var(--plum)" class="text-xl font-bold tracking-wider">
+            VYSTAVENO
+          </text>
+        </g>
+      </g>
+    </g>
+    <g stroke="var(--lime)" fill="none" stroke-width="5" stroke-linecap="round">
+      <path d="M510 208q5-22 13-38m10 51 24-23m-11 45 24-8" />
+    </g>
+  </svg>
+
+  <Image
+    class="bell absolute top-[49%] -right-[4%] w-[39%] rotate-[14deg]"
+    src={bell}
+    width={216}
+    densities={[1, 2, 3]}
+    quality={88}
+    alt=""
+    draggable="false"
+    priority
+  />
+</div>
+
+<style>
+  /* Lettering belongs to the SVG illustration. Keep it aligned with the printed lines when the root text size changes. */
+  text {
+    scale: calc(16px / 1rem);
+  }
+  .paper,
+  .prompt,
+  .stamp,
+  .bell {
+    filter: drop-shadow(0 13px 15px #17062038);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .paper,
+    .prompt,
+    .stamp {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: arrive 0.39s cubic-bezier(0.2, 0.78, 0.28, 1.12) both;
+    }
+    .paper {
+      animation-delay: 0.12s;
+    }
+    .stamp {
+      animation: stamp 0.22s 0.44s both;
+    }
+    .bell {
+      animation: ring 0.6s 0.52s;
+      transition:
+        translate 0.32s,
+        rotate 0.42s;
+    }
+    .scene:hover .bell {
+      translate: 0 -7%;
+      rotate: -9deg;
+    }
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  @keyframes stamp {
+    from {
+      opacity: 0;
+      transform: scale(1.38);
+    }
+    80% {
+      transform: scale(0.95);
+    }
+  }
+  @keyframes ring {
+    30% {
+      rotate: -6deg;
+    }
+    60% {
+      rotate: 23deg;
+    }
+    80% {
+      rotate: 10deg;
+    }
+  }
+</style>

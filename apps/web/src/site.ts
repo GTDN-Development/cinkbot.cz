@@ -4,6 +4,7 @@ const appOrigin =
 
 export const loginUrl = new URL("/", appOrigin).href;
 export const registerUrl = new URL("/registrace", appOrigin).href;
+export const mcpUrl = new URL("/mcp", appOrigin).href;
 
 // Deployments without a public repository can omit the source links.
 export const repositoryUrl =

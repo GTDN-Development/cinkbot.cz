@@ -1,139 +1,26 @@
 ---
 import SiteLayout from "../layouts/SiteLayout.astro";
-import GitHub from "../assets/github.svg";
-import Bell from "../components/Bell.astro";
+import Hero from "../components/home/Hero.astro";
+import Features from "../components/home/Features.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
-import invoice from "../assets/vzor-faktury.webp";
 import desktop from "../assets/prehled-desktop.webp";
-import mobile from "../assets/prehled-mobile.webp";
 import { tagline } from "../data/brand";
 import { contactUrl, registerUrl, repositoryUrl } from "../site";
 ---
 
 <SiteLayout
   title="Fakturace online zdarma pro OSVČ a malé firmy | Cinkbot"
-  description="V Cinkbotu vystavíte fakturu v korunách a pošlete ji jako PDF s QR kódem. Podle IČO načtete údaje z registru ARES. Uvidíte, které faktury jsou po splatnosti."
+  description={`Vystavte fakturu s QR kódem zdarma v prohlížeči nebo přes AI agenta. Cinkbot je česká ${repositoryUrl ? "open source " : ""}fakturace pro OSVČ a malé firmy s vlastním MCP serverem.`}
   image="/znacka/sdileni.png?v=3"
   imageAlt={`Cinkbot – Vystavit. Poslat. Cink! ${tagline}`}
   screenshot={desktop.src}
 >
   <main id="obsah">
-    <div class="wrapper">
-      <div
-        class:list={[
-          "relative",
-          repositoryUrl ? "pt-8 pb-7 sm:pb-9 lg:pt-10 lg:pb-12" : "py-9 sm:py-12 lg:pt-14 lg:pb-16",
-        ]}
-      >
-        <h1 class="text-3xl min-[20rem]:text-4xl leading-[1.05] font-[650] tracking-[-0.043em] min-[22.5rem]:text-5xl sm:text-6xl lg:text-7xl">
-          Fakturace <br class="lg:hidden" />
-          online <span class="text-lime">zdarma</span>
-        </h1>
-        {repositoryUrl ? (
-          <>
-            <p class="mt-4 max-w-3xl text-lg leading-snug tracking-tight text-pretty text-white/80 sm:w-[74%] md:text-xl lg:text-2xl">
-              Cinkbot je open source pro OSVČ a&nbsp;malé firmy. Fakturujte u&nbsp;nás, nebo si ho
-              spusťte na&nbsp;svém serveru a&nbsp;upravte podle sebe.
-            </p>
-            <Button
-              href={repositoryUrl}
-              variant="ghost"
-              class="mt-4 h-auto min-h-11 max-w-full gap-2.5 rounded-full border-white/35 px-5 py-2.5 text-center text-base font-semibold tracking-tight whitespace-normal text-white hover:bg-white/10 hover:text-white"
-            >
-              <GitHub class="size-5" aria-hidden="true" />
-              Ukradněte nám kód. Legálně.
-              <span class="sr-only">Zdrojový kód na GitHubu</span>
-            </Button>
-          </>
-        ) : (
-          <p class="mt-5 max-w-2xl text-lg leading-snug tracking-tight text-pretty text-white/80 sm:max-lg:w-[70%] md:text-xl lg:text-2xl">
-            Česká aplikace pro živnostníky a&nbsp;malé firmy. Vystavte fakturu, pošlete ji e‑mailem
-            a&nbsp;hlídejte splatnosti i&nbsp;z&nbsp;mobilu.
-          </p>
-        )}
-        <div class="mascot absolute max-[20rem]:hidden">
-          <Bell />
-        </div>
-      </div>
-    </div>
-
-    <div class="preview text-plum">
+    <Hero />
+    <div class="bg-white text-plum">
       <div class="wrapper">
-        <picture
-          id="ukazka"
-          class="mx-auto block overflow-hidden rounded-xl bg-white max-sm:max-w-sm sm:rounded-2xl"
-        >
-          <source
-            media="(width < 40rem)"
-            srcset={mobile.src}
-            width={mobile.width}
-            height={mobile.height}
-          />
-          <img
-            class="w-full"
-            src={desktop.src}
-            width={desktop.width}
-            height={desktop.height}
-            fetchpriority="high"
-            alt="Přehled faktur v Cinkbotu s ukázkovými daty. Na úhradu čeká 18 800 Kč, z toho 6 500 Kč je po splatnosti."
-          />
-        </picture>
-
-        <section
-          id="funkce"
-          aria-labelledby="jak-funguje"
-          class="grid items-center gap-5 py-12 md:grid-cols-2 md:gap-12 md:py-16 lg:gap-20 lg:py-20"
-        >
-          <div>
-            <h2 id="jak-funguje" class="text-3xl font-semibold tracking-tight lg:text-4xl">
-              Jak funguje Cinkbot
-            </h2>
-            <ol class="steps mt-8 grid gap-7 lg:mt-10 lg:gap-8">
-              <li>
-                <Icon name="invoice" size={28} />
-                <h3>Odběratel podle IČO</h3>
-                <p>
-                  Název a&nbsp;adresu načtete z&nbsp;registru ARES. Zboží a&nbsp;služby vyberete
-                  z&nbsp;vlastního ceníku.
-                </p>
-              </li>
-              <li>
-                <Icon name="send" size={28} />
-                <h3>Faktura s&nbsp;QR kódem</h3>
-                <p>
-                  Vyberete si šablonu a&nbsp;přidáte logo i&nbsp;QR kód pro platbu převodem. PDF
-                  pošlete e‑mailem přímo z&nbsp;Cinkbotu.
-                </p>
-              </li>
-              <li>
-                <Icon name="payment" size={28} />
-                <h3>Úhrady a upomínky</h3>
-                <p>
-                  Zákazník zaplatil jen část? Zapište přijatou částku. Uvidíte, kolik zbývá doplatit
-                  a&nbsp;komu poslat upomínku.
-                </p>
-              </li>
-            </ol>
-          </div>
-          <a
-            class="group invoice flex flex-col items-start md:items-center md:overflow-hidden md:rounded-3xl md:bg-[#f5f2f6] md:px-8 md:pt-4 lg:px-14 lg:pt-6"
-            href="/vzor-faktury.pdf"
-          >
-            <span class="text-link">
-              Prohlédnout vzor faktury v&nbsp;PDF <Icon name="external" size={16} />
-            </span>
-            <img
-              class="mt-5 hidden w-full -rotate-3 rounded-sm shadow-lg transition-transform motion-safe:group-hover:-translate-y-2 md:block"
-              alt=""
-              src={invoice.src}
-              width={invoice.width}
-              height={invoice.height}
-              loading="lazy"
-            />
-          </a>
-        </section>
-
+        <Features />
         <section
           id="otazky"
           aria-labelledby="otazky-nadpis"
@@ -148,6 +35,17 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
             </a>
           </div>
           <div class="md:-my-5">
+            <details>
+              <summary>
+                Má AI přístup k&nbsp;mým fakturám? <Icon name="plus" />
+              </summary>
+              <p>
+                Jen když agenta sami připojíte. Fakturovat můžete i&nbsp;bez něj. Údaje, které mu
+                povolíte číst, může zpracovat jeho poskytovatel. Když povolíte zápis faktur, agent
+                je může vystavit bez dalšího potvrzení. Odesílání faktur a&nbsp;upomínek povolujete
+                zvlášť. Přístup omezíte nebo zrušíte v&nbsp;Nastavení → Moje propojení.
+              </p>
+            </details>
             <details>
               <summary>
                 Můžu fakturovat s&nbsp;DPH i&nbsp;bez DPH? <Icon name="plus" />
@@ -202,12 +100,26 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
 
     <div class="wrapper">
       <div class="flex flex-wrap items-center justify-between gap-6 border-b border-white/15 py-12 sm:py-14 lg:py-16">
-        <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl lg:text-6xl">
-          Vystavit. Poslat. <span class="text-lime">Cink!</span>
-        </p>
+        <div>
+          <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl lg:text-6xl">
+            Vystavit. Poslat. <span class="text-lime">Cink!</span>
+          </p>
+          {repositoryUrl && (
+            <p class="mt-4 text-lg tracking-tight text-pretty text-white/85">
+              Založte si účet zdarma nebo{" "}
+              <a
+                class="underline decoration-white/50 underline-offset-4 hover:text-lime"
+                href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}
+              >
+                spusťte Cinkbot na vlastním serveru
+              </a>
+              .
+            </p>
+          )}
+        </div>
         <Button
           href={registerUrl}
-          class="h-auto min-h-14 max-w-full gap-5 rounded-full bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
+          class="h-auto min-h-14 max-w-full gap-5 rounded-xl bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
         >
           Začít fakturovat{" "}
           <span class="max-[20rem]:hidden">
@@ -222,58 +134,6 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
 <style>
   @reference "../styles/global.css";
 
-  .mascot {
-    right: 0;
-    top: 0.625rem;
-    width: min(22%, 4.375rem);
-  }
-  @media (min-width: 40rem) {
-    .mascot {
-      top: 50%;
-      right: 2%;
-      width: 23%;
-      max-width: 13.5rem;
-      translate: 0 -50%;
-    }
-  }
-  @media (min-width: 64rem) {
-    .mascot {
-      width: 16%;
-    }
-  }
-  @media (min-width: 72rem) {
-    .mascot {
-      right: 4%;
-      width: 19%;
-    }
-  }
-  .preview {
-    background: linear-gradient(transparent 10rem, white 10rem);
-  }
-  picture {
-    box-shadow:
-      0 0 0 0.4rem #ffffff25,
-      0 1.5rem 4rem -1.5rem #2a183238,
-      0 0 0 1px #2a183214;
-  }
-  @media (min-width: 48rem) {
-    .invoice {
-      aspect-ratio: 1.12;
-    }
-  }
-  .steps li {
-    @apply grid grid-cols-[auto_1fr] gap-x-4;
-  }
-  .steps li > :global(svg) {
-    @apply row-span-2;
-  }
-  .steps h3 {
-    @apply text-xl font-semibold tracking-tight lg:text-2xl;
-  }
-  .steps p {
-    @apply mt-2;
-  }
-  .steps p,
   details p {
     @apply text-base leading-relaxed text-pretty text-muted-foreground lg:text-lg;
   }
@@ -284,7 +144,6 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
   details a {
     @apply text-plum underline decoration-plum/35 underline-offset-4;
   }
-  a:hover .text-link,
   .text-link:hover,
   details a:hover {
     @apply decoration-plum;
@@ -306,5 +165,6 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
   }
   details[open] :global(summary svg) {
     rotate: 45deg;
+    scale: 0.8;
   }
 </style>

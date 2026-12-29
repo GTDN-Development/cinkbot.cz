@@ -44,7 +44,7 @@ const Wordmark = home ? LogoInverse : Logo;
       class:list={[
         "wrapper flex items-center justify-between",
         home
-          ? "flex-wrap gap-2 py-4 max-[25rem]:gap-1 max-[25rem]:px-4 md:py-6"
+          ? "relative z-1 flex-wrap gap-2 py-3 max-[25rem]:gap-1 max-[25rem]:px-3 md:py-6"
           : "gap-3 py-5 sm:py-8",
       ]}
     >
@@ -56,49 +56,42 @@ const Wordmark = home ? LogoInverse : Logo;
         <Wordmark
           class:list={[
             "h-auto w-28",
-            home ? "max-[24.375rem]:hidden sm:w-36 lg:w-40" : "sm:w-40 lg:w-44",
+            home ? "max-[23.4375rem]:hidden sm:w-36 lg:w-38" : "sm:w-40 lg:w-44",
           ]}
           aria-hidden="true"
         />
-        {home && <SymbolLime class="h-auto w-7 min-[24.375rem]:hidden" aria-hidden="true" />}
+        {home && <SymbolLime class="h-auto w-7 min-[23.4375rem]:hidden" aria-hidden="true" />}
       </a>
       {home ? (
         <nav
-          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-5 sm:text-base lg:gap-7"
+          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-5 sm:text-base lg:grow lg:gap-7"
           aria-label="Hlavní navigace"
         >
-          <a
-            class="hidden min-h-11 items-center underline-offset-6 hover:underline lg:inline-flex"
-            href="#funkce"
-          >
-            Jak to funguje
-          </a>
-          <a
-            class="hidden min-h-11 items-center underline-offset-6 hover:underline lg:inline-flex"
-            href="#otazky"
-          >
-            Časté dotazy
-          </a>
+          <div class="mx-auto hidden items-center gap-7 lg:flex xl:gap-9">
+            <a href="#funkce">Funkce</a>
+            <a href="#agenti">Pro AI agenty</a>
+            <a href="#otazky">Časté dotazy</a>
+          </div>
           {repositoryUrl && (
             <a
               href={repositoryUrl}
-              class="inline-flex min-h-11 min-w-9 sm:min-w-11 items-center justify-center gap-2 underline-offset-6 hover:underline"
+              class="inline-flex min-h-11 min-w-9 sm:min-w-11 items-center justify-center gap-2"
             >
               <GitHub class="size-5" aria-hidden="true" />
               <span class="max-sm:sr-only">GitHub</span>
             </a>
           )}
-          <div class="flex items-center gap-1 max-[20rem]:contents sm:gap-2">
+          <div class="flex flex-wrap items-center gap-1 max-[20rem]:contents sm:gap-2">
             <Button
               href={loginUrl}
               variant="ghost"
-              class="h-11 rounded-full px-1.5 font-semibold text-white hover:bg-white/10 hover:text-white sm:border-white/30 sm:px-5 sm:text-base"
+              class="h-11 rounded-xl px-1 font-semibold text-white hover:bg-white/10 hover:text-white sm:px-3 sm:text-base"
             >
               Přihlásit se
             </Button>
             <Button
               href={registerUrl}
-              class="h-11 gap-2 rounded-full bg-lime px-2.5 font-semibold text-plum hover:bg-[#e6ff76] sm:px-5 sm:text-base"
+              class="h-11 gap-2 rounded-xl bg-white px-2.5 font-semibold text-plum hover:bg-lime sm:px-5 sm:text-base"
             >
               Registrovat se
             </Button>
@@ -138,10 +131,14 @@ const Wordmark = home ? LogoInverse : Logo;
 </html>
 
 <style>
-  .home {
-    background-image:
-      radial-gradient(ellipse 38% 23rem at 80% 16rem, #5d366b88, transparent),
-      linear-gradient(120deg, #26142f, var(--plum) 65%);
+  header nav a:not([data-slot]) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  header nav a:not([data-slot]):hover {
+    color: var(--lime);
   }
 
   footer a {
@@ -153,11 +150,5 @@ const Wordmark = home ? LogoInverse : Logo;
 
   footer nav a:hover {
     text-decoration: underline;
-  }
-
-  @media (max-width: 40rem) {
-    .home {
-      background-image: radial-gradient(ellipse 52% 13rem at 80% 13rem, #5d366b88, transparent);
-    }
   }
 </style>
