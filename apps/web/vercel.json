@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "trailingSlash": false,
   "headers": [
     {
       "source": "/(.*)",
@@ -8,6 +9,10 @@
     },
     {
       "source": "/znacka/:path*",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    },
+    {
+      "source": "/znacka.md",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
     },
     {

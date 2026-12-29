@@ -98,6 +98,7 @@ test("Homepage search content and navigation", async () => {
   const doc = pages.get("/");
   const heading = line(querySelectorAll(doc, "h1")[0]);
   assert.match(heading, /fakturu/i);
+  assert.match(heading, /agent/i);
   assert.match(text(querySelectorAll(doc, "title")[0]), /Fakturace online zdarma .*OSVČ.*Cinkbot/);
   assert.match(querySelectorAll(doc, 'meta[name="description"]')[0].attributes.content, /MCP/);
 
@@ -330,6 +331,9 @@ test("Robots allow public content only on production builds", async () => {
     );
   }
   const vercel = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
+  assert.equal(vercel.trailingSlash, false);
+  const brand = vercel.headers.find((rule) => rule.source === "/znacka.md");
+  assert.ok(brand.headers.some(({ key, value }) => key === "X-Robots-Tag" && value === "noindex"));
   const rulesForAll = vercel.headers.filter(
     ({ source, headers }) => source === "/(.*)" && headers.some(({ key }) => key === "X-Robots-Tag")
   );
