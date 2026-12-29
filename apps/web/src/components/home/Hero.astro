@@ -1,5 +1,6 @@
 ---
 import GitHub from "../../assets/github.svg";
+import MCP from "../../assets/mcp/mcp.svg";
 import { clients } from "../../data/clients";
 import { registerUrl, repositoryUrl } from "../../site";
 import Button from "../ui/Button.astro";
@@ -56,18 +57,20 @@ import InvoiceScene from "./InvoiceScene.astro";
         href="#pripojeni"
         class="group inline-flex min-h-11 items-center gap-2.5 text-lg font-semibold tracking-tight text-lime max-md:w-full"
       >
+        <MCP class="size-6" aria-hidden="true" />
         Připojit přes MCP
         <span class="motion-safe:transition-transform motion-safe:group-hover:translate-y-1">
           <Icon name="down" size={18} />
         </span>
       </a>
       <div class="flex grow flex-wrap items-center justify-between gap-x-1 gap-y-2 sm:gap-x-5 min-[54rem]:ml-5 xl:ml-16">
-        {clients.map(({ name, id }) => (
+        {clients.map(({ name, icon: Logo, id }) => (
           <a
             href={`#${id}`}
-            class="inline-flex min-h-11 min-w-11 items-center justify-center font-semibold tracking-tight text-white/85 underline decoration-white/35 underline-offset-4 hover:text-lime hover:decoration-current max-sm:text-xs lg:text-lg xl:text-xl"
+            class="inline-flex min-h-11 min-w-11 items-center gap-2 font-semibold tracking-tight text-white/85 hover:text-white hover:underline hover:underline-offset-4 max-sm:flex-col max-sm:gap-1.5 max-sm:text-xs lg:gap-2.5 lg:text-lg xl:text-xl"
             data-client={name}
           >
+            <Logo aria-hidden="true" class="size-5 lg:size-6 xl:size-7" />
             <span>
               <span class="sr-only">Jak připojit </span>
               {name}
