@@ -7,7 +7,7 @@ import GitHub from "../assets/github.svg";
 import Seo from "../components/Seo.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
-import { contactUrl, loginUrl, registerUrl, repositoryUrl } from "../site";
+import { contactUrl, externalLink, loginUrl, registerUrl, repositoryUrl } from "../site";
 import "../styles/global.css";
 
 type Props = ComponentProps<typeof Seo>;
@@ -49,7 +49,7 @@ const navigation = [
       class:list={[
         "wrapper flex items-center justify-between",
         home
-          ? "relative z-1 flex-wrap gap-2 py-3 max-[25rem]:gap-1 max-[25rem]:px-3 md:py-6"
+          ? "relative z-1 flex-wrap gap-2 py-3 max-[26.875rem]:gap-1 max-[26.875rem]:px-3 max-[21rem]:px-2 md:py-6"
           : "gap-3 py-5 sm:py-8",
       ]}
     >
@@ -61,15 +61,17 @@ const navigation = [
         <Wordmark
           class:list={[
             "h-auto w-28",
-            home ? "max-[23.4375rem]:hidden sm:w-36 lg:w-38" : "sm:w-40 lg:w-44",
+            home
+              ? "max-[24.375rem]:hidden max-[26.875rem]:w-23 md:w-36 lg:w-38"
+              : "sm:w-40 lg:w-44",
           ]}
           aria-hidden="true"
         />
-        {home && <SymbolLime class="h-auto w-7 min-[23.4375rem]:hidden" aria-hidden="true" />}
+        {home && <SymbolLime class="h-auto w-7 min-[24.375rem]:hidden" aria-hidden="true" />}
       </a>
       {home ? (
         <nav
-          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-4 sm:text-base lg:grow lg:gap-7"
+          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-2 sm:text-base md:gap-4 lg:grow lg:gap-7"
           aria-label="Hlavní navigace"
         >
           <div class="mx-auto hidden items-center gap-7 lg:flex xl:gap-9">
@@ -79,7 +81,7 @@ const navigation = [
           </div>
           {repositoryUrl && (
             <div class="hidden sm:block">
-              <a href={repositoryUrl} class="gap-2">
+              <a href={repositoryUrl} {...externalLink} class="gap-1.5">
                 <GitHub class="size-5" aria-hidden="true" />
                 GitHub
               </a>
@@ -89,13 +91,13 @@ const navigation = [
             <Button
               href={loginUrl}
               variant="ghost"
-              class="h-11 rounded-xl px-1 font-semibold text-white hover:bg-white/10 hover:text-white sm:px-3 sm:text-base"
+              class="h-11 gap-0.5 rounded-xl px-1 font-semibold text-white hover:bg-white/10 hover:text-white sm:gap-1 sm:px-3 sm:text-base"
             >
               Přihlásit se
             </Button>
             <Button
               href={registerUrl}
-              class="h-11 gap-2 rounded-xl bg-white px-2.5 font-semibold text-plum hover:bg-lime sm:px-5 sm:text-base"
+              class="h-11 gap-0.5 rounded-xl bg-white px-2.5 font-semibold text-plum hover:bg-lime sm:gap-1 sm:px-5 sm:text-base"
             >
               Registrovat se
             </Button>
@@ -118,7 +120,7 @@ const navigation = [
               ))}
               {repositoryUrl && (
                 <div class="grid sm:hidden">
-                  <a href={repositoryUrl} class="gap-2">
+                  <a href={repositoryUrl} {...externalLink} class="gap-1.5">
                     <GitHub class="size-5" aria-hidden="true" />
                     GitHub
                   </a>
@@ -145,13 +147,16 @@ const navigation = [
           aria-label="Patička"
         >
           <a href="/docs">Nápověda</a>
-          <a href={contactUrl}>Kontakt</a>
+          <a href={contactUrl} {...externalLink} class="gap-1">
+            Kontakt
+          </a>
           <a href="/soukromi">Ochrana osobních údajů</a>
           <a href="/znacka">Značka</a>
           <a href="/cookies">Cookies</a>
         </nav>
         <a
           href="https://www.gtdn.online/"
+          {...externalLink}
           class="gap-2 opacity-80 transition-opacity hover:opacity-100"
         >
           Od týmu <img src="/gtdn.svg" alt="GTDN" width="56" height="16" />

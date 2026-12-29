@@ -6,7 +6,7 @@ import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
 import desktop from "../assets/prehled-desktop.webp";
 import { tagline } from "../data/brand";
-import { contactUrl, registerUrl, repositoryUrl } from "../site";
+import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
 ---
 
 <SiteLayout
@@ -34,8 +34,8 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
               <a href="/docs" class="text-link">
                 Nápověda <Icon name="arrow" size={16} />
               </a>
-              <a href={contactUrl} class="text-link">
-                Napište nám <Icon name="external" size={16} />
+              <a href={contactUrl} {...externalLink} class="text-link">
+                Napište nám
               </a>
             </div>
           </div>
@@ -132,10 +132,7 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
           href={registerUrl}
           class="h-auto min-h-14 max-w-full gap-5 rounded-xl bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
         >
-          Začít fakturovat{" "}
-          <span class="max-[20rem]:hidden">
-            <Icon name="arrow" size={21} />
-          </span>
+          Začít fakturovat
         </Button>
       </div>
     </div>

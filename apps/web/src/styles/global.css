@@ -1,5 +1,6 @@
 @import "@cinkbot/ui/styles/tailwind.css";
 @import "@cinkbot/ui/styles/theme.css";
+@import "./external-links.css";
 @source "../";
 
 @layer base {

@@ -1,0 +1,10 @@
+a[target="_blank"]::after {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.13em;
+  background: currentColor;
+  mask: url("../assets/arrow-up-right.svg") center / contain no-repeat;
+}

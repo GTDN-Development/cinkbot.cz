@@ -5,12 +5,32 @@ import { unzipSync } from "fflate";
 import sharp from "sharp";
 import { parse, TEXT_NODE } from "ultrahtml";
 import { querySelectorAll } from "ultrahtml/selector";
+import middleware from "../middleware.js";
 
 const origin = "https://cinkbot.cz";
 const dist = new URL("../dist/", import.meta.url);
 const read = (file) => readFile(new URL(file, dist), "utf8");
-const text = (node) =>
-  node.type === TEXT_NODE ? node.value : (node.children?.map(text).join("") ?? "");
+function text(node) {
+  if (node.name === "br") return " ";
+  if (node.type === TEXT_NODE) return node.value.replaceAll("&nbsp;", " ");
+  return node.children?.map(text).join("") ?? "";
+}
+const line = (node) => text(node).trim().replace(/\s+/g, " ");
+
+const pages = new Map();
+for (const file of await readdir(dist, { recursive: true })) {
+  if (!file.endsWith(".html")) continue;
+  const path = "/" + file.replaceAll("\\", "/").replace(/(?:^|\/)index\.html$|\.html$/, "");
+  pages.set(path, parse(await read(file)));
+}
+const articles = [...pages.keys()].filter((path) => path.startsWith("/docs/"));
+const guides = ["/docs", ...articles];
+const indexable = ["/", "/cookies", "/soukromi", ...guides];
+const variants = new Map([
+  ["/", "/index.md"],
+  ["/docs", "/docs/index.md"],
+  ...["/cookies", "/soukromi", "/znacka", ...articles].map((path) => [path, path + ".md"]),
+]);
 
 for (const [path, name] of [
   ["/", "sdileni.png"],
@@ -19,7 +39,7 @@ for (const [path, name] of [
   ["/cookies", "sdileni.png"],
 ]) {
   test(`Link preview for ${path}`, async () => {
-    const doc = parse(await read(path === "/" ? "index.html" : path.slice(1) + "/index.html"));
+    const doc = pages.get(path);
     function one(selector) {
       const matches = querySelectorAll(doc, selector);
       assert.equal(matches.length, 1, selector);
@@ -52,7 +72,6 @@ for (const [path, name] of [
     assert.equal(page.url, url);
     assert.equal(page.image, meta("og:image"));
     assert.equal(page.mainEntity?.["@type"], path === "/" ? "WebApplication" : undefined);
-    assert.match(meta("robots"), /\bnoindex\b/);
 
     const png = await readFile(new URL(image, dist));
     const { format, width, height } = await sharp(png).metadata();
@@ -71,13 +90,13 @@ test("The brand kit includes the code license and separate artwork rules", async
     assert.deepEqual(Buffer.from(kit[`Cinkbot/${file}`]), source);
     assert.deepEqual(await readFile(new URL(`znacka/${file}`, dist)), source);
   }
-  const brand = parse(await read("znacka/index.html"));
+  const brand = pages.get("/znacka");
   assert.equal(querySelectorAll(brand, "section#pravidla").length, 1);
 });
 
 test("Homepage search content and navigation", async () => {
-  const doc = parse(await read("index.html"));
-  const heading = text(querySelectorAll(doc, "h1")[0]).trim().replace(/\s+/g, " ");
+  const doc = pages.get("/");
+  const heading = line(querySelectorAll(doc, "h1")[0]);
   assert.match(heading, /fakturu/i);
   assert.match(text(querySelectorAll(doc, "title")[0]), /Fakturace online zdarma .*OSVČ.*Cinkbot/);
   assert.match(querySelectorAll(doc, 'meta[name="description"]')[0].attributes.content, /MCP/);
@@ -121,9 +140,16 @@ test("Homepage search content and navigation", async () => {
     assert.match(text(actions[1]), /Zdroják\? Poslužte si\./);
     assert.ok(actions[1].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
   }
+  const markdown = await read("index.md");
+  for (const url of [login.href, registration, github, origin + "/vzor-faktury.pdf"].filter(
+    Boolean
+  )) {
+    assert.ok(markdown.includes(`](${url})`), url);
+  }
   const questions = querySelectorAll(doc, "#otazky details");
   assert.equal(questions.length, github ? 6 : 5);
   for (const question of questions) {
+    assert.ok(markdown.includes("### " + line(querySelectorAll(question, "summary")[0])));
     assert.ok(querySelectorAll(question, 'a[href^="/docs/"]').length);
   }
   assert.equal(querySelectorAll(doc, '#otazky a[href="/docs/licence"]').length, github ? 1 : 0);
@@ -134,7 +160,7 @@ test("Homepage search content and navigation", async () => {
 });
 
 test("Guide links use the same app origin in HTML and Markdown", async () => {
-  const homepage = parse(await read("index.html"));
+  const homepage = pages.get("/");
   const login = querySelectorAll(homepage, 'header a[data-slot="button"]')[0].attributes.href;
   for (const [guide, path] of [
     ["prvni-faktura", "/registrace"],
@@ -142,14 +168,14 @@ test("Guide links use the same app origin in HTML and Markdown", async () => {
     ["ucet", "/zapomenute-heslo"],
   ]) {
     const url = new URL(path, login).href;
-    const article = parse(await read(`docs/${guide}/index.html`));
+    const article = pages.get(`/docs/${guide}`);
     assert.ok(querySelectorAll(article, `main a[href="${url}"]`).length, url);
     assert.ok((await read(`docs/${guide}.md`)).includes(`](${url})`), url);
   }
 });
 
 test("Agent examples, setup guides and local navigation", async () => {
-  const doc = parse(await read("index.html"));
+  const doc = pages.get("/");
   const ids = querySelectorAll(doc, "[id]").map((node) => node.attributes.id);
   assert.equal(new Set(ids).size, ids.length, "IDs are unique");
   for (const { attributes } of querySelectorAll(doc, 'a[href^="#"]')) {
@@ -159,8 +185,9 @@ test("Agent examples, setup guides and local navigation", async () => {
     "/mcp",
     querySelectorAll(doc, 'header a[data-slot="button"]')[0].attributes.href
   ).href;
+  const markdown = await read("index.md");
   const clients = querySelectorAll(doc, "#vyber-agenta a[data-client]");
-  const guide = parse(await read("docs/pripojeni/index.html"));
+  const guide = pages.get("/docs/pripojeni");
   const source = await read("docs/pripojeni.md");
   assert.deepEqual(
     clients.map((link) => link.attributes["data-client"]),
@@ -172,6 +199,7 @@ test("Agent examples, setup guides and local navigation", async () => {
     assert.ok(ids.includes(icon.slice(1)), `Missing icon for ${name}`);
     const url = new URL(link.attributes.href, origin);
     assert.equal(url.pathname, "/docs/pripojeni");
+    assert.ok(markdown.includes(`](${url})`), name);
     const title = querySelectorAll(guide, `h2${url.hash}`)[0];
     assert.ok(title && text(title).startsWith(name), `Missing guide for ${name}`);
     const section = source.split(`## ${name}\n`)[1].split("\n## ")[0];
@@ -185,46 +213,93 @@ test("Agent examples, setup guides and local navigation", async () => {
   const examples = querySelectorAll(doc, '#agenti input[type="radio"]');
   assert.equal(examples.length, 3);
   for (const { attributes } of examples) {
-    assert.ok(ids.includes(attributes["aria-describedby"]));
+    const id = attributes["aria-describedby"];
+    assert.ok(ids.includes(id));
+    const example = querySelectorAll(doc, `#${id} p`);
+    assert.equal(example.length, 2, id);
+    for (const paragraph of example) {
+      assert.ok(markdown.includes(line(paragraph)), id);
+    }
     assert.equal(querySelectorAll(doc, `label[for="${attributes.id}"]`).length, 1);
   }
 });
 
-test("Starlight guides have matching HTML, Markdown and search entries", async () => {
-  const index = await read("llms.txt");
-  assert.ok(index.startsWith("\uFEFF# Cinkbot\n"));
-  const files = await readdir(new URL("docs/", dist), { withFileTypes: true });
-  const ids = ["docs", ...files.filter((f) => f.isDirectory()).map((f) => `docs/${f.name}`)];
-  const pages = new Map([["/", parse(await read("index.html"))]]);
-  for (const id of ids) {
-    const doc = parse(await read(`${id}/index.html`));
-    const path = id === "docs" ? "/docs/index.md" : `/${id}.md`;
-    pages.set(`/${id}`, doc);
-    assert.equal(querySelectorAll(doc, 'html[lang="cs"]').length, 1);
+test("Every public page advertises matching standalone Markdown", async () => {
+  for (const [page, path] of variants) {
+    const doc = pages.get(page);
+    const title = line(querySelectorAll(doc, "h1")[0]);
+    const alternate = querySelectorAll(doc, 'link[type="text/markdown"]');
+    assert.equal(alternate.length, 1, page);
+    assert.equal(alternate[0].attributes.rel, "alternate", page);
+    assert.equal(alternate[0].attributes.href, path, page);
     assert.equal(
-      querySelectorAll(doc, 'link[rel="canonical"]')[0].attributes.href,
-      `${origin}/${id}`
+      querySelectorAll(doc, 'link[rel="describedby"]')[0].attributes.href,
+      "/llms.txt",
+      page
     );
-    assert.equal(querySelectorAll(doc, 'link[type="text/markdown"]')[0].attributes.href, path);
-    assert.equal(querySelectorAll(doc, 'main a[type="text/markdown"]')[0].attributes.href, path);
-    assert.equal(querySelectorAll(doc, 'link[rel="describedby"]')[0].attributes.href, "/llms.txt");
-    assert.match(querySelectorAll(doc, 'meta[name="robots"]')[0].attributes.content, /noindex/);
-    const title = text(querySelectorAll(doc, "h1")[0]).trim();
     const markdown = await read(path.slice(1));
-    assert.ok(markdown.startsWith(`\uFEFF# ${title}\n`), path);
+    assert.ok(markdown.startsWith(`\uFEFF# ${title}\n\n`), path);
     assert.doesNotMatch(markdown, /\]\(\//, `Relative link in ${path}`);
-    assert.ok(index.includes(`[${title}](${origin}${path})`), path);
   }
-  assert.ok(querySelectorAll(pages.get("/docs"), 'main a[href="/llms.txt"]').length);
+});
+
+test("Starlight guides can be copied, opened, searched and read in bulk", async () => {
+  const index = await read("llms.txt");
+  const full = await read("llms-full.txt");
+  const context = await read("context.md");
+  assert.ok(index.startsWith("\uFEFF# Cinkbot\n"));
+  assert.ok(full.startsWith("\uFEFF# "));
+  assert.ok(context.startsWith("\uFEFF# Cinkbot"));
+  const login = querySelectorAll(pages.get("/"), 'header a[data-slot="button"]')[0].attributes.href;
+  assert.ok(context.includes(new URL("/mcp", login).href));
+  for (const path of ["/context.md", "/llms.txt", "/llms-full.txt"]) {
+    assert.ok(querySelectorAll(pages.get("/docs"), `main a[href="${path}"]`).length, path);
+  }
+  for (const path of ["/context.md", "/index.md", "/llms-full.txt"]) {
+    assert.ok(index.includes(`](${origin}${path})`), path);
+  }
+  for (const content of [context, full]) assert.doesNotMatch(content, /\]\([/#]/);
+  for (const page of guides) {
+    const doc = pages.get(page);
+    const path = variants.get(page);
+    assert.equal(querySelectorAll(doc, 'html[lang="cs"]').length, 1);
+    assert.equal(querySelectorAll(doc, 'link[rel="canonical"]')[0].attributes.href, origin + page);
+    assert.equal(querySelectorAll(doc, "button.guide-copy").length, 1, page);
+    const link = querySelectorAll(doc, "a.guide-markdown")[0].attributes;
+    assert.equal(link.type, "text/markdown");
+    assert.equal(link.href, path);
+    const title = line(querySelectorAll(doc, "h1")[0]);
+    assert.ok(index.includes(`[${title}](${origin}${path})`), path);
+    const source = `[Zdroj](${origin}${page}) · [Markdown](${origin}${path})`;
+    const article = await read(path.slice(1));
+    const body = article
+      .slice(article.indexOf("\n\n"))
+      .trim()
+      .replace(/\]\((#[^)]+)\)/g, (_, hash) => `](${new URL(hash, origin + page)})`);
+    assert.ok(full.includes(`# ${title}\n\n${source}\n\n${body}`), path);
+  }
+  const search = JSON.parse(await read("pagefind/pagefind-entry.json"));
+  assert.equal(search.languages.cs.page_count, guides.length);
+});
+
+test("Guide links resolve and external links open in isolated tabs on every page", () => {
   for (const [page, doc] of pages) {
     for (const { attributes } of querySelectorAll(doc, "a[href]")) {
-      const { origin: targetOrigin, pathname, hash } = new URL(attributes.href, origin + page);
-      if (targetOrigin !== origin || !pathname.startsWith("/docs")) continue;
-      const target = pages.get(pathname);
-      if (!target && pathname.endsWith(".md")) {
-        await read(pathname.slice(1));
+      const url = new URL(attributes.href, origin + page);
+      const { pathname, hash } = url;
+      if (url.origin !== origin) {
+        if (!["http:", "https:"].includes(url.protocol)) continue;
+        const rel = attributes.rel?.split(/\s+/) ?? [];
+        assert.equal(attributes.target, "_blank", `${page} → ${url}`);
+        assert.ok(rel.includes("noopener") && rel.includes("noreferrer"), `${page} → ${url}`);
         continue;
       }
+      if (!pathname.startsWith("/docs")) continue;
+      if (pathname.endsWith(".md")) {
+        assert.ok([...variants.values()].includes(pathname), pathname);
+        continue;
+      }
+      const target = pages.get(pathname);
       assert.ok(target, `${page} links to ${pathname}`);
       if (hash) {
         const id = decodeURIComponent(hash.slice(1));
@@ -235,19 +310,99 @@ test("Starlight guides have matching HTML, Markdown and search entries", async (
       }
     }
   }
-  const search = JSON.parse(await read("pagefind/pagefind-entry.json"));
-  assert.equal(search.languages.cs.page_count, ids.length);
 });
 
-test("Pre-launch search restrictions and the public sitemap", async () => {
-  const robots = await read("robots.txt");
-  assert.match(robots, /User-agent: \*\s+Disallow: \/\s*$/);
-  assert.doesNotMatch(robots, /^Sitemap:/im);
+test("Robots allow public content only on production builds", async () => {
+  const preview = process.env.VERCEL_ENV === "preview";
+  const rules = preview ? "Disallow: /" : `Allow: /\n\nSitemap: ${origin}/sitemap-index.xml`;
+  assert.equal((await read("robots.txt")).trim(), `User-agent: *\n${rules}`);
+  for (const [page, doc] of pages) {
+    const expected = preview
+      ? "noindex, nofollow"
+      : indexable.includes(page)
+        ? "index, follow, max-image-preview:large"
+        : "noindex, follow";
+    const tags = querySelectorAll(doc, 'meta[name="robots"]');
+    assert.deepEqual(
+      tags.map((tag) => tag.attributes.content),
+      [expected],
+      page
+    );
+  }
   const vercel = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
-  const headers = vercel.headers.find((rule) => rule.source === "/(.*)").headers;
-  assert.match(headers.find(({ key }) => key === "X-Robots-Tag").value, /\bnoindex\b/);
+  const rulesForAll = vercel.headers.filter(
+    ({ source, headers }) => source === "/(.*)" && headers.some(({ key }) => key === "X-Robots-Tag")
+  );
+  assert.equal(rulesForAll.length, 1);
+  const hosts = new RegExp(rulesForAll[0].has.find(({ type }) => type === "host").value);
+  assert.ok(hosts.test("preview.vercel.app") && !hosts.test(new URL(origin).host));
+  const tag = rulesForAll[0].headers.find(({ key }) => key === "X-Robots-Tag");
+  assert.equal(tag.value, "noindex, nofollow");
+});
+
+test("Sitemap lists the homepage, policies and every guide exactly once", async () => {
+  for (const [page, doc] of pages) {
+    const links = querySelectorAll(doc, 'link[rel="sitemap"]').map((link) => link.attributes.href);
+    assert.deepEqual(links, ["/sitemap-index.xml"], page);
+  }
   const locations = async (file) =>
     querySelectorAll(parse(await read(file)), "loc").map((el) => el.children[0].value);
   assert.deepEqual(await locations("sitemap-index.xml"), [origin + "/sitemap-0.xml"]);
-  assert.deepEqual(await locations("sitemap-0.xml"), [origin + "/"]);
+  assert.deepEqual(
+    (await locations("sitemap-0.xml")).sort(),
+    indexable.map((path) => origin + path).sort()
+  );
+});
+
+function headers(path, accept, method = "GET") {
+  const request = new Request(origin + path, { method, headers: accept ? { accept } : {} });
+  return middleware(request).headers;
+}
+
+test("Middleware maps each HTML page to its Markdown alternate and back", () => {
+  for (const [page, path] of variants) {
+    const html = headers(page);
+    assert.equal(html.get("x-middleware-next"), "1", page);
+    assert.equal(html.get("Vary"), "Accept");
+    assert.equal(html.get("Link"), `<${path}>; rel="alternate"; type="text/markdown"`);
+    const canonical = `<${origin}${page}>; rel="canonical"`;
+    const markdown = headers(page + "?lang=cs", "text/markdown");
+    assert.equal(markdown.get("x-middleware-rewrite"), origin + path + "?lang=cs");
+    assert.equal(markdown.get("Content-Type"), "text/markdown; charset=utf-8");
+    assert.equal(markdown.get("Vary"), "Accept");
+    assert.equal(markdown.get("Link"), canonical);
+    const direct = headers(path, "text/html");
+    assert.equal(direct.get("x-middleware-next"), "1", path);
+    assert.equal(direct.get("Link"), canonical);
+    assert.equal(direct.get("Vary"), null);
+  }
+});
+
+test("Middleware respects Accept weights, methods and paths outside negotiation", () => {
+  for (const accept of [
+    "*/*",
+    "text/*",
+    "text/markdown;q=0.1, text/html",
+    "text/markdown;q=0, */*",
+  ]) {
+    assert.equal(headers("/", accept).get("x-middleware-next"), "1", accept);
+  }
+  assert.equal(
+    headers("/", "text/html;q=0.2, text/markdown;q=0.9", "HEAD").get("x-middleware-rewrite"),
+    origin + "/index.md"
+  );
+  for (const [path, method] of [
+    ["/", "POST"],
+    ["/docs/index.md", "POST"],
+    ["/docs/unknown"],
+    ["/404"],
+    ["/context.md"],
+    ["/llms.txt"],
+    ["/_astro/style.css"],
+  ]) {
+    const result = headers(path, "text/markdown", method);
+    assert.equal(result.get("x-middleware-next"), "1", path);
+    assert.equal(result.get("Vary"), null, path);
+    assert.equal(result.get("Link"), null, path);
+  }
 });

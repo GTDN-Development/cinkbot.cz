@@ -7,7 +7,7 @@ import Palette from "../components/brand/Palette.astro";
 import CopyFeedback from "../components/brand/CopyFeedback.astro";
 import Typeface from "../components/brand/Typeface.astro";
 import { brandColors, uiColors } from "../data/colors";
-import { contactUrl, repositoryUrl } from "../site";
+import { contactUrl, externalLink, repositoryUrl } from "../site";
 
 const variants = [
   { background: "paper", label: "na světlém", logo: "logo", symbol: "symbol" },
@@ -150,10 +150,11 @@ const variants = [
         <a
           class="inline-flex min-h-11 items-center"
           href={repositoryUrl ? `${repositoryUrl}/blob/main/BRAND.md` : "/znacka/BRAND.md"}
+          {...(repositoryUrl && externalLink)}
         >
           Úplná pravidla značky
         </a>
-        <a class="inline-flex min-h-11 items-center" href={contactUrl}>
+        <a class="inline-flex min-h-11 items-center" href={contactUrl} {...externalLink}>
           Domluvit jiné použití
         </a>
       </div>

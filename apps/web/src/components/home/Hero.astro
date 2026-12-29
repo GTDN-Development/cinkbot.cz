@@ -2,7 +2,6 @@
 import GitHub from "../../assets/github.svg";
 import { registerUrl, repositoryUrl } from "../../site";
 import Button from "../ui/Button.astro";
-import Icon from "../ui/Icon.astro";
 import AgentPicker from "./AgentPicker.astro";
 import Dashboard from "./Dashboard.astro";
 ---
@@ -29,7 +28,7 @@ import Dashboard from "./Dashboard.astro";
           href={registerUrl}
           class="h-auto min-h-12 max-w-full gap-5 rounded-xl bg-lime px-6 py-2 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-sm:w-full lg:min-h-14 lg:max-xl:gap-4 lg:max-xl:px-5"
         >
-          Začít zdarma <Icon name="arrow" size={22} />
+          Začít zdarma
         </Button>
         <AgentPicker />
       </div>
@@ -41,7 +40,6 @@ import Dashboard from "./Dashboard.astro";
         >
           <GitHub class="size-5" aria-hidden="true" />
           Zdroják? Poslužte si.
-          <Icon name="external" size={16} />
           <span class="sr-only">Otevřít zdrojový kód na GitHubu</span>
         </Button>
       )}

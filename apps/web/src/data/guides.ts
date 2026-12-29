@@ -18,8 +18,12 @@ export const guides = [
   { label: "Open source", items: ["docs/vlastni-instalace", "docs/licence"] },
 ];
 
+export function markdownArticle(id: string) {
+  return id === "docs" ? "index" : id.slice("docs/".length);
+}
+
 export function markdownPath(id: string) {
-  return id === "docs" ? "/docs/index.md" : `/${id}.md`;
+  return `/docs/${markdownArticle(id)}.md`;
 }
 
 // Static hosts can drop the charset. The UTF-8 signature keeps Czech readable in a browser.

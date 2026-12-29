@@ -1,16 +1,125 @@
 ---
 import { markdownPath } from "../../data/guides";
 import Icon from "../ui/Icon.astro";
+
 const { entry } = Astro.locals.starlightRoute;
 ---
 
 {entry.id !== "404" && (
-  <a class="guide-markdown print:hidden" href={markdownPath(entry.id)} type="text/markdown">
-    Otevřít v Markdownu <Icon name="external" size={16} />
-  </a>
+  <div class="guide-actions" data-pagefind-ignore>
+    <div class="guide-tools">
+      <button type="button" class="guide-copy" hidden>
+        <Icon name="copy" size={16} />
+        <Icon name="check" size={16} />
+        <span>Kopírovat Markdown</span>
+        <span role="status" />
+      </button>
+      <a
+        class="guide-markdown"
+        href={markdownPath(entry.id)}
+        type="text/markdown"
+        title="Otevřít v Markdownu"
+        aria-label="Otevřít v Markdownu"
+      >
+        <span>
+          Otevřít<span> v Markdownu</span>
+        </span>
+        <Icon name="arrow" size={16} />
+      </a>
+      {entry.id === "docs" && (
+        <details>
+          <summary>
+            Pro AI <Icon name="chevron" size={16} />
+          </summary>
+          <nav aria-label="Soubory pro AI">
+            <a href="/context.md" type="text/markdown">
+              Kontext pro agenty <Icon name="arrow" size={16} />
+            </a>
+            <a href="/llms.txt" type="text/plain">
+              Seznam návodů pro AI <Icon name="arrow" size={16} />
+            </a>
+            <a href="/llms-full.txt" type="text/plain">
+              Celá nápověda <Icon name="arrow" size={16} />
+            </a>
+          </nav>
+        </details>
+      )}
+    </div>
+    <p role="alert" hidden>
+      Kopírování se nezdařilo. <a href={markdownPath(entry.id)}>Otevřete Markdown</a> a zkopírujte
+      text ručně.
+    </p>
+  </div>
 )}
-{entry.id === "docs" && (
-  <a class="guide-markdown print:hidden" href="/llms.txt" type="text/plain">
-    Seznam návodů pro AI <Icon name="external" size={16} />
-  </a>
-)}
+
+<script>
+  async function copyMarkdown(url: string) {
+    const clipboard = navigator.clipboard;
+    if (!clipboard) throw new Error("Clipboard unavailable");
+    const content = fetch(url, { signal: AbortSignal.timeout(10_000) }).then((response) => {
+      const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (!response.ok || type !== "text/markdown") throw new Error("Markdown unavailable");
+      return response.text();
+    });
+    // Safari requires clipboard access before the user gesture expires.
+    if (typeof clipboard.write === "function" && typeof ClipboardItem !== "undefined") {
+      const item = new ClipboardItem({ "text/plain": content });
+      // A denied write can reject before the item is read.
+      await Promise.all([clipboard.write([item]), content]);
+    } else {
+      await clipboard.writeText(await content);
+    }
+  }
+
+  const actions = document.querySelector(".guide-actions");
+  if (actions) {
+    const source = actions.querySelector<HTMLAnchorElement>(".guide-markdown")!;
+    const button = actions.querySelector<HTMLButtonElement>(".guide-copy")!;
+    const status = button.querySelector<HTMLElement>('[role="status"]')!;
+    const error = actions.querySelector<HTMLElement>('[role="alert"]')!;
+    let timer: number | undefined;
+
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      if (button.ariaBusy === "true") return;
+      window.clearTimeout(timer);
+      error.hidden = true;
+      button.ariaBusy = "true";
+      button.classList.remove("copied");
+      status.textContent = "Kopíruji…";
+
+      try {
+        await copyMarkdown(source.href);
+        button.classList.add("copied");
+        status.textContent = "Zkopírováno";
+        timer = window.setTimeout(() => {
+          status.textContent = "";
+          button.classList.remove("copied");
+        }, 2200);
+      } catch {
+        status.textContent = "";
+        error.hidden = false;
+      } finally {
+        button.ariaBusy = "false";
+      }
+    });
+
+    const menu = actions.querySelector("details");
+    if (menu) {
+      const closeOutside = ({ target }: Event) => {
+        if (target instanceof Node && !menu.contains(target)) menu.open = false;
+      };
+      document.addEventListener("click", closeOutside);
+      document.addEventListener("focusin", closeOutside);
+      menu.addEventListener("toggle", () => {
+        if (menu.open) menu.querySelector("nav")?.scrollIntoView({ block: "nearest" });
+      });
+      menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && menu.open) {
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }
+      });
+    }
+  }
+</script>

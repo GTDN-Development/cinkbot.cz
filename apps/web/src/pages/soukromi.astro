@@ -1,6 +1,6 @@
 ---
 import TextLayout from "../layouts/TextLayout.astro";
-import { contactUrl } from "../site";
+import { contactUrl, externalLink } from "../site";
 ---
 
 <TextLayout
@@ -31,16 +31,29 @@ import { contactUrl } from "../site";
     e‑mailem předáme zprávu s přílohou poskytovateli e‑mailové služby, aby ji doručil na zvolenou
     adresu.
   </p>
+  <h2>Propojení s AI</h2>
+  <p>
+    Pokud připojíte AI agenta, vyberete fakturační profil a povolíte mu konkrétní činnosti. Údaje,
+    které agent načte, může zpracovat poskytovatel připojené služby. Přístup můžete kdykoli změnit
+    nebo odebrat v <a href="/docs/opravneni">nastavení propojení</a>.
+  </p>
   <h2>Vaše práva</h2>
   <p>
     Můžete požádat o přístup ke svým osobním údajům a o opravu nepřesností. Podle okolností můžete
     také požádat o výmaz, omezení zpracování nebo přenos údajů, případně vznést námitku. Stížnost
-    můžete podat u <a href="https://uoou.gov.cz/">Úřadu pro ochranu osobních údajů</a>.
+    můžete podat u{" "}
+    <a href="https://uoou.gov.cz/" {...externalLink}>
+      Úřadu pro ochranu osobních údajů
+    </a>
+    .
   </p>
   <h2>Kam se obrátit</h2>
   <p>
     Pokud jste obdrželi fakturu a potřebujete opravit údaje na ní, obraťte se přímo na jejího
     vystavitele. S dotazem na údaje ve vašem účtu se můžete obrátit na{" "}
-    <a href={contactUrl}>tým GTDN</a>.
+    <a href={contactUrl} {...externalLink}>
+      tým GTDN
+    </a>
+    .
   </p>
 </TextLayout>

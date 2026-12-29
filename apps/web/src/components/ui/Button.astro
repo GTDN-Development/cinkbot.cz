@@ -1,5 +1,6 @@
 ---
 import type { HTMLAttributes } from "astro/types";
+import { externalLink, isExternal } from "../../data/links";
 import { buttonVariants, type ButtonVariant, type ButtonSize } from "@cinkbot/ui/button/variants";
 
 type Props = {
@@ -17,7 +18,7 @@ const classes = buttonVariants({
 ---
 
 {props.href !== undefined ? (
-  <a data-slot="button" class={classes} {...props}>
+  <a data-slot="button" class={classes} {...(isExternal(props.href) && externalLink)} {...props}>
     <slot />
   </a>
 ) : (

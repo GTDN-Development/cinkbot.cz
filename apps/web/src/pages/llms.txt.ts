@@ -1,20 +1,25 @@
-import { getCollection } from "astro:content";
 import type { APIRoute } from "astro";
-import { guideResponse, guides, markdownPath } from "../data/guides";
+import { guideSections } from "../data/guide-content";
+import { guideResponse, markdownPath } from "../data/guides";
 
 export const GET: APIRoute = async ({ site }) => {
-  const entries = await getCollection("docs", ({ data }) => !data.draft);
-  const byId = new Map(entries.map(({ id, data }) => [id, data]));
-  const item = (id: string) => {
-    const guide = byId.get(id);
-    if (!guide) throw new Error(`Missing guide: ${id}`);
-    return `- [${guide.title}](${new URL(markdownPath(id), site)}): ${guide.description}`;
-  };
+  const groups = await guideSections();
   const sections = [
     "# Cinkbot",
     "> Česká fakturace pro OSVČ a malé firmy. V prohlížeči nebo přes AI agenta s podporou MCP.",
-    "## Nápověda\n\n" + item("docs"),
-    ...guides.map(({ label, items }) => `## ${label}\n\n${items.map(item).join("\n")}`),
+    "## Rychlý přehled",
+    [
+      `- [Kontext pro AI agenty](${new URL("/context.md", site)}) · Zadání, oprávnění a práce s MCP`,
+      `- [Cinkbot v kostce](${new URL("/index.md", site)}) · Hlavní stránka v Markdownu`,
+      `- [Celá nápověda](${new URL("/llms-full.txt", site)}) · Všechny návody v jednom souboru`,
+    ].join("\n"),
+    ...groups.map(({ label, entries }) => {
+      const links = entries.map(
+        ({ id, data }) =>
+          `- [${data.title}](${new URL(markdownPath(id), site)}) · ${data.description}`
+      );
+      return `## ${label}\n\n${links.join("\n")}`;
+    }),
   ];
   return guideResponse(sections.join("\n\n") + "\n", "plain");
 };

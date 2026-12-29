@@ -125,15 +125,17 @@ The [server check](apps/app/src/lib/server/turnstile.ts) requires a valid single
 
 Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The Astro website, [Starlight help center](http://localhost:4321/docs) and [brand kit](http://localhost:4321/znacka) need no credentials or database.
 
-Edit the Czech guides in [apps/web/src/content/docs/docs](apps/web/src/content/docs/docs) and add new pages to [the navigation](apps/web/src/data/guides.ts). The same sources generate the HTML pages, their Markdown versions (for example `/docs/prvni-faktura.md`) and `/llms.txt`. Run `pnpm build:web` followed by `pnpm preview:web` to try the Pagefind search index, which is generated at build time.
+Edit the Czech guides in [apps/web/src/content/docs/docs](apps/web/src/content/docs/docs) and add new pages to [the navigation](apps/web/src/data/guides.ts). Each guide has an HTML page and a Markdown version that readers can open or copy. Run `pnpm build:web` followed by `pnpm preview:web` to try Pagefind search and the generated exports.
+
+Start with [the agent overview](https://cinkbot.cz/context.md), [the index](https://cinkbot.cz/llms.txt) or [the complete guide collection](https://cinkbot.cz/llms-full.txt). Static hosts serve explicit paths such as `/index.md`, `/docs/index.md` and `/docs/prvni-faktura.md`. On Vercel, clients can also request a page with `Accept: text/markdown`.
 
 Registration, sign-in and the MCP examples point to [the local app](http://127.0.0.1:5174) during development and [app.cinkbot.cz](https://app.cinkbot.cz) in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
 
-Set `PUBLIC_REPOSITORY_URL=https://github.com/GTDN-Development/cinkbot.cz` before building to show the GitHub, license and self-hosting links. Omit it to hide the repository links. The invoice screenshots use synthetic data. Review the draft privacy and cookie notices with the service operator before launch.
+Set `PUBLIC_REPOSITORY_URL=https://github.com/GTDN-Development/cinkbot.cz` before building to show the GitHub, license and self-hosting links. Omit it to hide the repository links. The invoice screenshots use synthetic data. When hosting your own instance, update the privacy and cookie notices to match your service.
 
 The [branding build](apps/web/scripts/social-images.mjs) generates 1200 × 630 PNG link previews for the homepage and the brand page. Both images ship in the brand kit. Run `pnpm build:web` and `pnpm --filter @cinkbot/web test:seo` to check the static output.
 
-The website currently allows selected link preview crawlers while blocking search crawlers. At launch, update `apps/web/public/robots.txt`, `prelaunchRobots` in `apps/web/src/site.ts` and the `X-Robots-Tag` in `apps/web/vercel.json` together. Include the guides in the sitemap filter in `apps/web/astro.config.mjs`, publish the sitemap link at `https://cinkbot.cz/sitemap-index.xml` and adjust the pre-launch checks. Keep deployment previews, `/znacka` and the billing app out of search.
+Production `/robots.txt` points crawlers to the [sitemap](https://cinkbot.cz/sitemap-index.xml) for the website and guides. The brand kit and billing app stay out of search. Set `VERCEL_ENV=preview` when building a preview outside Vercel to disable indexing.
 
 ## Workspace commands
 

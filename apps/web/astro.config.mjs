@@ -4,14 +4,18 @@ import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import tailwindcss from "@tailwindcss/vite";
 import { prepareBranding } from "./scripts/branding.mjs";
+import { writePublicMarkdown } from "./scripts/public-markdown.mjs";
 import { guides } from "./src/data/guides";
+import { site } from "./src/data/links";
 
 export default defineConfig({
-  site: "https://cinkbot.cz",
+  site,
   trailingSlash: "never",
   devToolbar: { enabled: false },
   integrations: [
-    sitemap({ filter: (url) => new URL(url).pathname === "/" }),
+    sitemap({
+      filter: (url) => !["/404", "/znacka"].includes(new URL(url).pathname),
+    }),
     starlight({
       title: "Nápověda Cinkbot",
       defaultLocale: "root",
@@ -25,15 +29,16 @@ export default defineConfig({
         SiteTitle: "./src/components/docs/SiteTitle.astro",
         MarkdownContent: "./src/components/docs/Content.astro",
         SocialIcons: "./src/components/docs/AppLink.astro",
-        EditLink: "./src/components/docs/MarkdownLink.astro",
+        PageTitle: "./src/components/docs/PageTitle.astro",
       },
     }),
     {
-      name: "cinkbot-branding",
+      name: "cinkbot-web",
       hooks: {
         "astro:config:setup": async ({ command, addWatchFile }) => {
           if (command === "dev" || command === "build") await prepareBranding(addWatchFile);
         },
+        "astro:build:done": ({ dir }) => writePublicMarkdown(dir, new URL(site)),
       },
     },
   ],

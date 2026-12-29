@@ -1,8 +1,7 @@
 ---
-import { loginUrl } from "../../site";
-import Icon from "../ui/Icon.astro";
+import { externalLink, loginUrl } from "../../site";
 ---
 
-<a href={loginUrl} class="guide-app">
-  Otevřít Cinkbot <Icon name="external" size={16} />
+<a href={loginUrl} {...externalLink} class="guide-app">
+  Otevřít Cinkbot
 </a>

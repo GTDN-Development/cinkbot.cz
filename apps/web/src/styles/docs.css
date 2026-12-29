@@ -1,4 +1,5 @@
 @import "@cinkbot/ui/styles/tokens.css";
+@import "./external-links.css";
 @reference "tailwindcss";
 
 @font-face {
@@ -49,8 +50,7 @@ header.header {
 
 .guide-brand,
 .guide-brand a,
-.guide-app,
-.guide-markdown {
+.guide-app {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -122,11 +122,87 @@ button.sl-menu-button:has(~ :popover-open) {
   background-color: var(--lime);
   color: var(--plum);
 }
-.guide-markdown {
+.guide-actions {
+  @apply mt-4 text-sm;
+  container-type: inline-size;
+}
+.guide-tools {
+  @apply relative flex w-fit max-w-full flex-wrap gap-y-1;
   color: var(--sl-color-text);
 }
-.guide-markdown:hover {
-  text-decoration: underline;
+.guide-tools :where(a, summary, button:not([hidden])) {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-1 font-semibold tracking-tight no-underline;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.guide-copy:not([hidden]),
+.guide-markdown {
+  @apply border border-solid;
+  border-color: var(--sl-color-gray-5);
+  background-color: var(--sl-color-bg);
+}
+.guide-copy:not([hidden]) {
+  @apply grid grid-cols-[auto_1fr] rounded-e-none;
+}
+.guide-copy:not([hidden]) + .guide-markdown {
+  @apply min-w-11 rounded-s-none border-s-0;
+}
+.guide-copy:not([hidden]) + .guide-markdown span span {
+  display: none;
+}
+.guide-copy span {
+  grid-area: 1 / 2;
+}
+.guide-copy:has([role="status"]:not(:empty)) span:first-of-type {
+  visibility: hidden;
+}
+.guide-copy:not(.copied) svg:last-of-type,
+.guide-copy.copied svg:first-of-type {
+  display: none;
+}
+.guide-tools summary::-webkit-details-marker {
+  display: none;
+}
+.guide-tools summary {
+  list-style: none;
+}
+.guide-tools details[open] summary svg {
+  transform: rotate(180deg);
+}
+.guide-tools nav {
+  @apply absolute end-0 top-full z-10 mt-1 grid w-64 max-w-full rounded-xl border border-solid p-1 shadow-lg;
+  border-color: var(--sl-color-gray-5);
+  background-color: var(--sl-color-bg);
+}
+.guide-tools nav a {
+  @apply justify-between;
+}
+.guide-tools :is(a, button, summary):hover,
+.guide-tools details[open] summary {
+  color: var(--sl-color-white);
+  background-color: var(--sl-color-gray-6);
+}
+.guide-actions [role="alert"] {
+  @apply mt-2;
+}
+@container (width < 24rem) {
+  .guide-copy:not([hidden]) + .guide-markdown span {
+    display: none;
+  }
+  .guide-tools :where(.guide-markdown, summary, button:not([hidden])) {
+    @apply gap-1 px-2;
+  }
+}
+@container (width < 14rem) {
+  .guide-copy:not([hidden]),
+  .guide-copy:not([hidden]) + .guide-markdown {
+    @apply w-full rounded-lg border-s;
+  }
+}
+@media print {
+  .guide-actions {
+    display: none;
+  }
 }
 .sidebar-content a[aria-current="page"] {
   background: var(--lime);
