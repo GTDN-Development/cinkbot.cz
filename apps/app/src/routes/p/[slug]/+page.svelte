@@ -37,11 +37,6 @@
     report.update({ period: next });
     void goto(target, { reset: false, replace: true });
   }
-  const oldestDays = $derived(
-    dashboard.overdue.oldestDueDate
-      ? (Date.parse(dashboard.today) - Date.parse(dashboard.overdue.oldestDueDate)) / 86400000
-      : 0
-  );
   const bankBalances = $derived(data.bankMail ? data.bankBalances : []);
   const invoices = $derived(viewHref(profile.slug, "invoices"));
   const incomplete = $derived(data.settings && missingSupplierFields(data.settings).length > 0);
@@ -80,24 +75,33 @@
   });
 </script>
 
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6 sm:gap-4">
-  <div class="min-w-0 wrap-anywhere">
+<header class="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
+  <div
+    class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:w-full max-sm:justify-between"
+  >
     <h1 class="text-2xl font-semibold tracking-tight">Přehled</h1>
-    <p class="mt-1 text-muted-foreground">
-      <time datetime={dashboard.today} class="inline-block first-letter:uppercase">
-        {day.format(new Date(dashboard.today))}
-      </time>
-      · {profile.name}
-    </p>
+    <time
+      datetime={dashboard.today}
+      class="text-[13px] text-muted-foreground first-letter:uppercase"
+    >
+      {day.format(new Date(dashboard.today))}
+    </time>
   </div>
-  <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>*]:flex-auto">
-    <Button variant="outline" class="max-md:h-11 max-sm:px-2" href={invoices + "?status=draft"}>
-      <FilePenLine />Koncepty <Badge variant="secondary">{dashboard.draftCount}</Badge>
+  <div class="grid grid-cols-2 gap-2 max-sm:w-full sm:flex">
+    <Button
+      variant="outline"
+      class="min-w-0 only:col-span-full max-md:h-11 max-sm:px-1"
+      href={invoices + "?status=draft"}
+    >
+      <FilePenLine class={dashboard.draftCount ? "max-sm:hidden" : undefined} />Koncepty
+      {#if dashboard.draftCount}
+        <Badge variant="secondary" class="tabular-nums">{dashboard.draftCount}</Badge>
+      {/if}
     </Button>
     {#if profile.role !== "accountant"}
       <Button
         variant={incomplete ? "outline" : "default"}
-        class="max-md:h-11 max-sm:px-2"
+        class="min-w-0 max-md:h-11 max-sm:px-1"
         href={invoiceHref(profile.slug, "nova")}
       >
         <Plus />Nová faktura
@@ -120,7 +124,6 @@
     bind:this={cards}
     overview
     busy={switching}
-    {oldestDays}
     filters={{ organizationId: profile.id, period }}
     slug={profile.slug}
     activity={{

@@ -135,9 +135,9 @@
         </label>
       {/if}
     </div>
-    <p id={id + "-help"} class="text-[13px] text-muted-foreground sm:text-sm">
+    <p id={id + "-help"} class="text-[13px] text-muted-foreground">
       JPG, PNG nebo WebP <span class="noscript:hidden">
-        do {avatarMaxMB} MB. Obrázek zmenšíme a ořízneme na čtverec.
+        do {avatarMaxMB} MB. Ořízneme na čtverec.
       </span>
       <span class="hidden noscript:inline">do 2 MB a 16 Mpx. Obrázek ořízneme na čtverec.</span>
     </p>

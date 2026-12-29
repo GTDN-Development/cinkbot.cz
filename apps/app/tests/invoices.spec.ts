@@ -605,14 +605,16 @@ test("preview, replace and remove a private logo and stamp without changing an i
   await stampUpload.setInputFiles(image("#2327ab"));
   await expect(stamp).toHaveAttribute("src", /^data:/);
   await expect(logos).toHaveCount(6);
-  const previewsStacked = async () => {
-    const logoBox = (await thumbnail.boundingBox())!;
-    expect((await stamp.boundingBox())!.y).toBeGreaterThan(logoBox.y + logoBox.height);
-  };
-  await previewsStacked();
   const desktop = page.viewportSize()!;
+  const logoBox = (await thumbnail.boundingBox())!;
+  const stampBox = (await stamp.boundingBox())!;
+  expect(stampBox.x).toBeGreaterThan(logoBox.x + logoBox.width);
+  expect(stampBox.y).toBeCloseTo(logoBox.y, 0);
   await page.setViewportSize({ width: 375, height: 720 });
-  await previewsStacked();
+  const mobileLogo = (await thumbnail.boundingBox())!;
+  const mobileStamp = (await stamp.boundingBox())!;
+  expect(mobileStamp.x).toBeCloseTo(mobileLogo.x, 0);
+  expect(mobileStamp.y).toBeGreaterThan(mobileLogo.y + mobileLogo.height);
   await page.setViewportSize(desktop);
   const response = page.waitForResponse((result) => result.url().endsWith(settings + "/nahled"));
   const preview = page.waitForEvent("popup");

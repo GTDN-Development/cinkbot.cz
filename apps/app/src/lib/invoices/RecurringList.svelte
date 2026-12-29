@@ -15,7 +15,7 @@
   import { count } from "../dashboard/format.ts";
   import { labels, recurringHref, viewHref } from "../navigation.ts";
   import { compactLayout, type WorkspaceData } from "../workspace.ts";
-  import { date, money } from "./format.ts";
+  import { date, money, wrapAmount } from "./format.ts";
   import { recurringUrl, watchRecurring } from "./recurring.ts";
   import RecurringForecast from "./RecurringForecast.svelte";
   import RecurringPages from "./RecurringPages.svelte";
@@ -79,16 +79,13 @@
 {/snippet}
 
 <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
-  <div class="min-w-0">
+  <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
     <h1 class="text-2xl font-semibold tracking-tight">{labels.recurring}</h1>
-    <p class="mt-1 wrap-anywhere text-muted-foreground">
-      {profile.name} · {count(
-        list.activeCount,
-        "aktivní šablona",
-        "aktivní šablony",
-        "aktivních šablon"
-      )}
-    </p>
+    {#if list.total}
+      <p class="text-[13px] text-muted-foreground">
+        {count(list.activeCount, "aktivní šablona", "aktivní šablony", "aktivních šablon")}
+      </p>
+    {/if}
   </div>
   {#if editable}
     <Button class="max-md:h-11 max-sm:w-full" href={path + "/nova"}>
@@ -142,11 +139,7 @@
 
 <div class="flex min-w-0 flex-col">
   {#if list.activeCount}
-    <div
-      id="plan"
-      tabindex="-1"
-      class="scroll-mt-[calc(var(--header-height)+1rem)] max-md:order-last max-md:mt-6"
-    >
+    <div class="max-md:order-last max-md:mt-6">
       <RecurringForecast forecast={list.forecast} />
     </div>
   {/if}
@@ -173,7 +166,7 @@
                     <dd>{periodLabel(row.interval)}</dd>
                     <dt>Bez DPH</dt>
                     <dd class="text-base font-semibold wrap-anywhere">
-                      {money(row.totals.netHalere)}
+                      {wrapAmount(money(row.totals.netHalere))}
                     </dd>
                   </dl>
                 </li>
@@ -205,7 +198,7 @@
                       {/if}
                       <Table.Cell>{periodLabel(row.interval)}</Table.Cell>
                       <Table.Cell class="pr-4 text-right font-semibold">
-                        {money(row.totals.netHalere)}
+                        {wrapAmount(money(row.totals.netHalere))}
                       </Table.Cell>
                     </Table.Row>
                   {/each}
@@ -227,20 +220,19 @@
       label="Stránky pravidelných faktur"
     />
     {#if !list.total}
-      <Empty.Root class="min-h-72 border">
+      <Empty.Root class="min-h-48 border max-sm:gap-3 max-sm:px-5 max-sm:py-7 sm:min-h-64">
         <Empty.Header>
           <Empty.Media variant="icon">
             {#if search}<SearchX />{:else}<CalendarClock />{/if}
           </Empty.Media>
           <Empty.Title>
-            {search ? "Nic jsme nenašli" : "Zatím tu nejsou žádné pravidelné faktury"}
+            {search ? "Nic jsme nenašli" : "Zatím žádné pravidelné faktury"}
           </Empty.Title>
           <Empty.Description>
             {#if search}
               Zkuste jiný název šablony nebo odběratele.
             {:else if editable}
-              Vyberte odběratele, vyplňte položky a určete, kdy má Cinkbot faktury automaticky
-              vystavovat.
+              Nastavte odběratele, položky a termín automatického vystavení.
             {:else}
               Pravidelnou fakturaci může nastavit vlastník nebo fakturant.
             {/if}

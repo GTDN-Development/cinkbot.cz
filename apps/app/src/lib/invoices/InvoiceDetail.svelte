@@ -146,29 +146,56 @@
   {#if fields.phone}<p class="text-[13px] text-muted-foreground">{fields.phone}</p>{/if}
 {/snippet}
 
+{#snippet tagEditor()}
+  {#if editable}
+    <Button
+      variant="ghost"
+      size="sm"
+      title={detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
+      class="text-muted-foreground max-md:h-11 max-sm:w-11 max-sm:px-0 noscript:hidden"
+      onclick={(e) => (tagging = tagging ? undefined : { id: invoice.id, anchor: e.currentTarget })}
+      aria-haspopup="dialog"
+      aria-expanded={tagging?.id === invoice.id}
+    >
+      <Tags /><span class="max-sm:sr-only">
+        {detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
+      </span>
+    </Button>
+    {#if tagging?.id === invoice.id}
+      <InvoiceTagPicker
+        anchor={tagging.anchor}
+        organizationId={invoice.organizationId}
+        targets={[{ id: invoice.id, number: invoice.number, tags: detail.tags }]}
+        refresh={() => invalidate("app:invoice", true)}
+        onclose={() => (tagging = undefined)}
+      />
+    {/if}
+  {/if}
+{/snippet}
+
 <header class="mb-5">
-  <Button
-    href={list}
-    class="mb-1 -ml-2 text-muted-foreground max-md:h-11"
-    size="sm"
-    variant="ghost"
-  >
-    <ArrowLeft />{fromCustomer ? "Faktury kontaktu" : "Faktury"}
-  </Button>
-  <div class="flex flex-wrap items-end justify-between gap-3">
+  <div class="mb-2 flex flex-wrap items-center justify-between gap-x-1">
+    <Button href={list} class="-ml-2 text-muted-foreground max-md:h-11" size="sm" variant="ghost">
+      <ArrowLeft />{fromCustomer ? "Faktury kontaktu" : "Faktury"}
+    </Button>
+    <div class="-mr-2 ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1">
+      {@render tagEditor()}
+      {#if !draft}
+        {#key invoice.id}
+          <InvoiceLock {detail} canLock={profile.role !== "clerk"} />
+        {/key}
+      {/if}
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere max-sm:basis-full">
+        <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere max-[23rem]:text-xl">
           {draft
             ? "Koncept faktury"
             : (credit ? creditTitle(invoice) : "Faktura") + " " + invoice.number}
         </h1>
         <InvoiceStatus {invoice} settlement={detail.settlement} />
-        {#if !draft}
-          {#key invoice.id}
-            <InvoiceLock {detail} canLock={profile.role !== "clerk"} />
-          {/key}
-        {/if}
         {#if corrected}
           <a
             href="#historie"
@@ -181,13 +208,11 @@
       <p class="mt-1 wrap-anywhere text-muted-foreground">
         {#if customer}{customer.fields.name} ·
         {/if}
-        {#if invoice.importedFrom}
+        {#if !draft}
           vystaveno <time datetime={invoice.issueDate}>{date(invoice.issueDate)}</time>
-          · Import z {invoice.importedFrom.source} · ID {invoice.importedFrom.externalId}
-        {:else if invoice.issuedAt}
-          vystaveno <time datetime={invoice.issuedAt}>
-            {timestamp.format(new Date(invoice.issuedAt))}
-          </time>
+          {#if invoice.importedFrom}
+            · Import z {invoice.importedFrom.source} · ID {invoice.importedFrom.externalId}
+          {/if}
         {:else}
           uloženo <time datetime={invoice.updatedAt}>
             {timestamp.format(new Date(invoice.updatedAt))}
@@ -214,39 +239,9 @@
           {/if}
         </p>
       {/if}
-      {#if detail.tags.length || editable}
+      {#if detail.tags.length}
         <div class="mt-1 flex flex-wrap items-center gap-1.5">
           <InvoiceTags tags={detail.tags} />
-          {#if editable}
-            <Button
-              variant="ghost"
-              size="sm"
-              title={detail.tags.length ? "Upravit štítky" : "Přidat štítek"}
-              class={[
-                "text-muted-foreground max-md:h-11 noscript:hidden",
-                detail.tags.length ? "max-sm:w-11 max-sm:px-0" : "-ml-2",
-              ]}
-              onclick={(e) =>
-                (tagging = tagging ? undefined : { id: invoice.id, anchor: e.currentTarget })}
-              aria-haspopup="dialog"
-              aria-expanded={tagging?.id === invoice.id}
-            >
-              <Tags />{#if detail.tags.length}
-                <span class="max-sm:sr-only">Upravit štítky</span>
-              {:else}
-                Přidat štítek
-              {/if}
-            </Button>
-            {#if tagging?.id === invoice.id}
-              <InvoiceTagPicker
-                anchor={tagging.anchor}
-                organizationId={invoice.organizationId}
-                targets={[{ id: invoice.id, number: invoice.number, tags: detail.tags }]}
-                refresh={() => invalidate("app:invoice", true)}
-                onclose={() => (tagging = undefined)}
-              />
-            {/if}
-          {/if}
         </div>
       {/if}
     </div>
@@ -258,7 +253,9 @@
       aria-busy={printing}
     >
       {#if !draft && editable && !credit}
-        <div class="col-span-full grid auto-cols-fr grid-flow-col gap-2 sm:contents">
+        <div
+          class="col-span-full grid auto-cols-fr grid-flow-col rounded-lg bg-muted/60 sm:contents max-sm:[&>*]:border-transparent max-sm:[&>*]:bg-transparent max-sm:[&>*]:shadow-none max-sm:[&>*]:active:bg-muted"
+        >
           {#if editHref}
             <Button href={editHref} variant="outline" class="max-md:h-11 max-sm:px-1">
               <Pencil class="max-[26rem]:hidden" />Upravit
@@ -370,15 +367,8 @@
           <span class="font-medium">Faktura se od posledního odeslání změnila.</span>
         {/if}
       </div>
-    {:else if emails && !emails.error}
-      <p class="mt-2 flex items-center gap-1.5 text-[13px] text-muted-foreground noscript:hidden">
-        {#if !emails.ready}
-          <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />Načítám historii
-          e-mailů…
-        {:else}
-          <Mail class="size-3.5" />E-mailem z Cinkbotu zatím neodesláno.
-        {/if}
-      </p>
+    {:else if emails && !emails.error && !emails.ready}
+      <p class="sr-only">Načítám historii e-mailů…</p>
     {/if}
   </div>
   {#if emails?.error}
@@ -586,7 +576,7 @@
               />
               {#if reminders[0]?.sentAt}
                 <a
-                  class="text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  class="basis-full text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:min-h-11 max-md:content-center"
                   href="#emaily"
                 >
                   Poslední upomínka {date(reminders[0].sentAt)} · celkem {reminders.length}

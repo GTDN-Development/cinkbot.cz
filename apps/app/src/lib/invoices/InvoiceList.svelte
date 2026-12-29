@@ -369,7 +369,7 @@
       onresize={resize}
     />
   {:else}
-    <Empty.Root class="min-h-72 border">
+    <Empty.Root class="min-h-48 border max-sm:gap-3 max-sm:px-5 max-sm:py-7 sm:min-h-64">
       <Empty.Header>
         <Empty.Media variant="icon">
           {#if search || tag}<SearchX />{:else}<FileText />{/if}
@@ -385,15 +385,12 @@
         </Empty.Title>
         {#if search || tag || status === "all" || status === "draft"}
           <Empty.Description class="wrap-anywhere">
-            {#if tag}V tomto výběru nejsou žádné faktury se štítkem „{tag}“.
-            {:else if search}Zkuste jiný výraz nebo vymažte hledání.
+            {#if tag}Žádná faktura neodpovídá filtru „{tag}“.
+            {:else if search}Zkuste jiné číslo, jméno nebo částku.
             {:else if customer?.archived}Kontakt je v archivu.
-            {:else if !editable}Faktury může vystavovat vlastník nebo fakturant. Vystavené doklady
-              můžete zamknout, odemknout nebo doplnit interní poznámkou.
-            {:else if status === "draft"}U nové faktury zvolte Uložit koncept. K rozpracované
-              faktuře se pak můžete vrátit tady.
-            {:else}Začněte novou fakturou. Pokud ještě nemáte všechny údaje, můžete ji uložit jako
-              koncept.
+            {:else if !editable}Faktury může vystavovat vlastník nebo fakturant.
+            {:else if status === "draft"}Rozpracovanou fakturu sem uložíte volbou „Uložit koncept“.
+            {:else}Novou fakturu můžete uložit jako koncept a dokončit později.
             {/if}
           </Empty.Description>
         {/if}
@@ -423,18 +420,9 @@
     {@render customerActions?.()}
   </header>
 {:else}
-  <header
-    class="mb-4 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 sm:mb-5 sm:gap-x-2"
-  >
-    <div class="contents sm:block sm:min-w-0 sm:flex-1">
-      <h1 class="text-2xl font-semibold tracking-tight max-[23rem]:text-xl">Faktury</h1>
-      <div
-        class="order-last flex min-w-0 basis-full flex-wrap items-center gap-x-3 text-muted-foreground max-sm:justify-between"
-      >
-        <span class="min-w-0 wrap-anywhere">Doklady profilu {profile.name}</span>
-        {#if status !== "draft"}<ReportToggle hidden={report.hidden} onclick={report.toggle} />{/if}
-      </div>
-    </div>
+  <header class="mb-4 flex flex-wrap items-center gap-2 max-[23rem]:gap-1 sm:mb-5">
+    <h1 class="text-2xl font-semibold tracking-tight max-[23rem]:text-xl">Faktury</h1>
+    {#if status !== "draft"}<ReportToggle hidden={report.hidden} onclick={report.toggle} />{/if}
     <div class="ml-auto flex items-center gap-2">
       {#if status !== "draft"}
         <InvoiceExportDialog {profile} {search} {status} {tag} disabled={loading} />
@@ -444,7 +432,7 @@
           class="max-md:h-11 max-sm:px-2.5 max-[23rem]:px-2"
           href={invoiceHref(profile.slug, "nova")}
         >
-          <Plus />Nová faktura
+          <Plus class="max-[22rem]:hidden" />Nová faktura
         </Button>
       {/if}
     </div>
@@ -524,7 +512,7 @@
     class={[
       "grid min-w-0 items-center gap-2 noscript:hidden",
       showTagFilter
-        ? "grid-cols-[1.15fr_1fr] md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
+        ? "grid-cols-2 sm:max-md:gap-x-3 md:grid-cols-[12rem_minmax(8rem,12rem)_minmax(0,1fr)_auto]"
         : "min-[30rem]:grid-cols-[12rem_minmax(0,1fr)] md:grid-cols-[12rem_minmax(0,1fr)_auto]",
     ]}
   >
@@ -540,7 +528,7 @@
               (listing.error ? "—" : (totals?.[status] ?? "…")) +
               ")"}
             bind:ref={statusSelect}
-            class="w-full min-w-0 justify-between font-normal tabular-nums max-md:h-11 max-[23rem]:px-2"
+            class="w-full min-w-0 justify-between font-normal tabular-nums max-md:h-11 max-[23rem]:gap-1 max-[23rem]:px-2 max-[23rem]:text-[13px]"
           >
             <span class="truncate">
               {groups[status]} ({listing.error ? "—" : (totals?.[status] ?? "…")})

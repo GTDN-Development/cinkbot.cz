@@ -1,128 +1,107 @@
 <script lang="ts">
-  import { page as currentPage } from "$app/state";
-  import { tick } from "svelte";
-  import {
-    ArrowRight,
-    ContactRound,
-    FileText,
-    LoaderCircle,
-    Tags,
-    Search,
-    X,
-  } from "@lucide/svelte";
-  import { searchDirectory } from "../directory.remote.ts";
+  import { page } from "$app/state";
+  import { flushSync, onMount, tick } from "svelte";
+  import { ArrowDown, ArrowUp, CornerDownLeft, LoaderCircle, Search, X } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
-  import * as InputGroup from "@cinkbot/ui/input-group";
   import { Kbd } from "@cinkbot/ui/kbd";
-  import { settingsSections } from "../settings/sections.ts";
-  import {
-    customerHref,
-    invoiceHref,
-    isSettingsView,
-    labels,
-    resolveView,
-    viewLabel,
-    viewHref,
-    type View,
-  } from "../navigation.ts";
+  import { searchDirectory } from "../directory.remote.ts";
+  import type { WorkspaceData } from "../workspace.ts";
+  import { records, resultLimit, shortcuts, type SearchHits } from "./quick-search.ts";
+  import { fitPalette } from "./viewport.ts";
 
-  let {
-    profileId,
-    slug,
-    owner,
-    bankMatching,
-    view,
-  }: { profileId: string; slug: string; owner: boolean; bankMatching: boolean; view: View } =
-    $props();
-
-  function recordHref(target: View, id: string) {
-    if (target === "customers") return customerHref(slug, id);
-    if (target === "invoices") return invoiceHref(slug, id);
-    const current = currentPage.shallow?.url ?? currentPage.url;
-    const params = new URLSearchParams(target === view ? current.search : "");
-    params.set("record", id);
-    return viewHref(slug, target) + "?" + params;
-  }
+  let { data }: { data: WorkspaceData } = $props();
 
   let open = $state(false);
   let query = $state("");
   let results = $state<HTMLElement>();
-  let input: HTMLInputElement | null = $state(null);
-  let hits = $state.raw<Awaited<ReturnType<typeof searchDirectory>>>([]);
+  let input = $state<HTMLInputElement>();
+  let hits = $state.raw<SearchHits>([]);
   let loading = $state(false);
   let retry = $state<() => void>();
-  const exactNumber = $derived(hits[0]?.number?.toLowerCase() === query.trim().toLowerCase());
+  let highlighted = $state<string>();
   let openWhenReady = false;
+  let modifier = $state("Ctrl");
+
+  onMount(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+  });
+
+  const url = $derived(page.shallow?.url ?? page.url);
+  const local = $derived(
+    shortcuts(
+      data,
+      url,
+      query,
+      page.route.id === "/p/[slug]/kontakty/[id]" ? page.data.customer : undefined
+    )
+  );
+  const matches = $derived(records(data, url, query, hits));
+  const command = $derived(
+    local[0]?.items[0]?.label.localeCompare(query.trim(), "cs", { sensitivity: "base" }) === 0
+  );
+  const exactNumber = $derived(
+    !command && hits[0]?.number?.toLowerCase() === query.trim().toLowerCase()
+  );
+  const groups = $derived(exactNumber ? [...matches, ...local] : [...local, ...matches]);
+  const first = $derived(groups[0]?.items[0]);
+  const count = $derived(groups.reduce((sum, group) => sum + group.items.length, 0));
+
   $effect(() => {
+    if (!open) return;
     const search = query.trim();
-    const organizationId = profileId;
+    const organizationId = data.profile.id;
     openWhenReady = false;
+    highlighted = undefined;
     hits = [];
     retry = undefined;
     if (results) results.scrollTop = 0;
-    loading = open && search.length >= 2;
-    if (!open || search.length < 2) return;
+    loading = search.length >= 2;
+    if (search.length < 2) return;
     let active = true;
     async function load() {
       retry = undefined;
       loading = true;
       try {
-        const request = searchDirectory({ organizationId, search });
+        const request = searchDirectory({ organizationId, search, limit: resultLimit + 1 });
         if (request.ready || request.error) await request.refresh();
-        const records = await request;
-        if (active) hits = records;
-        if (active && openWhenReady) {
-          await tick();
-          if (active && open && document.activeElement === input)
-            results?.querySelector("a")?.click();
-        }
+        const next = await request;
+        if (!active) return;
+        hits = next;
       } catch {
         if (active) retry = load;
       } finally {
-        if (active) loading = false;
+        if (active) {
+          loading = false;
+          // A failed lookup still leaves local navigation available.
+          if (openWhenReady) {
+            await tick();
+            if (active && open && openWhenReady && document.activeElement === input)
+              results?.querySelector("a")?.click();
+          }
+          if (active) openWhenReady = false;
+        }
       }
     }
-    const timer = setTimeout(load, 220);
+    const timer = setTimeout(load, 180);
     return () => {
       active = false;
       clearTimeout(timer);
     };
   });
 
-  function normalize(value: string) {
-    return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-  }
-
-  const keywords: Partial<Record<View, string>> = $derived({
-    invoices: "faktura faktury doklady koncepty štítky",
-    customers: "odběratel odběratelé adresář zákazník",
-    appearance: "logo razítko podpis QR platba barva faktury šablona faktury",
-    defaults: "nastavení faktur",
-    team: "uživatelé a oprávnění účetní",
-    notifications: "ranní souhrn nepřečtené" + (bankMatching ? " nespárované platby" : ""),
-    matching: "párování plateb příchozí platby bankovní platby transakce",
-    bank: "bankovní účet" + (bankMatching ? " avíza párování plateb automatické párování" : ""),
-    integrations: "propojené aplikace integrace MCP WebMCP OAuth agent",
-    account: "můj profil heslo fotka",
-  });
-  const matches = $derived.by(() => {
-    const term = normalize(query);
-    return (Object.keys(labels) as View[]).flatMap((page) => {
-      if (page === "matching" && !bankMatching) return [];
-      if (page === "setup" || resolveView(page, owner) !== page) return [];
-      const section = isSettingsView(page) ? "Nastavení" : "";
-      const label = viewLabel(page, owner);
-      const general = normalize([section, label, keywords[page]].join(" ")).includes(term);
-      const target =
-        term.length < 2
-          ? undefined
-          : settingsSections(page).find(({ label, keywords }) =>
-              normalize(label + " " + keywords).includes(term)
-            );
-      return general || target ? [{ page, target }] : [];
+  function toggle(visible: boolean) {
+    if (!visible) {
+      open = false;
+      return;
+    }
+    // Focus during the opening gesture so mobile Safari can show its keyboard.
+    flushSync(() => {
+      query = "";
+      open = true;
     });
-  });
+    input?.focus({ preventScroll: true });
+  }
 
   function shortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
@@ -136,135 +115,179 @@
       )
         return;
       event.preventDefault();
-      if (!event.repeat) open = !open;
+      if (!event.repeat) toggle(!open);
     }
   }
 
   function move(event: KeyboardEvent) {
-    if (!results || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    const links = Array.from(results.querySelectorAll<HTMLElement>("a,button"));
-    if (event.key === "Enter" && event.target === input) {
-      event.preventDefault();
-      // Section names are local. Only a query that could be an invoice
-      // number needs to wait for an exact match ahead of a known section.
-      if (loading && (!matches[0]?.target || /\d/.test(query))) openWhenReady = true;
-      else links[0]?.click();
+    if (!results || !input || event.isComposing) return;
+    if (event.target !== input) {
+      // Preserve native editing, including dead keys and pasting, when typing
+      // directly from a result. Space still activates the retry button.
+      const editing =
+        event.ctrlKey || event.metaKey
+          ? ["a", "v"].includes(event.key.toLowerCase())
+          : event.key.length === 1 || event.key === "Dead" || event.key === "Backspace";
+      if (editing && !(event.key === " " && event.target instanceof HTMLButtonElement)) {
+        input.focus({ preventScroll: true });
+        return;
+      }
     }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "Enter" && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const links = Array.from(results.querySelectorAll<HTMLElement>("a,button"));
+    const selected = highlighted ?? first?.href;
+    const index = links.findIndex((link) =>
+      event.target === input ? link.getAttribute("href") === selected : link === event.target
+    );
+    if (event.key === "Enter") {
+      if (event.target !== input || event.keyCode === 229) return;
       event.preventDefault();
-      const controls = [input, ...links];
-      const index = controls.findIndex((control) => control === event.target);
+      // Exact commands work immediately. An ambiguous prefix such as “FA”
+      // might still resolve to an exact imported invoice number.
+      if (loading && !highlighted && !command && navigator.onLine) openWhenReady = true;
+      else (links[index] ?? links[0])?.click();
+    } else {
+      event.preventDefault();
+      openWhenReady = false;
+      if (!links.length) return;
+      // The first result is already selected before any arrow key is pressed.
       const delta = event.key === "ArrowDown" ? 1 : -1;
-      controls[(index + delta + controls.length) % controls.length]?.focus();
+      links[(Math.max(0, index) + delta + links.length) % links.length]?.focus();
     }
   }
 </script>
 
 <svelte:document onkeydown={shortcut} />
+<!-- Shallow history changes keep the app shell mounted. Discard any queued Enter. -->
+<svelte:window onpopstate={() => (open = false)} />
 
-<Dialog.Root
-  bind:open
-  onOpenChangeComplete={(visible) => {
-    if (!visible) query = "";
-  }}
->
+<Dialog.Root bind:open={() => open, toggle}>
   <Dialog.Trigger
     aria-label="Hledat v aplikaci"
     aria-keyshortcuts="Control+k Meta+k"
-    title="Hledat v aplikaci (Ctrl / ⌘ K)"
+    title={"Hledat v aplikaci (" + modifier + " K)"}
     class={buttonVariants({
-      variant: "outline",
+      variant: "ghost",
       class:
-        "justify-start gap-2 text-muted-foreground transition-colors max-lg:size-11 @max-[76rem]/appbar:justify-center @max-[76rem]/appbar:border-none @max-[76rem]/appbar:px-0 @max-[76rem]/appbar:shadow-none lg:@max-[76rem]/appbar:size-9 @max-[16rem]/appbar:max-w-[46px] @min-[76rem]/appbar:w-66 noscript:hidden",
+        "@min-[76rem]/appbar:hover:bg-secondary justify-start gap-2 text-muted-foreground transition-colors max-lg:size-11 @max-[76rem]/appbar:justify-center @max-[76rem]/appbar:px-0 lg:@max-[76rem]/appbar:size-9 @max-[16rem]/appbar:max-w-[46px] @min-[76rem]/appbar:w-66 @min-[76rem]/appbar:bg-muted noscript:hidden",
     })}
   >
-    <Search class="max-lg:size-5" />
+    <Search class="size-[18px] max-lg:size-5 @min-[76rem]/appbar:size-4" />
     <span class="hidden flex-1 text-left font-normal @min-[76rem]/appbar:block">
       Hledat v aplikaci
     </span>
-    <Kbd class="hidden @min-[76rem]/appbar:inline-flex">⌘ K</Kbd>
+    <Kbd aria-hidden="true" class="hidden border bg-background @min-[76rem]/appbar:inline-flex">
+      {modifier} K
+    </Kbd>
   </Dialog.Trigger>
   <Dialog.Content
-    class="h-[min(32rem,85dvh)] grid-rows-[auto_auto_minmax(0,1fr)] gap-4 max-md:top-[min(5dvh,2rem)] max-md:translate-y-0 max-md:gap-3 max-md:p-4"
+    {@attach fitPalette}
+    class="top-[calc(var(--offset,0px)+var(--gutter))] max-h-[calc(var(--available,100dvh)-var(--gutter)-0.75rem)] max-w-[calc(100%-1rem)] translate-y-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 shadow-xl [--gutter:max(0.75rem,env(safe-area-inset-top))] sm:max-w-lg md:[--gutter:clamp(0.75rem,calc(var(--available,100dvh)*0.4-12rem),20dvh)]"
     showCloseButton={false}
   >
-    <Dialog.Header class="pr-10">
+    <Dialog.Header class="sr-only">
       <Dialog.Title>Hledat v aplikaci</Dialog.Title>
-      <Dialog.Description class="sr-only">
-        Šipkami vyberte výsledek. Klávesou Enter ho otevřete.
+      <Dialog.Description>
+        Zadejte název, IČO nebo číslo faktury. Šipkami vyberte výsledek a potvrďte klávesou Enter.
       </Dialog.Description>
     </Dialog.Header>
-    <InputGroup.Root class="max-md:h-11">
-      <InputGroup.Input
-        bind:ref={input}
+    <div
+      class="has-[input:focus-visible]:border-ring/60 flex min-w-0 items-center gap-2 border-b pr-2 pl-4 md:gap-3 md:pr-3 forced-colors:py-1.5"
+    >
+      {#if loading}
+        <LoaderCircle
+          class="size-[18px] shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+        />
+      {:else}
+        <Search class="size-[18px] shrink-0 text-muted-foreground" />
+      {/if}
+      <input
+        bind:this={input}
         bind:value={query}
         type="search"
-        placeholder="Název, IČO, číslo faktury…"
-        aria-label="Hledat stránku, fakturu, kontakt nebo položku"
+        placeholder="Hledat nebo spustit akci…"
+        aria-label="Hledat stránku, fakturu, kontakt, položku nebo akci"
+        aria-controls="search-results"
         maxlength={200}
         autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="go"
+        class="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground forced-colors:h-11 forced-colors:rounded-md forced-colors:px-2 [&::-webkit-search-cancel-button]:hidden"
+        onfocus={() => (highlighted = undefined)}
         onkeydown={move}
       />
-      <InputGroup.Addon>
-        {#if loading}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Search
-          />{/if}
-      </InputGroup.Addon>
-    </InputGroup.Root>
+      {#if query}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="text-muted-foreground max-md:size-11"
+          aria-label="Vymazat hledání"
+          onclick={() => {
+            query = "";
+            input?.focus({ preventScroll: true });
+          }}
+        >
+          <X />
+        </Button>
+      {/if}
+      <Dialog.Close
+        aria-label="Zavřít"
+        aria-keyshortcuts="Escape"
+        class={buttonVariants({
+          variant: "ghost",
+          size: "sm",
+          class: "px-1 text-muted-foreground max-md:h-11",
+        })}
+      >
+        <span class="md:hidden">Zavřít</span>
+        <Kbd class="hidden border md:inline-flex">Esc</Kbd>
+      </Dialog.Close>
+    </div>
     <nav
+      id="search-results"
       bind:this={results}
       aria-label="Výsledky hledání"
-      class="-mx-1 grid min-w-0 auto-rows-max content-start overflow-y-auto overscroll-contain px-1 pb-1"
+      class="max-h-[27rem] min-w-0 scroll-py-1 overflow-y-auto overscroll-contain md:max-h-[27.5rem]"
     >
-      {#snippet pages()}
-        {#each matches as { page, target }, index (page)}
-          <a
-            class="focus-visible:bg-secondary aria-[current=page]:text-primary flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline-none aria-[current=page]:font-semibold md:min-h-9"
-            aria-current={view === page ? "page" : undefined}
-            href={viewHref(slug, page) + (target ? "#" + target.id : "")}
-            onkeydown={move}
-            onclick={() => (open = false)}
-          >
-            {#if target}
-              <span class="grid min-w-0 py-1">
-                <span>{target.label}</span>
-                <span class="text-xs text-muted-foreground">{viewLabel(page, owner)}</span>
+      {#each groups as group (group.heading)}
+        <section class="p-1.5 not-first:border-t">
+          <h2 class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">{group.heading}</h2>
+          {#each group.items as item (item.href)}
+            {@const active = (highlighted ?? first?.href) === item.href}
+            <a
+              class="focus-visible:outline-ring data-active:bg-accent data-active:text-accent-foreground flex min-h-11 min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 md:min-h-9"
+              data-active={active ? "" : undefined}
+              aria-current={item.href === url.pathname + url.search + url.hash ? "page" : undefined}
+              href={item.href}
+              data-sveltekit-replacestate={item.inPlace ? "true" : undefined}
+              data-sveltekit-reset={item.inPlace ? "false" : undefined}
+              onkeydown={move}
+              onpointermove={(event) => {
+                if (event.pointerType === "mouse" && document.activeElement === input) {
+                  highlighted = item.href;
+                  openWhenReady = false;
+                }
+              }}
+              onfocus={() => (highlighted = item.href)}
+              onclick={(event) => {
+                if (!event.ctrlKey && !event.metaKey && !event.shiftKey) open = false;
+              }}
+            >
+              <item.icon class="size-4 shrink-0" />
+              <span class="grid min-w-0">
+                <span class="line-clamp-2">{item.label}</span>
+                {#if item.detail}
+                  <span class="line-clamp-2 text-[13px] text-muted-foreground">{item.detail}</span>
+                {/if}
               </span>
-            {:else}
-              {viewLabel(page, owner)}
-            {/if}
-            {#if !exactNumber && index === 0}<ArrowRight
-                class="ml-auto size-4 shrink-0 text-muted-foreground"
-              />{/if}
-          </a>
-        {/each}
-      {/snippet}
-      {#if !exactNumber}{@render pages()}{/if}
-      {#each hits as hit, index (hit.view + hit.id)}
-        <a
-          class="focus-visible:bg-secondary flex min-h-11 min-w-0 items-center gap-2 rounded-md px-3 py-1 text-sm hover:bg-muted focus-visible:outline-none"
-          href={recordHref(hit.view, hit.id)}
-          onkeydown={move}
-          onclick={() => (open = false)}
-        >
-          {#if hit.view === "invoices"}<FileText
-              class="size-4 shrink-0"
-            />{:else if hit.view === "customers"}<ContactRound
-              class="size-4 shrink-0"
-            />{:else}<Tags class="size-4 shrink-0" />{/if}
-          <span class="grid min-w-0">
-            <span class="truncate">{hit.name}</span>
-            <span class="truncate text-xs text-muted-foreground">
-              {labels[hit.view]}{hit.detail ? " · " + hit.detail : ""}
-            </span>
-          </span>
-          {#if exactNumber && index === 0}<ArrowRight
-              class="ml-auto size-4 shrink-0 text-muted-foreground"
-            />{/if}
-        </a>
-        {#if exactNumber && index === 0}{@render pages()}{/if}
+              {#if active}<CornerDownLeft class="ml-auto hidden size-4 shrink-0 md:block" />{/if}
+            </a>
+          {/each}
+        </section>
       {/each}
       {#if retry}
-        <div class="grid justify-items-center gap-2 p-3 text-center">
+        <div class="grid justify-items-center gap-2 p-4 text-center">
           <p role="status" class="text-muted-foreground">Záznamy se nepodařilo načíst.</p>
           <Button
             variant="outline"
@@ -278,8 +301,8 @@
             Zkusit znovu
           </Button>
         </div>
-      {:else if loading || query.trim().length === 1 || (!matches.length && !hits.length)}
-        <p role="status" class="p-3 text-center text-muted-foreground">
+      {:else if !count}
+        <p role="status" class="p-6 text-center text-muted-foreground">
           {loading
             ? "Hledám…"
             : query.trim().length < 2
@@ -287,18 +310,26 @@
               : "Nic jsme nenašli. Zkuste kratší název nebo jiné číslo."}
         </p>
       {:else if query.trim()}
-        <p role="status" class="sr-only">Počet výsledků {matches.length + hits.length}</p>
+        <p role="status" class="sr-only">
+          {loading
+            ? "Hledám…"
+            : "Počet výsledků " + count + ". První výsledek „" + first?.label + "“."}
+        </p>
       {/if}
     </nav>
-    <Dialog.Close
-      aria-label="Zavřít"
-      class={buttonVariants({
-        variant: "ghost",
-        size: "icon-sm",
-        class: "absolute top-4 right-4 max-md:top-1.5 max-md:right-1.5 max-md:size-11",
-      })}
-    >
-      <X />
-    </Dialog.Close>
+    {#if count}
+      <div
+        aria-hidden="true"
+        class="hidden h-10 items-center gap-4 border-t bg-muted/50 px-4 text-xs text-muted-foreground md:flex [@media(max-height:26rem)]:hidden"
+      >
+        <span class="flex items-center gap-1">
+          <Kbd class="border bg-background"><ArrowUp /></Kbd>
+          <Kbd class="mr-0.5 border bg-background"><ArrowDown /></Kbd>Výběr
+        </span>
+        <span class="flex items-center gap-1.5">
+          <Kbd class="border bg-background"><CornerDownLeft /></Kbd>Otevřít
+        </span>
+      </div>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

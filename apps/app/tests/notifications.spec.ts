@@ -25,6 +25,9 @@ test("opens one unmatched transfer, preserves it on read and opts into only the 
   await expect(button("Vyřešit")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await button("Ranní souhrn").click();
+  const sheet = page.getByRole("dialog", { name: "Ranní souhrn" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCSS("bottom", "0px");
   const preference = page.getByRole("checkbox", { name: "Nespárované platby" });
   await expect(preference).not.toBeChecked();
   await preference.click();

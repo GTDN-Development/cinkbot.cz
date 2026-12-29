@@ -588,7 +588,10 @@
       <Card.Content
         {@attach reserveFooter}
         data-invoice-actions
-        class={[editorPanel, "sm:max-lg:grid-cols-[minmax(0,1fr)_auto] sm:max-lg:gap-x-5"]}
+        class={[
+          editorPanel,
+          "max-lg:@container/actions sm:max-lg:grid-cols-[minmax(0,1fr)_auto] sm:max-lg:gap-x-5",
+        ]}
       >
         <div
           class="min-w-0 wrap-anywhere max-lg:flex max-lg:items-baseline max-lg:justify-between max-lg:gap-2"
@@ -614,7 +617,7 @@
         >
           <Button
             variant="outline"
-            class="max-lg:h-11 max-[24rem]:w-11 max-[24rem]:px-0"
+            class="max-lg:h-11 @max-[22rem]/actions:w-11 @max-[22rem]/actions:px-0"
             title="Náhled PDF"
             disabled={pending}
             aria-busy={action === "preview"}
@@ -625,15 +628,15 @@
             {:else}
               <Eye />
             {/if}
-            <span class="max-[24rem]:sr-only">Náhled PDF</span>
+            <span class="@max-[22rem]/actions:sr-only">Náhled PDF</span>
           </Button>
           <Button
             size="lg"
-            class="h-11 max-sm:px-1.5"
+            class="h-auto min-h-11 wrap-anywhere whitespace-normal max-sm:px-1.5"
             disabled={pending}
             onclick={() => submit("save")}
           >
-            <Repeat2 class="max-[26rem]:hidden" />
+            <Repeat2 class="@max-[24rem]/actions:hidden" />
             {action === "save"
               ? "Ukládám…"
               : editing

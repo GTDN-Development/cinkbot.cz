@@ -69,7 +69,9 @@
     {#if pending}<LoaderCircle class="animate-spin motion-reduce:animate-none" />
     {:else if detail.lockedAt}<LockKeyholeOpen />
     {:else}<LockKeyhole />{/if}
-    {detail.lockedAt ? "Odemknout doklad" : "Zamknout doklad"}
+    <span>
+      {detail.lockedAt ? "Odemknout" : "Zamknout"}{" "}<span class="max-sm:sr-only">doklad</span>
+    </span>
   </Button>
 {/if}
 {#if problem}

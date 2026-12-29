@@ -85,6 +85,11 @@ test("reviews a short transfer in place and applies the exact remainder once", a
   await expect(rows).toHaveCount(1);
   await button("Zkontrolovat").click();
   await button("Vyřadit").click();
+  await expect(dialog.getByRole("heading", { name: "Vyřadit platbu?" })).toBeFocused();
+  await expect(dialog).toHaveCSS("bottom", "0px");
+  await button("Zpět").click();
+  await expect(button("Vyřadit")).toBeVisible();
+  await button("Vyřadit").click();
   await button("Vyřadit platbu").click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Žádné platby ke kontrole")).toBeVisible();
@@ -265,6 +270,7 @@ test("reverses an automatic assignment only on confirmation and reassigns it fro
   await undo.click();
   await expect(dialog).toContainText(first.number!);
   await expect(dialog).toContainText("Peníze se tím odesílateli nevrátí");
+  await expect(dialog).toHaveCSS("bottom", "0px");
   await button("Ponechat").click();
   await expect(dialog).toBeHidden();
   expect(await payments(id)).toEqual(original);

@@ -101,16 +101,15 @@
       <Button
         size="sm"
         variant="outline"
-        aria-label="Přidat poznámku"
         class="max-md:h-11 noscript:hidden"
         disabled={!!editor}
         onclick={(event) => start(event.currentTarget)}
       >
-        <Plus />Přidat<span class="max-[24rem]:hidden">poznámku</span>
+        <Plus /><span>Přidat{" "}<span class="max-[24rem]:sr-only">poznámku</span></span>
       </Button>
     </div>
     <Card.Description>
-      Poznámky vidí členové týmu. Do PDF, e-mailů ani exportů se nepřidávají.
+      Poznámky vidí jen váš tým.
       <noscript>Pro načtení poznámek zapněte JavaScript.</noscript>
     </Card.Description>
   </Card.Header>

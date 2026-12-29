@@ -5,7 +5,8 @@
   import * as Card from "@cinkbot/ui/card";
   import BillingChart from "./BillingChart.svelte";
   import * as Tabs from "@cinkbot/ui/tabs";
-  import { amount, count, documents, months, payments, sum } from "./format.ts";
+  import { months, sum } from "./format.ts";
+  import SummaryAmount from "./SummaryAmount.svelte";
 
   let {
     data,
@@ -49,34 +50,25 @@
       label: "Vyfakturováno",
       color: "bg-chart-1",
       value: total.invoicedHalere,
-      count: documents(total.invoiceCount),
     },
     {
       label: "Přijaté úhrady",
       color: "bg-chart-2",
       value: total.receivedHalere,
-      count:
-        payments(total.paymentCount - data.refundCount) +
-        (data.refundCount ? " · " + count(data.refundCount, "vratka", "vratky", "vratek") : ""),
     },
   ]);
   const hasActivity = $derived(total.invoiceCount > 0 || total.paymentCount > 0);
 </script>
 
 {#snippet chart(label: string)}
-  <dl class="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-x-8">
+  <dl class="grid grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:gap-x-6">
     {#each legend as series}
-      <div class="min-w-0 wrap-anywhere">
+      <div class="min-w-0 wrap-anywhere max-lg:@container">
         <dt class="flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <span class={["size-2.5 rounded-xs", series.color]}></span>{series.label}
         </dt>
-        <dd class="mt-1 flex flex-col flex-wrap items-baseline gap-x-2 sm:flex-row">
-          <strong
-            class="text-lg font-semibold tracking-tight tabular-nums max-[23rem]:text-[15px] sm:text-2xl"
-          >
-            {amount(series.value)}
-          </strong>
-          <span class="text-[13px] text-muted-foreground">{series.count}</span>
+        <dd class="mt-1 lg:sr-only">
+          <strong><SummaryAmount halere={series.value} /></strong>
         </dd>
       </div>
     {/each}
@@ -108,14 +100,9 @@
     class="min-w-0 gap-4"
   >
     <Card.Header class="flex flex-wrap items-center justify-between gap-3">
-      <Card.Title>
-        <h2 id="trend-title" class="text-base font-semibold">
-          Fakturace a úhrady <span
-            class="block text-[13px] font-normal text-muted-foreground sm:inline-block sm:text-sm"
-          >
-            <span class="max-sm:hidden">· </span>{range}
-          </span>
-        </h2>
+      <Card.Title class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h2 id="trend-title" class="text-base font-semibold">Fakturace a úhrady</h2>
+        <p class="text-[13px] font-normal text-muted-foreground">{range}</p>
       </Card.Title>
       {#if annual}<Tabs.List aria-label="Členění grafu" class="max-sm:h-11! max-sm:w-full">
           {#each tabs as tab}
@@ -126,7 +113,10 @@
     <Card.Content class="min-w-0">
       {#if annual}
         {#each tabs as tab}
-          <Tabs.Content value={tab.id} class="grid min-w-0 gap-5">
+          <Tabs.Content
+            value={tab.id}
+            class="focus-visible:ring-ring/50 grid min-w-0 gap-5 rounded-md focus-visible:ring-[3px] focus-visible:ring-offset-4"
+          >
             {#if period === tab.id}{@render chart(tab.label)}{/if}
           </Tabs.Content>
         {/each}

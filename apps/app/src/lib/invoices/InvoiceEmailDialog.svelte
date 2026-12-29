@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitDialog } from "../components/viewport.ts";
   import { onMount, tick } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
@@ -60,6 +61,7 @@
   let problem = $state("");
   let submitted = $state(false);
   let form = $state<InvoiceEmailForm | InvoiceReminderForm>();
+  let originalRecipient = $state("");
   let reviewExpired = $state(false);
   let staleNotice = $state<HTMLParagraphElement>();
   let latestVersion = $state<number>();
@@ -152,6 +154,7 @@
           reviewExpired = true;
       } else {
         form = { ...data };
+        originalRecipient = data.recipient;
       }
     } catch {
       if (current === sequence)
@@ -289,7 +292,7 @@
       class={buttonVariants({
         variant: reminder ? "outline" : "default",
         class: reminder
-          ? "w-full max-md:h-11 noscript:hidden"
+          ? "grow basis-0 px-2 max-md:h-11 noscript:hidden"
           : "max-md:h-11 max-sm:px-1.5 noscript:hidden",
       })}
     >
@@ -298,6 +301,7 @@
     </Dialog.Trigger>
   {/if}
   <Dialog.Content
+    {@attach fitDialog}
     showCloseButton={false}
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
     onCloseAutoFocus={(event) => {
@@ -317,9 +321,12 @@
       onsubmit={send}
       class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
     >
-      <div class="grid min-w-0 content-start gap-4 overflow-y-auto p-4 sm:p-6">
-        <Dialog.Header class="pr-8 text-left">
-          <Dialog.Title>
+      <!-- WebKit scrolls to the caret. Leave room for the rest of the message above the footer. -->
+      <div
+        class="relative grid min-w-0 content-start gap-4 overflow-y-auto overscroll-contain p-4 has-[textarea:focus]:scroll-pb-[min(14rem,45%)] sm:p-6"
+      >
+        <Dialog.Header class="pr-10 text-left">
+          <Dialog.Title class="text-base leading-snug font-semibold">
             {reminder
               ? "Upomínka po splatnosti"
               : invoice.credit
@@ -339,7 +346,7 @@
               <strong class="text-sm">Zbývá uhradit {money(review.outstandingHalere)}</strong>
               <span class="text-muted-foreground">Splatnost {date(invoice.dueDate)}</span>
             </div>
-            <p>Před odesláním zkontrolujte, zda už platba nedorazila.</p>
+            <p>Zkontrolujte, zda už platba nedorazila.</p>
             {#if review.lastReminderStatus === "unknown"}
               <p role="alert" class="font-medium">
                 Předchozí upomínka už mohla odejít. Ověřte to u příjemce.
@@ -377,7 +384,7 @@
         {/if}
         {#if form}
           <dl
-            class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted/50 p-3 text-[13px] wrap-anywhere [&>dt]:text-muted-foreground"
+            class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-b pb-4 text-[13px] wrap-anywhere [&>dt]:text-muted-foreground"
           >
             <dt>Odesílatel</dt>
             <dd>
@@ -452,7 +459,9 @@
                 disabled={pending}
                 class="max-md:h-11"
                 aria-invalid={invalidRecipient}
-                aria-describedby="mail-recipient-hint"
+                aria-describedby={invalidRecipient || form.recipient !== originalRecipient
+                  ? "mail-recipient-hint"
+                  : undefined}
               />
               {#if contactEmail && contactEmail !== invoice.customer?.fields.email && contactEmail !== form.recipient}
                 <p class="text-[13px] wrap-anywhere text-muted-foreground">
@@ -473,7 +482,7 @@
                 <Field.Error id="mail-recipient-hint">
                   Zadejte jednu platnou e-mailovou adresu.
                 </Field.Error>
-              {:else}
+              {:else if form.recipient !== originalRecipient}
                 <Field.Description id="mail-recipient-hint" class="text-[13px]">
                   Změna adresy platí jen pro tento e-mail.
                 </Field.Description>
@@ -517,7 +526,7 @@
             </Field.Field>
             {#if reminder}
               <p class="text-[13px] text-muted-foreground">
-                Upomínka odejde bez přílohy.{#if settlement?.paidHalere || settlement?.creditedHalere}
+                Upomínka odejde bez přílohy. {#if settlement?.paidHalere || settlement?.creditedHalere}
                   Původní PDF uvádí celou částku faktury.{/if}
               </p>
             {:else}
@@ -583,6 +592,17 @@
             Načíst znovu
           </Button>
         {/if}
+        <Dialog.Close
+          disabled={pending}
+          aria-label="Zavřít"
+          class={buttonVariants({
+            variant: "ghost",
+            size: "icon-sm",
+            class: "absolute top-2 right-2 max-md:size-11 md:top-4 md:right-4",
+          })}
+        >
+          <X />
+        </Dialog.Close>
       </div>
       <div
         class="grid gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6"
@@ -608,17 +628,6 @@
           </Button>
         </Dialog.Footer>
       </div>
-      <Dialog.Close
-        disabled={pending}
-        aria-label="Zavřít"
-        class={buttonVariants({
-          variant: "ghost",
-          size: "icon-sm",
-          class: "absolute top-2 right-2 max-md:size-11 md:top-4 md:right-4",
-        })}
-      >
-        <X />
-      </Dialog.Close>
     </form>
   </Dialog.Content>
 </Dialog.Root>

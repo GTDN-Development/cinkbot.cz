@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
+  import { Mail, Phone } from "@lucide/svelte";
   import { formatPrice } from "./price.ts";
   let { row, compact = false }: { row: Customer | CatalogItem; compact?: boolean } = $props();
 </script>
@@ -25,23 +26,25 @@
       </dd>
     {/if}
     {#if row.email}
-      <dt>E-mail</dt>
-      <dd>
+      <dt class={compact ? "sr-only" : undefined}>E-mail</dt>
+      <dd class={compact ? "col-span-full" : undefined}>
         <a
-          class="decoration-border block w-fit max-w-full py-1 wrap-anywhere underline underline-offset-4 hover:decoration-current max-md:py-2"
+          class="flex min-h-9 w-fit max-w-full items-center gap-2 wrap-anywhere underline-offset-4 hover:underline"
           href={"mailto:" + row.email}
         >
+          {#if compact}<Mail class="size-4 shrink-0 text-muted-foreground" />{/if}
           {row.email}
         </a>
       </dd>
     {/if}
     {#if row.phone}
-      <dt>Telefon</dt>
-      <dd>
+      <dt class={compact ? "sr-only" : undefined}>Telefon</dt>
+      <dd class={compact ? "col-span-full" : undefined}>
         <a
-          class="decoration-border block w-fit max-w-full py-1 wrap-anywhere underline underline-offset-4 hover:decoration-current max-md:py-2"
+          class="flex min-h-9 w-fit max-w-full items-center gap-2 wrap-anywhere underline-offset-4 hover:underline"
           href={"tel:" + row.phone}
         >
+          {#if compact}<Phone class="size-4 shrink-0 text-muted-foreground" />{/if}
           {row.phone}
         </a>
       </dd>
@@ -63,14 +66,23 @@
       {row.description}
     </p>
   {/if}
-  <dl class="grid grid-cols-2 gap-3">
-    <div>
-      <dt class="text-[13px] text-muted-foreground">Jednotka</dt>
-      <dd>{row.unit}</dd>
-    </div>
-    <div class={compact ? "text-right" : undefined}>
-      <dt class="text-[13px] text-muted-foreground">Cena za jednotku</dt>
+  {#if compact}
+    <dl class="flex flex-wrap items-baseline gap-x-1.5">
+      <dt class="sr-only">Cena za jednotku</dt>
       <dd class="font-semibold tabular-nums">{formatPrice(row.priceHalere)}</dd>
-    </div>
-  </dl>
+      <dt class="sr-only">Jednotka</dt>
+      <dd class="text-muted-foreground"><span aria-hidden="true">/ </span>{row.unit}</dd>
+    </dl>
+  {:else}
+    <dl class="grid grid-cols-2 gap-3">
+      <div>
+        <dt class="text-[13px] text-muted-foreground">Jednotka</dt>
+        <dd>{row.unit}</dd>
+      </div>
+      <div>
+        <dt class="text-[13px] text-muted-foreground">Cena za jednotku</dt>
+        <dd class="font-semibold tabular-nums">{formatPrice(row.priceHalere)}</dd>
+      </div>
+    </dl>
+  {/if}
 {/if}

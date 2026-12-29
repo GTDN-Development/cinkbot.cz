@@ -214,12 +214,20 @@
   }
 </script>
 
-<section id="opravy" tabindex="-1" class="grid gap-3 border-t pt-5 noscript:hidden">
-  <h3 class="font-medium">Opravy vystavených faktur</h3>
-  <p class="text-sm text-muted-foreground">
-    Uložení profilu nemění starší doklady. Údaje dodavatele můžete opravit na jedné i více
-    fakturách. Pro jednu fakturu zadejte její číslo nebo ji vyberte v náhledu.
-  </p>
+<section
+  id="opravy"
+  tabindex="-1"
+  data-settings-section
+  class="flex flex-wrap items-center justify-between gap-4 border-t pt-7 noscript:hidden"
+>
+  <div class="min-w-52 flex-1">
+    <h2 class="text-base font-semibold">Opravy vystavených faktur</h2>
+    <p class="mt-1 text-[13px] text-muted-foreground">
+      {disabled
+        ? "Nejdřív uložte nebo zrušte změny profilu."
+        : "Údaje dodavatele na starších fakturách se nezmění automaticky."}
+    </p>
+  </div>
   <Dialog.Root {open} onOpenChange={toggle}>
     <Dialog.Trigger
       {disabled}
@@ -249,7 +257,7 @@
                 ? (number && "Faktura " + number) || "Načtení faktury"
                 : result
                   ? summary || "Všechny vystavené doklady"
-                  : "Nejdřív si změny prohlédnete a vyberete doklady k opravě."}
+                  : "V náhledu si vyberete jednu nebo více faktur k opravě."}
           </Dialog.Description>
           <Dialog.Close
             aria-label="Zavřít"

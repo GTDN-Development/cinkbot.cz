@@ -142,6 +142,7 @@
   <Separator />
   <form
     id="heslo"
+    data-settings-section
     tabindex="-1"
     method="POST"
     action="?/changePassword"

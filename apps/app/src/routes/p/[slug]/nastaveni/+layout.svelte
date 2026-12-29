@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import {
     Building2,
     SlidersHorizontal,
@@ -30,6 +31,7 @@
   ] as const;
   const visibleLinks = $derived(links.filter(({ view }) => resolveView(view, owner) === view));
   const sections = $derived(settingsSections(data.view).filter((section) => !section.searchOnly));
+  const fragment = $derived(page.url.hash === "#upominky" ? "#sablony" : page.url.hash);
   let mobile = $state<HTMLDetailsElement>();
 
   function closeOutside(event: Event) {
@@ -90,8 +92,9 @@
         >
           {#each sections as section (section.id)}
             <a
-              class="hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex min-h-11 items-center rounded-md px-2 text-sm text-muted-foreground focus-visible:ring-2 focus-visible:outline-none @min-[48rem]/section:min-h-8"
+              class="focus-visible:ring-ring aria-[current=location]:text-primary relative flex min-h-11 items-center rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:outline-none aria-[current=location]:font-medium @min-[48rem]/section:min-h-8"
               href={"#" + section.id}
+              aria-current={fragment === "#" + section.id ? "location" : undefined}
               onclick={closeMenu}
             >
               {section.label}
@@ -155,9 +158,32 @@
     </nav>
     <div
       data-settings-panel
-      class="@container/panel max-w-[45rem] min-w-0 space-y-5 @max-[48rem]/section:[--settings-offset:9rem] @min-[48rem]/section:flex-1"
+      class="@container/panel max-w-[45rem] min-w-0 space-y-7 @max-[48rem]/section:[--settings-offset:9rem] @min-[48rem]/section:flex-1"
     >
       {@render children()}
     </div>
   </div>
 </div>
+
+<style>
+  a[aria-current="location"]::before {
+    content: "";
+    position: absolute;
+    inset-block: 0.25rem;
+    inset-inline-start: calc(-0.5rem - 1px);
+    border-inline-start: 2px solid currentColor;
+  }
+
+  /* Fragment navigation should move keyboard focus to the section, without
+     drawing a browser outline around an entire form or fieldset. */
+  [data-settings-panel] :global([data-settings-section]:focus) {
+    outline: none;
+  }
+
+  [data-settings-panel] :global([data-settings-section]:focus-visible > :is(h2, h3, legend, label)),
+  [data-settings-panel] :global([data-settings-section]:focus-visible > div > h2) {
+    margin-inline-start: -0.625rem;
+    padding-inline-start: calc(0.625rem - 2px);
+    border-inline-start: 2px solid currentColor;
+  }
+</style>

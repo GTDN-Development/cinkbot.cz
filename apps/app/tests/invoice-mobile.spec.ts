@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { invoiceRecord } from "@cinkbot/core/invoice";
 import { expect, test, type Locator } from "@playwright/test";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { expectTools, invoke } from "./webmcp.ts";
@@ -59,4 +60,85 @@ test("invoice actions and decimal prices fit a narrow phone", async ({ page }) =
   await expect(price).toBeInViewport({ ratio: 1 });
   await expectActionRow(button("Náhled"), button("Uložit koncept"), button("Vystavit fakturu"));
   expect((await actions.boundingBox())!.height).toBeLessThan(100);
+});
+
+test("phone rows open a readable breakdown and preserve an unfinished payment on resize", async ({
+  page,
+}) => {
+  const { path, id, invoice } = await prepareInvoiceProfile(page);
+  const first = invoice.items[0];
+  const issued = invoiceRecord.parse(
+    await invoke(page, "issue_invoice", {
+      id,
+      version: 0,
+      requestId: randomUUID(),
+      invoice: {
+        ...invoice,
+        items: [
+          first,
+          {
+            ...first,
+            id: randomUUID(),
+            name: "Zakázka".repeat(25),
+            description: "Doplňující údaje\nna druhém řádku",
+            quantity: "3.125",
+            unit: "balení",
+            priceHalere: 99999999999999,
+          },
+        ],
+      },
+    })
+  );
+  await page.setViewportSize({ width: 320, height: 720 });
+  const row = page.getByRole("list", { name: "Faktury", exact: true }).getByRole("listitem");
+  await expect(row.getByRole("link")).toHaveAccessibleName(issued.number + " · Šicí dílna");
+  await expect(row).toContainText("3 125 000 000 149,99 Kč");
+  await row.tap();
+  await expect(page).toHaveURL(path + "/faktury/" + id);
+  const lines = page.getByRole("list", { name: "Položky faktury" }).getByRole("listitem");
+  await expect(lines).toHaveCount(2);
+  await expect(lines.first()).toContainText("1,5 hod");
+  await expect(lines.first()).toContainText("100,01 Kč");
+  await expect(lines.first()).toContainText("150,02 Kč");
+  await expect(lines.last()).toContainText("3,125 balení");
+  await expect(lines.last()).toContainText("Doplňující údaje na druhém řádku");
+  await expect(lines.last()).toContainText("3 124 999 999 999,97 Kč");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  const pay = page.getByRole("button", { name: "Zapsat úhradu" });
+  await pay.tap();
+  const sheet = page.getByRole("dialog", { name: "Zapsat úhradu" });
+  await expect(sheet.getByRole("heading")).toBeFocused();
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+  const amount = sheet.getByLabel("Přijatá částka");
+  await amount.fill("125,50");
+  // An iOS-style keyboard can cover the bottom without a layout viewport resize.
+  const note = sheet.locator("textarea");
+  await note.focus();
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperties(viewport, {
+      height: { configurable: true, value: 330 },
+      offsetTop: { configurable: true, value: 20 },
+    });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  const save = sheet.getByRole("button", { name: "Uložit úhradu" });
+  const submit = await save.boundingBox();
+  const field = await note.boundingBox();
+  expect(submit!.y + submit!.height).toBeLessThanOrEqual(350);
+  expect(field!.y).toBeGreaterThanOrEqual(20);
+  expect(field!.y + field!.height).toBeLessThan(submit!.y);
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Reflect.deleteProperty(viewport, "height");
+    Reflect.deleteProperty(viewport, "offsetTop");
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(amount).toHaveValue("125,50");
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(pay).toBeFocused();
+  await expect(page.getByRole("table", { name: "Položky faktury" })).toBeVisible();
 });

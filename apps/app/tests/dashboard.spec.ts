@@ -9,6 +9,69 @@ import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
 test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.42" } });
 
+test("phone actions align with the summary and open their breakdown in place", async ({ page }) => {
+  const { path, id, invoice } = await prepareInvoiceProfile(page);
+  const draftInvoice = {
+    ...invoice,
+    items: [{ ...invoice.items[0], priceHalere: 106122750, quantity: "1" }],
+  };
+  await invoke(page, "save_invoice_draft", {
+    id,
+    version: 0,
+    invoice: draftInvoice,
+    requestId: randomUUID(),
+  });
+  await invoke(page, "issue_invoice", {
+    id: randomUUID(),
+    version: 0,
+    invoice: draftInvoice,
+    requestId: randomUUID(),
+  });
+  await page.goto(path);
+  const summary = page.getByRole("region", { name: "Souhrn faktur", exact: true });
+  const actions = page.locator("main header").getByRole("link");
+  await expect(actions).toHaveText([/Koncepty\s*1/, "Nová faktura"]);
+  const titles = summary.locator('[data-slot="card-title"]');
+  await expect(titles.first()).toHaveText("1 061 227,50 Kč");
+  for (const width of [880, 375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    // Both the digits and the full currency symbol fit on a single line.
+    const lines = await titles.first().evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node.querySelector("span")!);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+    if (width > 640) continue;
+    const cards = summary.locator('[data-slot="card"]');
+    for (const i of [0, 1]) {
+      const button = await actions.nth(i).boundingBox();
+      const card = await cards.nth(i).boundingBox();
+      expect(button!.x).toBeCloseTo(card!.x, 0);
+      expect(button!.width).toBeCloseTo(card!.width, 0);
+    }
+  }
+  const trigger = summary.getByRole("button", { name: "Vyfakturováno" });
+  await trigger.click();
+  const breakdown = summary.getByRole("region", { name: "Doklady podle data vystavení" });
+  await expect(breakdown.getByRole("link")).toBeInViewport();
+  expect((await breakdown.boundingBox())!.y).toBeLessThan((await titles.nth(2).boundingBox())!.y);
+  await breakdown.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await breakdown.getByRole("button", { name: "Zavřít" }).click();
+  await expect(trigger).toBeFocused();
+  const header = page.getByRole("banner");
+  expect((await trigger.boundingBox())!.y).toBeGreaterThan((await header.boundingBox())!.height);
+  await trigger.click();
+  const period = summary.getByRole("combobox", { name: "Období fakturace a úhrad" });
+  await period.focus();
+  await period.selectOption("previousYear");
+  await expect(trigger).toHaveCount(0);
+  await expect(period).toBeFocused();
+  await period.selectOption("year");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(period).toBeFocused();
+});
+
 test("the dashboard refreshes at Prague midnight without a tab change", async ({ page }) => {
   const { path, id, invoice, customer } = await prepareInvoiceProfile(page);
   const dashboard = await page.context().newPage();
@@ -209,7 +272,7 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await expect(due).toContainText(previous.customer.name);
   const historyLength = await page.evaluate(() => window.history.length);
   const remind = due.getByRole("button", {
-    name: "Poslat upomínku k faktuře " + previous.invoice.number,
+    name: "Upomínka k faktuře " + previous.invoice.number,
   });
   await remind.click();
   const reminder = page.getByRole("dialog", { name: "Upomínka po splatnosti" });

@@ -17,7 +17,13 @@ export const reportLabels: Record<ReportPeriod, string> = {
 
 export function rangeLabel(period: ReportPeriod, today: string) {
   const { from, to } = reportRange(period, today);
-  return from ? date(from) + " – " + date(to) : "Do " + date(to);
+  if (!from) return "Do " + date(to);
+  if (from === to) return date(to);
+  const start =
+    from.slice(0, 4) === to.slice(0, 4)
+      ? Number(from.slice(8)) + ". " + Number(from.slice(5, 7)) + "."
+      : date(from);
+  return start + " – " + date(to);
 }
 
 export function linkPeriod(value: string | null, overview = false) {

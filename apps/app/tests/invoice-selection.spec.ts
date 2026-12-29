@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import { expect, test } from "@playwright/test";
 import { invoiceRecord } from "@cinkbot/core/invoice";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
@@ -161,7 +161,7 @@ test("bulk actions name their subset and protect issued invoices on mixed pages"
   await preview.getByRole("button", { name: "Stáhnout CSV" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toContain("-vyber-");
-  const csv = await readFile(await file.path(), "utf8");
+  const csv = await text(await file.createReadStream());
   expect(csv).toContain(issued.number);
   expect(csv).not.toContain(excluded.number);
   await expect(preview).toBeHidden();

@@ -23,27 +23,27 @@
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import AresLookup from "./AresLookup.svelte";
+  import type { SupplierEditor } from "./editor.svelte.ts";
 
   let {
-    draft = $bindable(),
+    editor,
     field,
     label,
     placeholder,
     hint,
     error,
     required,
-    onloadingchange,
   }: {
-    draft: SupplierSettings;
+    editor: SupplierEditor;
     field: TextField;
     label: string;
     placeholder?: string;
     hint?: string;
     error?: string;
     required?: boolean;
-    onloadingchange?: (pending: boolean) => void;
   } = $props();
 
+  const draft = $derived(editor.draft);
   const mandatory = $derived(
     field === "name" ||
       (field === "dic" && draft.vatStatus !== "nonpayer") ||
@@ -74,7 +74,7 @@
       <AresLookup
         {draft}
         organizationId={draft.organizationId}
-        {onloadingchange}
+        onloadingchange={(value) => (editor.aresPending = value)}
         onapply={(fields) => Object.assign(draft, fields)}
       />
     {/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Dashboard } from "@cinkbot/core/dashboard";
   import { customerHref } from "../navigation.ts";
+  import { wrapAmount } from "../invoices/format.ts";
   import { amount, documents, invoices } from "./format.ts";
 
   let {
@@ -43,12 +44,15 @@
               : documents(row.count)}
           </span>
         </span>
-        <span class="ml-auto font-semibold tabular-nums">{amount(row.amountHalere)}</span>
+        <span class="ml-auto text-right font-semibold tabular-nums">
+          {wrapAmount(amount(row.amountHalere))}
+        </span>
       </span>
-      <span class="block h-2" aria-hidden="true">
+      <span class="block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <span
           class={[
             "block h-full",
+            value !== 0 && "min-w-px",
             value < 0 ? "rounded-l-full" : "rounded-r-full",
             !row.id ? "bg-foreground/20" : outstanding ? "bg-chart-2" : "bg-chart-1",
           ]}

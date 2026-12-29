@@ -2,6 +2,7 @@
   import ChartTable from "./ChartTable.svelte";
   import { Skeleton } from "@cinkbot/ui/skeleton";
   import * as Table from "@cinkbot/ui/table";
+  import { wrapAmount } from "../invoices/format.ts";
   import { amount } from "./format.ts";
 
   let {
@@ -57,18 +58,28 @@
   <Table.Root aria-label={label} class="mt-3 tabular-nums max-sm:text-xs">
     <Table.Header>
       <Table.Row>
-        <Table.Head class="pl-0">Období</Table.Head>
-        <Table.Head class="text-right">Vyfakturováno</Table.Head>
-        {#if !invoicedOnly}<Table.Head class="pr-0 text-right">Přijaté úhrady</Table.Head>{/if}
+        <Table.Head scope="col" class="pl-0">Období</Table.Head>
+        <Table.Head scope="col" class="text-right">
+          {#if invoicedOnly}Vyfakturováno{:else}
+            <span class="max-sm:hidden">Vyfakturováno</span>
+            <span class="sm:hidden">Faktury</span>
+          {/if}
+        </Table.Head>
+        {#if !invoicedOnly}<Table.Head scope="col" class="pr-0 text-right whitespace-normal">
+            <span class="max-sm:hidden">Přijaté úhrady</span>
+            <span class="sm:hidden">Úhrady</span>
+          </Table.Head>{/if}
       </Table.Row>
     </Table.Header>
     <Table.Body>
       {#each rows as row (row.period)}
         <Table.Row>
-          <Table.Cell class="pl-0 font-medium">{row.period}</Table.Cell>
-          <Table.Cell class="text-right">{amount(row.invoicedHalere)}</Table.Cell>
-          {#if !invoicedOnly}<Table.Cell class="pr-0 text-right">
-              {amount(row.receivedHalere ?? "0")}
+          <Table.Cell class="pl-0 font-medium whitespace-normal">{row.period}</Table.Cell>
+          <Table.Cell class="text-right whitespace-normal">
+            {wrapAmount(amount(row.invoicedHalere))}
+          </Table.Cell>
+          {#if !invoicedOnly}<Table.Cell class="pr-0 text-right whitespace-normal">
+              {wrapAmount(amount(row.receivedHalere ?? "0"))}
             </Table.Cell>{/if}
         </Table.Row>
       {/each}

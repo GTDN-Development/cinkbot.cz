@@ -186,7 +186,7 @@
 {/key}
 
 {#if data.bankConnections}
-  <section id="aviza" aria-labelledby="bank-notices-title" class="grid min-w-0 gap-4 border-t pt-5">
+  <section id="aviza" aria-labelledby="bank-notices-title" class="grid min-w-0 gap-4 border-t pt-7">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="bank-notices-title" class="text-lg font-semibold tracking-tight">Bankovní avíza</h2>
       {#if data.bankConnections.length}
@@ -203,8 +203,7 @@
       {/if}
     </div>
     <p class="-mt-2 text-sm text-muted-foreground">
-      Z e-mailových avíz můžete automaticky párovat příchozí platby s fakturami a zobrazit poslední
-      známý zůstatek na přehledu. Obě volby zapínáte pro každý účet zvlášť.
+      U každého účtu můžete zapnout automatické párování plateb a zobrazení zůstatku v přehledu.
     </p>
     {#if editor.dirty}
       <p class="text-sm font-medium">Před nastavením avíz uložte nebo zrušte změny účtů.</p>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { ArrowRight, Check, ExternalLink, LoaderCircle } from "@lucide/svelte";
   import { missingSupplierFields } from "@cinkbot/core/supplier";
@@ -27,9 +27,15 @@
   let attempted = $state(false);
   let form = $state<HTMLFormElement | null>(null);
   let submitting = $state(false);
+  let ready = $state(false);
   let leaving = false;
   let navigationFailed = $state(false);
-  const disabled = $derived(submitting || !!editor.pending);
+  // Inputs can accept edits immediately. Advancing is a client-side action.
+  const saving = $derived(submitting || !!editor.pending);
+  const disabled = $derived(!ready || saving);
+  onMount(() => {
+    ready = true;
+  });
   beforeNavigate(() => {
     // Let navigation chosen while a save is in flight win over the default destination.
     if (submitting) leaving = true;
@@ -171,16 +177,15 @@
       </Card.Header>
       <Card.Content class="grid min-w-0 gap-4">
         <SupplierField
-          bind:draft={editor.draft}
+          {editor}
           field="ico"
           label="IČO"
           placeholder="8 číslic"
           required
           error={errors.ico}
-          onloadingchange={(value) => (editor.aresPending = value)}
         />
         <SupplierField
-          bind:draft={editor.draft}
+          {editor}
           field="name"
           label="Jméno a příjmení nebo název firmy"
           error={errors.name}
@@ -190,7 +195,7 @@
         >
           <div class="col-span-full min-w-0 sm:col-span-1">
             <SupplierField
-              bind:draft={editor.draft}
+              {editor}
               field="street"
               label="Ulice a číslo"
               required
@@ -198,19 +203,13 @@
             />
           </div>
           <SupplierField
-            bind:draft={editor.draft}
+            {editor}
             field="postalCode"
             label="PSČ"
             required
             error={errors.postalCode}
           />
-          <SupplierField
-            bind:draft={editor.draft}
-            field="city"
-            label="Obec"
-            required
-            error={errors.city}
-          />
+          <SupplierField {editor} field="city" label="Obec" required error={errors.city} />
         </div>
         <Field.Set class="gap-2">
           <Field.Legend variant="label" class="mb-1.5">Režim DPH</Field.Legend>
@@ -228,14 +227,14 @@
           </Questionnaire.Choices>
         </Field.Set>
         <SupplierField
-          bind:draft={editor.draft}
+          {editor}
           field="dic"
           label={draft.vatStatus === "nonpayer" ? "DIČ (nepovinné)" : "DIČ"}
           placeholder="CZ…"
           error={errors.dic}
         />
         <SupplierField
-          bind:draft={editor.draft}
+          {editor}
           field="email"
           label="E-mail na faktuře"
           hint={draft.email.trim()
@@ -327,7 +326,7 @@
           <Questionnaire.Previous {disabled}>Zpět</Questionnaire.Previous>
           {#if draft.bankAccount.trim()}
             <Questionnaire.Submit class="max-sm:grow" {disabled}>
-              {#if disabled}
+              {#if saving}
                 {@render progressAction()}
               {:else}
                 Uložit profil<Check />
@@ -335,7 +334,7 @@
             </Questionnaire.Submit>
           {:else}
             <Questionnaire.Skip class="max-sm:grow" variant="default" {disabled}>
-              {#if disabled}
+              {#if saving}
                 {@render progressAction()}
               {:else}
                 Uložit bez účtu

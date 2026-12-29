@@ -102,6 +102,30 @@
 /* Samples convey the selected color itself. Keep system colors for the
    surrounding controls, focus indicators, labels and badge surfaces. */
 @media (forced-colors: active) {
+  /* Shadow rings and background tints disappear in high contrast. */
+  :is(
+    [data-slot="card"],
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"]
+  ) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  :where([data-app-shell], [role="dialog"], [role="alertdialog"])
+    :is(a, button, input, select, textarea, summary):focus-visible,
+  #search-results a[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  nav [aria-current="page"],
+  [role="tab"][aria-selected="true"] {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
   [data-color-sample],
   [data-tag-dot] {
     forced-color-adjust: none;
@@ -163,6 +187,13 @@
   select:enabled {
     cursor: pointer;
   }
+
+  /* Keep reverse Tab navigation clear of the sticky workspace header.
+     Settings and invoice editors have their own sticky bars and scroll padding. */
+  :where([data-app-shell] main:not(:has([data-settings-panel], [data-invoice-editor])))
+    :where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
+    scroll-margin-top: calc(var(--header-height) + 0.75rem);
+  }
 }
 
 /* Scroll the last controls clear of the floating selection without moving the table. */
@@ -170,12 +201,35 @@ html:has([data-invoice-selection]) {
   --selection-space: calc(5.5rem + env(safe-area-inset-bottom));
 }
 
-[data-app-shell]:has([data-invoice-selection]) {
-  padding-bottom: var(--selection-space);
+/* Preserve the form's footer in the visible area above a software keyboard. */
+[data-over-keyboard] {
+  max-height: var(--available);
+  top: calc(var(--offset) + var(--available) / 2);
+  transition: none;
 }
 
-[data-invoice-selection] {
-  scroll-margin-top: calc(var(--header-height) + 1rem);
+[data-over-keyboard][data-side="right"] {
+  top: var(--offset);
+}
+
+[data-over-keyboard] :is(input, textarea) {
+  scroll-margin-block: 0.5rem;
+}
+
+[data-over-keyboard] textarea {
+  min-height: min(4rem, var(--available) / 3);
+  max-height: clamp(4rem, var(--available) - 8rem, 15rem);
+}
+
+@media (width < 40rem) {
+  [data-over-keyboard]:is([data-mobile-sheet], [data-side="bottom"]) {
+    top: auto;
+    bottom: var(--covered-bottom);
+  }
+}
+
+[data-app-shell]:has([data-invoice-selection]) {
+  padding-bottom: var(--selection-space);
 }
 
 html:has([data-slot="action-bar"]) {
@@ -190,7 +244,8 @@ html:has([data-invoice-editor]):not(:has([data-popover-content])) {
 }
 
 html:has([data-settings-panel]) {
-  scroll-padding-top: 4rem;
+  /* Some browsers reveal only the first line when tabbing into a textarea. */
+  scroll-padding-block: 4rem 3rem;
 }
 
 /* The settings switcher itself sits under the header. Reserve the second

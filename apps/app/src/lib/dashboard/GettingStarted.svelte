@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Building2, ChevronRight, CircleCheck, Landmark, Users } from "@lucide/svelte";
+  import { Building2, ChevronRight, FileText, Landmark, Users } from "@lucide/svelte";
   import {
     missingSupplierFields,
     formatInvoiceNumber,
@@ -10,6 +10,7 @@
   import * as Item from "@cinkbot/ui/item";
   import type { WorkspaceData } from "../workspace.ts";
   import { labels, viewHref } from "../navigation.ts";
+  import { count } from "./format.ts";
   import { roles } from "../roles.ts";
 
   let {
@@ -21,101 +22,68 @@
   const needsSetup = $derived(settings && missingSupplierFields(settings).length > 0);
 
   function setupSteps(settings: SupplierSettings) {
-    const { ico, street, postalCode, city, bankAccount } = settings;
-    const missing = [];
-    if (!ico) missing.push("IČO");
-    if (!street || !postalCode || !city) missing.push("adresu sídla");
+    const { ico, city, bankAccount, dueDays } = settings;
+    const due = dueDays === 0 ? "v den vystavení" : count(dueDays, "den", "dny", "dní");
     return [
       {
         target: "supplier",
-        icon: missing.length ? Building2 : CircleCheck,
-        detail: missing.length
-          ? `Doplňte ${missing.join(" a ")}.`
-          : `IČO ${ico} · ${street}, ${postalCode} ${city}`,
+        icon: Building2,
+        detail: needsSetup ? "Chybí údaje dodavatele" : `IČO ${ico} · ${city}`,
       },
       {
         target: "bank",
-        icon: bankAccount ? CircleCheck : Landmark,
-        detail: bankAccount || "Zadejte účet pro platby převodem.",
+        icon: Landmark,
+        detail: bankAccount || "Přidat účet pro platby převodem",
+      },
+      {
+        target: "defaults",
+        icon: FileText,
+        detail: `Příští číslo ${formatInvoiceNumber(settings, year)} · splatnost ${due}`,
       },
       {
         target: "team",
         icon: Users,
-        detail: "Podle potřeby přizvěte účetní nebo fakturanta.",
+        detail: "Přizvat účetní nebo fakturanta",
       },
     ] as const;
   }
 </script>
 
 {#if settings}
-  {@const days = settings.dueDays}
-  <div class="grid items-start gap-5 lg:grid-cols-[2fr_1fr]">
-    <Card.Root>
-      <Card.Header>
-        <Card.Title><h2>Nastavení fakturace</h2></Card.Title>
-        {#if needsSetup}
-          <Card.Description>Pro vystavení první faktury doplňte údaje dodavatele.</Card.Description>
-          <div class="mt-2">
-            <Button class="max-md:h-11" href={viewHref(profile.slug, "setup")}>
-              Dokončit nastavení <ChevronRight />
-            </Button>
-          </div>
-        {/if}
-      </Card.Header>
-      <Card.Content>
-        <Item.Group class="gap-0 divide-y">
-          {#each setupSteps(settings) as step (step.target)}
-            <div role="listitem">
-              <Item.Root class="-mx-3 w-auto px-3">
-                {#snippet child({ props })}
-                  <a {...props} href={viewHref(profile.slug, step.target)}>
-                    <Item.Media variant="icon"><step.icon /></Item.Media>
-                    <Item.Content class="min-w-0">
-                      <Item.Title>{labels[step.target]}</Item.Title>
-                      <Item.Description class="line-clamp-none">{step.detail}</Item.Description>
-                    </Item.Content>
-                    <Item.Actions>
-                      <ChevronRight class="size-4 text-muted-foreground" />
-                    </Item.Actions>
-                  </a>
-                {/snippet}
-              </Item.Root>
-            </div>
-          {/each}
-        </Item.Group>
-      </Card.Content>
-    </Card.Root>
-    <Card.Root>
-      <Card.Header>
-        <Card.Title><h2>Výchozí hodnoty faktur</h2></Card.Title>
-      </Card.Header>
-      <Card.Content>
-        <dl class="grid gap-4">
-          <div>
-            <dt class="text-muted-foreground">Číslo příští faktury</dt>
-            <dd class="mt-1 text-2xl font-bold tracking-tight tabular-nums">
-              {formatInvoiceNumber(settings, year)}
-            </dd>
-          </div>
-          <div class="flex flex-wrap justify-between gap-2">
-            <dt class="text-muted-foreground">Splatnost</dt>
-            <dd class="font-medium">
-              {days === 0
-                ? "V den vystavení"
-                : days === 1
-                  ? "1 den"
-                  : days + (days < 5 ? " dny" : " dní")}
-            </dd>
-          </div>
-        </dl>
-      </Card.Content>
-      <Card.Footer class="flex flex-wrap gap-2">
-        <Button href={viewHref(profile.slug, "defaults")} variant="outline" class="max-md:h-11">
-          Upravit splatnost a číslování
+  <Card.Root size="sm" class="min-w-0 gap-2 sm:[--card-spacing:--spacing(5)]!">
+    <Card.Header class="flex flex-wrap items-center justify-between gap-2">
+      <Card.Title><h2 class="text-base font-semibold">Nastavení fakturace</h2></Card.Title>
+      {#if needsSetup}
+        <Button class="max-md:h-11 max-sm:w-full" href={viewHref(profile.slug, "setup")}>
+          Dokončit nastavení <ChevronRight />
         </Button>
-      </Card.Footer>
-    </Card.Root>
-  </div>
+      {/if}
+    </Card.Header>
+    <Card.Content>
+      <Item.Group class="grid min-w-0 gap-x-8 gap-y-0 md:grid-cols-2">
+        {#each setupSteps(settings) as step (step.target)}
+          <div role="listitem" class="min-w-0 border-t">
+            <Item.Root class="-mx-3 h-full w-auto flex-nowrap gap-3 px-3 py-3">
+              {#snippet child({ props })}
+                <a {...props} href={viewHref(profile.slug, step.target)}>
+                  <Item.Media variant="icon"><step.icon /></Item.Media>
+                  <Item.Content class="min-w-0 gap-0.5">
+                    <Item.Title>{labels[step.target]}</Item.Title>
+                    <Item.Description class="line-clamp-none text-[13px] wrap-anywhere">
+                      {step.detail}
+                    </Item.Description>
+                  </Item.Content>
+                  <Item.Actions>
+                    <ChevronRight class="size-4 text-muted-foreground" />
+                  </Item.Actions>
+                </a>
+              {/snippet}
+            </Item.Root>
+          </div>
+        {/each}
+      </Item.Group>
+    </Card.Content>
+  </Card.Root>
 {:else}
   <Item.Root variant="outline">
     <Item.Media variant="icon"><Users /></Item.Media>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitDialog } from "../components/viewport.ts";
   import { onDestroy, untrack } from "svelte";
   import { Download, LoaderCircle, RefreshCw, X } from "@lucide/svelte";
   import { invoiceExportInput, type InvoiceListInput } from "@cinkbot/core/invoice";
@@ -216,16 +217,17 @@
     <Dialog.Trigger
       class={buttonVariants({
         variant: "outline",
-        class: "max-md:h-11 max-[30rem]:w-11 max-[30rem]:px-0 noscript:hidden",
+        class: "max-md:h-11 max-[33rem]:w-11 max-[33rem]:px-0 noscript:hidden",
       })}
       {disabled}
       aria-label="Exportovat faktury"
       title="Exportovat faktury"
     >
-      <Download /><span class="max-[30rem]:hidden">Exportovat</span>
+      <Download /><span class="max-[33rem]:hidden">Exportovat</span>
     </Dialog.Trigger>
   {/if}
   <Dialog.Content
+    {@attach fitDialog}
     showCloseButton={false}
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
   >

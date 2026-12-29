@@ -27,7 +27,7 @@
   import * as Table from "@cinkbot/ui/table";
   import { invoiceHref } from "../navigation.ts";
   import { compactLayout, type WorkspaceData } from "../workspace.ts";
-  import { date, money } from "./format.ts";
+  import { date, money, wrapAmount } from "./format.ts";
   import { amount as formatTotal } from "../dashboard/format.ts";
   import { emailStatus } from "./InvoiceEmails.svelte";
   import {
@@ -85,8 +85,6 @@
   );
   // Leave room for prefixed numbers, a customer name and both dates.
   const compact = compactLayout("(width < 54rem)");
-  const dateLayout =
-    "grid gap-x-1 min-[23rem]:max-[34rem]:flex min-[23rem]:max-[34rem]:items-baseline";
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -216,12 +214,19 @@
     : customer(invoice)}
   <a
     href={destination(invoice)}
-    class="focus-visible:ring-ring/50 block w-fit max-w-full rounded-sm font-semibold wrap-anywhere hover:underline focus-visible:ring-[3px] focus-visible:outline-none"
+    title={label}
+    class={[
+      "block w-fit max-w-full rounded-sm font-semibold wrap-anywhere hover:underline focus-visible:outline-none",
+      mobile
+        ? "focus-visible:after:ring-ring after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
+        : "focus-visible:ring-ring/50 focus-visible:ring-[3px]",
+    ]}
   >
     {#if mobile}
-      <span class="line-clamp-2">{invoice.number ? invoice.number + " · " + label : label}</span>
+      {#if invoice.number}<span class="sr-only">{invoice.number} · </span>{/if}
+      <span class="line-clamp-2">{label}</span>
     {:else}
-      {label}
+      <span class="max-xl:line-clamp-3">{label}</span>
     {/if}
   </a>
   {#if customerName}
@@ -233,6 +238,9 @@
       {invoice.firstItemName}
     </p>
   {/if}
+{/snippet}
+
+{#snippet notes(invoice: Row)}
   {#if invoice.lockedAt}
     <p class="flex items-center gap-1 text-[13px] text-muted-foreground">
       <LockKeyhole class="size-3.5 shrink-0" />Zamčeno
@@ -252,7 +260,7 @@
   {:else if invoice.settlement?.creditedHalere && invoice.settlement.status !== "credited"}
     <p class="text-[13px] wrap-anywhere text-muted-foreground">
       {invoice.supplier.fields.vatStatus === "payer" ? "Dobropis" : "Storno"}
-      {money(-invoice.settlement.creditedHalere)}
+      {wrapAmount(money(-invoice.settlement.creditedHalere))}
     </p>
   {/if}
   {#if invoice.lastReminderAt}
@@ -279,15 +287,19 @@
 {/snippet}
 
 {#snippet amount(row: Row)}
-  {money(row.totals.grossHalere)}
+  {wrapAmount(money(row.totals.grossHalere))}
   {#if row.settlement?.status === "partial" || (row.settlement?.creditedHalere && row.settlement.outstandingHalere)}
     <span class="block text-[13px] font-normal text-muted-foreground">
-      Zbývá {money(row.settlement.outstandingHalere)}
+      Zbývá <span class="inline-block max-w-full">
+        {wrapAmount(money(row.settlement.outstandingHalere))}
+      </span>
     </span>
   {:else if row.settlement?.status === "overpaid"}
     <span class="block text-[13px] font-normal text-muted-foreground">
       {row.settlement.creditedHalere ? "Vrátit" : "Navíc"}
-      {money(row.settlement.overpaidHalere)}
+      <span class="inline-block max-w-full">
+        {wrapAmount(money(row.settlement.overpaidHalere))}
+      </span>
     </span>
   {/if}
 {/snippet}
@@ -415,17 +427,59 @@
       <Item.Root
         role="listitem"
         data-state={canSelect && checked.includes(row.id) ? "selected" : undefined}
-        class="data-[state=selected]:bg-accent/40 relative min-w-0 items-start gap-1.5 rounded-none border-0 border-foreground/15 px-4 pt-2.5 pb-3 not-first:border-t"
+        class="data-[state=selected]:bg-accent/40 relative min-w-0 flex-col flex-nowrap items-stretch gap-2 rounded-none border-0 border-foreground/15 px-4 pt-0.5 pb-3.5 not-first:border-t hover:bg-muted/40"
       >
-        {#if canSelect}<div class="relative z-1 mt-1.5 mr-2 noscript:hidden">
-            {@render choose(row)}
-          </div>{/if}
-        <Item.Content class="min-w-0 pt-1 text-[15px] [&_a]:after:absolute [&_a]:after:inset-0">
-          {@render title(row, true)}
-        </Item.Content>
-        <Item.Actions class="relative -mt-1 -mr-2">{@render actions(row)}</Item.Actions>
+        <div class="-mb-2 flex min-w-0 items-center gap-3 text-[13px] text-muted-foreground">
+          {#if canSelect && (editable || row.status === "issued")}
+            <div class="relative z-1 noscript:hidden">{@render choose(row)}</div>
+          {/if}
+          <dl class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1 tabular-nums">
+            {#if row.number}
+              <div class="font-medium wrap-anywhere text-foreground">
+                <dt class="sr-only">Číslo</dt>
+                <dd>{row.number}</dd>
+              </div>
+            {/if}
+            {#if row.status === "draft"}
+              <div class="flex flex-wrap gap-x-1">
+                <dt>Uloženo</dt>
+                <dd>
+                  <time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time>
+                </dd>
+              </div>
+            {:else}
+              <div class="flex flex-wrap gap-x-1">
+                <dt class="max-[24rem]:sr-only">Vystaveno</dt>
+                <dd><time datetime={row.issueDate}>{date(row.issueDate)}</time></dd>
+              </div>
+            {/if}
+          </dl>
+          <Item.Actions class="relative z-1 -mr-3 ml-auto">{@render actions(row)}</Item.Actions>
+        </div>
+        <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <Item.Content class="min-w-0 grow basis-28 gap-0.5 text-[15px]">
+            {@render title(row, true)}
+          </Item.Content>
+          <dl class="ml-auto max-w-full text-right tabular-nums">
+            <dt class="sr-only">Částka</dt>
+            <dd class="text-base font-semibold wrap-anywhere">{@render amount(row)}</dd>
+          </dl>
+        </div>
+        <dl class="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <div>
+            <dt class="sr-only">Stav</dt>
+            <dd class="flex"><InvoiceStatus invoice={row} settlement={row.settlement} /></dd>
+          </div>
+          {#if row.status === "issued" && !row.credit}
+            <div class="flex gap-1 text-muted-foreground tabular-nums">
+              <dt>Splatnost</dt>
+              <dd><time datetime={row.dueDate}>{date(row.dueDate)}</time></dd>
+            </div>
+          {/if}
+        </dl>
+        <div class="hidden space-y-0.5 has-[p]:block">{@render notes(row)}</div>
         {#if row.tags.length}
-          <div class="min-w-0 basis-full has-[button]:-my-1 [&_button]:min-h-9">
+          <div class="min-w-0 has-[button]:-my-1 [&_button]:min-h-9">
             <InvoiceTags
               tags={row.tags}
               compact
@@ -435,37 +489,6 @@
             />
           </div>
         {/if}
-        <dl
-          class="mt-0.5 grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-[13px] tabular-nums min-[34rem]:grid-cols-[1fr_1fr_auto_1.25fr] [&_dt]:text-xs [&_dt]:text-muted-foreground"
-        >
-          {#if row.status === "draft"}
-            <div class="col-span-2 flex flex-wrap items-baseline gap-x-1.5">
-              <dt>Uloženo</dt>
-              <dd><time datetime={row.updatedAt}>{saved.format(new Date(row.updatedAt))}</time></dd>
-            </div>
-          {:else}
-            <div class={[dateLayout, row.credit && "col-span-2"]}>
-              <dt>Vystaveno</dt>
-              <dd><time datetime={row.issueDate}>{date(row.issueDate)}</time></dd>
-            </div>
-            {#if !row.credit}
-              <div
-                class={[dateLayout, "max-[34rem]:text-right min-[23rem]:max-[34rem]:justify-end"]}
-              >
-                <dt>Splatnost</dt>
-                <dd>{@render due(row)}</dd>
-              </div>
-            {/if}
-          {/if}
-          <div class="grid gap-0.5">
-            <dt class="max-[34rem]:sr-only">Stav</dt>
-            <dd><InvoiceStatus invoice={row} settlement={row.settlement} /></dd>
-          </div>
-          <div class="grid gap-0.5 text-right">
-            <dt class="max-[34rem]:sr-only">Částka</dt>
-            <dd class="text-base font-semibold wrap-anywhere">{@render amount(row)}</dd>
-          </div>
-        </dl>
       </Item.Root>
     {/each}
   </Item.Group>
@@ -489,25 +512,22 @@
             </Table.Head>
           {/if}
           {#if !drafts}
-            {@render heading("number", "w-26 lg:w-28 xl:w-[11%]" + (canSelect ? "" : " pl-4"))}
+            {@render heading("number", "w-24 lg:w-26 xl:w-[11%]" + (canSelect ? "" : " pl-4"))}
             {#if columns.symbol}{@render heading("symbol", "w-[6.25rem] max-lg:hidden")}{/if}
           {/if}
           {@render heading(
             customerName ? "description" : "customer",
             drafts && !canSelect ? "pl-4" : ""
           )}
-          {#if showTags}{@render heading("tags", "w-28 lg:w-32 xl:w-[15%]")}{/if}
+          {#if showTags}{@render heading("tags", "w-25 lg:w-28 xl:w-[15%]")}{/if}
           {#if drafts}
             {#if columns.itemCount}{@render heading("itemCount", "w-[12%] text-right")}{/if}
             {#if columns.saved}{@render heading("saved", "w-[23%]")}{/if}
           {:else}
-            {#if columns.issueDate}{@render heading(
-                "issueDate",
-                "w-[5.625rem] px-1.5 xl:w-[9%]"
-              )}{/if}
+            {#if columns.issueDate}{@render heading("issueDate", "w-24 px-1.5 xl:w-[9%]")}{/if}
             {#if columns.dueDate}{@render heading("dueDate", "w-[5.625rem] px-1.5 xl:w-[9%]")}{/if}
           {/if}
-          {#if columns.amount}{@render heading("amount", "w-[12%] text-right xl:w-[13%]")}{/if}
+          {#if columns.amount}{@render heading("amount", "w-30 text-right xl:w-[13%]")}{/if}
           {#if !drafts && columns.status}
             {@render heading("status", "w-32 xl:w-36")}
           {:else if drafts && editable}<Table.Head scope="col" class="w-32">
@@ -546,6 +566,7 @@
             {/if}
             <Table.Cell class={["py-3 whitespace-normal", drafts && !canSelect && "pl-4"]}>
               {@render title(row)}
+              {@render notes(row)}
             </Table.Cell>
             {#if showTags}
               <Table.Cell>
@@ -593,7 +614,7 @@
             {/if}
             {#if columns.amount}
               <Table.Cell
-                class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
+                class="text-right font-semibold text-balance wrap-anywhere whitespace-normal tabular-nums"
               >
                 {@render amount(row)}
               </Table.Cell>

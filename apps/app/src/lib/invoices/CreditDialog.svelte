@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitDialog } from "../components/viewport.ts";
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { FileMinus2, LoaderCircle, X } from "@lucide/svelte";
@@ -199,6 +200,7 @@
     {/if}
   </Dialog.Trigger>
   <Dialog.Content
+    {@attach fitDialog}
     showCloseButton={false}
     class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
     onEscapeKeydown={(event) => {

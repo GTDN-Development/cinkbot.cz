@@ -33,6 +33,7 @@
   }}
 >
   <Dialog.Content
+    mobileSheet
     class="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
     showCloseButton={false}
   >

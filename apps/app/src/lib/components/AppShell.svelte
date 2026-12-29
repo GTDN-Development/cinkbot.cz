@@ -27,7 +27,7 @@
   import Brand from "./Brand.svelte";
   import ThemeSwitcher, { themeChoices } from "./ThemeSwitcher.svelte";
   import { getTheme } from "../theme.svelte.ts";
-  import { isSettingsView, labels, viewHref, type View } from "../navigation.ts";
+  import { isSettingsView, labels, viewHref, viewLabel, type View } from "../navigation.ts";
   import { preferredViewHref } from "../page-size.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import ProfileSwitcher from "./ProfileSwitcher.svelte";
@@ -198,7 +198,7 @@
       {@render links(false)}
 
       <div class="ml-auto flex items-center gap-1">
-        <QuickSearch {profileId} {slug} {view} {owner} bankMatching={data.bankMatching} />
+        <QuickSearch {data} />
         <NotificationBell organizationId={profileId} {slug} active={view === "notifications"} />
         <Separator
           orientation="vertical"
@@ -373,7 +373,7 @@
 
     {#if invoices}
       <nav
-        class={[width, "flex h-12 items-stretch gap-4 overflow-x-auto sm:gap-6"]}
+        class={[width, "flex h-12 items-stretch gap-4 overflow-x-auto max-[22rem]:gap-2 sm:gap-6"]}
         aria-label="Faktury"
       >
         {#each invoicePages as link}
@@ -395,6 +395,16 @@
     tabindex="-1"
     class={[width, "flex-1 scroll-mt-(--header-height) pt-5 pb-8 sm:pt-8 sm:pb-12"]}
   >
+    {#if data.businesses.length > 1 && !isSettingsView(view)}
+      <!-- Keep the active company visible when the switcher only shows initials. -->
+      <div class="@container/appbar">
+        <p
+          class="mb-1 hidden text-[13px] font-medium wrap-anywhere text-muted-foreground lg:@max-[58rem]/appbar:block @max-[37rem]/appbar:block"
+        >
+          {data.profile.name}
+        </p>
+      </div>
+    {/if}
     {@render children()}
   </main>
 
@@ -436,7 +446,7 @@
 
 <Dialog.Root bind:open={help}>
   <Dialog.Content
-    showCloseButton={false}
+    mobileSheet
     class="max-h-[85dvh] overflow-y-auto"
     onCloseAutoFocus={(event) => {
       if (previousFocus?.isConnected) {
@@ -450,34 +460,33 @@
       <Dialog.Description class="sr-only">Orientace v aplikaci Cinkbot</Dialog.Description>
     </Dialog.Header>
     {#if !shortcuts}
-      <div class="grid gap-2">
-        <p>
-          V horní liště otevřete název profilu. Můžete přepnout na jiný profil nebo přidat nový.
-        </p>
-        <p>V nastavení najdete svůj účet a přístupy k profilu.</p>
-        <Button href={viewHref(slug, "team")} variant="outline" onclick={() => (help = false)}>
-          {labels.team}
-        </Button>
+      <div class="grid gap-3">
+        <p>Další profil vyberete nebo přidáte v horní liště pod ikonou profilu.</p>
+        <div class="grid grid-cols-2 gap-2">
+          {#each ["account", "team"] as const as target}
+            <Button
+              href={viewHref(slug, target)}
+              variant="outline"
+              class="h-auto min-h-9 px-2 text-center whitespace-normal max-md:min-h-11"
+              onclick={() => (help = false)}
+            >
+              {viewLabel(target, owner)}
+            </Button>
+          {/each}
+        </div>
       </div>
     {/if}
-    <dl class="grid gap-3">
-      <div class="flex items-center justify-between gap-4">
-        <dt>Hledat v aplikaci</dt>
-        <dd><Kbd>Ctrl K</Kbd> / <Kbd>⌘ K</Kbd></dd>
-      </div>
-      <div class="flex items-center justify-between gap-4">
-        <dt>Uložit koncept v editoru faktury</dt>
-        <dd class="shrink-0"><Kbd>Ctrl S</Kbd> / <Kbd>⌘ S</Kbd></dd>
-      </div>
-      <div class="flex items-center justify-between gap-4">
-        <dt>Klávesové zkratky</dt>
-        <dd><Kbd>?</Kbd></dd>
-      </div>
-      <div class="flex items-center justify-between gap-4">
-        <dt>Zavřít okno</dt>
-        <dd><Kbd>Esc</Kbd></dd>
-      </div>
+    <dl class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 [&>dd]:text-right">
+      <dt>Hledat nebo spustit akci</dt>
+      <dd><Kbd>Ctrl K</Kbd> / <Kbd>⌘ K</Kbd></dd>
+      {#if data.profile.role !== "accountant"}
+        <dt>Uložit koncept faktury</dt>
+        <dd><Kbd>Ctrl S</Kbd> / <Kbd>⌘ S</Kbd></dd>
+      {/if}
+      <dt>Klávesové zkratky</dt>
+      <dd><Kbd>?</Kbd></dd>
+      <dt>Zavřít okno</dt>
+      <dd><Kbd>Esc</Kbd></dd>
     </dl>
-    <Dialog.Close class={closeButton} aria-label="Zavřít"><X /></Dialog.Close>
   </Dialog.Content>
 </Dialog.Root>

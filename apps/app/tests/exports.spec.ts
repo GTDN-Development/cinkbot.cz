@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { buffer, text } from "node:stream/consumers";
 import { expect, test } from "@playwright/test";
 import { invoiceExport, invoiceRecord } from "@cinkbot/core/invoice";
 import { unzipSync, strFromU8 } from "fflate";
@@ -78,7 +78,7 @@ test("export an accounting bundle and a filtered CSV without changing any invoic
   await button.click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^cinkbot-podklady-.*\.zip$/);
-  const zipped = await readFile(await file.path());
+  const zipped = await buffer(await file.createReadStream());
   const files = unzipSync(zipped);
   const name = "001-faktura-" + issued.number + "-v1";
   expect(Object.keys(files).sort()).toEqual([
@@ -126,7 +126,7 @@ test("export an accounting bundle and a filtered CSV without changing any invoic
   await csvButton.click();
   const standard = await csvFile;
   expect(standard.suggestedFilename()).toMatch(/\.csv$/);
-  expect(await readFile(await standard.path(), "utf8")).toContain('"150.02"');
+  expect(await text(await standard.createReadStream())).toContain('"150.02"');
   expect(await invoke(page, "read_invoice", { id })).toMatchObject({ invoice: issued });
 });
 
@@ -169,7 +169,7 @@ test("a complete export spans multiple pages and refuses an oversized PDF batch"
   const download = page.waitForEvent("download");
   await button.click();
   const file = await download;
-  const entries = unzipSync(await readFile(await file.path()));
+  const entries = unzipSync(await buffer(await file.createReadStream()));
   expect(Object.keys(entries)).toHaveLength(numbers.length);
   for (const [index, number] of numbers.entries()) {
     const name = String(index + 1).padStart(3, "0") + "-faktura-" + number + "-v1.isdoc";

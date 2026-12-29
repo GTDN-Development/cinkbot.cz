@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends object">
+  import { fitDialog } from "../components/viewport.ts";
   import { tick, type Snippet } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { CircleAlert, LoaderCircle, X } from "@lucide/svelte";
@@ -6,6 +7,7 @@
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Sheet from "@cinkbot/ui/sheet";
+  import { compactLayout } from "../workspace.ts";
   import type { Review } from "./changes.ts";
   import ReviewDialog from "./ReviewDialog.svelte";
 
@@ -24,6 +26,7 @@
     description,
     submitLabel,
     dirty,
+    short = false,
     waiting = false,
     save,
     compare,
@@ -36,6 +39,7 @@
     description: string;
     submitLabel: string;
     dirty: boolean;
+    short?: boolean;
     waiting?: boolean;
     save: () => PromiseLike<Result> | undefined;
     compare?: () => Promise<Review | null>;
@@ -45,6 +49,7 @@
     children: Snippet;
   } = $props();
 
+  const phone = compactLayout("(width < 40rem)");
   let open = $state(true);
   let confirmDiscard = $state(false);
   let saving = $state(false);
@@ -127,9 +132,10 @@
 
 <Sheet.Root bind:open={() => open, changeOpen} onOpenChangeComplete={finish}>
   <Sheet.Content
-    side="right"
+    {@attach fitDialog}
+    side={short && phone.current ? "bottom" : "right"}
     showCloseButton={false}
-    class="gap-0 overflow-hidden data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
+    class="gap-0 overflow-hidden data-[side=bottom]:max-h-[92dvh] data-[side=bottom]:rounded-t-2xl data-[side=right]:h-dvh data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]"
   >
     <form
       bind:this={form}
@@ -143,7 +149,7 @@
         {@attach keepFieldVisible}
         class="relative min-w-0 scroll-py-4 overflow-y-auto overscroll-contain p-4 sm:p-6"
       >
-        <Sheet.Header class="mb-5 p-0 pr-8">
+        <Sheet.Header class="mb-5 p-0 pr-10">
           <Sheet.Title class="text-lg font-semibold">{title}</Sheet.Title>
           <Sheet.Description>{description}</Sheet.Description>
         </Sheet.Header>
@@ -155,7 +161,7 @@
           class={buttonVariants({
             variant: "ghost",
             size: "icon-sm",
-            class: "absolute top-3 right-3 max-md:size-11",
+            class: "absolute top-3 right-3 max-md:top-2 max-md:right-2 max-md:size-11",
           })}
           aria-label="Zavřít"
           disabled={saving}
@@ -174,7 +180,10 @@
           </Alert.Root>
         {/if}
         <div
-          class="flex flex-col gap-2 [@media(max-height:30rem)]:flex-row-reverse [@media(max-height:30rem)]:flex-wrap"
+          class={[
+            "flex flex-row-reverse flex-wrap gap-2",
+            stale ? "max-sm:*:grow" : "max-sm:*:flex-1 max-sm:*:px-2",
+          ]}
         >
           {#if problem === "conflict" && compare}
             <Button type="button" class="max-md:h-11" disabled={waiting} onclick={startReview}>

@@ -344,7 +344,13 @@ test.describe("phone directory", () => {
 
     await button(page, "Přidat položku").click();
     await expect(dialog).toHaveAttribute("data-slot", "sheet-content");
+    await expect(dialog).toHaveAttribute("data-side", "bottom");
     await dialog.getByLabel("Název položky").fill(name);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(dialog).toHaveAttribute("data-side", "right");
+    await expect(dialog.getByLabel("Název položky")).toHaveValue(name);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(dialog).toHaveAttribute("data-side", "bottom");
     await dialog.getByLabel("Popis").fill("Vstupní kurz");
     await dialog.getByLabel("Jednotka").fill("osoba");
     await price.focus();

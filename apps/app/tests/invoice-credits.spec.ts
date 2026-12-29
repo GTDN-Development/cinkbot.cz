@@ -44,6 +44,9 @@ test("credits a paid invoice on mobile, downloads the linked document and record
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await button("Vystavit storno").click();
   await expect(page.getByRole("heading", { name: /^Storno faktura .*002$/ })).toBeVisible();
+  const creditLine = page.getByRole("list", { name: "Položky faktury" }).getByRole("listitem");
+  await expect(creditLine).toContainText("-50,02 Kč");
+  await expect(creditLine).not.toContainText("Cena za jednotku");
   await expect(page.getByText("Sleva po reklamaci", { exact: true })).toBeVisible();
   await expect(button("Zapsat úhradu")).toHaveCount(0);
   await expect(button("Stornovat")).toHaveCount(0);
@@ -147,7 +150,13 @@ test("the VAT credit agrees with the exported invoice, CSV, ISDOC and mailed PDF
     })
   );
   expect(source.totals.grossHalere).toBe(34500);
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(path + "/faktury/" + id);
+  const lines = page.getByRole("list", { name: "Položky faktury" }).getByRole("listitem");
+  await expect(page.getByText("Částky bez DPH", { exact: true })).toBeVisible();
+  await expect(lines.first()).toContainText("DPH 21 %");
+  await expect(lines.last()).toContainText("DPH 12 %");
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Vystavit dobropis", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const date = dialog.getByRole("textbox", { name: "Datum vystavení" });

@@ -15,6 +15,11 @@ export function money(halere: number) {
   );
 }
 
+// Allow very large totals to wrap at a group of thousands, keeping the currency with the last group.
+export function wrapAmount(value: string) {
+  return value.replace(/\u00a0(?=\d)/g, " ");
+}
+
 export function date(value: string) {
   return value ? day.format(new Date(value)) : "—";
 }

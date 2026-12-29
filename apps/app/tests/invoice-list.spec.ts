@@ -69,8 +69,8 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
     "Z toho po splatnosti",
   ]);
   await expect(totals.locator("dd:last-child")).toHaveText([
-    "2 doklady · podle data vystavení",
-    "0 plateb · podle data platby",
+    "2 doklady",
+    "0 plateb",
     "2 faktury",
     "0 faktur",
   ]);
@@ -82,8 +82,8 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
     .getByRole("button", { name: "Archivace", exact: true })
     .click();
   await expect(totals.locator("dd:last-child")).toHaveText([
-    "1 doklad · podle data vystavení",
-    "0 plateb · podle data platby",
+    "1 doklad",
+    "0 plateb",
     "1 faktura",
     "0 faktur",
   ]);
@@ -118,12 +118,13 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
       await expect(due).toHaveCount(0);
       if (width >= 1024) await expect(vs).toBeVisible();
     }
-    const download = await main.getByRole("button", { name: "Exportovat faktury" }).boundingBox();
-    const create = await main
-      .getByRole("link", { name: "Nová faktura", exact: true })
-      .boundingBox();
-    expect(Math.abs(download!.y - create!.y)).toBeLessThan(3);
-    expect(create!.x - download!.x - download!.width).toBeLessThanOrEqual(12);
+    // Measure both actions in the same frame when crossing a responsive breakpoint.
+    const [download, create] = await main
+      .getByRole("button", { name: "Exportovat faktury" })
+      .or(main.getByRole("link", { name: "Nová faktura", exact: true }))
+      .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
+    expect(Math.abs(download.y - create.y)).toBeLessThan(3);
+    expect(create.x - download.right).toBeLessThanOrEqual(12);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width
     );

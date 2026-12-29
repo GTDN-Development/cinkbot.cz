@@ -32,10 +32,7 @@
     {#if compact && tags.length > 2}
       <button
         type="button"
-        class={badgeVariants({
-          variant: "outline",
-          class: "relative z-1 cursor-pointer hover:bg-muted",
-        })}
+        class="relative z-1 inline-flex cursor-pointer items-center rounded-full focus-visible:ring-2"
         aria-expanded={expanded}
         aria-label={expanded ? "Sbalit štítky" : "Zobrazit další štítky"}
         title={expanded
@@ -46,7 +43,9 @@
               .join(", ")}
         onclick={() => (expanded = !expanded)}
       >
-        {expanded ? "Méně" : "+" + (tags.length - 2)}
+        <span class={badgeVariants({ variant: "outline", class: "hover:bg-muted" })}>
+          {expanded ? "Méně" : "+" + (tags.length - 2)}
+        </span>
       </button>
     {/if}
   </div>

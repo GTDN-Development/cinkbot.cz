@@ -4,6 +4,7 @@
   import * as Card from "@cinkbot/ui/card";
   import * as Table from "@cinkbot/ui/table";
   import { amount, invoices, months, shortMonths } from "../dashboard/format.ts";
+  import { wrapAmount } from "./format.ts";
 
   let { forecast }: { forecast: RecurringList["forecast"] } = $props();
   const group = $props.id();
@@ -37,7 +38,11 @@
 <Card.Root size="sm" class="min-w-0 sm:[--card-spacing:--spacing(5)]!">
   <Card.Content class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8">
     <div class="min-w-0">
-      <h2 class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base font-semibold">
+      <h2
+        id="plan"
+        tabindex="-1"
+        class="focus-visible:ring-ring flex scroll-mt-[calc(var(--header-height)+2rem)] flex-wrap items-baseline gap-x-2 gap-y-1 rounded-sm text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+      >
         Plánovaná fakturace bez DPH
         <span class="text-[13px] font-normal text-muted-foreground">
           {rows[0].label} – {rows[rows.length - 1].label.toLowerCase()}
@@ -47,7 +52,9 @@
         class="mt-2 mb-4 flex flex-wrap items-baseline gap-x-2 wrap-anywhere tabular-nums noscript:hidden"
       >
         <span>{current.label}</span>
-        <strong class="text-lg font-semibold tracking-tight">{amount(current.netHalere)}</strong>
+        <strong class="text-lg font-semibold tracking-tight">
+          {wrapAmount(amount(current.netHalere))}
+        </strong>
         <span class="text-[13px] text-muted-foreground">{invoices(current.count)}</span>
       </p>
       <fieldset
@@ -119,7 +126,7 @@
           <dt class="text-[13px] text-muted-foreground">{total.label}</dt>
           <dd class="ml-auto text-right wrap-anywhere">
             <strong class="block text-lg font-semibold tracking-tight sm:text-xl">
-              {amount(total.value.netHalere)}
+              {wrapAmount(amount(total.value.netHalere))}
             </strong>
             <span class="text-[13px] text-muted-foreground">{invoices(total.value.count)}</span>
           </dd>
@@ -143,9 +150,18 @@
         <Table.Body>
           {#each rows as row (row.month)}
             <Table.Row>
-              <Table.Cell class="pl-0 font-medium">{row.label}</Table.Cell>
+              <Table.Cell class="pl-0 font-medium">
+                <time datetime={row.month}>
+                  <span class="max-sm:sr-only">{row.label}</span>
+                  <span aria-hidden="true" class="sm:hidden">
+                    {row.number}/{row.month.slice(0, 4)}
+                  </span>
+                </time>
+              </Table.Cell>
               <Table.Cell class="text-right">{row.count}</Table.Cell>
-              <Table.Cell class="pr-0 text-right">{amount(row.netHalere)}</Table.Cell>
+              <Table.Cell class="pr-0 text-right whitespace-normal">
+                {wrapAmount(amount(row.netHalere))}
+              </Table.Cell>
             </Table.Row>
           {/each}
         </Table.Body>

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import { invoiceRecord } from "@cinkbot/core/invoice";
 import { palette } from "@cinkbot/core/profile-colors";
 import { expect, test } from "@playwright/test";
@@ -51,7 +51,7 @@ test("tag, filter and export invoices, preserving mixed selections and fiscal ve
   await preview.getByLabel("Formát", { exact: true }).selectOption("csv");
   const download = page.waitForEvent("download");
   await preview.getByRole("button", { name: "Stáhnout CSV" }).click();
-  const csv = await readFile(await (await download).path(), "utf8");
+  const csv = await text(await (await download).createReadStream());
   expect(csv).toContain(first.number);
   expect(csv).not.toContain(second.number);
   await expect(preview).toBeHidden();

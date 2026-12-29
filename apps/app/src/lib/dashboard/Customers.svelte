@@ -1,17 +1,15 @@
 <script lang="ts">
-  import { ChevronRight, Users } from "@lucide/svelte";
+  import type { Snippet } from "svelte";
+  import { Users } from "@lucide/svelte";
   import { sum, customers } from "./format.ts";
   import { rangeLabel } from "./report.ts";
   import { reportRange } from "@cinkbot/core/report-period";
   import type { Overview } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
-  import { Button } from "@cinkbot/ui/button";
   import CustomerBars from "./CustomerBars.svelte";
-  import { viewHref } from "../navigation.ts";
 
-  let { data, slug }: { data: Overview; slug: string } = $props();
-  const href = $derived(viewHref(slug, "customers"));
+  let { data, slug, children }: { data: Overview; slug: string; children: Snippet } = $props();
   const selectedYear = $derived(
     data.period === "year" || data.period === "previousYear"
       ? reportRange(data.period, data.today).to.slice(0, 4)
@@ -33,21 +31,21 @@
   });
 </script>
 
-<Card.Root
-  size="sm"
-  role="region"
-  aria-labelledby="top-customers"
-  class="min-w-0 gap-4 sm:[--card-spacing:--spacing(5)]!"
->
-  <Card.Header class="flex flex-wrap items-baseline justify-between gap-2">
+<Card.Root size="sm" role="region" aria-labelledby="top-customers" class="min-w-0 gap-2">
+  <Card.Header class="flex flex-wrap items-center justify-between gap-x-2">
     <Card.Title>
       <h2 id="top-customers" class="text-base font-semibold">Kontakty podle obratu</h2>
     </Card.Title>
-    <Card.Description class="text-[13px]">{rangeLabel(data.period, data.today)}</Card.Description>
+    {@render children()}
+    <Card.Description class="basis-full text-xs">
+      {rangeLabel(data.period, data.today)}
+    </Card.Description>
   </Card.Header>
   {#if rows.length}
     <Card.Content>
-      <CustomerBars {rows} {slug} year={selectedYear} />
+      <div class="border-t pt-3">
+        <CustomerBars {rows} {slug} year={selectedYear} />
+      </div>
     </Card.Content>
   {:else}
     <Empty.Root class="min-h-32 px-4 py-5">
@@ -58,9 +56,4 @@
       </Empty.Header>
     </Empty.Root>
   {/if}
-  <Card.Footer class="mt-auto">
-    <Button {href} variant="link" size="sm" class="h-auto px-0 max-md:min-h-11">
-      Všechny kontakty <ChevronRight />
-    </Button>
-  </Card.Footer>
 </Card.Root>

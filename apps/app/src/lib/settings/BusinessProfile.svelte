@@ -42,9 +42,10 @@
 
 <section
   id="fakturacni-profil"
+  data-settings-section
   tabindex="-1"
   aria-labelledby="business-name"
-  class="grid min-w-0 gap-4 sm:gap-5"
+  class="grid min-w-0 gap-6"
 >
   <input type="hidden" name="userId" value={profile.userId} />
   <input type="hidden" name="originalAvatar" value={profile.avatarId ?? ""} />
@@ -53,13 +54,13 @@
       Profil v aplikaci
     </h2>
     <p class="mt-1 text-sm text-muted-foreground">
-      Obrázek a barvu profilu uvidí celý tým. Logo a barvu dokladů nastavíte ve
+      Obrázek a barvu uvidí celý tým.
       <a
-        class="underline underline-offset-4 max-md:-my-2 max-md:inline-block max-md:py-2"
+        class="inline-block underline underline-offset-4 max-md:-my-2 max-md:py-2"
         href={viewHref(profile.slug, "appearance")}
       >
-        Vzhledu faktur
-      </a>.
+        Logo a barvu dokladů
+      </a> nastavíte zvlášť.
     </p>
   </div>
   <AvatarField
@@ -75,7 +76,7 @@
       Barva profilu
       <span
         aria-hidden="true"
-        class="ml-1 inline-flex min-w-[13.25em] items-center justify-between gap-2 font-normal text-muted-foreground noscript:hidden"
+        class="ml-1 inline-flex items-center gap-3 font-normal text-muted-foreground noscript:hidden"
       >
         {selected?.label}
         <span class="flex h-4 items-end gap-1" title="Barvy grafů">
@@ -118,13 +119,16 @@
       />
       <InputGroup.Addon>
         <InputGroup.Text class="gap-0">
-          <span class="max-sm:hidden">{page.url.host}</span>/p/
+          <span class="max-w-56 truncate @max-[28rem]/panel:hidden">{page.url.host}</span>/p/
         </InputGroup.Text>
       </InputGroup.Addon>
     </InputGroup.Root>
     {#if error}<Field.Error id="address-error" role="alert">{error}</Field.Error>{/if}
-    <Field.Description id="address-help">
-      Použijte malá písmena bez diakritiky, číslice a pomlčky. Starší odkazy budou fungovat dál.
+    <Field.Description id="address-help" class="text-[13px]">
+      Malá písmena bez diakritiky, číslice a pomlčky.
+      {#if editor.addressChanged}
+        Starší odkazy budou fungovat dál.
+      {/if}
     </Field.Description>
   </Field.Field>
 </section>

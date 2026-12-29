@@ -5,7 +5,9 @@
   let { children }: { children: Snippet } = $props();
 </script>
 
-<details class="group/table min-w-0">
+<details
+  class="group/table min-w-0 max-sm:[&_td]:px-1 max-sm:[&_th]:px-1 max-sm:[&_tr>:first-child]:pl-0 max-sm:[&_tr>:last-child]:pr-0"
+>
   <summary
     class="flex w-fit cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground max-md:-my-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden"
   >

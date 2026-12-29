@@ -14,6 +14,7 @@
   import type { ActionInvoice } from "./list-rows.ts";
 
   let {
+    title = $bindable(),
     invoice,
     outstanding,
     refund,
@@ -21,6 +22,7 @@
     problem,
     onsave,
   }: {
+    title: HTMLElement | null;
     invoice: ActionInvoice;
     outstanding: number;
     refund: boolean;
@@ -63,9 +65,17 @@
   onsubmit={submit}
   aria-busy={pending}
 >
-  <div class="grid min-w-0 content-start gap-5 overflow-y-auto p-4 sm:p-6">
-    <Dialog.Header class="pr-8 text-left">
-      <Dialog.Title>{refund ? "Zapsat vratku" : "Zapsat úhradu"}</Dialog.Title>
+  <div
+    class="relative grid min-w-0 content-start gap-5 overflow-y-auto overscroll-contain p-4 sm:p-6"
+  >
+    <Dialog.Header class="pr-10 text-left">
+      <Dialog.Title
+        bind:ref={title}
+        tabindex={-1}
+        class="text-base leading-snug font-semibold outline-none"
+      >
+        {refund ? "Zapsat vratku" : "Zapsat úhradu"}
+      </Dialog.Title>
       <Dialog.Description class="wrap-anywhere">
         Faktura {invoice.number} · {invoice.customer?.fields.name}
       </Dialog.Description>
@@ -165,10 +175,22 @@
         />
       </Field.Field>
     </Field.Group>
+    <Dialog.Close
+      disabled={pending}
+      aria-label="Zavřít"
+      type="button"
+      class={buttonVariants({
+        variant: "ghost",
+        size: "icon-sm",
+        class: "absolute top-2 right-2 max-md:size-11 md:top-4 md:right-4",
+      })}
+    >
+      <X />
+    </Dialog.Close>
   </div>
   <div class="grid gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
     {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
-    <Dialog.Footer class="flex-row justify-end">
+    <Dialog.Footer class="flex-row justify-end max-sm:grid max-sm:grid-cols-2">
       <Dialog.Close
         disabled={pending}
         type="button"
@@ -183,16 +205,4 @@
       </Button>
     </Dialog.Footer>
   </div>
-  <Dialog.Close
-    disabled={pending}
-    aria-label="Zavřít"
-    type="button"
-    class={buttonVariants({
-      variant: "ghost",
-      size: "icon-sm",
-      class: "absolute top-2 right-2 max-md:size-11 md:top-4 md:right-4",
-    })}
-  >
-    <X />
-  </Dialog.Close>
 </form>

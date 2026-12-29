@@ -149,6 +149,17 @@ test("a future month-end schedule fits on a phone and does not issue early", asy
   await expect(page.getByRole("link", { name, exact: true })).toBeInViewport();
   await page.getByRole("link", { name: "Plánovaná fakturace" }).click();
   await expect(page.getByRole("heading", { name: /Plánovaná fakturace bez DPH/ })).toBeInViewport();
+  const largerText = await page.addStyleTag({ content: "html { font-size: 125% }" });
+  await page.getByText("Zobrazit čísla v tabulce").click();
+  const forecast = page.getByRole("table", { name: "Plánovaná fakturace po měsících" });
+  await expect(forecast.locator("tbody tr")).toHaveCount(12);
+  // The invoice amounts should fit even when the table has its own scroll container.
+  await expect
+    .poll(() => forecast.evaluate((table) => table.clientWidth <= table.parentElement!.clientWidth))
+    .toBe(true);
+  await largerText.evaluate((style) => {
+    style.parentNode?.removeChild(style);
+  });
   await page.getByRole("link", { name, exact: true }).click();
   await expect(page.getByText("Z této šablony se zatím nevystavila žádná faktura.")).toBeVisible();
   await fits();

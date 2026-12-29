@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { fitDialog } from "../components/viewport.ts";
+  import { tick, untrack } from "svelte";
   import { ExternalLink, FileText, X } from "@lucide/svelte";
   import { transferFields, type BankEntry, type BankCandidate } from "@cinkbot/core/bank";
   import { Button } from "@cinkbot/ui/button";
@@ -148,7 +149,14 @@
   }}
 >
   <Dialog.Content
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
+    {@attach fitDialog}
+    mobileSheet={!!row}
+    class={[
+      "max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0",
+      row
+        ? "max-sm:overflow-hidden max-sm:p-0"
+        : "max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none",
+    ]}
     showCloseButton={false}
     onOpenAutoFocus={(event) => {
       if (row && title) {
@@ -166,7 +174,7 @@
     >
       <div class="grid min-w-0 content-start gap-5 overflow-y-auto p-4 sm:p-6">
         <Dialog.Header class="pr-8 text-left">
-          <Dialog.Title tabindex={-1} bind:ref={title} class="outline-none">
+          <Dialog.Title tabindex={-1} bind:ref={title} class="text-base outline-none">
             {reopening
               ? reopenLabel + "?"
               : row
@@ -177,8 +185,14 @@
           </Dialog.Title>
           <Dialog.Description class="wrap-anywhere">
             {#if row}
-              {money(row.amountHalere)} · {date(row.paidOn)} · {row.account}<br />
-              {row.variableSymbol ? "VS " + row.variableSymbol : "Bez VS"} · ID {transactionId(row)}
+              <span class="mb-1 flex flex-wrap items-baseline gap-x-3">
+                <strong class="text-lg font-semibold text-foreground tabular-nums">
+                  {money(row.amountHalere)}
+                </strong>
+                {row.variableSymbol ? "VS " + row.variableSymbol : "Bez VS"}
+              </span>
+              <time datetime={row.paidOn}>{date(row.paidOn)}</time> · {row.account}<br />
+              <span class="text-xs">ID {transactionId(row)}</span>
             {:else}
               Přesná shoda se rovnou zapíše jako úhrada. Ostatní platby zůstanou ke kontrole.
             {/if}
@@ -262,6 +276,7 @@
             <Button
               type="button"
               variant="outline"
+              class="max-md:h-11"
               aria-expanded={picking}
               onclick={() => (picking = !picking)}
             >
@@ -324,7 +339,9 @@
           {/if}
         </fieldset>
       </div>
-      <div class="grid gap-3 border-t p-4 sm:px-6">
+      <div
+        class="grid gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6"
+      >
         {#if problem}<p role="alert" class="text-destructive text-sm">{problem}</p>{/if}
         <Dialog.Footer class="flex-row flex-wrap items-center justify-end max-md:[&_button]:h-11">
           {#if row && !ignoring && !reopening}
@@ -333,9 +350,11 @@
               variant="ghost"
               class="mr-auto px-2"
               disabled={busy}
-              onclick={() => {
+              onclick={async () => {
                 ignoring = true;
                 problem = "";
+                await tick();
+                title?.focus();
               }}
             >
               Vyřadit
@@ -373,7 +392,7 @@
         size="icon-sm"
         variant="ghost"
         aria-label="Zavřít"
-        class="absolute top-3 right-3"
+        class="absolute top-3 right-3 max-md:top-1.5 max-md:right-1.5 max-md:size-11"
         disabled={busy}
         onclick={() => (open = false)}
       >

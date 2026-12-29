@@ -11,7 +11,8 @@
   import { Button } from "@cinkbot/ui/button";
   import * as Item from "@cinkbot/ui/item";
   import * as Table from "@cinkbot/ui/table";
-  import { money } from "./format.ts";
+  import { money, wrapAmount } from "./format.ts";
+  import AmountRow from "./AmountRow.svelte";
 
   type Breakdown = Pick<Invoice, "items" | "totals" | "credit" | "intro"> &
     (Pick<Invoice, "supplier" | "status"> | { payer: boolean });
@@ -29,20 +30,24 @@
   const credited = $derived(new Map(credit?.lines.map((line) => [line.id, line.netHalere])));
 
   function amount(line: InvoiceLine) {
-    return money(credit ? -credited.get(line.id)! : calculateLineTotals(line).netHalere);
+    return wrapAmount(
+      money(credit ? -credited.get(line.id)! : calculateLineTotals(line).netHalere)
+    );
   }
 </script>
 
 {#snippet description(line: InvoiceLine)}
-  <p class="font-medium">{line.name || "Položka bez názvu"}</p>
   {#if line.description}
-    <p class="mt-0.5 text-[13px] whitespace-pre-line text-muted-foreground">{line.description}</p>
+    <p class="text-[13px] whitespace-pre-line text-muted-foreground">{line.description}</p>
   {/if}
 {/snippet}
 
 <Card.Root size="sm" class="min-w-0 gap-0 pb-0">
-  <Card.Header class="pb-2">
+  <Card.Header class="flex items-baseline justify-between gap-2 pb-2">
     <Card.Title><h2>Položky</h2></Card.Title>
+    {#if compact.current && payer && invoice.items.length}
+      <span class="text-[13px] text-muted-foreground">Částky bez DPH</span>
+    {/if}
   </Card.Header>
   {#if invoice.intro}
     <Card.Content class="pb-3 wrap-anywhere whitespace-pre-line">{invoice.intro}</Card.Content>
@@ -61,25 +66,35 @@
       {#each invoice.items as line (line.id)}
         <Item.Root
           role="listitem"
-          class="min-w-0 flex-col items-stretch gap-2 rounded-none border-0 border-foreground/15 py-3 wrap-anywhere not-first:border-t"
+          class="min-w-0 flex-col flex-nowrap items-stretch gap-1 rounded-none border-0 border-foreground/15 py-3 wrap-anywhere not-first:border-t"
         >
-          <div>{@render description(line)}</div>
-          <dl
-            class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
-          >
-            {#if !credit}
-              <dt>Množství</dt>
-              <dd>{line.quantity.replace(".", ",")} {line.unit}</dd>
-              <dt>Cena za jednotku</dt>
-              <dd>{money(line.priceHalere)}</dd>
-            {/if}
-            {#if payer}
-              <dt>DPH</dt>
-              <dd>{line.vatRate} %</dd>
-            {/if}
-            <dt>{amountLabel}</dt>
-            <dd class="font-semibold">{amount(line)}</dd>
-          </dl>
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p class="min-w-0 grow basis-28 font-medium">{line.name || "Položka bez názvu"}</p>
+            <p class="ml-auto max-w-full text-right font-semibold tabular-nums">
+              <span class="sr-only">{amountLabel}</span>
+              {amount(line)}
+            </p>
+          </div>
+          {#if !credit || payer}
+            <p
+              class="flex flex-wrap items-baseline gap-x-1 text-[13px] text-muted-foreground tabular-nums"
+            >
+              {#if !credit}
+                <span>
+                  <span class="sr-only">Množství</span>
+                  {line.quantity.replace(".", ",")}
+                  {line.unit}
+                </span>
+                <span>
+                  <span aria-hidden="true">×</span>
+                  <span class="sr-only">Cena za jednotku</span>
+                  {wrapAmount(money(line.priceHalere))}
+                </span>
+              {/if}
+              {#if payer}<span class="ml-auto">DPH {line.vatRate} %</span>{/if}
+            </p>
+          {/if}
+          {@render description(line)}
         </Item.Root>
       {/each}
     </Item.Group>
@@ -101,16 +116,21 @@
           <Table.Row
             class="tabular-nums hover:bg-transparent [&>td]:wrap-anywhere [&>td]:whitespace-normal"
           >
-            <Table.Cell class="py-3 pl-4">{@render description(line)}</Table.Cell>
+            <Table.Cell class="space-y-0.5 py-3 pl-4">
+              <p class="font-medium">{line.name || "Položka bez názvu"}</p>
+              {@render description(line)}
+            </Table.Cell>
             {#if !credit}
               <Table.Cell class="text-right">
                 {line.quantity.replace(".", ",")}
                 {line.unit}
               </Table.Cell>
-              <Table.Cell class="text-right">{money(line.priceHalere)}</Table.Cell>
+              <Table.Cell class="text-right text-balance">
+                {wrapAmount(money(line.priceHalere))}
+              </Table.Cell>
             {/if}
             {#if payer}<Table.Cell class="text-right">{line.vatRate} %</Table.Cell>{/if}
-            <Table.Cell class="pr-4 text-right font-semibold">
+            <Table.Cell class="pr-4 text-right font-semibold text-balance">
               {amount(line)}
             </Table.Cell>
           </Table.Row>
@@ -119,25 +139,22 @@
     </Table.Root>
   {/if}
   <Card.Footer class="border-t bg-muted/50 pb-4">
-    <dl
-      class="grid w-full grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 tabular-nums [&>dd]:text-right [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground"
-    >
+    <dl class="grid w-full min-w-0 gap-1">
       {#if payer}
-        <dt>Celkem bez DPH</dt>
-        <dd>{money(invoice.totals.netHalere)}</dd>
+        <AmountRow label="Celkem bez DPH" halere={invoice.totals.netHalere} />
         {#each vatGroups as group}
-          <dt>DPH {group.rate} %</dt>
-          <dd>{money(group.vatHalere)}</dd>
+          <AmountRow label={"DPH " + group.rate + " %"} halere={group.vatHalere} />
         {/each}
       {/if}
-      <dt>
-        {credit
+      <AmountRow
+        label={credit
           ? "Celkem na dokladu"
           : "status" in invoice && invoice.status === "issued"
             ? "Celkem na faktuře"
             : "Celkem"}
-      </dt>
-      <dd class="text-xl font-semibold tracking-tight">{money(invoice.totals.grossHalere)}</dd>
+        halere={invoice.totals.grossHalere}
+        total
+      />
     </dl>
   </Card.Footer>
 </Card.Root>

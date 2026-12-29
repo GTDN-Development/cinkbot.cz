@@ -128,7 +128,7 @@
       class="hidden max-md:h-11 noscript:block"
       {accept}
       {disabled}
-      aria-describedby="{kind}-hint"
+      aria-describedby="{kind}-hint image-format"
       onchange={(event) => {
         void select(event.currentTarget.files);
         pickerKey++;
@@ -146,7 +146,7 @@
     aria-busy={reading}
     aria-label={action}
     aria-invalid={!!error}
-    aria-describedby={error ? `${kind}-error` : `${kind}-hint`}
+    aria-describedby={error ? `${kind}-error` : `${kind}-hint image-format`}
     onclick={() => picker?.click()}
     ondragover={(event) => {
       event.preventDefault();
@@ -204,11 +204,10 @@
   {/if}
   <Field.Description id="{kind}-hint" class="text-[13px]">
     {#if kind === "stamp"}
-      Jeden obrázek podpisu, razítka nebo obojího. Ořízněte prázdné okraje.
+      Podpis i razítko nahrajte jako jeden obrázek.
     {:else}
       Logo se zobrazí v záhlaví faktury.
     {/if}
-    Doporučený rozměr je 840 × 280 px. PNG, JPG, WebP nebo SVG do 2 MB.
   </Field.Description>
   {#if error}<Field.Error id="{kind}-error">{error}</Field.Error>{/if}
 </Field.Field>

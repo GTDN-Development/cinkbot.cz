@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { Download, Ellipsis, LoaderCircle } from "@lucide/svelte";
+  import { Download, LoaderCircle } from "@lucide/svelte";
   import { buttonVariants } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
 
@@ -69,15 +69,15 @@
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger
-    class={buttonVariants({ variant: "outline", size: "icon", class: "max-md:size-11" })}
+    class={buttonVariants({ variant: "outline", class: "max-md:h-11 max-sm:w-11" })}
     disabled={exporting || searching || !total}
     title={!searching && !total ? "Ve výběru nejsou žádné záznamy k exportu." : undefined}
     aria-busy={exporting}
     aria-label={view === "customers" ? "Export kontaktů" : "Export ceníku"}
   >
     {#if exporting}<LoaderCircle class="animate-spin motion-reduce:animate-none" />{:else}<Download
-        class="sm:hidden"
-      /><Ellipsis class="max-sm:hidden" />{/if}
+      />{/if}
+    <span class="max-sm:hidden">Export</span>
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="start" class="w-56">
     <DropdownMenu.Group>

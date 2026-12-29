@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fitDialog } from "../components/viewport.ts";
   import { untrack } from "svelte";
   import type { InvoiceSettlement, PaymentFields } from "@cinkbot/core/invoice";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -28,6 +29,7 @@
   let open = $state(true);
   let pending = $state(false);
   let problem = $state("");
+  let title = $state<HTMLElement | null>(null);
 
   function changeOpen(value: boolean) {
     if (!pending) open = value;
@@ -58,8 +60,17 @@
   }}
 >
   <Dialog.Content
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
+    {@attach fitDialog}
+    mobileSheet
+    class="grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:overflow-hidden max-sm:p-0 sm:max-h-[calc(100dvh-2rem)]"
     showCloseButton={false}
+    onOpenAutoFocus={(event) => {
+      // The balance and today's date are prefilled. Let touch users confirm without a keyboard.
+      if (title && matchMedia("(pointer: coarse)").matches) {
+        event.preventDefault();
+        title.focus({ preventScroll: true });
+      }
+    }}
     onCloseAutoFocus={(event) => event.preventDefault()}
     onEscapeKeydown={(event) => {
       if (pending) event.preventDefault();
@@ -69,6 +80,7 @@
     }}
   >
     <PaymentForm
+      bind:title
       invoice={initial.invoice}
       outstanding={initial.outstanding}
       refund={initial.refund}

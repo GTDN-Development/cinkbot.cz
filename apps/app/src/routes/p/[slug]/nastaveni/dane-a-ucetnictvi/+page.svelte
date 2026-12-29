@@ -135,7 +135,7 @@
   <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
     Daně a účetnictví
   </h2>
-  <Field.Field id="export" tabindex={-1} class="min-w-0 gap-2">
+  <Field.Field id="export" data-settings-section tabindex={-1} class="min-w-0 gap-2">
     <Field.Label for="preferred-format">Výchozí formát exportu</Field.Label>
     <NativeSelect.Root
       id="preferred-format"
@@ -150,24 +150,22 @@
         </NativeSelect.Option>
       {/each}
     </NativeSelect.Root>
-    <Field.Description>{formats[draft.format][1]}</Field.Description>
-    <p class="text-sm text-muted-foreground">
-      Výchozí volba pro celý tým. Ve <a
+    <Field.Description class="text-[13px]">{formats[draft.format][1]}</Field.Description>
+    <p class="text-[13px] text-muted-foreground">
+      Platí pro celý tým. Jiný formát můžete vybrat při <a
         class="underline underline-offset-4 max-md:-my-2 max-md:inline-block max-md:py-2"
         href={viewHref(data.profile.slug, "invoices")}
       >
-        fakturách
-      </a> ji při exportu můžete změnit.
+        exportu faktur
+      </a>.
     </p>
   </Field.Field>
   <Separator />
-  <div id="evidence" tabindex="-1" class="grid gap-1">
+  <div id="evidence" data-settings-section tabindex="-1" class="grid gap-1">
     <h3 class="font-semibold">
       Daňový režim <span class="text-sm font-normal text-muted-foreground">(nepovinné)</span>
     </h3>
-    <p class="text-sm text-muted-foreground">
-      Volba platí pro tento profil, dokud ji nezměníte. Nemění DPH ani vystavené faktury.
-    </p>
+    <p class="text-sm text-muted-foreground">Volba nemění režim DPH ani vystavené faktury.</p>
   </div>
   <div
     class="grid min-w-0 gap-4 @min-[30rem]/panel:grid-cols-2 [&_select]:scroll-mb-[min(14rem,34dvh)]"

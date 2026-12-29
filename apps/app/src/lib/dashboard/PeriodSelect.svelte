@@ -30,7 +30,8 @@
     <NativeSelect.Root
       aria-label={label}
       size="sm"
-      disabled={!ready || busy}
+      disabled={!ready}
+      aria-busy={busy}
       class="max-w-full [&_select]:[field-sizing:content] [&_select]:pl-8 [&_select]:font-medium max-md:[&_select]:h-11!"
       bind:value={() => period, (next) => onchange(reportPeriod.parse(next))}
     >

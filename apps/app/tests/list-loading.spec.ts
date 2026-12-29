@@ -28,6 +28,40 @@ async function pauseAppScripts(page: Page) {
   return scripts.resolve;
 }
 
+test("setup keeps early input and enables the next step once it can handle clicks", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.7.133" });
+  await page.goto("/registrace");
+  await register(page, "Pomalé připojení", `setup-${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Pokračovat" }).click();
+  await expect(page).toHaveURL(/\/zacit$/);
+  const tab = await browser.newPage({
+    baseURL,
+    storageState: await page.context().storageState(),
+    serviceWorkers: "block",
+  });
+  const resume = await pauseAppScripts(tab);
+  try {
+    await tab.goto(page.url(), { waitUntil: "commit" });
+    const next = tab.getByRole("button", { name: "Pokračovat" });
+    await expect(next).toBeDisabled();
+    await tab.getByLabel("IČO", { exact: true }).fill("12345678");
+    await tab.getByLabel("Ulice a číslo").fill("Příkladná 7");
+    await tab.getByLabel("PSČ").fill("301 00");
+    await tab.getByLabel("Obec").fill("Plzeň");
+    resume();
+    await next.click();
+    await expect(tab.getByLabel("Číslo účtu a kód banky")).toBeVisible();
+    await expect(tab.getByText("Příkladná 7, 301 00 Plzeň")).toBeVisible();
+  } finally {
+    resume();
+    await tab.close();
+  }
+});
+
 test("a profile color selected before hydration is still selected and can be saved", async ({
   page: setup,
   browser,
@@ -182,11 +216,17 @@ test("reuses server lists on hydration, coalesces tab wake-ups and refreshes on 
 });
 
 test("contact and invoice rows arrive with HTML even when the JS bundle is slow", async ({
-  page,
+  page: setup,
+  browser,
+  baseURL,
 }) => {
-  const { path, customer, id, invoice } = await prepareInvoiceProfile(page);
-  await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() });
+  const { path, customer, id, invoice } = await prepareInvoiceProfile(setup);
+  await invoke(setup, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() });
+  const storageState = await setup.context().storageState();
   for (const section of ["kontakty", "faktury", "kontakty/" + customer.id]) {
+    // A warm WebKit page can reuse the app entry without waiting for the paused request.
+    const page = await browser.newPage({ baseURL, storageState, serviceWorkers: "block" });
+    await installToolManager(page);
     const resume = await pauseAppScripts(page);
     try {
       const response = await page.goto(path + "/" + section, { waitUntil: "commit" });
@@ -205,11 +245,13 @@ test("contact and invoice rows arrive with HTML even when the JS bundle is slow"
           "150,02"
         );
       }
+      resume();
+      await expectTools(page, true);
+      await expect(page.locator("main tbody tr")).toHaveCount(1);
     } finally {
       resume();
+      await page.close();
     }
-    await expectTools(page, true);
-    await expect(page.locator("main tbody tr")).toHaveCount(1);
   }
 });
 
@@ -283,6 +325,12 @@ test("a delayed directory editor can be dismissed before its code arrives", asyn
     await expect(pending).toBeVisible();
     await page.getByRole("searchbox", { name: "Hledat kontakt" }).click();
     await expect(pending).toBeHidden();
+    await create.click();
+    await expect(pending).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog").getByRole("searchbox")).toBeFocused();
+    await expect(pending).toBeHidden();
+    await page.keyboard.press("Escape");
   } finally {
     release.resolve();
   }

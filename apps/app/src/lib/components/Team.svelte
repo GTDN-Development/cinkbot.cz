@@ -1,12 +1,11 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";
-  import { Check, LoaderCircle, Mail, Plus } from "@lucide/svelte";
+  import { Check, ChevronDown, LoaderCircle, Mail, Plus } from "@lucide/svelte";
   import { tick } from "svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import * as Avatar from "@cinkbot/ui/avatar";
   import { Badge } from "@cinkbot/ui/badge";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
-  import { Separator } from "@cinkbot/ui/separator";
   import * as Table from "@cinkbot/ui/table";
   import { roles } from "../roles.ts";
   import * as Field from "@cinkbot/ui/field";
@@ -120,9 +119,9 @@
       </h2>
       <p class="text-muted-foreground @xl/team:pr-44">
         {#if data.members.length === 1 && data.invitations.length === 0}
-          K tomuto profilu máte přístup jen vy. Můžete pozvat kolegu nebo účetní.
+          K tomuto profilu máte přístup jen vy.
         {:else}
-          Každý má vlastní přihlášení. Změny přístupu platí jen pro tento profil.
+          Změny přístupu platí jen pro tento profil.
         {/if}
       </p>
       {#key form?.invitationUrl}
@@ -180,23 +179,24 @@
             <Field.Description
               id="roles-hint"
               aria-live="polite"
-              class="col-span-full wrap-anywhere"
+              class="col-span-full text-[13px] wrap-anywhere"
             >
               <span
-                class="mb-1 hidden font-medium text-foreground group-has-[option[value=accountant]:checked]/invite:block"
+                class="mb-2 hidden font-medium text-foreground group-has-[option[value=accountant]:checked]/invite:block"
               >
                 Účetní může zamykat a odemykat doklady. Nemůže měnit faktury, úhrady ani nastavení
                 firmy.
               </span>
               <span
-                class="mb-1 hidden font-medium text-foreground group-has-[option[value=clerk]:checked]/invite:block"
+                class="mb-2 hidden font-medium text-foreground group-has-[option[value=clerk]:checked]/invite:block"
               >
                 Fakturant může vystavovat a odesílat faktury, upravovat odemčené faktury, kontakty a
                 ceník a zapisovat úhrady. Doklady nemůže zamykat ani odemykat.
               </span>
-              Pozvaný uživatel uvidí i starší faktury, kontakty a úhrady včetně poznámek v profilu
+              Pozvaný uvidí i starší faktury, kontakty a úhrady včetně poznámek v profilu
               <strong>{data.profile?.name}</strong>. Může exportovat faktury, kontakty a ceník a
-              přidávat a upravovat vlastní interní poznámky. Odkaz v e-mailu platí 48 hodin.
+              přidávat a upravovat vlastní interní poznámky.
+              <span class="mt-2 block">Odkaz v e-mailu platí 48 hodin.</span>
             </Field.Description>
             <Button
               type="submit"
@@ -241,10 +241,7 @@
         </Alert.Root>
       {/if}
 
-      <div>
-        <h3 class="text-base font-semibold">Lidé s přístupem</h3>
-        <p class="text-muted-foreground">Každý používá svůj účet. Hesla nesdílejte.</p>
-      </div>
+      <h3 class="text-base font-semibold">Lidé s přístupem</h3>
       <ul class="min-w-0 divide-y rounded-xl border px-4">
         {#each data.members as member (member.id)}
           <li>
@@ -337,15 +334,14 @@
         {/each}
       </ul>
     </section>
-    <Separator />
-    <section class="grid min-w-0 gap-4">
-      <div>
-        <h3 class="text-base font-semibold">Co která role smí</h3>
-        <p class="text-muted-foreground">
-          Oprávnění platí jen pro tento profil. Roli můžete kdykoli změnit.
-        </p>
-      </div>
-      <dl class="divide-y rounded-xl border px-4 @lg/team:hidden">
+    <details class="group/roles min-w-0 rounded-xl border">
+      <summary
+        class="flex min-h-11 items-center justify-between gap-2 rounded-xl px-4 py-3 font-medium hover:bg-muted"
+      >
+        Porovnat oprávnění rolí
+        <ChevronDown class="size-4 text-muted-foreground group-open/roles:rotate-180" />
+      </summary>
+      <dl class="divide-y border-t px-4 @lg/team:hidden">
         <div class="grid gap-1 py-3">
           <dt class="font-semibold">{roles.owner}</dt>
           <dd class="text-muted-foreground">
@@ -368,7 +364,7 @@
           </dd>
         </div>
       </dl>
-      <div class="hidden min-w-0 overflow-hidden rounded-xl border @lg/team:block">
+      <div class="hidden min-w-0 overflow-hidden rounded-b-xl border-t @lg/team:block">
         <Table.Root aria-label="Oprávnění podle role">
           <Table.Header>
             <Table.Row>
@@ -406,6 +402,6 @@
           </Table.Body>
         </Table.Root>
       </div>
-    </section>
+    </details>
   </div>
 {/if}

@@ -191,7 +191,7 @@
     ? "Odběratele uložíme do kontaktů a doplníme na fakturu."
     : customer
       ? "Údaje na uložených fakturách zůstanou beze změny."
-      : "Stačí jméno nebo název firmy. Další údaje můžete doplnit později."}
+      : "Stačí jméno nebo název firmy."}
   submitLabel={invoice ? "Použít na faktuře" : customer ? "Uložit změny" : "Uložit kontakt"}
   {dirty}
   waiting={aresPending}

@@ -28,7 +28,7 @@
   );
 </script>
 
-<div class="mt-6 grid min-w-0 gap-4 md:grid-cols-2">
+<div class="mt-2 grid min-w-0 gap-4 md:grid-cols-2">
   {#each ["invoiced", "outstanding"] as kind}
     {@const outstanding = kind === "outstanding"}
     {@const rows = outstanding ? data?.outstanding : data?.invoiced}
@@ -39,21 +39,21 @@
       class="min-w-0 gap-4 sm:[--card-spacing:--spacing(5)]!"
     >
       <Card.Header class="gap-2">
-        {#if outstanding}
-          <p class="flex items-center text-[13px] text-muted-foreground md:h-8">
-            K dnešku · všechny roky
-          </p>
-        {:else}
-          <PeriodSelect {period} today={day} {onchange} label="Období fakturace kontaktů" />
-        {/if}
-        <Card.Title>
+        <Card.Title class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h2 id={"customers-" + kind} class="text-base font-semibold">
             {outstanding ? "Nejvyšší pohledávky" : "Nejvyšší fakturace"}
           </h2>
+          {#if !outstanding}
+            <span class="text-[13px] font-normal text-muted-foreground">po odečtení dobropisů</span>
+          {/if}
         </Card.Title>
-        <Card.Description class="text-[13px]">
-          {outstanding ? "Včetně faktur po splatnosti" : "Po odečtení dobropisů"}
-        </Card.Description>
+        {#if outstanding}
+          <Card.Description class="flex items-center text-[13px] md:min-h-8">
+            Neuhrazené částky za všechny roky
+          </Card.Description>
+        {:else}
+          <PeriodSelect {period} today={day} {onchange} label="Období fakturace kontaktů" />
+        {/if}
       </Card.Header>
       <Card.Content aria-busy={!rows} aria-live="polite">
         {#if !rows}<Skeleton class="h-16 w-full" />{:else if rows.length}

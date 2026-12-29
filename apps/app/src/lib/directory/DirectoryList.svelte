@@ -82,7 +82,7 @@
     {#each rows as row (row.id)}
       <Item.Root
         role="listitem"
-        class="border-border grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-none border-0 px-4 pt-1.5 pb-3 not-first:border-t"
+        class="border-border grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-0 rounded-none border-0 px-4 pt-1.5 pb-3 not-first:border-t"
       >
         <Item.Content class="min-w-0">
           {@render title(row)}
@@ -135,15 +135,15 @@
               {/if}
             </Table.Cell>
             {#if "ico" in row}
-              <Table.Cell>
+              <Table.Cell class="py-1">
                 {#if row.email}<a
-                    class="block truncate hover:underline"
+                    class="block w-fit max-w-full truncate leading-6 underline-offset-2 hover:underline"
                     href={"mailto:" + row.email}
                   >
                     {row.email}
                   </a>{/if}
                 {#if row.phone}<a
-                    class="block truncate text-[13px] text-muted-foreground hover:underline"
+                    class="block w-fit max-w-full truncate text-[13px] leading-6 text-muted-foreground underline-offset-2 hover:underline"
                     href={"tel:" + row.phone}
                   >
                     {row.phone}

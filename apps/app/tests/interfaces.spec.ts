@@ -163,7 +163,9 @@ test("connection addresses fit on a phone and stay selectable when clipboard per
   await registerProfile(page);
   await page.setViewportSize({ width: 320, height: 680 });
   const { path } = await currentProfile(page);
-  await page.goto(path + "/nastaveni/propojene-aplikace");
+  const response = await page.goto(path + "/nastaveni/propojene-aplikace");
+  // The connection list above the addresses should take up space in the first paint.
+  expect(await response?.text()).toContain("Žádné propojené aplikace");
   await expect(page.getByText("Žádné propojené aplikace")).toBeVisible();
   const mcp = page.getByRole("region", { name: "Připojit aplikaci přes MCP" });
   await expect(mcp).toContainText("Streamable HTTP");

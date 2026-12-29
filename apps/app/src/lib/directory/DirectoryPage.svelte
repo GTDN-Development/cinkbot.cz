@@ -70,6 +70,7 @@
   const params = $derived({ ...filters, offset, limit });
   const listing = $derived(customers ? findCustomers(params) : findCatalogItems(params));
   let chartsFor = $state.raw<typeof filters>();
+  let chartsSection = $state<HTMLDivElement>();
   const rankings = $derived(
     !report.hidden && chartsFor === filters
       ? getCustomerRankings({ ...filters, period: report.period })
@@ -88,6 +89,10 @@
   // Only rank a directory once the user approaches its charts. Pagination doesn't change the set.
   function loadCharts(node: HTMLElement) {
     const current = filters;
+    if (!("IntersectionObserver" in window)) {
+      chartsFor = current;
+      return;
+    }
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) chartsFor = current;
@@ -96,6 +101,16 @@
     );
     observer.observe(node);
     return () => observer.disconnect();
+  }
+
+  async function toggleCharts() {
+    report.toggle();
+    chartsFor = report.hidden ? undefined : filters;
+    if (report.hidden) return;
+    await tick();
+    // At the end of a long list the first chart would otherwise open below the fold.
+    if (chartsSection && chartsSection.getBoundingClientRect().bottom > window.innerHeight)
+      chartsSection.scrollIntoView({ block: "start" });
   }
 
   function showList(changes: Partial<DirectoryFilters>, replace = false) {
@@ -107,9 +122,16 @@
     return goto(href, { shallow: true, replace, state: page.state });
   }
 
-  // Only catalog results from quick search open a sheet. Contacts have their own route.
+  // Consume quick actions once. Reloading the directory shouldn't reopen an editor.
   $effect(() => {
     const id = url.searchParams.get("record");
+    if (!id && url.searchParams.get("create") === "1") {
+      untrack(() => {
+        if (editable) open(null, heading);
+        void showList({}, true);
+      });
+      return;
+    }
     if (customers || !id) return;
     let active = true;
     cancelLink = () => {
@@ -198,18 +220,33 @@
     returnTo = null;
   }
 
-  // A slow import must not open a sheet after the user has moved on.
+  // Neither a slow catalog lookup nor a lazy editor may take focus back
+  // after the user moves to another control or reopens the command palette.
   function dismissPendingEditor(node: HTMLElement) {
+    function dismiss(restore = false) {
+      if (cancelLink) void showList({}, true);
+      else if (restore) close();
+      else selected = undefined;
+    }
     const key = on(document, "keydown", (event) => {
-      if (event.key === "Escape" && !event.defaultPrevented) close();
-      if (event.key === "Tab") selected = undefined;
+      if (event.key === "Escape" && !event.defaultPrevented) dismiss(true);
+      if (
+        event.key === "Tab" ||
+        ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")
+      )
+        dismiss();
     });
     const outside = on(document, "pointerdown", (event) => {
-      if (!event.composedPath().includes(node)) selected = undefined;
+      if (!event.composedPath().includes(node)) dismiss();
+    });
+    const history = on(window, "popstate", () => {
+      cancelLink?.();
+      selected = undefined;
     });
     return () => {
       key();
       outside();
+      history();
     };
   }
 
@@ -261,38 +298,14 @@
   }
 </script>
 
-<header
-  class="mb-4 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 sm:mb-5 sm:items-end sm:gap-x-2"
->
-  <div class="contents sm:block sm:min-w-0 sm:flex-1">
-    <h1
-      class="scroll-mt-24 text-2xl font-semibold tracking-tight focus:outline-none max-[23rem]:text-xl"
-      tabindex="-1"
-      bind:this={heading}
-    >
-      {labels[view]}
-    </h1>
-    <p class="order-last min-w-0 basis-full wrap-anywhere text-muted-foreground sm:mt-1">
-      {#if customers}
-        <span class="flex flex-wrap items-center justify-between gap-x-3 sm:justify-start">
-          <span class="min-w-0 wrap-anywhere">Lidé a firmy v profilu {profile.name}</span>
-          <ReportToggle
-            charts
-            hidden={report.hidden}
-            onclick={() => {
-              chartsFor = undefined;
-              report.toggle();
-            }}
-          />
-        </span>
-      {:else}
-        <span class="sm:hidden">Položky profilu {profile.name}</span>
-        <span class="max-sm:hidden">
-          Položky, které vám nabídneme při psaní faktury. Cenu na faktuře můžete upravit.
-        </span>
-      {/if}
-    </p>
-  </div>
+<header class="mb-4 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-2 sm:mb-5">
+  <h1
+    class="scroll-mt-24 text-2xl font-semibold tracking-tight focus:outline-none max-[23rem]:text-xl"
+    tabindex="-1"
+    bind:this={heading}
+  >
+    {labels[view]}
+  </h1>
   <div class="ml-auto flex gap-2 noscript:hidden">
     <ExportMenu
       {view}
@@ -360,8 +373,15 @@
     </InputGroup.Root>
   </div>
   {#if cancelLink}
-    <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+    <p
+      role="status"
+      class="flex items-center gap-2 text-sm text-muted-foreground"
+      {@attach dismissPendingEditor}
+    >
       <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />Načítám položku…
+      <Button variant="link" size="sm" class="max-md:h-11" onclick={() => showList({}, true)}>
+        Zrušit
+      </Button>
     </p>
   {/if}
   {#if problem || listing.error}
@@ -430,7 +450,12 @@
     </div>
   {/if}
   {#each ["active", "archived"] as group}
-    <Tabs.Content value={group} class="min-w-0" aria-busy={searching}>
+    <Tabs.Content
+      value={group}
+      tabindex={result?.items.length ? -1 : 0}
+      class="focus-visible:ring-ring/50 min-w-0 rounded-xl focus-visible:ring-[3px]"
+      aria-busy={searching}
+    >
       {#if group === tab}
         {#if result?.items.length}
           <DirectoryList
@@ -452,7 +477,7 @@
             onresize={resize}
           />
         {:else if result && text.trim() === search && (!offset || result.total > offset)}
-          <Empty.Root class="min-h-72 border">
+          <Empty.Root class="min-h-48 border max-sm:gap-3 max-sm:px-5 max-sm:py-7 sm:min-h-64">
             <Empty.Header>
               <Empty.Media variant="icon">
                 {#if search}<SearchX />{:else if archived}<Archive
@@ -469,11 +494,10 @@
               </Empty.Title>
               <Empty.Description>
                 {#if search}Zkuste jiný výraz nebo vymažte hledání.
-                {:else if archived}Tady najdete archivované {customers ? "kontakty" : "položky"}.
-                  Kdykoli je můžete obnovit.
-                {:else if !editable}Máte přístup ke čtení. Nové záznamy může přidat vlastník nebo
-                  fakturant.
-                {:else if customers}Zadejte údaje ručně nebo vyhledejte kontakt podle IČO v ARESu.
+                {:else if archived && editable}Archivované {customers ? "kontakty" : "položky"} můžete
+                  kdykoli obnovit.
+                {:else if !editable}Záznamy může přidávat a obnovovat vlastník nebo fakturant.
+                {:else if customers}Kontakt přidejte ručně nebo podle IČO z ARESu.
                 {:else}Uložte si služby a zboží, které fakturujete opakovaně.
                 {/if}
               </Empty.Description>
@@ -481,6 +505,7 @@
             {#if search}<Empty.Content>
                 <Button
                   variant="outline"
+                  class="max-md:h-11"
                   onclick={() => {
                     text = "";
                     void showList({ search: "", offset: 0 }, true);
@@ -498,33 +523,39 @@
   {/each}
 </Tabs.Root>
 
-{#if customers}
-  <div id="customer-rankings" hidden={report.hidden}>
-    {#if !report.hidden && result?.items.length && text.trim() === search}
-      {#if !rankings}
-        <div {@attach loadCharts}></div>
-      {:else if rankings.error}
-        <div role="alert" class="mt-6 flex flex-wrap items-center gap-2 text-muted-foreground">
-          Grafy kontaktů se nepodařilo načíst.
-          <Button
-            variant="outline"
-            size="sm"
-            class="max-md:h-11"
-            disabled={rankings.loading}
-            onclick={() => rankings?.refresh().catch(() => undefined)}
-          >
-            Obnovit grafy
-          </Button>
-        </div>
-      {:else}
-        <CustomerRankings
-          data={rankings.current}
-          slug={profile.slug}
-          period={report.period}
-          onchange={report.select}
-        />
+{#if customers && result?.items.length && text.trim() === search}
+  <div
+    bind:this={chartsSection}
+    class="mt-4 scroll-mt-[calc(var(--header-height)+1rem)] noscript:hidden"
+  >
+    <ReportToggle charts hidden={report.hidden} onclick={toggleCharts} />
+    <div id="customer-rankings" hidden={report.hidden}>
+      {#if !report.hidden}
+        {#if !rankings}
+          <div {@attach loadCharts}></div>
+        {:else if rankings.error}
+          <div role="alert" class="mt-6 flex flex-wrap items-center gap-2 text-muted-foreground">
+            Grafy kontaktů se nepodařilo načíst.
+            <Button
+              variant="outline"
+              size="sm"
+              class="max-md:h-11"
+              disabled={rankings.loading}
+              onclick={() => rankings?.refresh().catch(() => undefined)}
+            >
+              Obnovit grafy
+            </Button>
+          </div>
+        {:else}
+          <CustomerRankings
+            data={rankings.current}
+            slug={profile.slug}
+            period={report.period}
+            onchange={report.select}
+          />
+        {/if}
       {/if}
-    {/if}
+    </div>
   </div>
 {/if}
 

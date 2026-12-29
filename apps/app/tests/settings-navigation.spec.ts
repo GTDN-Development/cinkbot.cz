@@ -17,8 +17,19 @@ test("the VAT preview points to affected schedules and drafts without changing t
     nextDate: Number(invoice.issueDate.slice(0, 4)) + 1 + "-01-01",
   };
   await invoke(page, "save_recurring_invoice", template);
-  await page.goto(path + "/nastaveni/fakturacni-udaje#dph");
+  await page.goto(path + "/nastaveni/fakturacni-udaje");
   await expectTools(page, true);
+  const nav = page.getByRole("navigation", { name: "Nastavení" });
+  const profile = nav.getByRole("link", { name: "Profil v aplikaci" });
+  await profile.click();
+  await expect(profile).toHaveAttribute("aria-current", "location");
+  await expect(page.locator("#fakturacni-profil")).toBeFocused();
+  await expect(page.locator("#fakturacni-profil")).toHaveCSS("outline-style", "none");
+  await nav.getByRole("link", { name: "Režim DPH" }).press("Enter");
+  await expect(page.locator("#dph")).toBeFocused();
+  await expect(page.locator("#dph")).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("radio", { name: "Neplátce DPH", exact: true })).toBeFocused();
   await page.getByRole("radio", { name: "Plátce DPH", exact: true }).click();
   await page.getByLabel("DIČ", { exact: true }).fill("CZ12345678");
   await expect(page.getByText("Pravidelné faktury ke kontrole (1)")).toBeVisible();

@@ -7,6 +7,7 @@
   import PermissionPicker from "../components/PermissionPicker.svelte";
 
   let {
+    disabled,
     grant,
     organizationId,
     detail,
@@ -14,6 +15,7 @@
     mcp,
     onsaved,
   }: {
+    disabled: boolean;
     grant: { id: string; version: number; name: string; activeScopes: string[] };
     organizationId: string;
     detail: string;
@@ -83,6 +85,7 @@
 <Dialog.Root bind:open={() => open, toggle}>
   <Dialog.Trigger
     bind:ref={trigger}
+    {disabled}
     class={buttonVariants({
       variant: "ghost",
       size: "sm",

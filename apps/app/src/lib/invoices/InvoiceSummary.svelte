@@ -5,7 +5,8 @@
   import type { InvoiceActivity, InvoiceActivityInput, InvoiceList } from "@cinkbot/core/invoice";
   import { Skeleton } from "@cinkbot/ui/skeleton";
   import * as Card from "@cinkbot/ui/card";
-  import { amount, count, documents, invoices, payments } from "../dashboard/format.ts";
+  import { count, documents, invoices, payments } from "../dashboard/format.ts";
+  import SummaryAmount from "../dashboard/SummaryAmount.svelte";
   import PeriodSelect from "../dashboard/PeriodSelect.svelte";
   import InvoiceActivityList from "./InvoiceActivityList.svelte";
   import { today } from "./format.ts";
@@ -18,7 +19,6 @@
     unpaidHref,
     overdueHref,
     onperiod,
-    oldestDays = 0,
     overview = false,
     busy = false,
   }: {
@@ -32,14 +32,13 @@
     unpaidHref?: string;
     overdueHref?: string;
     onperiod: (period: ReportPeriod) => void;
-    oldestDays?: number;
     overview?: boolean;
     busy?: boolean;
   } = $props();
   let selected = $state<Kind>();
   let list = $state<InvoiceActivityList>();
   const breakdown = $props.id();
-  let trigger: HTMLButtonElement | undefined;
+  const triggers: Partial<Record<Kind, HTMLButtonElement>> = {};
 
   const cards = $derived([
     [
@@ -47,7 +46,7 @@
         label: "Vyfakturováno",
         icon: FileText,
         value: activity?.grossHalere,
-        detail: activity && documents(activity.count) + " · podle data vystavení",
+        detail: activity && documents(activity.count),
         kind: activity?.count ? "invoiced" : undefined,
       },
       {
@@ -59,8 +58,7 @@
           payments(activity.paymentCount) +
             (activity.refundCount
               ? " · " + count(activity.refundCount, "vratka", "vratky", "vratek")
-              : "") +
-            " · podle data platby",
+              : ""),
         kind: activity && (activity.paymentCount || activity.refundCount) ? "received" : undefined,
       },
     ],
@@ -76,10 +74,7 @@
         label: "Z toho po splatnosti",
         icon: CircleAlert,
         value: balances?.overdueHalere,
-        detail:
-          balances &&
-          invoices(balances.overdueCount) +
-            (oldestDays ? " · nejstarší " + count(oldestDays, "den", "dny", "dní") : ""),
+        detail: balances && invoices(balances.overdueCount),
         href: balances?.overdueCount || overview ? overdueHref : undefined,
         warning: !!balances?.overdueCount,
       },
@@ -88,12 +83,19 @@
   const expanded = $derived(
     selected && cards[0].some((card) => card.kind === selected) ? selected : undefined
   );
+  // Keep the breakdown across periods with data, but do not reopen it
+  // after switching away from a period with no documents or payments.
+  $effect(() => {
+    if (activity && selected && !expanded) selected = undefined;
+  });
   export function refreshRows() {
     return list?.refresh();
   }
   function close() {
+    const trigger = expanded && triggers[expanded];
     selected = undefined;
     trigger?.focus({ preventScroll: true });
+    trigger?.closest('[data-slot="card"]')?.scrollIntoView({ block: "nearest" });
   }
   let ready = $state(false);
   onMount(() => {
@@ -120,10 +122,8 @@
             onchange={onperiod}
           />
         {:else}
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] min-[54rem]:min-h-8">
-            <span class="font-medium">K dnešku</span><span class="text-muted-foreground">
-              · Všechny roky
-            </span>
+          <div class="flex items-center text-[13px] font-medium min-[54rem]:min-h-8">
+            Celkem k dnešku<span class="sr-only"> za všechny roky</span>
           </div>
         {/if}
         <dl class="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:gap-3" aria-live="polite">
@@ -134,20 +134,21 @@
             <Card.Root
               size="sm"
               class={[
-                "relative min-w-0 gap-1 px-3 wrap-anywhere max-sm:py-2.5 max-[23rem]:px-2.5 sm:px-4",
-                (href || kind) && "focus-within:ring-ring focus-within:ring-2 hover:bg-muted/40",
-                kind && expanded === kind && "bg-muted/40",
+                "@container/total relative min-w-0 scroll-mt-[calc(var(--header-height)+1rem)] gap-1.5 px-3 wrap-anywhere max-sm:py-2.5 max-[23rem]:px-2.5 sm:px-4",
+                (href || kind) &&
+                  "has-focus-visible:ring-ring hover:bg-muted/50 has-focus-visible:ring-2",
+                kind && expanded === kind && "ring-primary bg-muted/60",
               ]}
             >
               <dt
                 class={[
-                  "flex items-center gap-1.5 text-[13px] sm:text-sm",
+                  "flex items-center gap-1.5 text-[13px] @min-[12rem]/total:text-sm",
                   red ? "text-destructive" : "text-muted-foreground",
                 ]}
               >
                 <card.icon
                   class={[
-                    "size-4 shrink-0 max-[27rem]:hidden",
+                    "size-4 shrink-0 @max-[12rem]/total:hidden",
                     card.icon === Check && "rounded-full bg-lime p-0.5 text-plum",
                   ]}
                   strokeWidth={card.icon === Check ? 3 : 2}
@@ -160,7 +161,7 @@
                   >
                     {card.label}
                   </a>
-                  <ArrowRight class="ml-auto size-3.5 shrink-0 max-[26rem]:hidden" />
+                  <ArrowRight class="ml-auto size-3.5 shrink-0 @max-[9rem]/total:hidden" />
                 {:else if kind}
                   <button
                     type="button"
@@ -168,30 +169,20 @@
                     aria-expanded={expanded === kind}
                     aria-controls={breakdown}
                     class="flex flex-1 items-center justify-between gap-1 text-left after:absolute after:inset-0 hover:underline focus-visible:outline-none"
-                    onclick={(event) => {
-                      trigger = event.currentTarget;
-                      selected = selected === kind ? undefined : kind;
-                    }}
+                    bind:this={triggers[kind]}
+                    onclick={() => (selected = selected === kind ? undefined : kind)}
                   >
                     {card.label}<ChevronDown
                       class={[
-                        "size-3.5 shrink-0 max-[23rem]:hidden noscript:hidden",
+                        "size-3.5 shrink-0 noscript:hidden",
                         expanded === kind && "rotate-180",
                       ]}
                     />
                   </button>
                 {:else}{card.label}{/if}
               </dt>
-              <dd
-                data-slot="card-title"
-                class={[
-                  "font-bold tracking-tight tabular-nums",
-                  (card.value?.length ?? 0) > 10
-                    ? "text-base sm:text-xl"
-                    : "text-lg max-[23rem]:text-base sm:text-2xl",
-                ]}
-              >
-                {#if card.value !== undefined}{amount(card.value)}{:else}<Skeleton
+              <dd data-slot="card-title">
+                {#if card.value !== undefined}<SummaryAmount halere={card.value} />{:else}<Skeleton
                     class="my-1 h-5 w-3/4 sm:h-6"
                   />{/if}
               </dd>
@@ -202,13 +193,19 @@
           {/each}
         </dl>
       </div>
+      {#if i === 0}
+        <div
+          id={breakdown}
+          class="min-w-0 min-[54rem]:col-span-full min-[54rem]:row-start-3"
+          hidden={!expanded}
+        >
+          {#if expanded}
+            {#key JSON.stringify([filters, expanded, activity?.today])}
+              <InvoiceActivityList bind:this={list} {filters} {slug} kind={expanded} {close} />
+            {/key}
+          {/if}
+        </div>
+      {/if}
     {/each}
-  </div>
-  <div id={breakdown}>
-    {#if expanded}
-      {#key JSON.stringify([filters, expanded, activity?.today])}
-        <InvoiceActivityList bind:this={list} {filters} {slug} kind={expanded} {close} />
-      {/key}
-    {/if}
   </div>
 </section>

@@ -35,10 +35,21 @@ test("contact rankings include later pages, follow search and update when a paym
   const turnover = page.getByRole("region", { name: "Nejvyšší fakturace" });
   const balances = page.getByRole("region", { name: "Nejvyšší pohledávky" });
   await expect(page.getByRole("table", { name: "Kontakty" })).not.toContainText(garden.name);
-  await page.getByRole("navigation", { name: "Stránky kontaktů" }).scrollIntoViewIfNeeded();
+  const pagination = page.getByRole("navigation", { name: "Stránky kontaktů" });
+  await pagination.scrollIntoViewIfNeeded();
   await expect(turnover.getByRole("link").first()).toContainText(garden.name);
   await expect(turnover).toContainText("1 400,50 Kč");
   await expect(balances.getByRole("link")).toHaveCount(2);
+  const toggle = page.getByRole("button", { name: /^(Skrýt|Zobrazit) grafy$/ });
+  const button = await toggle.boundingBox();
+  expect(button!.y).toBeGreaterThan((await pagination.boundingBox())!.y);
+  expect(button!.y).toBeLessThan((await turnover.boundingBox())!.y);
+  await toggle.click();
+  await expect(turnover).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.press("Enter");
+  await expect(turnover.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  await expect(toggle).toBeFocused();
   expect(
     await invoke(page, "record_invoice_payment", {
       id: largest.id,

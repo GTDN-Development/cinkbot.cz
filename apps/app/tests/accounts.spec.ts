@@ -117,9 +117,16 @@ test("bookmarks and legacy links keep the requested profile after a rename and a
   await expect(page).toHaveURL(first.path + "/kontakty?search=zkouska");
   await expect(page.getByRole("searchbox", { name: "Hledat kontakt" })).toHaveValue("zkouska");
   expect(await currentProfile(page)).toEqual(first);
+  const desktop = page.viewportSize()!;
+  const company = (name: string) => page.getByRole("main").getByText(name, { exact: true });
+  await expect(company("Nový název")).toBeHidden();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(company("Nový název")).toBeInViewport();
   await page.goto(second.path);
   await expect(page).toHaveURL(second.path);
   expect(await currentProfile(page)).toEqual(second);
+  await expect(company("Jiný profil")).toBeInViewport();
+  await page.setViewportSize(desktop);
 
   const recordId = randomUUID();
   const filters = "?search=A%26B&archived=true&offset=25&record=" + recordId;
@@ -508,6 +515,17 @@ test("membership is limited to the invited business and ends on the next request
     await member.goto(appearance);
     await expect(member).toHaveURL(company.path + "/nastaveni/tym");
     await expect(member.getByRole("link", { name: "Vzhled faktur" })).toHaveCount(0);
+    await expectTools(member, false);
+    await member.getByRole("button", { name: "Hledat v aplikaci" }).click();
+    const palette = member.getByRole("dialog", { name: "Hledat v aplikaci" });
+    await expect(palette.getByRole("link", { name: "Váš přístup" })).toBeVisible();
+    await expect(
+      palette.getByRole("link", { name: /Nov[áý] |Vzhled faktur|Historie plateb/ })
+    ).toHaveCount(0);
+    await palette.getByRole("searchbox").fill("nova pravidelna faktura");
+    await expect(palette.getByRole("status")).toContainText("Nic jsme nenašli.");
+    await member.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
     const sample = await member.request.post(appearance + "/nahled", {
       headers: { origin: new URL(member.url()).origin },
       data: { template: "classic-v1", color: "plum", qrPayment: true },
@@ -765,6 +783,7 @@ async function checkMobileSharing(page: Page) {
   const settings = page.getByRole("navigation", { name: "Nastavení" });
   await settings.locator("summary").filter({ hasText: "Fakturační profil" }).click();
   await openTeam(page);
+  await page.getByText("Porovnat oprávnění rolí").click();
   await expect(page.getByRole("term").filter({ hasText: "Účetní" })).toBeVisible();
   await page.getByText("Pozvat uživatele").click();
   // The disposable SMTP server only accepts recipients at example.test.

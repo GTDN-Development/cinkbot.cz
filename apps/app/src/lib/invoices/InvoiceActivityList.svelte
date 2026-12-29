@@ -23,6 +23,12 @@
   let offset = $state(0);
   const query = $derived(getInvoiceActivityRows({ ...filters, kind, offset }));
   const rows = $derived(query.error ? undefined : query.current);
+  let section: HTMLElement;
+  function changePage(step: number) {
+    offset += step * invoiceActivityPageSize;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  }
   refreshOnReuse(() => query, false);
   export function refresh() {
     return query.refresh().catch(() => undefined);
@@ -30,14 +36,18 @@
 </script>
 
 <section
-  class="mt-3 min-w-0 rounded-xl border px-3 py-2 sm:px-4"
+  bind:this={section}
+  tabindex="-1"
+  class="min-w-0 scroll-mt-[calc(var(--header-height)+1rem)] rounded-xl border px-3 py-2 outline-none sm:px-4"
   aria-labelledby="breakdown-label"
   aria-busy={query.loading}
 >
-  <div class="flex items-center justify-between gap-2">
-    <h3 id="breakdown-label" class="text-sm font-semibold">
+  <div
+    class="sticky top-(--header-height) z-10 flex items-center justify-between gap-2 bg-background"
+  >
+    <h2 id="breakdown-label" class="text-sm font-semibold">
       {receipts ? "Přijaté úhrady podle data platby" : "Doklady podle data vystavení"}
-    </h3>
+    </h2>
     <Button size="sm" variant="ghost" class="max-md:h-11" onclick={close}><X />Zavřít</Button>
   </div>
   {#if query.error}
@@ -49,7 +59,7 @@
       {#each rows.items as row}
         <li>
           <a
-            class="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 py-2 hover:underline sm:grid-cols-[7rem_minmax(0,1fr)_auto]"
+            class="grid min-h-11 scroll-mt-[calc(var(--header-height)+4rem)] grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 py-2 hover:underline sm:grid-cols-[7rem_minmax(0,1fr)_auto]"
             href={invoiceHref(slug, row.id)}
           >
             <time class="text-[13px] text-muted-foreground tabular-nums" datetime={row.date}>
@@ -87,7 +97,7 @@
         class="max-md:size-11"
         aria-label="Předchozí strana rozpisu"
         disabled={!offset || query.loading}
-        onclick={() => (offset -= invoiceActivityPageSize)}
+        onclick={() => changePage(-1)}
       >
         <ChevronLeft />
       </Button>
@@ -97,7 +107,7 @@
         class="max-md:size-11"
         aria-label="Další strana rozpisu"
         disabled={!rows?.hasMore || query.loading}
-        onclick={() => (offset += invoiceActivityPageSize)}
+        onclick={() => changePage(1)}
       >
         <ChevronRight />
       </Button>

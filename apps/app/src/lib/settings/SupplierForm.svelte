@@ -236,15 +236,7 @@
 {/snippet}
 
 {#snippet textField(field: TextField, label: string, placeholder?: string, hint?: string)}
-  <SupplierField
-    bind:draft={editor.draft}
-    {field}
-    {label}
-    {placeholder}
-    {hint}
-    error={errors[field]}
-    onloadingchange={(pending) => (editor.aresPending = pending)}
-  />
+  <SupplierField {editor} {field} {label} {placeholder} {hint} error={errors[field]} />
 {/snippet}
 
 {#snippet choices(
@@ -296,11 +288,6 @@
   {/if}
 {/snippet}
 
-{#snippet legend(title: string, details: string)}
-  <Field.Legend class="mb-0 font-semibold">{title}</Field.Legend>
-  <Field.Description class="mb-4">{details}</Field.Description>
-{/snippet}
-
 {#snippet integer(field: "nextNumber" | "dueDays", label: string, min: number, limit: number)}
   <Field.Field class="gap-1.5 @min-[28rem]/panel:max-w-56" data-invalid={!!errors[field]}>
     <Field.Label for={field}>{label}</Field.Label>
@@ -330,7 +317,7 @@
   onsubmit={submit}
   inert={!!editor.pending && editor.addressChanged}
   aria-busy={!!editor.pending}
-  class="grid min-w-0 gap-6"
+  class="grid min-w-0 gap-5 @min-[32rem]/panel:gap-6"
   novalidate
 >
   <input type="hidden" name="organizationId" value={draft.organizationId} />
@@ -342,10 +329,7 @@
         <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
           Vzhled faktur
         </h2>
-        <p class="text-sm text-muted-foreground">
-          Změny platí pro nové faktury. Uložené koncepty a vystavené faktury si ponechají svůj
-          vzhled.
-        </p>
+        <p class="text-sm text-muted-foreground">Vzhled se změní jen u nových faktur.</p>
       </div>
       <Button
         type="button"
@@ -380,7 +364,7 @@
       }}
     />
     {#key draft}
-      <div class="grid min-w-0 grid-cols-1 gap-6">
+      <div class="grid min-w-0 items-start gap-5 @min-[34rem]/panel:grid-cols-2">
         <InvoiceImageField
           kind="logo"
           {editor}
@@ -395,16 +379,21 @@
           {ready}
           onchange={() => (previewError = "")}
         />
+        <p id="image-format" class="col-span-full -mt-2 text-[13px] text-muted-foreground">
+          PNG, JPG, WebP nebo SVG do 2 MB. Doporučený rozměr 840 × 280 px.
+        </p>
       </div>
     {/key}
   {:else if view === "bank"}
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
-          Banka a platby
-        </h2>
-        <p class="text-sm text-muted-foreground">Kam vám mají odběratelé posílat platby.</p>
-      </div>
+    <div
+      class={[
+        "flex flex-wrap items-center justify-between gap-3",
+        !bankMatching && "@max-[48rem]/section:sr-only",
+      ]}
+    >
+      <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
+        Banka a platby
+      </h2>
       {#if bankMatching}
         <Button
           variant="outline"
@@ -424,9 +413,7 @@
           </div>
           <div>
             <h3 class="font-medium">Výchozí účet v Kč</h3>
-            <p class="text-[13px] text-muted-foreground">
-              Předvyplní se na nových fakturách. U každé můžete vybrat jiný účet.
-            </p>
+            <p class="text-[13px] text-muted-foreground">Předvyplní se na nových fakturách.</p>
           </div>
         </div>
         {@render textField(
@@ -543,41 +530,31 @@
       </div>
     {/if}
   {:else if view === "supplier"}
-    <div id="dodavatel" tabindex="-1">
+    <div id="dodavatel" tabindex="-1" data-settings-section>
       <h2 class="text-lg font-semibold tracking-tight">Fakturační údaje</h2>
-      <p class="text-sm text-muted-foreground">Tyto údaje se na fakturách zobrazí u dodavatele.</p>
     </div>
     <Field.Set class="gap-0">
       <Field.Legend class="sr-only">Údaje dodavatele</Field.Legend>
-      <Field.Group class="gap-4">
+      <Field.Group class="grid items-start gap-5 @min-[34rem]/panel:grid-cols-2">
         {@render textField("ico", "IČO", "8 číslic")}
         {@render textField("name", "Jméno a příjmení nebo název firmy")}
-        {@render textField(
-          "subtitle",
-          "Podnázev pod jménem",
-          undefined,
-          "Nepovinný krátký popis vaší činnosti."
-        )}
-        <div
-          class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 @min-[32rem]/panel:grid-cols-[2fr_1fr_1.4fr]"
-        >
-          <div class="col-span-full @min-[32rem]/panel:col-span-1">
-            {@render textField("street", "Ulice a číslo")}
-          </div>
+        {@render textField("subtitle", "Podnázev (nepovinné)", "Krátký popis činnosti")}
+        {@render textField("registry", "Zápis v rejstříku", "Např. živnostenský rejstřík")}
+        {@render textField("street", "Ulice a číslo")}
+        <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
           {@render textField("postalCode", "PSČ")}
           {@render textField("city", "Obec")}
         </div>
-        {@render textField("registry", "Zápis v rejstříku", "Např. živnostenský rejstřík")}
-        <div class="grid gap-4 @min-[28rem]/panel:grid-cols-2">
-          {@render textField("email", "E-mail na faktuře")}
-          {@render textField("phone", "Telefon na faktuře")}
-        </div>
+        {@render textField("email", "E-mail na faktuře")}
+        {@render textField("phone", "Telefon na faktuře")}
       </Field.Group>
     </Field.Set>
-    <Separator />
-    <Field.Set id="dph" tabindex={-1} class="gap-0">
-      {@render legend("DPH", "Vyberte režim pro nové faktury.")}
-      <Field.Group class="gap-4">
+    <Separator class="my-1" />
+    <Field.Set id="dph" tabindex={-1} data-settings-section class="gap-0">
+      <Field.Legend class="mb-4 font-semibold tracking-tight data-[variant=legend]:text-lg">
+        Režim DPH
+      </Field.Legend>
+      <Field.Group class="gap-5">
         {@render choices("vatStatus", "Režim DPH", vatChoices)}
         {#if draft.vatStatus !== editor.savedVatStatus || editor.vatChanged}
           <VatImpact
@@ -588,13 +565,15 @@
           />
         {:else}
           <Field.Description class="text-[13px]">
-            Vystavené faktury a uložené koncepty si ponechají původní režim.
+            Změna platí jen pro nové faktury.
             <span class="hidden noscript:inline">
               Při změně plátcovství zkontrolujte i pravidelné faktury.
             </span>
           </Field.Description>
         {/if}
-        <div class="max-w-sm">
+        <div
+          class="@min-[34rem]/panel:grid @min-[34rem]/panel:grid-cols-2 @min-[34rem]/panel:gap-5"
+        >
           {@render textField(
             "dic",
             draft.vatStatus === "nonpayer" ? "DIČ (nepovinné)" : "DIČ",
@@ -604,19 +583,17 @@
       </Field.Group>
     </Field.Set>
     {#if editor.profile}
-      <Separator />
+      <Separator class="my-1" />
       <BusinessProfile {editor} profile={editor.profile()} />
     {/if}
   {:else if view === "defaults"}
-    <div id="vychozi" tabindex="-1">
+    <div id="vychozi" tabindex="-1" data-settings-section>
       <h2 class="text-lg font-semibold tracking-tight">Výchozí hodnoty</h2>
-      <p class="text-sm text-muted-foreground">
-        Předvyplněné údaje můžete na každé nové faktuře změnit.
-      </p>
+      <p class="text-sm text-muted-foreground">Na každé nové faktuře je můžete změnit.</p>
     </div>
     <Field.Set class="gap-0">
       <Field.Legend class="sr-only">Výchozí hodnoty pro nové faktury</Field.Legend>
-      <Field.Group class="gap-4">
+      <Field.Group class="gap-5">
         <Field.Field class="gap-1.5 noscript:hidden">
           <Field.Title id="due-label">Splatnost</Field.Title>
           <ToggleGroup.Root
@@ -691,23 +668,21 @@
             bind:value={draft.defaultIntro}
             maxlength={1000}
             class="min-h-16"
-            placeholder="Například Fakturujeme vám za poskytnuté služby."
+            placeholder="Fakturujeme vám za poskytnuté služby."
             aria-invalid={!!errors.defaultIntro}
           />
           {@render issue("defaultIntro")}
         </Field.Field>
       </Field.Group>
     </Field.Set>
-    <Separator />
-    <div id="cislovani" tabindex="-1">
+    <Separator class="my-1" />
+    <div id="cislovani" tabindex="-1" data-settings-section>
       <h2 class="text-lg font-semibold tracking-tight">Číslování faktur</h2>
-      <p class="text-sm text-muted-foreground">
-        Číslo dostane faktura až při vystavení. Koncepty číslo nemají.
-      </p>
+      <p class="text-sm text-muted-foreground">Číslo přidělíme až při vystavení faktury.</p>
     </div>
     <Field.Set id="numbering" class="gap-0">
       <Field.Legend class="sr-only">Číselná řada a variabilní symbol</Field.Legend>
-      <Field.Group class="gap-4">
+      <Field.Group class="gap-5">
         <details class="group/series noscript:hidden" bind:open={continuing}>
           <summary
             class="flex w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium hover:underline max-md:min-h-11 [&::-webkit-details-marker]:hidden"
@@ -904,8 +879,8 @@
         </Field.Field>
       </Field.Group>
     </Field.Set>
-    <Separator />
-    <EmailTemplates bind:draft={editor.draft} {errors} {year} {fromAddress} {ready} />
+    <Separator class="my-1" />
+    <EmailTemplates {editor} {fromAddress} {ready} />
   {/if}
   {#if !ready || editor.dirty || editor.pending || editor.savedAt}
     <div

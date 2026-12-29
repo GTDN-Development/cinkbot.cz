@@ -9,6 +9,7 @@
   import * as Card from "@cinkbot/ui/card";
   import { date, money } from "./format.ts";
   import { paymentTarget, submitPayment } from "./payment.ts";
+  import AmountRow from "./AmountRow.svelte";
   import PaymentDialog from "./PaymentDialog.svelte";
 
   let {
@@ -110,34 +111,33 @@
   role="region"
   aria-labelledby="payments-title"
 >
-  <Card.Header><Card.Title><h2 id="payments-title">Úhrady</h2></Card.Title></Card.Header>
+  <Card.Header class={!credited && !payments.length && !refreshFailed ? "sr-only" : ""}>
+    <Card.Title><h2 id="payments-title">Úhrady</h2></Card.Title>
+  </Card.Header>
   <Card.Content class="grid min-w-0 gap-3">
     {#if !refreshFailed}
-      <dl
-        aria-busy={updating}
-        class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
-      >
+      <dl aria-busy={updating} class="grid min-w-0 gap-1">
         {#if credited}
-          <dt>Původní částka</dt>
-          <dd>{money(invoice.totals.grossHalere)}</dd>
-          <dt>{invoice.supplier.fields.vatStatus === "payer" ? "Dobropisováno" : "Stornováno"}</dt>
-          <dd>{money(-credited)}</dd>
-          <dt>Po opravě</dt>
-          <dd class="font-medium">{money(invoice.totals.grossHalere - credited)}</dd>
+          <AmountRow label="Původní částka" halere={invoice.totals.grossHalere} />
+          <AmountRow
+            label={invoice.supplier.fields.vatStatus === "payer" ? "Dobropisováno" : "Stornováno"}
+            halere={-credited}
+          />
+          <AmountRow label="Po opravě" halere={invoice.totals.grossHalere - credited} />
         {/if}
         {#if settlement.paidHalere || refunded || (!credited && !remaining)}
-          <dt>{refunded ? "Přijato po vratkách" : credited ? "Přijato" : "Uhrazeno"}</dt>
-          <dd
-            class={remaining || extra || credited
-              ? "font-medium"
-              : "text-xl font-semibold tracking-tight"}
-          >
-            {money(settlement.paidHalere)}
-          </dd>
+          <AmountRow
+            label={refunded ? "Přijato po vratkách" : credited ? "Přijato" : "Uhrazeno"}
+            halere={settlement.paidHalere}
+            total={!remaining && !extra && !credited}
+          />
         {/if}
         {#if remaining || extra || credited}
-          <dt>{extra ? (credited ? "K vrácení" : "Přeplatek") : "Zbývá uhradit"}</dt>
-          <dd class="text-xl font-semibold tracking-tight">{money(extra || remaining)}</dd>
+          <AmountRow
+            label={extra ? (credited ? "K vrácení" : "Přeplatek") : "Zbývá uhradit"}
+            halere={extra || remaining}
+            total
+          />
         {/if}
       </dl>
     {/if}
@@ -158,17 +158,19 @@
           Vraťte odběrateli přeplatek a pak tady zapište vratku.
         </p>
       {/if}
-      <Button
-        bind:ref={trigger}
-        variant="outline"
-        class="w-full max-md:h-11 noscript:hidden"
-        aria-haspopup="dialog"
-        disabled={busy}
-        onclick={openPayment}
-      >
-        {#if extra}<Undo2 />Zapsat vratku{:else}<Plus />Zapsat úhradu{/if}
-      </Button>
-      {#if remaining}{@render reminder?.(busy)}{/if}
+      <div class="flex min-w-0 flex-wrap gap-2">
+        <Button
+          bind:ref={trigger}
+          variant="outline"
+          class="grow basis-0 px-2 max-md:h-11 noscript:hidden"
+          aria-haspopup="dialog"
+          disabled={busy}
+          onclick={openPayment}
+        >
+          {#if extra}<Undo2 />Zapsat vratku{:else}<Plus />Zapsat úhradu{/if}
+        </Button>
+        {#if remaining}{@render reminder?.(busy)}{/if}
+      </div>
     {/if}
     {#if recording}
       <PaymentDialog {invoice} {settlement} onresult={refresh} onclose={closePayment} />
@@ -285,10 +287,8 @@
           </li>
         {/each}
       </ol>
-    {:else if remaining && !refreshFailed && !updating}
-      <p class="text-[13px] text-muted-foreground">
-        {editable ? "Zapsat můžete i částečnou úhradu." : "Zatím není zapsaná žádná úhrada."}
-      </p>
+    {:else if !editable && remaining && !refreshFailed && !updating}
+      <p class="text-[13px] text-muted-foreground">Zatím není zapsaná žádná úhrada.</p>
     {/if}
   </Card.Content>
 </Card.Root>

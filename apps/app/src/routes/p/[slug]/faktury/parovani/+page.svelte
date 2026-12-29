@@ -8,7 +8,7 @@
   import { invoiceHref, labels, viewHref } from "#lib/navigation.ts";
   import { onResume } from "#lib/refresh.svelte.ts";
   import { getWorkspace } from "#lib/workspace.ts";
-  import { money, date } from "#lib/invoices/format.ts";
+  import { money, date, wrapAmount } from "#lib/invoices/format.ts";
   import { discrepancyLabel, states, transactionId } from "#lib/invoices/bank.ts";
   import BankDialog from "#lib/invoices/BankDialog.svelte";
   import BankNoticePreview from "#lib/invoices/BankNoticePreview.svelte";
@@ -86,10 +86,7 @@
 </script>
 
 <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
-  <div class="min-w-0">
-    <h1 class="text-2xl font-semibold tracking-tight">{labels.matching}</h1>
-    <p class="mt-1 wrap-anywhere text-muted-foreground">{profile.name}</p>
-  </div>
+  <h1 class="text-2xl font-semibold tracking-tight">{labels.matching}</h1>
   <div class="flex flex-wrap gap-2 max-sm:w-full max-md:[&>*]:h-11 max-sm:[&>*]:grow">
     {#if data.bankMail}
       <Button
@@ -119,7 +116,7 @@
         <FlaskConical class="size-4" /> Testovací režim
       </p>
       <p class="mt-1 text-[13px] text-muted-foreground">
-        Náhled avíza nic neuloží. Spárování testovací platby změní stav úhrad v tomto profilu.
+        Náhled avíza nic neuloží. Spárování testovací platby změní úhrady faktury.
       </p>
     </div>
     <div class="flex flex-wrap gap-2 max-sm:w-full">
@@ -171,8 +168,8 @@
       variant={data.status === status ? "secondary" : "ghost"}
       size="sm"
       class={[
-        "aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground max-md:h-11 max-sm:gap-1 max-sm:px-1 max-sm:aria-[current=page]:shadow-sm",
-        status === "ignored" || status === "reversed" ? "col-span-3" : "col-span-2",
+        "aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground max-md:h-11 max-sm:gap-1 max-sm:px-1 max-sm:text-[13px] max-sm:aria-[current=page]:shadow-sm",
+        !status || status === "pending" ? "col-span-3" : "col-span-2",
       ]}
       href={url(status)}
       aria-current={data.status === status ? "page" : undefined}
@@ -194,21 +191,32 @@
   <ul class="divide-y rounded-xl border">
     {#each list.items as row (row.id)}
       <li
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 p-4 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_9rem] md:px-5"
+        class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-4 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_9rem] md:px-5"
       >
-        <div class="min-w-0 wrap-anywhere">
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-            {row.variableSymbol ? "VS " + row.variableSymbol : "Bez variabilního symbolu"}
+        <div class="min-w-0 wrap-anywhere max-md:contents">
+          <div
+            class="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold max-md:col-span-full max-md:justify-between"
+          >
+            {row.variableSymbol ? "VS " + row.variableSymbol : "Bez VS"}
+            <span class="ml-auto tabular-nums md:hidden">
+              {wrapAmount(money(row.amountHalere))}
+            </span>
+          </div>
+          <div class="col-span-full text-[13px] text-muted-foreground md:mt-1">
+            <time datetime={row.paidOn}>{date(row.paidOn)}</time> · {row.account}
+          </div>
+          <div
+            class="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:mt-1"
+          >
             <Badge variant={row.source === "test" ? "outline" : "secondary"}>
               {#if row.source === "test"}<FlaskConical />Testovací platba{:else}{bankForSource(
                   row.source
                 )?.name}{/if}
             </Badge>
+            <span>ID {transactionId(row)}</span>
           </div>
-          <div class="mt-1 text-muted-foreground">{date(row.paidOn)} · {row.account}</div>
-          <div class="mt-0.5 text-xs text-muted-foreground">ID {transactionId(row)}</div>
         </div>
-        <div class="min-w-0 wrap-anywhere max-md:row-start-2">
+        <div class="min-w-0 wrap-anywhere max-md:mt-2">
           <span
             class={[
               "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
@@ -238,10 +246,12 @@
             </p>
           {/if}
         </div>
-        <div class="text-right font-semibold tabular-nums max-md:max-w-36 max-md:wrap-anywhere">
+        <div class="text-right font-semibold tabular-nums max-md:hidden">
           {money(row.amountHalere)}
         </div>
-        <div class="grid min-w-0 justify-items-end gap-1 text-right">
+        <div
+          class="grid min-w-0 justify-items-end gap-1 text-right max-md:mt-2 max-md:max-w-32 max-md:[&_a]:min-h-6"
+        >
           {#if row.status === "pending"}
             <Button
               disabled={!ready}

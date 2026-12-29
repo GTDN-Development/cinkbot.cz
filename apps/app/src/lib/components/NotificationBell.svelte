@@ -45,10 +45,10 @@
   {title}
   class="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground relative text-muted-foreground max-lg:size-11 @max-[16rem]/appbar:max-w-[46px] noscript:hidden"
 >
-  <Bell class="max-lg:size-5" />
+  <Bell class="size-[18px] max-lg:size-5" />
   {#if count}
     <span
-      class="bg-primary text-primary-foreground absolute top-0 right-0 min-w-4 rounded-full px-1 text-[10px] leading-4 font-semibold tabular-nums"
+      class="bg-primary text-primary-foreground absolute top-0 -right-0.5 min-w-4 rounded-full px-1 text-[10px] leading-4 font-semibold tabular-nums ring-2 ring-background"
       aria-hidden="true"
     >
       {count > 99 ? "99+" : count}

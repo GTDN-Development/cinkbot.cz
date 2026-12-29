@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { connectionAccess } from "../integration-permissions.ts";
   import { Badge } from "@cinkbot/ui/badge";
   import ConnectionPermissions from "./ConnectionPermissions.svelte";
@@ -16,6 +17,15 @@
   let { profile }: { profile: { id: string; name: string } } = $props();
   const organizationId = $derived(profile.id);
   const connections = $derived(getConnections({ organizationId }));
+  // Keep the address fields in place when the connection list hydrates.
+  const serverPage = $derived(
+    typeof window === "undefined" ? await connections.catch(() => undefined) : undefined
+  );
+  const result = $derived(serverPage ?? connections.current);
+  let ready = $state(false);
+  onMount(() => {
+    ready = true;
+  });
   let problem = $state("");
   let notice = $state("");
   let revoking = $state("");
@@ -64,13 +74,15 @@
 </script>
 
 <section class="grid min-w-0 gap-5 wrap-anywhere">
-  <div>
+  <div class="@max-[48rem]/section:contents">
     <h2 class="text-lg font-semibold tracking-tight @max-[48rem]/section:sr-only">
       {labels.integrations}
     </h2>
-    <p class="text-sm text-muted-foreground">
-      Aplikace, kterým jste povolili přístup k profilu {profile.name}.
-    </p>
+    {#if result?.grants.length}
+      <p class="text-sm text-muted-foreground">
+        Aplikace, kterým jste povolili přístup k profilu {profile.name}.
+      </p>
+    {/if}
   </div>
   {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
   {#if notice}<p role="status" class="text-sm">{notice}</p>{/if}
@@ -81,16 +93,16 @@
         variant="outline"
         size="sm"
         class="max-md:h-11"
-        disabled={connections.loading}
+        disabled={!ready || connections.loading}
         onclick={() => connections.refresh().catch(() => undefined)}
       >
         {connections.loading ? "Načítám…" : "Načíst znovu"}
       </Button>
     </div>
-  {:else if connections.current}
+  {:else if result}
     <ul class="grid gap-3">
-      {#each connections.current.grants as grant (grant.id)}
-        {@const access = connectionAccess(grant, connections.current.allowedScopes)}
+      {#each result.grants as grant (grant.id)}
+        {@const access = connectionAccess(grant, result.allowedScopes)}
         {@const channel = grant.resource.endsWith("/mcp") ? "MCP" : "REST API"}
         {@const detail =
           channel +
@@ -134,6 +146,7 @@
               class="@max-[32rem]/grant:mt-1 @min-[32rem]/grant:col-start-3 @min-[32rem]/grant:row-span-2 @min-[32rem]/grant:row-start-1 @min-[32rem]/grant:gap-1"
             >
               <ConnectionPermissions
+                disabled={!ready}
                 {grant}
                 {organizationId}
                 {detail}
@@ -143,7 +156,7 @@
               />
               <AlertDialog.Root>
                 <AlertDialog.Trigger
-                  disabled={!!revoking}
+                  disabled={!ready || !!revoking}
                   aria-busy={revoking === grant.id}
                   title="Odebrat přístup"
                   class={buttonVariants({
@@ -186,13 +199,10 @@
         </li>
       {:else}
         <li>
-          <Empty.Root class="border @max-[28rem]/panel:gap-3 @max-[28rem]/panel:p-5">
+          <Empty.Root class="border p-5">
             <Empty.Header>
               <Empty.Media variant="icon"><Plug /></Empty.Media>
               <Empty.Title>Žádné propojené aplikace</Empty.Title>
-              <Empty.Description>
-                U každé připojené aplikace tu můžete upravit oprávnění nebo jí odebrat přístup.
-              </Empty.Description>
             </Empty.Header>
           </Empty.Root>
         </li>
@@ -200,13 +210,10 @@
     </ul>
   {:else}
     <p role="status" class="noscript:hidden">Načítám propojení…</p>
-    <noscript><p>Pro správu propojených aplikací zapněte JavaScript.</p></noscript>
   {/if}
-  <section aria-labelledby="mcp-title" class="grid min-w-0 gap-3 rounded-xl border p-4 text-sm">
+  <noscript><p>Pro správu propojených aplikací zapněte JavaScript.</p></noscript>
+  <section aria-labelledby="mcp-title" class="grid min-w-0 gap-4 text-sm">
     <h3 id="mcp-title" class="text-base font-semibold">Připojit aplikaci přes MCP</h3>
-    <p class="text-muted-foreground">
-      Ve webové nebo desktopové aplikaci přidejte vzdálený MCP server a vložte jeho adresu.
-    </p>
     <div class="grid min-w-0 gap-1.5">
       <span class="font-medium">Adresa MCP serveru</span>
       <CopyLink
@@ -215,21 +222,22 @@
         action="Kopírovat adresu MCP serveru"
       />
     </div>
-    <p class="text-muted-foreground">
-      Zvolte <strong class="font-medium text-foreground">Streamable HTTP</strong> a
-      {#if connections.current?.registrationEnabled}
+    <p class="text-[13px] text-muted-foreground">
+      V aplikaci přidejte vzdálený server. Zvolte <strong class="font-medium text-foreground">
+        Streamable HTTP
+      </strong>
+      a
+      {#if result?.registrationEnabled}
         <strong class="font-medium text-foreground">OAuth</strong> s automatickou registrací (DCR). API
         klíč nepotřebujete.
       {:else}
         <strong class="font-medium text-foreground">OAuth</strong>.
-        {#if connections.current}O registraci aplikace požádejte správce serveru.{/if}
+        {#if result}O registraci aplikace požádejte správce serveru.{/if}
       {/if}
-    </p>
-    <p class="text-muted-foreground">
-      V Cinkbotu pak vyberte fakturační profil a nastavte oprávnění pro každou aplikaci zvlášť.
+      V Cinkbotu vyberte profil a nastavte oprávnění.
     </p>
   </section>
-  <div class="grid min-w-0 gap-1.5 text-sm">
+  <div class="grid min-w-0 gap-1.5 border-t pt-5 text-sm">
     <span class="font-medium">Adresa REST API</span>
     <CopyLink
       value={page.url.origin + "/api/v1"}

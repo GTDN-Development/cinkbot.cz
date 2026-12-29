@@ -9,7 +9,8 @@
   import * as Card from "@cinkbot/ui/card";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import BillingChart from "../dashboard/BillingChart.svelte";
-  import { amount, count, documents, invoices, months } from "../dashboard/format.ts";
+  import { count, documents, invoices, months } from "../dashboard/format.ts";
+  import SummaryAmount from "../dashboard/SummaryAmount.svelte";
 
   let { data }: { data: CustomerBilling } = $props();
   const report = reportPreferences();
@@ -33,7 +34,7 @@
   );
 
   function changeYear(year: string) {
-    if (year === String(data.year)) return;
+    if (!switching && year === String(data.year)) return;
     report.update({ year: year === today().slice(0, 4) ? undefined : Number(year) });
     const target = new URL(url.href);
     target.searchParams.set("year", year);
@@ -78,7 +79,7 @@
               aria-label="Rok fakturace"
               size="sm"
               class="max-md:[&_select]:h-11!"
-              disabled={switching}
+              aria-busy={switching}
               bind:value={() => String(data.year), changeYear}
             >
               {#each years as year}
@@ -98,13 +99,8 @@
           </form>
         </Card.Action>
       {/if}
-      <Card.Title
-        class={[
-          "col-span-full text-2xl font-bold tracking-tight tabular-nums sm:text-[1.75rem] sm:leading-tight",
-          data.issued.grossHalere.length > 10 && "text-xl!",
-        ]}
-      >
-        {amount(data.issued.grossHalere)}
+      <Card.Title class="col-span-full">
+        <SummaryAmount halere={data.issued.grossHalere} />
       </Card.Title>
       <p class="col-span-full text-[13px] text-muted-foreground">{documents(data.issued.count)}</p>
     </Card.Header>
@@ -136,14 +132,8 @@
             {balance.title}
           </a>
         </Card.Description>
-        <Card.Title
-          class={[
-            "text-xl font-bold tracking-tight tabular-nums sm:text-[1.75rem] sm:leading-tight",
-            balance.value.amountHalere.length > 10 && "text-base! sm:text-xl!",
-            "max-[23rem]:text-base",
-          ]}
-        >
-          {amount(balance.value.amountHalere)}
+        <Card.Title>
+          <SummaryAmount halere={balance.value.amountHalere} />
         </Card.Title>
         <p class="text-xs text-muted-foreground sm:text-[13px]">
           {invoices(balance.value.count) + " za všechny roky"}

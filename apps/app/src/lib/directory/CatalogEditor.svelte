@@ -88,6 +88,7 @@
 </script>
 
 <EditorSheet
+  short
   title={item ? "Upravit položku" : "Přidat položku"}
   description={item
     ? "Položky na uložených fakturách zůstanou beze změny."

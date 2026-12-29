@@ -54,6 +54,9 @@ const sections: Partial<Record<View, Section[]>> = {
       keywords: "paušální daň paušální režim pásmo paušální výdaje daňová evidence",
     },
   ],
+  account: [
+    { id: "heslo", label: "Změna hesla", keywords: "heslo hesla změnit heslo", searchOnly: true },
+  ],
 };
 
 export function settingsSections(view: View) {
