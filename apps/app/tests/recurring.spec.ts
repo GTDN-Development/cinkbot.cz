@@ -169,6 +169,14 @@ test("a future month-end schedule fits on a phone and does not issue early", asy
   );
   await expect(page.locator("time[datetime='" + year + "-03-31']")).toBeVisible();
   await fits();
+  const days = page.getByRole("spinbutton", { name: "Splatnost ve dnech" });
+  await expect(days).toHaveValue("7");
+  await days.fill("366");
+  await page.getByRole("button", { name: "Uložit změny" }).click();
+  await expect(days).toHaveAccessibleDescription("Zadejte celý počet dní od 0 do 365.");
+  await page.getByRole("button", { name: "Vybrat splatnost z nabídky" }).click();
+  await page.getByRole("menuitemradio", { name: "14 dní" }).click();
+  await expect(days).toHaveAccessibleDescription("Vychází na 14. 2. " + year);
   await page.getByLabel("Perioda", { exact: true }).selectOption("custom");
   await page.getByLabel("Jednotka opakování").selectOption("days");
   await page.getByLabel("Interval opakování").fill("10");
@@ -179,6 +187,7 @@ test("a future month-end schedule fits on a phone and does not issue early", asy
   await expectTools(page, true);
   expect(await invoke(page, "read_recurring_invoice", { id })).toMatchObject({
     interval: { unit: "days", every: 10, monthEnd: false },
+    dueDays: 14,
   });
   expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
 });

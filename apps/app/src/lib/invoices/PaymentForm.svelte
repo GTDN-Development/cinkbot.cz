@@ -169,9 +169,9 @@
           id="payment-note"
           bind:value={note}
           disabled={pending}
-          rows={2}
+          rows={1}
           maxlength={500}
-          class="max-h-48 min-h-16 resize-y"
+          class="max-h-48 min-h-9 resize-y max-md:min-h-11"
         />
       </Field.Field>
     </Field.Group>

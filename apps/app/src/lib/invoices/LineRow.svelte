@@ -10,7 +10,7 @@
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import { Textarea } from "@cinkbot/ui/textarea";
   import { parsePrice, priceText } from "../directory/price.ts";
-  import { money } from "./format.ts";
+  import { money, wrapAmount } from "./format.ts";
   import { lineColumns, type checkLine } from "./line.ts";
   import LineHandle from "./LineHandle.svelte";
 
@@ -84,8 +84,11 @@
   {@attach ref}
   data-dragging={isDragging.current}
   class={[
-    "relative grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(7.5rem,1.6fr)] items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
+    "relative grid min-w-0 grid-cols-2 items-end gap-2 p-3 @2xl/lines:items-center @2xl/lines:py-2",
     "data-[dragging=true]:ring-border data-[dragging=true]:z-10 data-[dragging=true]:rounded-lg data-[dragging=true]:bg-background data-[dragging=true]:shadow-lg data-[dragging=true]:ring-1",
+    vat
+      ? "@2xs/lines:grid-cols-[minmax(10rem,1.35fr)_minmax(0,1fr)] @lg/lines:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(11.5rem,2fr)_minmax(0,1fr)]"
+      : "@sm/lines:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(11.5rem,1.6fr)]",
     lineColumns(vat),
   ]}
 >
@@ -129,7 +132,7 @@
       aria-label={"Počet " + row}
       aria-invalid={report && check.quantity}
       aria-describedby={report && check.quantity ? errorId : undefined}
-      class="text-right tabular-nums max-md:h-11 @max-sm/lines:px-1.5"
+      class="px-1.5 text-right tabular-nums max-md:h-11"
       bind:value={item.quantity}
       onblur={() => (blurred = true)}
     />
@@ -144,9 +147,14 @@
       bind:value={item.unit}
     />
   </Field.Field>
-  <Field.Field class="min-w-0 gap-1.5">
-    <Field.Label for={id + "-price"} class={label}>
-      Cena za j.<span class="@sm/lines:hidden">(Kč)</span>
+  <Field.Field
+    class={[
+      "min-w-0 gap-1.5",
+      vat ? "@max-2xs/lines:col-span-full" : "@max-sm/lines:col-span-full",
+    ]}
+  >
+    <Field.Label for={id + "-price"} class={[label, "gap-1"]}>
+      Cena za jednotku<span class="@sm/lines:hidden">(Kč)</span>
     </Field.Label>
     <InputGroup.Root class="max-md:h-11">
       <InputGroup.Input
@@ -155,7 +163,7 @@
         aria-invalid={report && check.price}
         aria-describedby={report && check.price ? errorId : undefined}
         inputmode={check.historical ? "text" : "decimal"}
-        class="text-right tabular-nums"
+        class="px-1.5 text-right tabular-nums"
         placeholder="0"
         bind:value={() => price, setPrice}
         onblur={() => (blurred = true)}
@@ -166,29 +174,31 @@
     </InputGroup.Root>
   </Field.Field>
 
-  <div class="col-span-full flex min-w-0 items-center gap-2 @2xl/lines:contents">
-    {#if vat}
-      <Field.Field class="w-24 shrink-0 gap-1.5 @2xl/lines:w-auto">
-        <Field.Label for={id + "-tax"} class={label}>DPH</Field.Label>
-        <NativeSelect.Root
-          id={id + "-tax"}
-          class="w-full max-md:[&_select]:h-11"
-          aria-label={"DPH " + row}
-          aria-invalid={report && check.rate}
-          aria-describedby={report && check.rate ? errorId : undefined}
-          bind:value={item.vatRate}
-        >
-          {#each rates as rate (rate)}
-            <NativeSelect.Option value={rate}>{rate} %</NativeSelect.Option>
-          {/each}
-        </NativeSelect.Root>
-      </Field.Field>
-    {/if}
-    <div class="ml-auto min-w-0 text-right">
+  {#if vat}
+    <Field.Field class="min-w-0 gap-1.5 @max-2xs/lines:col-span-full">
+      <Field.Label for={id + "-tax"} class={label}>DPH</Field.Label>
+      <NativeSelect.Root
+        id={id + "-tax"}
+        class="w-full max-md:[&_select]:h-11"
+        aria-label={"DPH " + row}
+        aria-invalid={report && check.rate}
+        aria-describedby={report && check.rate ? errorId : undefined}
+        bind:value={item.vatRate}
+      >
+        {#each rates as rate (rate)}
+          <NativeSelect.Option value={rate}>{rate} %</NativeSelect.Option>
+        {/each}
+      </NativeSelect.Root>
+    </Field.Field>
+  {/if}
+  <div class="col-span-full ml-auto flex min-w-0 items-center gap-2 @2xl/lines:contents">
+    <div class="min-w-0 text-right">
       <span class="block text-xs text-muted-foreground @2xl/lines:sr-only">
         {vat ? "Bez DPH" : "Celkem"}
       </span>
-      <span class="font-medium tabular-nums">{check.net !== null ? money(check.net) : "—"}</span>
+      <span class="block font-semibold text-balance wrap-anywhere tabular-nums">
+        {check.net !== null ? wrapAmount(money(check.net)) : "—"}
+      </span>
     </div>
     <Button
       variant="ghost"

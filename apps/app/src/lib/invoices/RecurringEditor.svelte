@@ -28,7 +28,6 @@
   import * as Card from "@cinkbot/ui/card";
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
-  import * as InputGroup from "@cinkbot/ui/input-group";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import { Separator } from "@cinkbot/ui/separator";
   import { Switch } from "@cinkbot/ui/switch";
@@ -38,9 +37,10 @@
   import type { RecurringEditorData } from "../recurring.ts";
   import { saveRecurring } from "../recurring.remote.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import DueTerm from "./DueTerm.svelte";
   import Fields from "./Fields.svelte";
   import SupplierNotice from "./SupplierNotice.svelte";
-  import { date, money } from "./format.ts";
+  import { date, money, wrapAmount } from "./format.ts";
   import { emptyLine, isBlankLine } from "./line.ts";
   import { editorPanel, reserveFooter } from "./footer.ts";
   import { showPdf } from "./print.ts";
@@ -92,7 +92,7 @@
   const maximum = $derived(unit === "days" ? 3650 : 120);
   let monthEnd = $state(template?.interval.monthEnd ?? false);
   let previousMonthTax = $state(payer && !!template?.previousMonthTax);
-  let dueDays = $state(
+  let dueDays = $state<number | undefined>(
     template?.dueDays ?? (Date.parse(initial.dueDate) - Date.parse(initial.issueDate)) / 86_400_000
   );
 
@@ -129,7 +129,7 @@
         : ""
   );
   const dueError = $derived(
-    !recurringWrite.shape.dueDays.safeParse(dueDays).success
+    dueDays === undefined || !recurringWrite.shape.dueDays.safeParse(dueDays).success
       ? "Zadejte celý počet dní od 0 do 365."
       : first && Date.parse(first) + dueDays * 86_400_000 > Date.parse("9999-12-31")
         ? "Zadejte kratší splatnost."
@@ -425,38 +425,13 @@
     {/if}
   </div>
 
-  <Field.Field class="min-w-0 gap-2" data-invalid={submitted && !!dueError}>
-    <Field.Label for="recurring-due">Splatnost</Field.Label>
-    <InputGroup.Root class="max-md:h-11">
-      <InputGroup.Input
-        id="recurring-due"
-        type="number"
-        inputmode="numeric"
-        min={0}
-        max={365}
-        step={1}
-        bind:value={dueDays}
-        aria-invalid={submitted && !!dueError}
-        aria-describedby={submitted && dueError ? "recurring-due-error" : undefined}
-      />
-      <InputGroup.Addon align="inline-end">
-        <InputGroup.Text>
-          {dueDays === 1 ? "den" : dueDays >= 2 && dueDays <= 4 ? "dny" : "dní"}
-        </InputGroup.Text>
-      </InputGroup.Addon>
-    </InputGroup.Root>
-    {#if submitted && dueError}
-      <Field.Error id="recurring-due-error">{dueError}</Field.Error>
-    {:else if first && !dueError}
-      <Field.Description class="text-[13px]">
-        Vychází na {date(offsetDate(first, dueDays))}
-      </Field.Description>
-    {/if}
-  </Field.Field>
-  <Field.Field class="min-w-0 gap-2">
-    <Field.Label for="recurring-currency">Měna</Field.Label>
-    <Input id="recurring-currency" readonly value="CZK" class="bg-muted/50 max-md:h-11" />
-  </Field.Field>
+  <DueTerm
+    days={dueDays}
+    max={365}
+    dueDate={first && !dueError && dueDays !== undefined ? offsetDate(first, dueDays) : ""}
+    error={submitted ? dueError : ""}
+    onchange={(value) => (dueDays = value)}
+  />
 {/snippet}
 
 {#snippet itemHelp()}
@@ -574,13 +549,13 @@
       {#if totals && payer}
         <Card.Content>
           <dl
-            class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
+            class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 wrap-anywhere tabular-nums [&>dd]:text-right [&>dt]:text-muted-foreground"
           >
             <dt>Bez DPH</dt>
-            <dd>{money(totals.netHalere)}</dd>
+            <dd>{wrapAmount(money(totals.netHalere))}</dd>
             {#each totalsByVatRate(draft.items) as group}
               <dt>DPH {group.rate} %</dt>
-              <dd>{money(group.vatHalere)}</dd>
+              <dd>{wrapAmount(money(group.vatHalere))}</dd>
             {/each}
           </dl>
         </Card.Content>
@@ -594,11 +569,13 @@
         ]}
       >
         <div
-          class="min-w-0 wrap-anywhere max-lg:flex max-lg:items-baseline max-lg:justify-between max-lg:gap-2"
+          class="min-w-0 wrap-anywhere max-lg:flex max-lg:flex-wrap max-lg:items-baseline max-lg:justify-between max-lg:gap-x-2"
         >
           <p class="text-xs text-muted-foreground">Celkem za jednu fakturu</p>
-          <p class="text-xl font-semibold tracking-tight tabular-nums lg:mt-1 lg:text-3xl">
-            {totals ? money(totals.grossHalere) : "—"}
+          <p
+            class="text-xl font-semibold tracking-tight text-balance tabular-nums lg:mt-1 lg:text-3xl"
+          >
+            {totals ? wrapAmount(money(totals.grossHalere)) : "—"}
           </p>
         </div>
         <p role="status" class="text-[13px]">
@@ -617,7 +594,7 @@
         >
           <Button
             variant="outline"
-            class="max-lg:h-11 @max-[22rem]/actions:w-11 @max-[22rem]/actions:px-0"
+            class="max-lg:h-auto max-lg:min-h-11 @max-[22rem]/actions:w-11 @max-[22rem]/actions:px-0"
             title="Náhled PDF"
             disabled={pending}
             aria-busy={action === "preview"}
@@ -632,7 +609,7 @@
           </Button>
           <Button
             size="lg"
-            class="h-auto min-h-11 wrap-anywhere whitespace-normal max-sm:px-1.5"
+            class="h-auto min-h-11 wrap-anywhere whitespace-normal max-sm:px-1 @max-3xs/actions:text-xs"
             disabled={pending}
             onclick={() => submit("save")}
           >

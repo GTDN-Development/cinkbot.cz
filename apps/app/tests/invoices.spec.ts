@@ -161,6 +161,98 @@ test("preview, explicitly save, issue, download, duplicate and delete without ch
   await expect(page.getByRole("link", { name: /\d{4}-001/ }).first()).toBeVisible();
 });
 
+test("an empty customer lookup passes the name or IČO to a new invoice contact", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.163" });
+  await begin(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  const customer = page.getByRole("combobox", { name: "Odběratel", exact: true });
+  const search = page.getByRole("combobox", { name: "Hledat odběratele" });
+  const add = page.getByRole("option", { name: "Přidat odběratele" });
+  const sheet = page.getByRole("dialog", { name: "Nový odběratel" });
+  const name = sheet.getByLabel("Jméno nebo název firmy");
+  const ico = sheet.getByLabel("IČO", { exact: true });
+
+  await customer.click();
+  await search.fill("  Studio Slunečnice  ");
+  await expect(add).toBeVisible();
+  await search.press("Enter");
+  await expect(name).toHaveValue("Studio Slunečnice");
+  await expect(ico).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(customer).toBeFocused();
+  expect(await invoke(page, "list_customers")).toMatchObject({ total: 0 });
+
+  await customer.click();
+  const longName = "Dlouhý název firmy ".repeat(6).trim();
+  await search.fill(longName);
+  await add.click();
+  await expect(name).toHaveValue(longName);
+  await expect(name).toHaveAccessibleDescription("Zkraťte název na nejvýše 100 znaků.");
+  await sheet.getByRole("button", { name: "Zrušit" }).click();
+  await expect(sheet).toBeHidden();
+
+  await customer.click();
+  await search.fill("001 23 456");
+  await add.click();
+  await expect(ico).toHaveValue("00123456");
+  await expect(name).toHaveValue("");
+  await name.fill("Studio Slunečnice");
+  await sheet.getByRole("button", { name: "Použít na faktuře" }).click();
+  await expect(customer).toContainText("Studio Slunečnice");
+  await expect(customer).toContainText("00123456");
+  await customer.click();
+  await search.fill("001 23 456");
+  await expect(page.getByRole("option", { name: /Studio Slunečnice/ })).toBeVisible();
+  await expect(add).toHaveCount(0);
+});
+
+test("Back dismisses the invoice contact editor before guarding the invoice itself", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.247" });
+  const { path } = await prepareInvoiceProfile(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.getByRole("link", { name: "Nová faktura", exact: true }).click();
+  const item = page.getByLabel("Popis položky 1");
+  const customer = page.getByRole("combobox", { name: "Odběratel", exact: true });
+  const sheet = page.getByRole("dialog", { name: "Nový odběratel" });
+  const name = sheet.getByLabel("Jméno nebo název firmy");
+  const confirm = page.getByRole("alertdialog");
+
+  await item.fill("Rozpracovaná položka");
+  await customer.click();
+  await page.getByRole("combobox", { name: "Hledat odběratele" }).fill("Studio Slunečnice");
+  await page.getByRole("option", { name: "Přidat odběratele" }).click();
+  await name.fill("Nový název");
+  await page.goBack({ waitUntil: "commit" });
+  await expect(confirm).toHaveAccessibleName("Zahodit změny?");
+  await confirm.getByRole("button", { name: "Pokračovat v úpravách" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(name).toHaveValue("Nový název");
+
+  await page.goBack({ waitUntil: "commit" });
+  await confirm.getByRole("button", { name: "Zahodit změny" }).click();
+  await expect(customer).toBeFocused();
+  await expect(page).toHaveURL(path + "/faktury/nova");
+  await expect(item).toHaveValue("Rozpracovaná položka");
+
+  const add = page.getByRole("button", { name: "Nový odběratel" });
+  await add.click();
+  await expect(sheet).toBeVisible();
+  await page.goBack({ waitUntil: "commit" });
+  // Focus can return before the sheet has completed its exit animation.
+  await expect(page.locator("#customer-name")).toHaveCount(0);
+  await expect(add).toBeFocused();
+
+  await page.goBack({ waitUntil: "commit" });
+  await expect(confirm).toHaveAccessibleName("Odejít bez uložení?");
+  await confirm.getByRole("button", { name: "Zůstat" }).click();
+  await expect(item).toHaveValue("Rozpracovaná položka");
+});
+
 test("mobile directory and catalog selection, draft guard and stale writes", async ({ page }) => {
   test.setTimeout(60_000);
   const list = await begin(page);
@@ -170,7 +262,8 @@ test("mobile directory and catalog selection, draft guard and stale writes", asy
     await invoke(page, "create_catalog_item", { name: "Montáž", unit: "hod", priceHalere: 60000 })
   );
   const issued = page.getByRole("textbox", { name: "Datum vystavení" });
-  const term = page.getByRole("combobox", { name: "Splatnost", exact: true });
+  const days = page.getByRole("spinbutton", { name: "Splatnost ve dnech" });
+  const terms = page.getByRole("button", { name: "Vybrat splatnost z nabídky" });
   const due = page.locator("#invoice-due-date");
   await issued.fill("");
   await issued.fill("29. 1. 2027");
@@ -180,31 +273,33 @@ test("mobile directory and catalog selection, draft guard and stale writes", asy
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await expect(issued).toHaveValue("30. 1. 2027");
-  await expect(term).toHaveValue("14");
-  await expect(term.locator("option")).toHaveText([
-    "Dnes",
-    "Týden",
+  await expect(days).toHaveValue("14");
+  await expect(due).toHaveText("Vychází na 13. 2. 2027");
+  await terms.press("Enter");
+  await expect(page.getByRole("menuitemradio")).toHaveText([
+    "V den vystavení",
+    "7 dní",
     "10 dní",
     "14 dní",
-    "Měsíc",
-    "Jiná…",
+    "30 dní",
   ]);
-  await expect(due).toHaveText("Vychází na 13. 2. 2027");
-  await term.selectOption("0");
+  await expect(page.getByRole("menuitemradio", { name: "14 dní" })).toBeChecked();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(days).toHaveValue("0");
+  await expect(terms).toBeFocused();
   await expect(due).toHaveText("Vychází na 30. 1. 2027");
-  await term.selectOption("30");
+  await terms.click();
+  await page.getByRole("menuitemradio", { name: "30 dní" }).click();
   await expect(due).toHaveText("Vychází na 1. 3. 2027");
-  await term.selectOption("custom");
-  const days = page.getByRole("spinbutton", { name: "Splatnost ve dnech" });
-  await expect(days).toBeFocused();
   await days.fill("9");
   await expect(due).toHaveText("Vychází na 8. 2. 2027");
   await issued.fill("2027-02-01");
   await expect(due).toHaveText("Vychází na 10. 2. 2027");
   await issued.fill("2027-01-30");
-  await page.getByRole("button", { name: "Vybrat splatnost z nabídky" }).click();
-  await page.getByRole("menuitem", { name: "14 dní" }).click();
-  await expect(term).toHaveValue("14");
+  await terms.click();
+  await page.getByRole("menuitemradio", { name: "14 dní" }).click();
+  await expect(days).toHaveValue("14");
   await page.getByRole("combobox", { name: "Odběratel" }).click();
   await page.getByRole("combobox", { name: "Hledat odběratele" }).fill("drevene");
   await page.getByRole("option", { name: /Dřevěné/ }).click();
@@ -293,7 +388,9 @@ test("updating the directory only changes selected fields after review and save"
   await page.getByRole("menuitem", { name: "Zkontrolovat údaje" }).click();
   await compare.click();
   const review = page.getByRole("dialog", { name: "Porovnat změny" });
-  await review.getByRole("checkbox", { name: /Obec/ }).click();
+  await expect(review.getByRole("checkbox", { name: /Obec/ })).toBeChecked();
+  await expect(review.getByRole("checkbox", { name: /E-mail/ })).toBeChecked();
+  await review.getByRole("checkbox", { name: /E-mail/ }).click();
   await review.getByRole("button", { name: "Použít na faktuře" }).click();
   await expect(page.getByText("Kladno · stary@example.test")).toBeVisible();
   expect(await invoke(page, "read_invoice", { id })).toMatchObject({
@@ -1074,7 +1171,12 @@ test("record partial and final payments, review the balance and reverse an entry
   await expect(date).toBeFocused();
   await date.fill("15. 4. 2025");
   await dialog.getByLabel("Způsob úhrady").selectOption("bank");
-  await dialog.getByLabel(/Interní poznámka/).fill("První splátka");
+  const paymentNote = dialog.getByLabel(/Interní poznámka/);
+  const initialHeight = await paymentNote.evaluate((el) => el.clientHeight);
+  await paymentNote.fill("První splátka\nPřipsána ráno");
+  await expect
+    .poll(() => paymentNote.evaluate((el) => el.clientHeight))
+    .toBeGreaterThan(initialHeight);
   await save.click();
   await expect(card).toContainText("První splátka");
   await expect(card).toContainText("15. 4. 2025 · Převodem");

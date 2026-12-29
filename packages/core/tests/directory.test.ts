@@ -215,7 +215,7 @@ it("searches literal text, paginates equal names and updates the search index on
     execute(db, actor, listCustomers, { organizationId, search, limit: 1, offset });
   await execute(db, actor, createCustomer, { organizationId, name: "Sleva 10%_a" });
   await execute(db, actor, createCustomer, { organizationId, name: "Sleva 10%_a" });
-  for (const search of ["cajovna u reky", "ČAJOVNA", "00001", "HELLO@"]) {
+  for (const search of ["cajovna u reky", "ČAJOVNA", "00001", "000 01 234", "HELLO@"]) {
     expect(await list(search)).toEqual({
       items: [first],
       activeCount: 3,

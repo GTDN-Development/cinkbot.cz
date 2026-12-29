@@ -12,6 +12,7 @@ type Workspace = {
   readonly compactHint: boolean;
   previewProfileColor: (color?: ProfileColor) => void;
   canLeave?: () => Promise<boolean>;
+  nestedEditorOpen?: boolean;
   refresh?: () => void;
   customerReturn?: { detail: string; list: string };
   invoiceReturn?: { list: string; customer: boolean };

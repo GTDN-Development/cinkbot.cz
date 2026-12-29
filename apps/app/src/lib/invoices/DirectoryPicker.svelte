@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ChevronDown, ListPlus } from "@lucide/svelte";
+  import { ChevronDown, ListPlus, UserPlus } from "@lucide/svelte";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import type { InvoiceInput } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
@@ -15,12 +15,14 @@
     customer,
     disabled,
     invalid = false,
+    oncreate,
     onselect,
   }: {
     organizationId: string;
     customer?: InvoiceInput["customer"];
     disabled: boolean;
     invalid?: boolean;
+    oncreate?: (query: string) => void;
     onselect: (record: Customer | CatalogItem | null) => void;
   } = $props();
 
@@ -65,6 +67,16 @@
       clearTimeout(timer);
     };
   });
+
+  async function createCustomer() {
+    if (disabled || !oncreate) return;
+    const search = query.trim();
+    open = false;
+    await tick();
+    if (!trigger?.isConnected) return;
+    trigger.focus({ preventScroll: true });
+    oncreate(search);
+  }
 
   function select(record: Customer | CatalogItem | null) {
     if (disabled) return;
@@ -145,7 +157,7 @@
             {:else if !result}
               Načítám…
             {:else if query.trim()}
-              Žádné výsledky. Zkuste jiný výraz.
+              {oncreate ? "Odběratele jsme nenašli." : "Žádné výsledky. Zkuste jiný výraz."}
             {:else}
               {catalog ? "Ceník je zatím prázdný." : "Zatím tu nejsou žádné kontakty."}
             {/if}
@@ -178,6 +190,15 @@
                 </span>
               </Command.Item>
             {/each}
+            {#if oncreate && !result.total}
+              <Command.Item
+                value="create"
+                onSelect={createCustomer}
+                class="font-medium max-md:min-h-11"
+              >
+                <UserPlus /> Přidat odběratele
+              </Command.Item>
+            {/if}
             {#if customer && !query.trim()}
               <Command.Item
                 value="clear"

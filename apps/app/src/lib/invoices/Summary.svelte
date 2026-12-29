@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExternalLink, FileCheck, Settings2 } from "@lucide/svelte";
+  import { Eye, FileCheck, LoaderCircle, Settings2 } from "@lucide/svelte";
   import {
     totalsByVatRate,
     calculateDraftTotals,
@@ -14,7 +14,7 @@
   import { Separator } from "@cinkbot/ui/separator";
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
-  import { money } from "./format.ts";
+  import { money, wrapAmount } from "./format.ts";
   import { editorPanel, reserveFooter } from "./footer.ts";
 
   let {
@@ -124,55 +124,74 @@
       data-invoice-actions
       class={[
         editorPanel,
-        "@container/actions max-lg:items-center max-sm:grid-cols-2",
+        "@container/actions",
         issued
-          ? "sm:max-lg:grid-cols-[1fr_1fr_auto]"
-          : "sm:max-lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]",
+          ? "max-sm:grid-cols-2 sm:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+          : "max-lg:items-center max-sm:grid-cols-4 sm:max-lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]",
       ]}
     >
       {#if totals && payer}
         <dl
-          class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums max-lg:hidden [&>dd]:text-right [&>dt]:text-muted-foreground"
+          class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 wrap-anywhere tabular-nums max-lg:hidden [&>dd]:text-right [&>dt]:text-muted-foreground"
         >
           <dt>Bez DPH</dt>
-          <dd>{money(totals.netHalere)}</dd>
+          <dd>{wrapAmount(money(totals.netHalere))}</dd>
           {#each totalsByVatRate(draft.items) as group}
             <dt>DPH {group.rate} %</dt>
-            <dd>{money(group.vatHalere)}</dd>
+            <dd>{wrapAmount(money(group.vatHalere))}</dd>
           {/each}
         </dl>
       {/if}
       {#if issued && amountsChanged}
         <div class="min-w-0 wrap-anywhere tabular-nums">
           <p class="text-xs text-muted-foreground">Původně</p>
-          <p class="text-xl font-medium tracking-tight lg:mt-1">
-            {money(issued.totals.grossHalere)}
+          <p
+            class="text-xl font-medium tracking-tight text-balance lg:mt-1 max-lg:@max-xs/actions:text-base"
+          >
+            {wrapAmount(money(issued.totals.grossHalere))}
           </p>
           {#if showTax}
-            <p class="text-xs text-muted-foreground">DPH {money(issued.totals.vatHalere)}</p>
+            <p class="text-xs text-muted-foreground">
+              DPH {wrapAmount(money(issued.totals.vatHalere))}
+            </p>
           {/if}
         </div>
       {/if}
-      <div class={["min-w-0 wrap-anywhere", issued && !amountsChanged && "max-lg:col-span-2"]}>
+      <div
+        class={[
+          "min-w-0 wrap-anywhere",
+          issued
+            ? !amountsChanged && "max-lg:col-span-2"
+            : "max-sm:col-span-2 max-sm:@max-xs/actions:col-span-3",
+        ]}
+      >
         <p class="text-xs text-muted-foreground">
           {amountsChanged ? "Po úpravě" : issued ? "Celkem na faktuře" : "Celkem k úhradě"}
         </p>
         <p
-          class="text-xl font-semibold tracking-tight wrap-anywhere tabular-nums lg:mt-1 lg:text-3xl"
+          class={[
+            "text-xl font-semibold tracking-tight text-balance wrap-anywhere tabular-nums lg:mt-1 lg:text-3xl",
+            amountsChanged && "max-lg:@max-xs/actions:text-base",
+          ]}
         >
-          {totals ? money(totals.grossHalere) : "—"}
+          {totals ? wrapAmount(money(totals.grossHalere)) : "—"}
         </p>
         {#if totals && amountsChanged && showTax}
-          <p class="text-xs text-muted-foreground">DPH {money(totals.vatHalere)}</p>
+          <p class="text-xs text-muted-foreground">DPH {wrapAmount(money(totals.vatHalere))}</p>
         {:else if totals && payer}
-          <p class="text-xs text-muted-foreground lg:hidden">DPH {money(totals.vatHalere)}</p>
+          <p class="text-xs text-muted-foreground lg:hidden">
+            DPH {wrapAmount(money(totals.vatHalere))}
+          </p>
         {/if}
       </div>
       {#if paidHalere && totals}
         {@const remaining = totals.grossHalere - paidHalere}
-        <p class="text-sm tabular-nums max-lg:col-span-full" role="status">
-          Uhrazeno {money(paidHalere)} ·
-          <strong>{remaining < 0 ? "Přeplatek" : "Zbývá"} {money(Math.abs(remaining))}</strong>
+        <p class="text-sm wrap-anywhere tabular-nums max-lg:col-span-full" role="status">
+          Uhrazeno {wrapAmount(money(paidHalere))} ·
+          <strong>
+            {remaining < 0 ? "Přeplatek" : "Zbývá"}
+            {wrapAmount(money(Math.abs(remaining)))}
+          </strong>
         </p>
       {/if}
       {#if amountsChanged}
@@ -184,15 +203,34 @@
         class={[
           "grid grid-cols-2 gap-2",
           issued
-            ? "max-sm:col-span-2 sm:max-lg:col-start-3 sm:max-lg:row-start-1"
+            ? "max-sm:col-span-2 sm:max-lg:col-start-3 sm:max-lg:row-start-1 sm:max-lg:self-center"
             : "max-lg:contents",
         ]}
       >
-        <Button class="max-lg:h-11" variant="outline" onclick={onpreview} disabled={!!pending}>
-          {pending === "preview" ? "Připravuji…" : "Náhled"}<ExternalLink />
+        <Button
+          class={[
+            "max-lg:h-11",
+            !issued &&
+              "max-sm:col-span-2 max-sm:@max-xs/actions:col-span-1 max-sm:@max-xs/actions:px-0",
+          ]}
+          variant="outline"
+          title="Náhled PDF v nové kartě"
+          onclick={onpreview}
+          aria-busy={pending === "preview"}
+          disabled={!!pending}
+        >
+          {#if pending === "preview"}
+            <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+          {:else}
+            <Eye />
+          {/if}
+          <span class={issued ? undefined : "max-sm:@max-xs/actions:sr-only"}>Náhled</span>
         </Button>
         <Button
-          class="max-lg:h-11"
+          class={[
+            "whitespace-normal max-lg:h-auto max-lg:min-h-11 max-sm:px-1 @max-3xs/actions:text-[0.8rem]",
+            !issued && "max-sm:col-span-2",
+          ]}
           variant={issued ? "default" : "outline"}
           aria-keyshortcuts="Control+s Meta+s"
           onclick={onsave}
@@ -204,7 +242,7 @@
       {#if !issued}
         <Button
           size="lg"
-          class="h-auto min-h-11 whitespace-normal max-sm:px-1.5 lg:-mt-2"
+          class="h-auto min-h-11 whitespace-normal max-sm:col-span-2 max-sm:px-1 lg:-mt-2 @max-3xs/actions:text-[0.8rem]"
           disabled={!!pending}
           onclick={onissue}
         >

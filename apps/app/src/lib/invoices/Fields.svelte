@@ -59,7 +59,7 @@
   } = $props();
 
   let root: HTMLFieldSetElement;
-  let newCustomer = $state(false);
+  let newCustomer = $state<{ prefill?: { name?: string; ico?: string } }>();
   let showOptions = $state(untrack(() => !!draft.orderNumber || !!draft.bankAccountOverride));
   let submitted = $state(false);
   let issuing = $state(false);
@@ -256,13 +256,18 @@
         customer={draft.customer}
         {disabled}
         invalid={customerError}
+        oncreate={(query) => {
+          const ico = query.replace(/\s/g, "");
+          newCustomer = { prefill: /^\d{8}$/.test(ico) ? { ico } : { name: query } };
+        }}
         onselect={select}
       />
       <Button
+        id="invoice-new-customer"
         variant="outline"
         class="max-md:h-11 @max-md/editor:size-11 @max-md/editor:px-0"
         title="Nový odběratel"
-        onclick={() => (newCustomer = true)}
+        onclick={() => (newCustomer = {})}
       >
         <UserPlus /><span class="@max-md/editor:sr-only">Nový odběratel</span>
       </Button>
@@ -324,7 +329,12 @@
         </Field.Field>
       {/if}
     {/if}
-    <Field.Field class={["min-w-0 gap-2", (!vat || recurring) && "@max-xl/editor:col-span-full"]}>
+    <Field.Field
+      class={[
+        "min-w-0 gap-2",
+        recurring ? "@xl/editor:col-span-2" : !vat && "@max-xl/editor:col-span-full",
+      ]}
+    >
       <Field.Label for="invoice-payment">Způsob úhrady</Field.Label>
       <NativeSelect.Root
         id="invoice-payment"
@@ -490,7 +500,9 @@
     {:else if issuing}
       <Field.Error id="invoice-items-error">Přidejte alespoň jednu položku.</Field.Error>
     {/if}
-    <div class="grid grid-cols-2 gap-2 @sm/lines:flex">
+    <div
+      class="grid grid-cols-2 gap-2 @sm/lines:flex @max-3xs/lines:[&_button]:px-1 @max-3xs/lines:[&_button]:text-[0.8rem]"
+    >
       <Button
         id="invoice-add-item"
         variant="outline"
@@ -534,9 +546,13 @@
     invoice
     organizationId={draft.organizationId}
     record={null}
-    onclose={() => (newCustomer = false)}
+    prefill={newCustomer.prefill}
+    onclose={() => {
+      void focus(newCustomer?.prefill ? "invoice-customer" : "invoice-new-customer");
+      newCustomer = undefined;
+    }}
     onsaved={(customer) => {
-      newCustomer = false;
+      newCustomer = undefined;
       select(customer);
       void focus("invoice-customer");
     }}

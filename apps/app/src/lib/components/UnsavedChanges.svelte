@@ -31,7 +31,7 @@
 
   // The same guard protects link navigation and form-based profile switches or sign-out.
   async function canLeave() {
-    if (busy) return false;
+    if (busy || workspace.nestedEditorOpen) return false;
     if (pending) await pending;
     if (!dirty) return true;
     if (confirmLeave) return false;
@@ -45,6 +45,8 @@
   }
 
   beforeNavigate((navigation) => {
+    // Inside the app, Back dismisses a nested editor before leaving this page.
+    if (workspace.nestedEditorOpen && !navigation.willUnload) return;
     if (!dirty && !pending && !busy) return;
     // Programmatic section changes keep the same form mounted, just like anchor links.
     const from = navigation.from?.url;

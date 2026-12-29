@@ -21,6 +21,17 @@ async function expectActionRow(...controls: Locator[]) {
   }
 }
 
+async function expectSingleLine(control: Locator) {
+  await expect(control).toBeVisible();
+  const lines = await control.evaluate(async (element) => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return Array.from(range.getClientRects()).filter((rect) => rect.width > 0).length;
+  });
+  expect(lines).toBe(1);
+}
+
 test("invoice actions and decimal prices fit a narrow phone", async ({ page }) => {
   const { path, id, invoice } = await prepareInvoiceProfile(page);
   await invoke(page, "issue_invoice", { id, invoice, version: 0, requestId: randomUUID() });
@@ -34,6 +45,9 @@ test("invoice actions and decimal prices fit a narrow phone", async ({ page }) =
   await expectActionRow(button("Náhled PDF"), button("Vytvořit pravidelnou fakturu"));
   await expect(actions).toBeInViewport({ ratio: 1 });
   await expect(actions).toContainText("Uložením ihned vystavíte fakturu.");
+  await page.addStyleTag({ content: "html { font-size: 125% !important }" });
+  await expectActionRow(button("Náhled PDF"), button("Vytvořit pravidelnou fakturu"));
+  await expectSingleLine(button("Vytvořit pravidelnou fakturu"));
 
   await page.goto(path + "/faktury/" + id);
   await expectTools(page, true);
@@ -60,6 +74,49 @@ test("invoice actions and decimal prices fit a narrow phone", async ({ page }) =
   await expect(price).toBeInViewport({ ratio: 1 });
   await expectActionRow(button("Náhled"), button("Uložit koncept"), button("Vystavit fakturu"));
   expect((await actions.boundingBox())!.height).toBeLessThan(100);
+});
+
+test("VAT line labels and full amounts fit enlarged text without moving the price field", async ({
+  page,
+}) => {
+  const { path } = await prepareInvoiceProfile(page);
+  await page.goto(path + "/nastaveni/fakturacni-udaje");
+  await expectTools(page, true);
+  await page.getByRole("radio", { name: "Plátce DPH", exact: true }).click();
+  await page.getByLabel("DIČ", { exact: true }).fill("CZ12345678");
+  await page.getByRole("button", { name: "Uložit fakturační profil" }).click();
+  await expect(page.getByRole("status")).toContainText("Uloženo v");
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(path + "/faktury/nova");
+  await expectTools(page, true);
+  const items = page.getByRole("group", { name: "Položky", exact: true });
+  const price = items.getByLabel("Cena za jednotku 1");
+  const actions = page.locator("[data-invoice-actions]");
+  await items.getByLabel("Popis položky 1").fill("Oprava");
+  await items.getByLabel("Počet 1").fill("3,125");
+  await items.getByLabel("Jednotka 1").fill("balení");
+  await price.fill("84356,75");
+  await expect(items).toContainText("263 614,84 Kč");
+  await expect(actions).toContainText("318 973,96 Kč");
+  const priceWidth = await price.evaluate((el) => el.clientWidth);
+  await price.fill("999999999999,99");
+  expect(await price.evaluate((el) => el.clientWidth)).toBe(priceWidth);
+  await price.blur();
+  expect(await price.evaluate((el) => el.clientWidth)).toBe(priceWidth);
+  await expect(items).toContainText("3 124 999 999 999,97 Kč");
+  await expect(actions).toContainText("3 781 249 999 999,96 Kč");
+
+  await page.addStyleTag({ content: "html { font-size: 125% !important }" });
+  for (const width of [320, 390, 414]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expectActionRow(items.getByLabel("Počet 1"), items.getByLabel("Jednotka 1"));
+    for (const text of ["Počet", "Jednotka"]) {
+      await expectSingleLine(items.getByText(text, { exact: true }).filter({ visible: true }));
+    }
+    expect(await price.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });
 
 test("phone rows open a readable breakdown and preserve an unfinished payment on resize", async ({

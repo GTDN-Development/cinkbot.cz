@@ -9,6 +9,7 @@
   import * as Field from "@cinkbot/ui/field";
   import { viewHref } from "../navigation.ts";
   import { getInvoiceSources } from "../invoice-sources.remote.ts";
+  import ChangedValue from "./ChangedValue.svelte";
   import { compareSources, displayValue, fieldLabels, mergeSources } from "./source-changes.ts";
 
   let {
@@ -53,6 +54,7 @@
         .sort(([a], [b]) => a.localeCompare(b))
     )
   );
+  const customerOnly = $derived(review.groups.length === 1 && review.groups[0].key === "customer");
   const required = $derived(review.groups.some((group) => group.required));
   const vatChange = $derived(
     review.groups
@@ -107,6 +109,14 @@
   function compare() {
     problem = "";
     selected = {};
+    // A previous partial update may have kept different values intentionally.
+    // Suggest only filled fields coming from a newer contact, never prices or VAT.
+    const [group] = review.groups;
+    if (customerOnly && !group.locked && group.current.sourceVersion < group.latest.sourceVersion) {
+      for (const change of group.diff.changes) {
+        if (change.after !== "") selected[group.key + "-" + change.field] = true;
+      }
+    }
     open = true;
   }
 
@@ -168,7 +178,11 @@
 {#if review.groups.length && signature !== dismissed}
   <Alert.Root class="mb-4">
     <RefreshCw />
-    <Alert.Title>Údaje na faktuře se liší od aktuálních záznamů</Alert.Title>
+    <Alert.Title>
+      {customerOnly
+        ? "Údaje odběratele se liší od kontaktu"
+        : "Údaje na faktuře se liší od aktuálních záznamů"}
+    </Alert.Title>
     <Alert.Description>
       {#if vatChange}
         <p class="font-medium text-foreground">
@@ -178,7 +192,9 @@
           )}“. Zkontrolujte režim DPH a sazby na položkách.
         </p>
       {/if}
-      <p>{review.groups.map((group) => group.title).join(" · ")}</p>
+      {#if !customerOnly}
+        <p>{review.groups.map((group) => group.title).join(" · ")}</p>
+      {/if}
       <div class="mt-2 flex flex-wrap gap-2">
         <Button
           size="sm"
@@ -207,7 +223,8 @@
 
 <Dialog.Root bind:open>
   <Dialog.Content
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-xl"
+    mobileSheet
+    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:gap-0 max-sm:overflow-hidden max-sm:p-0 sm:max-w-xl"
     showCloseButton={false}
     onEscapeKeydown={(event) => {
       if (applying) event.preventDefault();
@@ -217,11 +234,9 @@
     }}
   >
     <div class="grid min-w-0 gap-5 overflow-y-auto p-4 sm:p-6">
-      <Dialog.Header>
-        <Dialog.Title>Porovnat změny</Dialog.Title>
-        <Dialog.Description>
-          Vyberte, co chcete přenést do faktury. Změny uložíte až s fakturou.
-        </Dialog.Description>
+      <Dialog.Header class="text-left">
+        <Dialog.Title class="text-lg tracking-tight">Porovnat změny</Dialog.Title>
+        <Dialog.Description>Změny uložíte až s fakturou.</Dialog.Description>
       </Dialog.Header>
       {#if options.length > 1}
         <Field.Field orientation="horizontal">
@@ -252,7 +267,7 @@
           {/if}
           {#each group.diff.changes as change (change.field)}
             {@const key = group.key + "-" + change.field}
-            <Field.Label for={key} class="min-w-0">
+            <Field.Label for={key} class="min-w-0 wrap-anywhere">
               <Field.Field orientation="horizontal" class="min-w-0 gap-3">
                 <Checkbox
                   id={key}
@@ -262,12 +277,7 @@
                 />
                 <Field.Content class="min-w-0">
                   <Field.Title>{fieldLabels[change.field]}</Field.Title>
-                  <Field.Description class="whitespace-pre-line">
-                    Na faktuře · {displayValue(change.field, change.before)}
-                  </Field.Description>
-                  <p class="text-sm whitespace-pre-line">
-                    Aktuálně · {displayValue(change.field, change.after)}
-                  </p>
+                  <ChangedValue {change} />
                   {#if change.field === "bankAccount" && draft.bankAccountOverride}
                     <Field.Description>
                       Na této faktuře zůstane vybraný účet {draft.bankAccountOverride}. Změnit ho
@@ -294,9 +304,9 @@
         </Field.Set>
       {/each}
     </div>
-    <div class="grid gap-3 border-t p-4 sm:px-6">
+    <div class="grid gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
       {#if problem}<Field.Error>{problem}</Field.Error>{/if}
-      <Dialog.Footer>
+      <Dialog.Footer class="flex-row flex-wrap justify-end max-sm:[&>button:last-child]:grow">
         <Dialog.Close
           disabled={applying}
           class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}

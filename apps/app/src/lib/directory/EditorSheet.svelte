@@ -1,13 +1,13 @@
 <script lang="ts" generics="T extends object">
   import { fitDialog } from "../components/viewport.ts";
-  import { tick, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { CircleAlert, LoaderCircle, X } from "@lucide/svelte";
   import * as Alert from "@cinkbot/ui/alert";
   import * as AlertDialog from "@cinkbot/ui/alert-dialog";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Sheet from "@cinkbot/ui/sheet";
-  import { compactLayout } from "../workspace.ts";
+  import { compactLayout, getWorkspace } from "../workspace.ts";
   import type { Review } from "./changes.ts";
   import ReviewDialog from "./ReviewDialog.svelte";
 
@@ -50,6 +50,7 @@
   } = $props();
 
   const phone = compactLayout("(width < 40rem)");
+  const workspace = getWorkspace();
   let open = $state(true);
   let confirmDiscard = $state(false);
   let saving = $state(false);
@@ -80,7 +81,21 @@
     return () => observer.disconnect();
   }
 
+  // Creating a contact from an invoice puts one guarded form inside another.
+  onMount(() => {
+    if (!workspace.canLeave) return;
+    workspace.nestedEditorOpen = true;
+    return () => {
+      delete workspace.nestedEditorOpen;
+    };
+  });
+
   beforeNavigate((navigation) => {
+    if (workspace.nestedEditorOpen && !navigation.willUnload) {
+      navigation.cancel();
+      if (open) changeOpen(false);
+      return;
+    }
     if (!open || (!dirty && !saving)) return;
     navigation.cancel();
     if (navigation.willUnload || saving) return;

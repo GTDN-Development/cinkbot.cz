@@ -21,6 +21,7 @@
     organizationId,
     record,
     invoice = false,
+    prefill,
     onclose,
     onsaved,
     onrefresh,
@@ -28,19 +29,24 @@
     organizationId: string;
     record: Customer | null;
     invoice?: boolean;
+    prefill?: Partial<Pick<CustomerFields, "name" | "ico">>;
     onclose: () => void;
     onsaved: (record: Customer) => void;
     onrefresh?: () => void;
   } = $props();
 
   // Keep the profile and version the user opened even if the list refreshes.
-  const { initial, profile } = untrack(() => ({ initial: record, profile: organizationId }));
+  const { initial, profile, defaults } = untrack(() => ({
+    initial: record,
+    profile: organizationId,
+    defaults: prefill,
+  }));
   const requestId = initial ? undefined : crypto.randomUUID();
   let customer = $state.raw(initial);
   function formValues(customer: Customer | null): CustomerFields {
     return {
-      name: customer?.name ?? "",
-      ico: customer?.ico ?? "",
+      name: customer?.name ?? defaults?.name ?? "",
+      ico: customer?.ico ?? defaults?.ico ?? "",
       dic: customer?.dic ?? "",
       street: customer?.street ?? "",
       city: customer?.city ?? "",
@@ -65,7 +71,7 @@
   $effect(() => {
     const ico = draft.ico.trim();
     duplicate = null;
-    if (ico === original.ico || !/^\d{8}$/.test(ico)) return;
+    if (ico === customer?.ico || !/^\d{8}$/.test(ico)) return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
@@ -126,7 +132,8 @@
 {#snippet field(key: keyof typeof fields, placeholder?: string)}
   {@const [label, maxlength, message] = fields[key]}
   {@const id = "customer-" + key}
-  {@const error = invalid.includes(key)}
+  {@const longName = key === "name" && draft.name.length > maxlength}
+  {@const error = longName || invalid.includes(key)}
   {@const hint =
     key === "email"
       ? "customer-email-hint"
@@ -161,7 +168,9 @@
       {/if}
     </div>
     {#if error}
-      <Field.Error id={id + "-error"}>{message}</Field.Error>
+      <Field.Error id={id + "-error"}>
+        {longName ? "Zkraťte název na nejvýše " + maxlength + " znaků." : message}
+      </Field.Error>
     {:else if key === "email"}
       <Field.Description id={hint} class="text-[13px]">
         Výchozí adresa pro zasílání faktur a upomínek.
