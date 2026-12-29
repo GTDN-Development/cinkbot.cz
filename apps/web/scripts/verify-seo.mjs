@@ -18,25 +18,28 @@ function text(node) {
 const line = (node) => text(node).trim().replace(/\s+/g, " ");
 
 const pages = new Map();
-for (const file of await readdir(dist, { recursive: true })) {
+const files = new Set(
+  (await readdir(dist, { recursive: true })).map((file) => file.replaceAll("\\", "/"))
+);
+for (const file of files) {
   if (!file.endsWith(".html")) continue;
-  const path = "/" + file.replaceAll("\\", "/").replace(/(?:^|\/)index\.html$|\.html$/, "");
+  const path = "/" + file.replace(/(?:^|\/)index\.html$|\.html$/, "");
   pages.set(path, parse(await read(file)));
 }
 const articles = [...pages.keys()].filter((path) => path.startsWith("/docs/"));
 const guides = ["/docs", ...articles];
-const indexable = ["/", "/cookies", "/soukromi", ...guides];
+const textPages = ["/cookies", "/kontakt", "/soukromi"];
+const indexable = ["/", ...textPages, ...guides];
 const variants = new Map([
   ["/", "/index.md"],
   ["/docs", "/docs/index.md"],
-  ...["/cookies", "/soukromi", "/znacka", ...articles].map((path) => [path, path + ".md"]),
+  ...[...textPages, "/znacka", ...articles].map((path) => [path, path + ".md"]),
 ]);
 
 for (const [path, name] of [
   ["/", "sdileni.png"],
   ["/znacka", "sdileni-znacka.png"],
-  ["/soukromi", "sdileni.png"],
-  ["/cookies", "sdileni.png"],
+  ...textPages.map((path) => [path, "sdileni.png"]),
 ]) {
   test(`Link preview for ${path}`, async () => {
     const doc = pages.get(path);
@@ -47,7 +50,7 @@ for (const [path, name] of [
     }
     one("main#obsah");
     one("h1");
-    for (const href of ["/soukromi", "/cookies", "/znacka"]) {
+    for (const href of [...textPages, "/znacka"]) {
       one(`footer a[href="${href}"]`);
     }
     const meta = (key) =>
@@ -123,6 +126,7 @@ test("Homepage search content and navigation", async () => {
   assert.equal(login.pathname, "/");
   const registration = new URL("/registrace", login).href;
   assert.equal(href("Registrovat se"), registration);
+  assert.notEqual(login.origin, origin);
   const github = href("GitHub");
   if ("PUBLIC_REPOSITORY_URL" in process.env) {
     assert.equal(github, process.env.PUBLIC_REPOSITORY_URL.trim().replace(/\/+$/, "") || undefined);
@@ -289,25 +293,46 @@ test("Starlight guides can be copied, opened, searched and read in bulk", async 
   assert.equal(search.languages.cs.page_count, guides.length);
 });
 
-test("Guide links resolve and external links open in isolated tabs on every page", () => {
+test("Contact links stay on the Cinkbot website and in its Markdown", async () => {
+  assert.equal(line(querySelectorAll(pages.get("/kontakt"), "h1")[0]), "Kontakt");
+  const mailto = "mailto:info@cinkbot.cz";
+  assert.equal(querySelectorAll(pages.get("/kontakt"), `main a[href="${mailto}"]`).length, 1);
+  assert.ok((await read("kontakt.md")).includes(`](${mailto})`));
+  for (const page of ["/", "/soukromi", "/znacka", "/docs"]) {
+    assert.ok(querySelectorAll(pages.get(page), 'main a[href="/kontakt"]').length, page);
+    const markdown = await read(variants.get(page).slice(1));
+    assert.ok(markdown.includes(`](${origin}/kontakt)`), page);
+  }
+});
+
+test("Internal links resolve in place and external links open in isolated tabs", () => {
+  const login = querySelectorAll(pages.get("/"), 'header a[data-slot="button"]')[0].attributes.href;
+  const accountLinks = [login, new URL("/registrace", login).href];
   for (const [page, doc] of pages) {
     for (const { attributes } of querySelectorAll(doc, "a[href]")) {
       const url = new URL(attributes.href, origin + page);
       const { pathname, hash } = url;
       if (url.origin !== origin) {
         if (!["http:", "https:"].includes(url.protocol)) continue;
+        if (url.hostname.replace(/^www\./, "") === "gtdn.online") {
+          assert.doesNotMatch(pathname, /^\/kontakt(?:\/|$)/, page);
+        }
         const rel = attributes.rel?.split(/\s+/) ?? [];
+        assert.equal(
+          "data-account-link" in attributes,
+          accountLinks.includes(url.href),
+          `${page} → ${url}`
+        );
         assert.equal(attributes.target, "_blank", `${page} → ${url}`);
         assert.ok(rel.includes("noopener") && rel.includes("noreferrer"), `${page} → ${url}`);
         continue;
       }
-      if (!pathname.startsWith("/docs")) continue;
-      if (pathname.endsWith(".md")) {
-        assert.ok([...variants.values()].includes(pathname), pathname);
+      assert.notEqual(attributes.target, "_blank", `${page} → ${url}`);
+      const target = pages.get(pathname);
+      if (!target) {
+        assert.ok(files.has(pathname.slice(1)), `${page} links to ${pathname}`);
         continue;
       }
-      const target = pages.get(pathname);
-      assert.ok(target, `${page} links to ${pathname}`);
       if (hash) {
         const id = decodeURIComponent(hash.slice(1));
         assert.ok(
@@ -350,7 +375,7 @@ test("Robots allow public content only on production builds", async () => {
   assert.equal(tag.value, "noindex, nofollow");
 });
 
-test("Sitemap lists the homepage, policies and every guide exactly once", async () => {
+test("Sitemap lists the homepage, contact, policies and every guide exactly once", async () => {
   for (const [page, doc] of pages) {
     const links = querySelectorAll(doc, 'link[rel="sitemap"]').map((link) => link.attributes.href);
     assert.deepEqual(links, ["/sitemap-index.xml"], page);

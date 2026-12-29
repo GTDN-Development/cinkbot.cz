@@ -7,7 +7,7 @@ import Palette from "../components/brand/Palette.astro";
 import CopyFeedback from "../components/brand/CopyFeedback.astro";
 import Typeface from "../components/brand/Typeface.astro";
 import { brandColors, uiColors } from "../data/colors";
-import { contactUrl, externalLink, repositoryUrl } from "../site";
+import { externalLink, repositoryUrl } from "../site";
 
 const variants = [
   { background: "paper", label: "na světlém", logo: "logo", symbol: "symbol" },
@@ -23,10 +23,10 @@ const variants = [
   imageAlt="Značka Cinkbot – logo, barvy a písmo. Švestkový symbol zvonku na limetkovém pozadí."
 >
   <main id="obsah" class="wrapper">
-    <div class="flex flex-wrap items-end justify-between gap-7 pt-[clamp(2rem,6vw,5rem)] pb-[clamp(2rem,4vw,3rem)]">
+    <div class="flex flex-wrap items-end justify-between gap-6 py-8 md:py-12">
       <div>
-        <h1 class="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl">Značka Cinkbot</h1>
-        <p class="mt-5 text-lg xl:text-xl">Švestková, limetková a&nbsp;zvonek se dvěma očima.</p>
+        <h1 class="text-3xl sm:text-4xl lg:text-5xl">Značka Cinkbot</h1>
+        <p class="mt-4 text-base lg:text-lg">Švestková, limetková a&nbsp;zvonek se dvěma očima.</p>
         <a href="#pravidla" class="inline-flex min-h-11 items-center underline underline-offset-4">
           Jak používat značku a&nbsp;logo
         </a>
@@ -44,7 +44,7 @@ const variants = [
     </div>
 
     <section id="logo">
-      <h2 class="text-3xl xl:text-4xl">Logo a znak</h2>
+      <h2 class="text-2xl sm:text-3xl">Logo a znak</h2>
       <div class="gallery">
         {variants.map(({ background, label, logo }) => (
           <Asset file={logo} label={`Logo ${label}`} background={background} />
@@ -72,7 +72,7 @@ const variants = [
       </details>
     </section>
     <section id="ikony">
-      <h2 class="text-3xl xl:text-4xl">Ikony a profil</h2>
+      <h2 class="text-2xl sm:text-3xl">Ikony a profil</h2>
       <p class="text-base">
         Na sociální sítě nahrajte čtvercový obrázek. Přerušovaná kružnice ukazuje, jak se profilová
         fotka ořízne.
@@ -100,14 +100,14 @@ const variants = [
       </Button>
     </section>
     <section id="barvy">
-      <h2 class="text-3xl xl:text-4xl">Barvy značky</h2>
+      <h2 class="text-2xl sm:text-3xl">Barvy značky</h2>
       <p class="text-base">
         Na limetkové ploše pište švestkovou. Bílá na ní nemá dostatečný kontrast.
       </p>
       <Palette colors={brandColors} />
     </section>
     <section id="rozhrani">
-      <h2 class="text-3xl xl:text-4xl">Barvy rozhraní</h2>
+      <h2 class="text-2xl sm:text-3xl">Barvy rozhraní</h2>
       <Palette colors={uiColors} compact />
       <div class="mt-6 flex flex-wrap items-center gap-2">
         {["CSS", "JSON"].map((format) => (
@@ -118,11 +118,11 @@ const variants = [
       </div>
     </section>
     <section id="pismo">
-      <h2 class="text-3xl xl:text-4xl">Písmo</h2>
+      <h2 class="text-2xl sm:text-3xl">Písmo</h2>
       <Typeface />
     </section>
     <section id="pravidla" class="scroll-mt-4">
-      <h2 class="text-3xl xl:text-4xl">Jak používat značku a&nbsp;logo</h2>
+      <h2 class="text-2xl sm:text-3xl">Jak používat značku a&nbsp;logo</h2>
       <div class="grid gap-6 text-base leading-relaxed md:grid-cols-3">
         <div>
           <h3 class="mb-2 text-lg font-semibold">Pro sebe a&nbsp;svůj tým</h3>
@@ -154,7 +154,7 @@ const variants = [
         >
           Úplná pravidla značky
         </a>
-        <a class="inline-flex min-h-11 items-center" href={contactUrl} {...externalLink}>
+        <a class="inline-flex min-h-11 items-center" href="/kontakt">
           Domluvit jiné použití
         </a>
       </div>

@@ -1,6 +1,6 @@
 ---
 import TextLayout from "../layouts/TextLayout.astro";
-import { contactUrl, externalLink } from "../site";
+import { externalLink } from "../site";
 ---
 
 <TextLayout
@@ -51,9 +51,6 @@ import { contactUrl, externalLink } from "../site";
   <p>
     Pokud jste obdrželi fakturu a potřebujete opravit údaje na ní, obraťte se přímo na jejího
     vystavitele. S dotazem na údaje ve vašem účtu se můžete obrátit na{" "}
-    <a href={contactUrl} {...externalLink}>
-      tým GTDN
-    </a>
-    .
+    <a href="/kontakt">tým Cinkbotu</a>.
   </p>
 </TextLayout>

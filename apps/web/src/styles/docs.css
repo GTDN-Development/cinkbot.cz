@@ -212,12 +212,12 @@ button.sl-menu-button:has(~ :popover-open) {
   border-radius: 0.5rem;
 }
 main h1 {
-  @apply text-3xl tracking-tight sm:text-4xl lg:text-5xl;
+  @apply text-3xl tracking-tight sm:text-4xl;
   font-weight: 650;
   text-wrap: balance;
 }
 .sl-markdown-content h2 {
-  @apply text-2xl tracking-tight sm:text-3xl;
+  @apply text-xl tracking-tight sm:text-2xl;
 }
 .sl-markdown-content :is(p, li) {
   text-wrap: pretty;

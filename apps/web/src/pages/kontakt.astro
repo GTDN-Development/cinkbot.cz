@@ -1,0 +1,42 @@
+---
+import TextLayout from "../layouts/TextLayout.astro";
+import { externalLink, repositoryUrl } from "../site";
+---
+
+<TextLayout
+  title="Kontakt"
+  description="Napište týmu Cinkbotu na info@cinkbot.cz. Pomůžeme vám s účtem, fakturací i připojením AI agenta. Tady také můžete nahlásit chybu nebo navrhnout vylepšení."
+>
+  <p>
+    Máte dotaz k&nbsp;Cinkbotu nebo nápad, co zlepšit? Napište nám na{" "}
+    <a class="font-semibold" href="mailto:info@cinkbot.cz">
+      info@cinkbot.cz
+    </a>
+    .
+  </p>
+  <h2>Potřebujete poradit?</h2>
+  <p>
+    V&nbsp;<a href="/docs">nápovědě</a> najdete postupy, jak{" "}
+    <a href="/docs/ucet#zapomenuté-heslo">obnovit heslo</a>,{" "}
+    <a href="/docs/prvni-faktura">vystavit první fakturu</a> nebo{" "}
+    <a href="/docs/pripojeni">připojit AI agenta</a>.
+  </p>
+  <p>
+    Pokud se dotaz týká vašeho účtu, napište nám z&nbsp;adresy, kterou se přihlašujete. Heslo ani
+    ověřovací kód nám neposílejte.
+  </p>
+  <h2>Našli jste chybu?</h2>
+  <p>
+    Popište, co jste chtěli udělat, na co jste klikli a&nbsp;co se stalo. Pomůže i&nbsp;název
+    prohlížeče nebo snímek obrazovky se zakrytými osobními údaji.
+  </p>
+  {repositoryUrl && (
+    <p>
+      Chybu můžete také{" "}
+      <a href={`${repositoryUrl}/issues`} {...externalLink}>
+        nahlásit na GitHubu
+      </a>
+      . Hlášení jsou veřejná. Osobní údaje ani faktury do nich nevkládejte.
+    </p>
+  )}
+</TextLayout>

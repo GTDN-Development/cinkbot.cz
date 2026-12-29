@@ -1,4 +1,4 @@
-import { apiSpec, hosted } from "./data/links";
+import { apiSpec, externalLink, hosted, isExternal } from "./data/links";
 
 const appOrigin = new URL(
   import.meta.env.PUBLIC_APP_URL || (import.meta.env.DEV ? "http://127.0.0.1:5174" : hosted)
@@ -23,5 +23,12 @@ export function withAppOrigin(content: string) {
 // Deployments without a public repository can omit the source links.
 export const repositoryUrl =
   import.meta.env.PUBLIC_REPOSITORY_URL?.trim().replace(/\/+$/, "") || undefined;
-export const contactUrl = "https://www.gtdn.online/kontakt";
-export { externalLink } from "./data/links";
+export { externalLink };
+
+// Account actions still open in a new tab, without an external-link icon.
+export function linkAttributes(href: string) {
+  if (!isExternal(href)) return {};
+  return href === loginUrl || href === registerUrl
+    ? { ...externalLink, "data-account-link": "" }
+    : externalLink;
+}

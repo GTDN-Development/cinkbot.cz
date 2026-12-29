@@ -50,7 +50,7 @@ function markdown(doc, site) {
 }
 
 export async function writePublicMarkdown(dir, site) {
-  for (const page of ["index", "cookies", "soukromi", "znacka"]) {
+  for (const page of ["index", "cookies", "kontakt", "soukromi", "znacka"]) {
     const source = new URL(page === "index" ? "index.html" : `${page}/index.html`, dir);
     const doc = parse(await readFile(source, "utf8"));
     await writeFile(new URL(`${page}.md`, dir), `\uFEFF${markdown(doc, site)}\n`);

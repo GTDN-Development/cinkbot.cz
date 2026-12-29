@@ -28,3 +28,7 @@ Zjistěte, [co můžete agentovi zadat](/docs/agenti), [jak ho připojit](/docs/
 ## Chci vlastní Cinkbot
 
 Cinkbot můžete [spustit na svém serveru](/docs/vlastni-instalace). Přečtěte si, [jak používat kód a značku](/docs/licence).
+
+## Potřebuji poradit
+
+Nenašli jste odpověď nebo něco nefunguje? [Napište nám](/kontakt).

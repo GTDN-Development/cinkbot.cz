@@ -2,11 +2,12 @@
 import SiteLayout from "../layouts/SiteLayout.astro";
 import Hero from "../components/home/Hero.astro";
 import Features from "../components/home/Features.astro";
+import FaqIcon from "../components/home/FaqIcon.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
 import desktop from "../assets/prehled-desktop.webp";
 import { tagline } from "../data/brand";
-import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
+import { registerUrl, repositoryUrl } from "../site";
 ---
 
 <SiteLayout
@@ -24,25 +25,25 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
         <section
           id="otazky"
           aria-labelledby="otazky-nadpis"
-          class="grid gap-6 border-t border-border py-12 md:grid-cols-[1fr_2fr] md:gap-12 md:py-16 lg:py-20"
+          class="grid gap-4 border-t border-border py-10 md:grid-cols-[1fr_2fr] md:gap-12 md:py-14 lg:py-16"
         >
           <div>
-            <h2 id="otazky-nadpis" class="text-3xl font-semibold tracking-tight lg:text-4xl">
+            <h2 id="otazky-nadpis" class="text-2xl font-semibold tracking-tight lg:text-3xl">
               Časté dotazy
             </h2>
             <div class="mt-2 flex flex-wrap gap-x-6 md:flex-col md:items-start">
               <a href="/docs" class="text-link">
                 Nápověda <Icon name="arrow" size={16} />
               </a>
-              <a href={contactUrl} {...externalLink} class="text-link">
-                Napište nám
+              <a href="/kontakt" class="text-link">
+                Napište nám <Icon name="arrow" size={16} />
               </a>
             </div>
           </div>
-          <div class="md:-my-5">
+          <div class="md:-my-3">
             <details>
               <summary>
-                Je Cinkbot opravdu zdarma? <Icon name="plus" />
+                Je Cinkbot opravdu zdarma? <FaqIcon />
               </summary>
               <p>
                 Ano. Za vystavování faktur, odesílání e-mailem ani export pro účetní u&nbsp;nás
@@ -52,7 +53,7 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
             </details>
             <details>
               <summary>
-                Můžu fakturovat i&nbsp;bez AI? <Icon name="plus" />
+                Můžu fakturovat i&nbsp;bez AI? <FaqIcon />
               </summary>
               <p>
                 Ano. Celou fakturaci zvládnete v&nbsp;prohlížeči na počítači i&nbsp;na mobilu.
@@ -62,7 +63,7 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
             </details>
             <details>
               <summary>
-                Co smí AI agent dělat s&nbsp;mými fakturami? <Icon name="plus" />
+                Co smí AI agent dělat s&nbsp;mými fakturami? <FaqIcon />
               </summary>
               <p>
                 Dokud agenta nepřipojíte, k&nbsp;fakturám se nedostane. Sami vyberete, co smí číst.
@@ -73,7 +74,7 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
             </details>
             <details>
               <summary>
-                Co když už fakturuji jinde? <Icon name="plus" />
+                Co když už fakturuji jinde? <FaqIcon />
               </summary>
               <p>
                 Stačí <a href="/docs/nastaveni">navázat na poslední číslo faktury</a> z&nbsp;letošní
@@ -83,7 +84,7 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
             </details>
             <details>
               <summary>
-                Můžu fakturovat s&nbsp;DPH i&nbsp;bez DPH? <Icon name="plus" />
+                Můžu fakturovat s&nbsp;DPH i&nbsp;bez DPH? <FaqIcon />
               </summary>
               <p>
                 Ano. V&nbsp;profilu si nastavíte, jestli jste plátci DPH. Pokud ano,{" "}
@@ -94,7 +95,7 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
             {repositoryUrl && (
               <details>
                 <summary>
-                  Můžu si Cinkbot spustit na vlastním serveru? <Icon name="plus" />
+                  Můžu si Cinkbot spustit na vlastním serveru? <FaqIcon />
                 </summary>
                 <p>
                   Ano. Pro <a href="/docs/vlastni-instalace">vlastní instalaci</a> máme připravený
@@ -110,13 +111,13 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
     </div>
 
     <div class="wrapper">
-      <div class="flex flex-wrap items-center justify-between gap-6 border-b border-white/15 py-12 sm:py-14 lg:py-16">
+      <div class="flex flex-wrap items-center justify-between gap-6 border-b border-white/15 py-10 sm:py-12 lg:py-14">
         <div>
-          <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl lg:text-6xl">
+          <p class="text-3xl font-semibold tracking-[-0.04em] sm:text-4xl lg:text-5xl">
             Vystavit. Poslat. <span class="text-lime">Cink!</span>
           </p>
           {repositoryUrl && (
-            <p class="mt-4 text-lg tracking-tight text-pretty text-white/85">
+            <p class="mt-3 text-base tracking-tight text-pretty text-white/85">
               Založte si účet zdarma nebo{" "}
               <a
                 class="underline decoration-white/50 underline-offset-4 hover:text-lime"
@@ -130,7 +131,7 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
         </div>
         <Button
           href={registerUrl}
-          class="h-auto min-h-14 max-w-full gap-5 rounded-xl bg-lime px-7 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-[20rem]:px-3 max-[20rem]:py-3"
+          class="h-auto min-h-12 max-w-full rounded-xl bg-lime px-6 py-2 text-base font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-sm:w-full"
         >
           Začít fakturovat
         </Button>
@@ -143,10 +144,10 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
   @reference "../styles/global.css";
 
   details p {
-    @apply text-base leading-relaxed text-pretty text-muted-foreground lg:text-lg;
+    @apply max-w-prose pb-5 text-base leading-relaxed text-pretty text-muted-foreground;
   }
   .text-link {
-    @apply inline-flex min-h-11 items-center gap-1.5 font-semibold tracking-tight;
+    @apply inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold;
   }
   .text-link,
   details a {
@@ -160,19 +161,9 @@ import { contactUrl, externalLink, registerUrl, repositoryUrl } from "../site";
     @apply border-b border-border last:border-b-0;
   }
   summary {
-    @apply flex list-none items-center justify-between gap-4 py-4 text-lg font-semibold tracking-tight text-pretty hover:underline hover:underline-offset-4 focus-visible:outline-offset-0 md:py-5 lg:text-xl;
-  }
-  details p {
-    @apply pb-5;
+    @apply flex min-h-14 list-none items-center justify-between gap-4 py-4 text-base font-semibold tracking-tight text-pretty hover:underline hover:underline-offset-4 focus-visible:outline-offset-0 lg:text-lg;
   }
   summary::-webkit-details-marker {
     display: none;
-  }
-  summary :global(svg) {
-    flex-shrink: 0;
-  }
-  details[open] :global(summary svg) {
-    rotate: 45deg;
-    scale: 0.8;
   }
 </style>

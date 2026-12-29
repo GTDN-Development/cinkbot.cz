@@ -10,7 +10,7 @@ import AgentExamples from "./AgentExamples.astro";
 <section
   id="funkce"
   aria-label="Funkce Cinkbotu"
-  class="grid gap-4 py-6 sm:py-12 min-[54rem]:grid-cols-5 lg:gap-5 lg:py-16"
+  class="grid gap-4 py-6 sm:py-10 min-[54rem]:grid-cols-5 lg:gap-5 lg:py-12"
 >
   <AgentExamples />
   <article class="feature group flex flex-col bg-[#eeeaf1] min-[54rem]:col-span-2">
@@ -27,7 +27,7 @@ import AgentExamples from "./AgentExamples.astro";
     </div>
   </article>
 
-  <article class="feature group grid grid-rows-[auto_auto_auto_minmax(14rem,1fr)] bg-lime lg:grid-rows-[auto_auto_auto_minmax(17rem,1fr)] min-[54rem]:col-span-2">
+  <article class="feature group grid grid-rows-[auto_auto_auto_minmax(13rem,1fr)] bg-lime lg:grid-rows-[auto_auto_auto_minmax(15rem,1fr)] min-[54rem]:col-span-2">
     <h2>Od IČO k&nbsp;PDF.</h2>
     <p>
       Údaje odběratele načtete podle IČO z&nbsp;ARES. Přidejte logo a&nbsp;QR kód pro platbu.
@@ -66,16 +66,16 @@ import AgentExamples from "./AgentExamples.astro";
 
   .feature {
     position: relative;
-    @apply min-w-0 overflow-hidden rounded-2xl px-6 pt-6 sm:px-8 sm:pt-8 xl:px-10 xl:pt-10;
+    @apply min-w-0 overflow-hidden rounded-2xl px-6 pt-6 sm:px-8 sm:pt-8;
   }
   .feature h2 {
-    @apply text-3xl font-semibold tracking-[-0.035em] lg:text-4xl;
+    @apply text-2xl font-semibold tracking-[-0.035em] lg:text-3xl;
   }
   p {
-    @apply mt-2 max-w-lg text-base leading-snug tracking-tight text-pretty text-plum/85 lg:text-lg;
+    @apply mt-2 max-w-lg text-base leading-normal tracking-tight text-pretty text-plum/85;
   }
   .action {
-    @apply mt-2 mb-4 inline-flex min-h-11 w-fit items-center gap-2 font-semibold tracking-tight underline decoration-plum/40 underline-offset-4 group-hover:decoration-plum;
+    @apply mt-1 mb-3 inline-flex min-h-11 w-fit items-center gap-1.5 text-sm font-semibold underline decoration-plum/40 underline-offset-4 group-hover:decoration-plum;
   }
   .action::after {
     content: "";

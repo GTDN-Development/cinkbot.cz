@@ -2,17 +2,16 @@
 import MarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
 import { parse } from "ultrahtml";
 import { querySelectorAll } from "ultrahtml/selector";
-import { isExternal } from "../../data/links";
-import { externalLink, repositoryUrl, withAppOrigin } from "../../site";
+import { externalLink, linkAttributes, repositoryUrl, withAppOrigin } from "../../site";
 
 const { entry } = Astro.locals.starlightRoute;
 let article = withAppOrigin(await Astro.slots.render("default"));
-const attributes = Object.entries(externalLink)
-  .map(([key, value]) => ` ${key}="${value}"`)
-  .join("");
 // Insert from the end to preserve the original offsets and Starlight’s code blocks.
 for (const link of querySelectorAll(parse(article), "a[href]").reverse()) {
-  if (!isExternal(link.attributes.href)) continue;
+  const attributes = Object.entries(linkAttributes(link.attributes.href))
+    .map(([key, value]) => ` ${key}="${value}"`)
+    .join("");
+  if (!attributes) continue;
   const end = link.loc[0].end - 1;
   article = article.slice(0, end) + attributes + article.slice(end);
 }

@@ -6,6 +6,7 @@ import { apiSpec, site } from "./src/data/links.js";
 const variants = new Map([
   ["/", "/index.md"],
   ["/cookies", "/cookies.md"],
+  ["/kontakt", "/kontakt.md"],
   ["/soukromi", "/soukromi.md"],
   ["/znacka", "/znacka.md"],
   ["/docs", markdownPath("docs")],

@@ -31,21 +31,21 @@ const examples = [
 ---
 
 <section
-  class="flex min-w-0 scroll-mt-6 flex-col rounded-2xl bg-plum p-6 text-white sm:p-8 min-[54rem]:col-span-3 xl:p-10"
+  class="flex min-w-0 scroll-mt-6 flex-col rounded-2xl bg-plum p-6 text-white sm:p-8 min-[54rem]:col-span-3"
   id="agenti"
   aria-labelledby="ukazky-nadpis"
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2
       id="ukazky-nadpis"
-      class="inline-flex items-center gap-2 text-xl font-semibold tracking-tight text-lime"
+      class="inline-flex items-center gap-2 text-lg font-semibold tracking-tight text-lime"
     >
       <MCP class="size-6" aria-hidden="true" />
       <span lang="en">Agent ready</span>
     </h2>
     <p class="text-sm font-medium text-white/75">Ukázková data</p>
   </div>
-  <fieldset class="mt-4 grid min-w-0 grow grid-cols-3 sm:mt-6">
+  <fieldset class="mt-4 grid min-w-0 grow grid-cols-3 grid-rows-[auto_1fr]">
     <legend class="sr-only">Vyberte, co má AI agent udělat</legend>
     {examples.map(({ label, prompt, reply, tool, access }, index) => (
       <div class="contents">
@@ -65,14 +65,14 @@ const examples = [
         </label>
         <div
           id={`${tool}-text`}
-          class="invisible col-span-full row-start-2 flex min-w-0 flex-col gap-5 pt-6 peer-checked:visible sm:pt-8"
+          class="invisible col-span-full row-start-2 flex min-w-0 flex-col gap-5 pt-6 peer-checked:visible"
         >
-          <p class="text-2xl font-semibold leading-tight tracking-tight text-balance lg:text-3xl">
+          <p class="mt-auto max-w-md text-xl font-semibold leading-tight tracking-tight text-balance lg:text-2xl">
             „{prompt}“
           </p>
-          <div class="flex items-start gap-3">
+          <div class="flex max-w-lg items-start gap-3 pb-1">
             <Symbol class="mt-1 h-auto w-6 shrink-0" aria-hidden="true" />
-            <p class="text-lg leading-snug tracking-tight text-pretty text-white/90 lg:text-xl">
+            <p class="text-base leading-normal tracking-tight text-pretty text-white/90 lg:text-lg">
               {reply}
             </p>
           </div>

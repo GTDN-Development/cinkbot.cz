@@ -1,7 +1,7 @@
 ---
-import { externalLink, loginUrl } from "../../site";
+import { linkAttributes, loginUrl } from "../../site";
 ---
 
-<a href={loginUrl} {...externalLink} class="guide-app">
+<a href={loginUrl} {...linkAttributes(loginUrl)} class="guide-app">
   Otevřít Cinkbot
 </a>

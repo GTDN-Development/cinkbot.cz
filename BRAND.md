@@ -9,7 +9,7 @@ The Cinkbot source code is available under the [MIT License](LICENSE). You can c
 - **Writing about Cinkbot.** You can use the name, unaltered logo and screenshots to identify or illustrate Cinkbot in articles, tutorials and integrations. You may resize the logo proportionally. Make clear who operates your service.
 - **Offering your own product or service.** Use a distinct name, logo, icons and domain. You can say “Based on Cinkbot” and link to the project. Do not present your version as the official Cinkbot service or imply endorsement by Cinkbot or GTDN. You may keep the original mark on generated invoices.
 
-For other uses of the artwork, including a modified logo or a co-branded service, [contact GTDN](https://www.gtdn.online/kontakt).
+For other uses of the artwork, including a modified logo or a co-branded service, [contact the Cinkbot team](https://cinkbot.cz/kontakt).
 
 ## Scope
 

@@ -16,8 +16,8 @@ const { title, description } = Astro.props;
   imageAlt={`Cinkbot – Vystavit. Poslat. Cink! ${tagline}`}
 >
   <main id="obsah" class="wrapper">
-    <article class="typeset mx-auto max-w-[65ch] pt-8 pb-16 text-base leading-relaxed text-pretty md:pt-16 md:pb-24 md:text-lg">
-      <h1 class="text-4xl leading-tight font-semibold tracking-tight text-balance sm:text-5xl">
+    <article class="typeset mx-auto max-w-prose pt-6 pb-16 text-base leading-relaxed text-pretty md:pt-12 md:pb-20">
+      <h1 class="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl">
         {title}
       </h1>
       <slot />
@@ -29,11 +29,11 @@ const { title, description } = Astro.props;
   @reference "../styles/global.css";
 
   .typeset :global(h2) {
-    @apply mt-10 text-2xl font-semibold tracking-tight;
+    @apply mt-8 text-xl font-semibold tracking-tight sm:text-2xl;
   }
 
   .typeset :global(p) {
-    @apply mt-4;
+    @apply mt-3;
   }
 
   .typeset :global(a) {
