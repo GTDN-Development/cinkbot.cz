@@ -75,6 +75,8 @@ export async function checkSupplier(page: Page, personal: Page) {
     await settingsLink(page, "Banka a platby").click();
     const primary = page.getByLabel("Číslo účtu a kód banky");
     const secondary = page.getByLabel("Další účet 1", { exact: true });
+    const primaryName = page.getByLabel("Název účtu (nepovinné)", { exact: true });
+    const secondaryName = page.getByLabel("Název účtu 1 (nepovinné)", { exact: true });
     const save = page.getByRole("button", { name: "Uložit změny" });
     const remove = page.getByRole("button", { name: "Odebrat účet 1" });
     await page.getByRole("button", { name: "Přidat účet" }).click();
@@ -82,23 +84,33 @@ export async function checkSupplier(page: Page, personal: Page) {
     await expect(secondary).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByText("Tento účet už máte zadaný.")).toBeVisible();
     await secondary.fill("19-1234570/0800");
+    await primaryName.fill("Provoz");
+    await secondaryName.fill("E-shop");
     await page.getByRole("button", { name: "Nastavit jako výchozí" }).click();
     await expect(primary).toHaveValue("19-1234570/0800");
     await expect(secondary).toHaveValue("123456796/0100");
+    await expect(primaryName).toHaveValue("E-shop");
+    await expect(secondaryName).toHaveValue("Provoz");
     await expect(page.getByRole("status")).toContainText("Neuložené změny");
     await save.click();
     await expect(page.getByRole("status")).toContainText("Uloženo v");
     await page.reload();
     await expect(primary).toHaveValue("19-1234570/0800");
     await expect(secondary).toHaveValue("123456796/0100");
+    await expect(primaryName).toHaveValue("E-shop");
+    await secondary.fill("123457/0710");
+    await expect(secondaryName).toHaveValue("");
     await remove.click();
     await page.getByRole("button", { name: "Zrušit změny" }).click();
     await expect(secondary).toHaveValue("123456796/0100");
+    await expect(secondaryName).toHaveValue("Provoz");
     await remove.click();
+    await primaryName.fill("Obchod");
     await save.click();
     await expect(page.getByRole("status")).toContainText("Uloženo v");
     await page.reload();
     await expect(primary).toHaveValue("19-1234570/0800");
+    await expect(primaryName).toHaveValue("Obchod");
     await expect(secondary).toHaveCount(0);
     await settingsLink(page, "Fakturační profil").click();
   });
@@ -120,6 +132,7 @@ export async function checkNativeSettings(page: Page) {
   await settingsLink(page, "Banka a platby").click();
   await page.getByLabel("Číslo účtu a kód banky").fill("1234570/0100");
   await page.getByLabel("Přidat účet (nepovinné)").fill("7654322/0800");
+  await page.getByLabel("Název nového účtu (nepovinné)").fill("Zakázky");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
   await expect(page.getByLabel("Další účet 1")).toHaveValue("7654322/0800");
@@ -138,6 +151,7 @@ export async function checkNativeSettings(page: Page) {
   await page.getByLabel("Výchozí účet po uložení").selectOption("0");
   await page.getByRole("button", { name: "Uložit změny" }).click();
   await expect(page.getByLabel("Číslo účtu a kód banky")).toHaveValue("7654322/0800");
+  await expect(page.getByLabel("Název účtu (nepovinné)", { exact: true })).toHaveValue("Zakázky");
   await expect(page.getByLabel("Další účet 1")).toHaveValue("1234570/0100");
   await settingsLink(page, "Vzhled faktur").click();
   await page.locator("input[name=logo]").setInputFiles({

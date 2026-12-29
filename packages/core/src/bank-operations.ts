@@ -19,7 +19,8 @@ import {
 } from "./bank.ts";
 import { bankMailDomain, listBankBalances } from "./bank-connections.ts";
 import { accountKey, accountSpellings } from "./bank-account.ts";
-import { listInvoiceBankAccounts } from "./invoice-operations.ts";
+import { listInvoiceAccountChoices } from "./invoice-operations.ts";
+import { bankAccountLabels } from "./supplier.ts";
 import {
   currentPaymentState,
   paymentTotals,
@@ -49,12 +50,16 @@ function requireTestMode() {
   if (!testTransactionsEnabled()) throw new OperationError("access_denied");
 }
 
-type Context = Parameters<typeof listInvoiceBankAccounts.run>[0];
+type Context = Parameters<typeof listInvoiceAccountChoices.run>[0];
 async function accounts(context: Context) {
-  const { bankAccount, additionalBankAccounts } = await listInvoiceBankAccounts.run(context, {
-    organizationId: context.business.id,
-  });
-  return [bankAccount, ...(additionalBankAccounts ?? [])].filter(Boolean);
+  const { bankAccount, additionalBankAccounts, bankAccountLabels } =
+    await listInvoiceAccountChoices.run(context, {
+      organizationId: context.business.id,
+    });
+  return {
+    accounts: [bankAccount, ...(additionalBankAccounts ?? [])].filter(Boolean),
+    ...(bankAccountLabels && { bankAccountLabels }),
+  };
 }
 
 const status = sql<BankEntry["status"]>`case
@@ -139,12 +144,17 @@ export const readBankOverview = defineOperation({
   permission: "bank:manage",
   kind: "read",
   input: businessInput,
-  output: z.strictObject({ pending: z.int().nonnegative(), balances: listBankBalances.output }),
+  output: z.strictObject({
+    pending: z.int().nonnegative(),
+    balances: listBankBalances.output,
+    bankAccountLabels: bankAccountLabels.optional(),
+  }),
   async run(context, input) {
     requireInbox();
     const pending = await pendingCount(context.tx, input.organizationId);
     const balances = bankMailDomain() ? await listBankBalances.run(context, input) : [];
-    return { pending, balances };
+    const labels = balances.length ? (await accounts(context)).bankAccountLabels : undefined;
+    return { pending, balances, ...(labels && { bankAccountLabels: labels }) };
   },
 });
 
@@ -159,6 +169,7 @@ export const listBankTransactions = defineOperation({
   }),
   output: z.strictObject({
     accounts: z.array(z.string()),
+    bankAccountLabels: bankAccountLabels.optional(),
     items: z.array(bankEntry),
     more: z.boolean(),
     pending: z.int().nonnegative(),
@@ -187,7 +198,7 @@ export const listBankTransactions = defineOperation({
       items: items.slice(0, bankPageSize),
       more: items.length > bankPageSize,
       pending,
-      accounts: await accounts(context),
+      ...(await accounts(context)),
     };
   },
 });
@@ -384,7 +395,7 @@ export const previewTestTransaction = defineOperation({
       if (existing) return { status: sameTransfer(existing, input) ? "duplicate" : "conflict" };
     }
     if (input.paidOn > pragueToday()) return { status: "future" };
-    if (!(await accounts(context)).map(accountKey).includes(accountKey(input.account)))
+    if (!(await accounts(context)).accounts.map(accountKey).includes(accountKey(input.account)))
       return { status: "unregistered" };
     const result = await classify(tx, input);
     if ("reason" in result) return { status: "review", ...result };
@@ -510,7 +521,7 @@ export const importTestTransaction = defineOperation({
     requireTestMode();
     if (
       input.paidOn > pragueToday() ||
-      !(await accounts(context)).map(accountKey).includes(accountKey(input.account))
+      !(await accounts(context)).accounts.map(accountKey).includes(accountKey(input.account))
     )
       throw new OperationError("invalid_input");
     const receipt = await storeTransfer(context, input, "test", true);

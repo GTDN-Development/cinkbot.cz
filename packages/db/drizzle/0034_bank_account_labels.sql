@@ -1,0 +1,1 @@
+ALTER TABLE "supplier_settings" ADD COLUMN "bank_account_labels" jsonb DEFAULT '{}'::jsonb NOT NULL;

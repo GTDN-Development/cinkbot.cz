@@ -8,6 +8,7 @@
   import * as Field from "@cinkbot/ui/field";
   import { Input } from "@cinkbot/ui/input";
   import * as NativeSelect from "@cinkbot/ui/native-select";
+  import { accountLabel } from "../account-label.ts";
   import { invoiceHref } from "../navigation.ts";
   import { receiveTransfer, reviewTransfer } from "../bank.remote.ts";
   import { getUnreadCount } from "../notifications.remote.ts";
@@ -21,6 +22,7 @@
     organizationId,
     slug,
     accounts,
+    bankAccountLabels,
     row,
     onresult,
     onclose,
@@ -28,6 +30,7 @@
     organizationId: string;
     slug: string;
     accounts: string[];
+    bankAccountLabels?: Record<string, string>;
     row?: BankEntry;
     onresult: (entry: BankEntry) => Promise<void>;
     onclose: () => void;
@@ -191,7 +194,10 @@
                 </strong>
                 {row.variableSymbol ? "VS " + row.variableSymbol : "Bez VS"}
               </span>
-              <time datetime={row.paidOn}>{date(row.paidOn)}</time> · {row.account}<br />
+              <time datetime={row.paidOn}>{date(row.paidOn)}</time> · {accountLabel(
+                row.account,
+                bankAccountLabels
+              )}<br />
               <span class="text-xs">ID {transactionId(row)}</span>
             {:else}
               Přesná shoda se rovnou zapíše jako úhrada. Ostatní platby zůstanou ke kontrole.
@@ -249,7 +255,7 @@
                   <p>
                     {selected.variableSymbol ? "VS " + selected.variableSymbol : "Bez VS"} · {selected.paymentMethod ===
                     "bank"
-                      ? selected.bankAccount
+                      ? accountLabel(selected.bankAccount, bankAccountLabels)
                       : "Hotově"} · {date(selected.issueDate)}
                   </p>
                   <p>
@@ -269,7 +275,7 @@
                       : "Faktura bude plně uhrazena."}
                 </p>
               {:else}
-                <BankInvoicePicker {organizationId} {row} onselect={choose} />
+                <BankInvoicePicker {organizationId} {bankAccountLabels} {row} onselect={choose} />
               {/if}
             {/if}
           {:else}
@@ -284,7 +290,7 @@
               {picking ? "Skrýt výběr faktury" : "Předvyplnit z faktury"}
             </Button>
             {#if picking}
-              <BankInvoicePicker {organizationId} onselect={choose} />
+              <BankInvoicePicker {organizationId} {bankAccountLabels} onselect={choose} />
             {/if}
             <div class="grid min-w-0 gap-4 sm:grid-cols-2">
               <Field.Field class="min-w-0 gap-2">
@@ -323,12 +329,22 @@
                 <NativeSelect.Root
                   id="bank-account"
                   bind:value={account}
-                  class="w-full max-md:[&_select]:h-11"
+                  aria-describedby={bankAccountLabels?.[account]
+                    ? "bank-account-number"
+                    : undefined}
+                  class="w-full min-w-0 max-md:[&_select]:h-11"
                 >
                   {#each accounts as value}
-                    <NativeSelect.Option {value}>{value}</NativeSelect.Option>
+                    <NativeSelect.Option {value}>
+                      {accountLabel(value, bankAccountLabels)}
+                    </NativeSelect.Option>
                   {/each}
                 </NativeSelect.Root>
+                {#if bankAccountLabels?.[account]}
+                  <Field.Description id="bank-account-number" class="wrap-anywhere tabular-nums">
+                    {account}
+                  </Field.Description>
+                {/if}
               </Field.Field>
             </div>
             <Field.Field class="gap-2">

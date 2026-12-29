@@ -97,6 +97,7 @@
   fromCustomer={!!origin?.customer}
   profile={data.profile}
   detail={data.detail}
+  bankAccountLabels={data.bankAccountLabels}
   payments={data.payments}
   {printing}
   problem={problem ??

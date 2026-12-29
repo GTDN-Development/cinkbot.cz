@@ -14,6 +14,7 @@
   import BankConnection from "./BankConnection.svelte";
   import { onResume } from "../refresh.svelte.ts";
   import { saveErrors } from "../supplier-form.ts";
+  import { accountLabel } from "../account-label.ts";
   import ReviewDialog from "../directory/ReviewDialog.svelte";
   import { SupplierEditor } from "./editor.svelte.ts";
   import ProfileSetup from "./ProfileSetup.svelte";
@@ -180,6 +181,7 @@
       slug={data.profile.slug}
       bankMatching={data.bankMatching}
       connectedAccounts={data.bankConnections?.map((connection) => connection.account)}
+      savedLabels={data.settings.bankAccountLabels}
       onAccountsSaved={data.bankConnections ? refresh : undefined}
     />
   {/if}
@@ -213,6 +215,7 @@
         <BankConnection
           organizationId={data.profile.id}
           {account}
+          caption={accountLabel(account, data.settings.bankAccountLabels)}
           connection={data.bankConnections?.find((item) => item.account === account)}
           disabled={!ready || refreshing || refreshFailed || !editor.canRefresh}
         />

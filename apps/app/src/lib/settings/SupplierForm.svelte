@@ -31,7 +31,8 @@
   import EmailTemplates from "./EmailTemplates.svelte";
   import Appearance from "../invoices/Appearance.svelte";
   import { showPdf } from "../invoices/print.ts";
-  import { setDefaultBankAccount } from "../supplier-form.ts";
+  import { setAccountLabel, setDefaultBankAccount } from "../supplier-form.ts";
+  import { accountLabel } from "../account-label.ts";
   import type { SupplierEditor } from "./editor.svelte.ts";
   import { viewHref, type SupplierView } from "../navigation.ts";
   import InvoiceImageField from "./InvoiceImageField.svelte";
@@ -46,12 +47,14 @@
     slug,
     bankMatching,
     connectedAccounts,
+    savedLabels,
     onAccountsSaved,
   }: {
     editor: SupplierEditor;
     view: SupplierView;
     bankMatching: boolean;
     connectedAccounts?: string[];
+    savedLabels?: Record<string, string>;
     onAccountsSaved?: () => void;
     fromAddress: string;
     slug: string;
@@ -64,7 +67,9 @@
   const removedConnections = $derived.by(() => {
     const accounts = savedAccounts;
     if (!connectedAccounts?.length || !editor.dirty || !accounts) return [];
-    return connectedAccounts.filter((account) => !accounts.includes(account));
+    return connectedAccounts
+      .filter((account) => !accounts.includes(account))
+      .map((account) => accountLabel(account, savedLabels));
   });
   const year = $derived(draft.seriesYear);
   function imagePreview(change: string | null | undefined, path: string, id?: string | null) {
@@ -239,6 +244,33 @@
   <SupplierField {editor} {field} {label} {placeholder} {hint} error={errors[field]} />
 {/snippet}
 
+{#snippet accountName(id: string, label: string, index: number, disabled = false)}
+  {@const account = editor.validation.labelKeys[index] ?? ""}
+  {@const error = editor.validation.labelErrors[account]}
+  <Field.Field class="min-w-0 gap-1.5" data-invalid={!!error}>
+    <Field.Label for={id}>{label} (nepovinné)</Field.Label>
+    <Input
+      {id}
+      name="bankAccountLabels"
+      maxlength={40}
+      autocomplete="off"
+      placeholder={index ? "Např. E-shop" : "Např. Hlavní účet"}
+      class="max-md:h-11"
+      disabled={ready && (!account || disabled)}
+      value={draft.bankAccountLabels?.[account] ?? ""}
+      oninput={(event) => setAccountLabel(draft, account, event.currentTarget.value)}
+      aria-invalid={!!error}
+      aria-describedby={error ? id + "-error" : "account-name-hint"}
+    />
+    {#if error}<Field.Error id={id + "-error"}>{error}</Field.Error>{/if}
+    {#if index === 0}
+      <Field.Description id="account-name-hint" class="text-[13px]">
+        Název uvidí jen váš tým v aplikaci.
+      </Field.Description>
+    {/if}
+  </Field.Field>
+{/snippet}
+
 {#snippet choices(
   field: "vatStatus" | "numberFormat",
   label: string,
@@ -357,6 +389,7 @@
       value={draft.appearance}
       savedAppearance={editor.savedAppearance}
       account={draft.bankAccount}
+      bankAccountLabels={draft.bankAccountLabels}
       bankHref={viewHref(slug, "bank")}
       onchange={(appearance) => {
         previewError = "";
@@ -416,12 +449,15 @@
             <p class="text-[13px] text-muted-foreground">Předvyplní se na nových fakturách.</p>
           </div>
         </div>
-        {@render textField(
-          "bankAccount",
-          "Číslo účtu a kód banky",
-          "123456796/0100",
-          "Máte-li předčíslí, oddělte ho pomlčkou."
-        )}
+        <div class="grid min-w-0 items-start gap-3 @min-[32rem]/panel:grid-cols-2">
+          {@render textField(
+            "bankAccount",
+            "Číslo účtu a kód banky",
+            "123456796/0100",
+            "Máte-li předčíslí, oddělte ho pomlčkou."
+          )}
+          {@render accountName("bankAccount-label", "Název účtu", 0, !!errors.bankAccount)}
+        </div>
       </div>
       {#each draft.additionalBankAccounts as account, index (index)}
         {@const id = "account-" + index}
@@ -429,24 +465,32 @@
           submitted || account.trim() || !ready
             ? editor.validation.accountErrors[index]
             : undefined}
-        <Field.Field class="min-w-0 gap-1.5" data-invalid={!!error}>
-          <Field.Label for={id}>Další účet {index + 1}</Field.Label>
-          <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <div
+          class="grid min-w-0 items-start gap-3 rounded-xl border p-4 @min-[32rem]/panel:grid-cols-2"
+        >
+          <Field.Field class="min-w-0 gap-1.5" data-invalid={!!error}>
+            <Field.Label for={id}>Další účet {index + 1}</Field.Label>
             <Input
               {id}
               name="additionalBankAccounts"
               maxlength={fieldLengths.bankAccount}
               autocomplete="off"
               placeholder="123456796/0100"
-              class="min-w-40 flex-1 tabular-nums max-md:h-11"
+              class="tabular-nums max-md:h-11"
               bind:value={draft.additionalBankAccounts[index]}
               aria-invalid={!!error}
               aria-describedby={error ? id + "-error" : undefined}
             />
+            {#if error}<Field.Error id={id + "-error"}>{error}</Field.Error>{/if}
+          </Field.Field>
+          {@render accountName(id + "-label", "Název účtu " + (index + 1), index + 1, !!error)}
+          <div
+            class="col-span-full flex min-w-0 flex-wrap items-center justify-between gap-2 noscript:hidden"
+          >
             <Button
               type="button"
               variant="outline"
-              class="text-foreground max-md:h-11 @max-[32rem]/panel:order-last @max-[32rem]/panel:w-full noscript:hidden"
+              class="h-auto min-h-9 whitespace-normal text-foreground max-md:h-11 max-sm:flex-1"
               disabled={!ready || !account.trim() || !!error}
               onclick={() => changeDefault(index)}
             >
@@ -465,8 +509,7 @@
               <Trash2 />
             </Button>
           </div>
-          {#if error}<Field.Error id={id + "-error"}>{error}</Field.Error>{/if}
-        </Field.Field>
+        </div>
       {/each}
       <Button
         id="add-account"
@@ -479,19 +522,26 @@
         <Plus /> Přidat účet
       </Button>
       {#if !ready}
-        <Field.Field class="hidden gap-1.5 noscript:flex">
-          <Field.Label for="newBankAccount">Přidat účet (nepovinné)</Field.Label>
-          <Input
-            id="newBankAccount"
-            name="newBankAccount"
-            maxlength={fieldLengths.bankAccount}
-            placeholder="123456796/0100"
-            autocomplete="off"
-          />
-          <Field.Description>
-            Další účet odeberete vymazáním jeho čísla a uložením změn.
-          </Field.Description>
-        </Field.Field>
+        <div class="hidden min-w-0 items-start gap-3 @min-[32rem]/panel:grid-cols-2 noscript:grid">
+          <Field.Field class="gap-1.5">
+            <Field.Label for="newBankAccount">Přidat účet (nepovinné)</Field.Label>
+            <Input
+              id="newBankAccount"
+              name="newBankAccount"
+              maxlength={fieldLengths.bankAccount}
+              placeholder="123456796/0100"
+              autocomplete="off"
+            />
+            <Field.Description>
+              Další účet odeberete vymazáním jeho čísla a uložením změn.
+            </Field.Description>
+          </Field.Field>
+          {@render accountName(
+            "newBankAccount-label",
+            "Název nového účtu",
+            draft.additionalBankAccounts.length + 1
+          )}
+        </div>
         <Field.Field class="hidden gap-1.5 noscript:flex">
           <Field.Label for="defaultBankAccount">Výchozí účet po uložení</Field.Label>
           <NativeSelect.Root
@@ -500,9 +550,9 @@
             class="w-full max-md:[&_select]:h-11"
           >
             <NativeSelect.Option value="">Ponechat výchozí účet</NativeSelect.Option>
-            {#each draft.additionalBankAccounts as _, index (index)}
+            {#each draft.additionalBankAccounts as number, index (index)}
               <NativeSelect.Option value={String(index)}>
-                Další účet {index + 1}
+                {accountLabel(number, draft.bankAccountLabels) || "Další účet " + (index + 1)}
               </NativeSelect.Option>
             {/each}
             <NativeSelect.Option value={String(draft.additionalBankAccounts.length)}>
@@ -523,7 +573,7 @@
         class="flex gap-2 rounded-lg border p-3 text-sm text-amber-800 dark:text-amber-200"
       >
         <CircleAlert class="mt-0.5 size-4 shrink-0" />
-        <p>
+        <p class="min-w-0 wrap-anywhere">
           Uložením změn vypnete příjem avíz pro <strong>{removedConnections.join(", ")}</strong>
           a smažete uložený zůstatek. Historie plateb zůstane zachovaná.
         </p>

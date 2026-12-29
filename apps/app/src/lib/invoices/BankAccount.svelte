@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { accountLabel } from "../account-label.ts";
   import { ExternalLink } from "@lucide/svelte";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import * as Field from "@cinkbot/ui/field";
@@ -49,18 +50,20 @@
   <Field.Label for="invoice-account">Bankovní účet</Field.Label>
   <NativeSelect.Root
     id="invoice-account"
-    class="w-full max-md:[&_select]:h-11"
+    class="w-full min-w-0 [&_select]:truncate max-md:[&_select]:h-11"
     aria-describedby="invoice-account-note"
     bind:value={() => override ?? base, (value) => (override = value === base ? null : value)}
   >
     {#if !base}<NativeSelect.Option value="">Bez účtu</NativeSelect.Option>{/if}
     {#each choices as account (account)}
       <NativeSelect.Option value={account}>
-        {account}{account === current?.bankAccount ? " · Výchozí" : ""}
+        {accountLabel(account, current?.bankAccountLabels)}{account === current?.bankAccount
+          ? " · Výchozí"
+          : ""}
       </NativeSelect.Option>
     {/each}
   </NativeSelect.Root>
-  <Field.Description id="invoice-account-note" class="text-[13px]">
+  <Field.Description id="invoice-account-note" class="text-[13px] wrap-anywhere">
     {#if accounts.error}
       Účty se nepodařilo načíst.
       <Button

@@ -34,6 +34,7 @@ import {
   copyCustomer,
   copySupplier,
   hasNegativeLines,
+  invoiceBankAccount,
   invoiceBankAccounts,
   invoiceChanges,
   invoiceCorrection,
@@ -72,6 +73,7 @@ import {
 import { assignedInvoiceTags, changeInvoiceTags } from "./invoice-tag-operations.ts";
 import { creditContents, creditDetails } from "./invoice-credit-operations.ts";
 import {
+  bankAccountLabels,
   defaultSupplierSettings,
   formatInvoiceNumber,
   formatVariableSymbol,
@@ -241,105 +243,120 @@ export const readInvoice = defineOperation({
   input: recordKey.extend({ version: invoiceRecord.shape.version.optional() }),
   output: invoiceDetail,
   async run({ tx }, input) {
-    const payments = paymentTotals(tx, input.organizationId, eq(payment.invoiceId, input.id));
-    const [result] = await tx
-      .select({
-        row: invoice,
-        totals: payments.fields,
-        tags: assignedInvoiceTags,
-        timeline: invoiceTimeline,
-        source: {
-          id: recurringInvoice.id,
-          name: recurringInvoice.name,
-          status: recurringInvoice.status,
-        },
-      })
-      .from(invoice)
-      .leftJoin(payments.source, eq(invoice.id, payments.source.invoiceId))
-      .leftJoin(
-        recurringInvoice,
-        and(
-          eq(recurringInvoice.organizationId, invoice.organizationId),
-          eq(recurringInvoice.id, invoice.recurringId)
-        )
-      )
-      .where(key(input));
-    if (!result) throw new OperationError("not_found");
-    const { row, totals, tags, timeline, source } = result;
-    if (input.version !== undefined && (!row.number || input.version > row.version))
-      throw new OperationError("not_found");
-    // Work back from the latest revision. Only the requested document and a
-    // field-level diff for each correction leave the operation.
-    const latest = toRecord(row);
-    let after = latest;
-    let selected = input.version === undefined || input.version === latest.version ? latest : null;
-    const events: z.output<typeof invoiceDetail>["events"] = timeline.map(
-      ({ type, version, previousInvoice, requestHash, at, name, surface }) => {
-        let changes: ReturnType<typeof invoiceChanges> = [];
-        if (type === "corrected") {
-          if (version !== after.version) throw new OperationError("not_found");
-          const before = storedRevision(after, version - 1, previousInvoice, requestHash);
-          changes = invoiceChanges(before, after);
-          after = before;
-          if (input.version === after.version) selected = after;
-        }
-        return {
-          type,
-          version,
-          changes,
-          at: new Date(at).toISOString(),
-          actor: eventActor(name, surface),
-        };
-      }
-    );
-    if (!selected) throw new OperationError("not_found");
-    if (row.lockVersion) {
-      const locks = await tx
-        .select({ lock: invoiceLockEvent, name: user.name })
-        .from(invoiceLockEvent)
-        .leftJoin(user, eq(invoiceLockEvent.userId, user.id))
-        .where(
-          and(
-            eq(invoiceLockEvent.organizationId, input.organizationId),
-            eq(invoiceLockEvent.invoiceId, input.id)
-          )
-        );
-      for (const { lock, name } of locks) {
-        events.push({
-          type: lock.locked ? "locked" : "unlocked",
-          version: lock.version,
-          lockVersion: lock.lockVersion,
-          changes: [],
-          at: lock.at.toISOString(),
-          actor: eventActor(name, lock.surface),
-        });
-      }
-      // The write order is authoritative even when two actions share a timestamp.
-      events.sort((a, b) => b.version - a.version || (b.lockVersion ?? 0) - (a.lockVersion ?? 0));
-    }
-    const current = !!selected.number && selected.version === latest.version;
-    return {
-      invoice: selected,
-      tags,
-      ...(source && row.recurringDate
-        ? {
-            recurring: {
-              id: source.id,
-              name: source.name,
-              date: row.recurringDate,
-              deleted: source.status === "deleted",
-            },
-          }
-        : {}),
-      latestVersion: latest.version,
-      lockVersion: row.lockVersion,
-      lockedAt: row.lockedAt?.toISOString() ?? null,
-      events,
-      settlement: current ? settlement(row.grossHalere, totals) : null,
-      ...(current && !latest.credit ? await creditDetails(tx, latest, row.creditVersion) : {}),
-    };
+    return (await loadInvoiceDetail(tx, input)).detail;
   },
 });
+
+async function loadInvoiceDetail(
+  tx: Transaction,
+  input: Key & { version?: number },
+  includeLabels = false
+) {
+  const payments = paymentTotals(tx, input.organizationId, eq(payment.invoiceId, input.id));
+  const [result] = await tx
+    .select({
+      row: invoice,
+      totals: payments.fields,
+      tags: assignedInvoiceTags,
+      timeline: invoiceTimeline,
+      labels: includeLabels
+        ? sql<Record<string, string> | null>`(
+            select ${supplierSettings.bankAccountLabels} from ${supplierSettings}
+            where ${supplierSettings.organizationId} = ${input.organizationId}
+          )`
+        : sql<null>`null`,
+      source: {
+        id: recurringInvoice.id,
+        name: recurringInvoice.name,
+        status: recurringInvoice.status,
+      },
+    })
+    .from(invoice)
+    .leftJoin(payments.source, eq(invoice.id, payments.source.invoiceId))
+    .leftJoin(
+      recurringInvoice,
+      and(
+        eq(recurringInvoice.organizationId, invoice.organizationId),
+        eq(recurringInvoice.id, invoice.recurringId)
+      )
+    )
+    .where(key(input));
+  if (!result) throw new OperationError("not_found");
+  const { row, totals, tags, timeline, source } = result;
+  if (input.version !== undefined && (!row.number || input.version > row.version))
+    throw new OperationError("not_found");
+  // Work back from the latest revision. Only the requested document and a
+  // field-level diff for each correction leave the operation.
+  const latest = toRecord(row);
+  let after = latest;
+  let selected = input.version === undefined || input.version === latest.version ? latest : null;
+  const events: z.output<typeof invoiceDetail>["events"] = timeline.map(
+    ({ type, version, previousInvoice, requestHash, at, name, surface }) => {
+      let changes: ReturnType<typeof invoiceChanges> = [];
+      if (type === "corrected") {
+        if (version !== after.version) throw new OperationError("not_found");
+        const before = storedRevision(after, version - 1, previousInvoice, requestHash);
+        changes = invoiceChanges(before, after);
+        after = before;
+        if (input.version === after.version) selected = after;
+      }
+      return {
+        type,
+        version,
+        changes,
+        at: new Date(at).toISOString(),
+        actor: eventActor(name, surface),
+      };
+    }
+  );
+  if (!selected) throw new OperationError("not_found");
+  if (row.lockVersion) {
+    const locks = await tx
+      .select({ lock: invoiceLockEvent, name: user.name })
+      .from(invoiceLockEvent)
+      .leftJoin(user, eq(invoiceLockEvent.userId, user.id))
+      .where(
+        and(
+          eq(invoiceLockEvent.organizationId, input.organizationId),
+          eq(invoiceLockEvent.invoiceId, input.id)
+        )
+      );
+    for (const { lock, name } of locks) {
+      events.push({
+        type: lock.locked ? "locked" : "unlocked",
+        version: lock.version,
+        lockVersion: lock.lockVersion,
+        changes: [],
+        at: lock.at.toISOString(),
+        actor: eventActor(name, lock.surface),
+      });
+    }
+    // The write order is authoritative even when two actions share a timestamp.
+    events.sort((a, b) => b.version - a.version || (b.lockVersion ?? 0) - (a.lockVersion ?? 0));
+  }
+  const current = !!selected.number && selected.version === latest.version;
+  const detail = {
+    invoice: selected,
+    tags,
+    ...(source && row.recurringDate
+      ? {
+          recurring: {
+            id: source.id,
+            name: source.name,
+            date: row.recurringDate,
+            deleted: source.status === "deleted",
+          },
+        }
+      : {}),
+    latestVersion: latest.version,
+    lockVersion: row.lockVersion,
+    lockedAt: row.lockedAt?.toISOString() ?? null,
+    events,
+    settlement: current ? settlement(row.grossHalere, totals) : null,
+    ...(current && !latest.credit ? await creditDetails(tx, latest, row.creditVersion) : {}),
+  };
+  return { detail, labels: result.labels };
+}
 
 // Read the page in one snapshot so its balance, revision and payment history agree.
 export const readInvoicePage = defineOperation({
@@ -349,13 +366,31 @@ export const readInvoicePage = defineOperation({
   additionalPermissions: ["invoice:payments:read"],
   kind: "read",
   input: recordKey,
-  output: z.strictObject({ detail: invoiceDetail, payments: z.array(invoicePayment) }),
+  output: z.strictObject({
+    detail: invoiceDetail,
+    payments: z.array(invoicePayment),
+    bankAccountLabels: bankAccountLabels.optional(),
+  }),
   async run(context, input) {
-    const detail = await readInvoice.run(context, input);
+    const { detail, labels } = await loadInvoiceDetail(context.tx, input, true);
     const payments =
       !detail.invoice.credit && detail.settlement?.paymentVersion
         ? await paymentHistory(context.tx, input)
         : [];
+    // A reader may see the accounts on this document, not the profile's directory.
+    if (!labels || !Object.keys(labels).length) return { detail, payments };
+    const numbers = new Set<string>();
+    if (detail.invoice.paymentMethod === "bank") numbers.add(invoiceBankAccount(detail.invoice));
+    for (const event of detail.events) {
+      for (const change of event.changes) {
+        if (["bankAccount", "bankAccountOverride", "supplier.bankAccount"].includes(change.field)) {
+          numbers.add(change.before);
+          numbers.add(change.after);
+        }
+      }
+    }
+    const matches = Object.entries(labels).filter(([number]) => numbers.has(number));
+    if (matches.length) return { detail, payments, bankAccountLabels: Object.fromEntries(matches) };
     return { detail, payments };
   },
 });
@@ -461,7 +496,30 @@ export const prepareInvoice = defineOperation({
   },
 });
 
-// Keep the full set of payment destinations outside individual invoice snapshots.
+// The internal picker may show private names. The API and agent catalog
+// expose only payment destinations, just like the invoice snapshots.
+export const listInvoiceAccountChoices = defineOperation({
+  name: "list_invoice_account_choices",
+  description: "Read the profile's bank accounts with internal labels for the invoice editor.",
+  permission: "invoice:write",
+  kind: "read",
+  input: businessInput,
+  output: invoiceBankAccounts.extend({ bankAccountLabels: bankAccountLabels.optional() }),
+  async run({ tx, business }) {
+    const [accounts] = await tx
+      .select({
+        bankAccount: supplierSettings.bankAccount,
+        additionalBankAccounts: supplierSettings.additionalBankAccounts,
+        bankAccountLabels: supplierSettings.bankAccountLabels,
+      })
+      .from(supplierSettings)
+      .where(eq(supplierSettings.organizationId, business.id));
+    if (!accounts) return { bankAccount: "", additionalBankAccounts: [] };
+    const { bankAccountLabels, ...numbers } = accounts;
+    return Object.keys(bankAccountLabels).length ? accounts : numbers;
+  },
+});
+
 export const listInvoiceBankAccounts = defineOperation({
   name: "list_invoice_bank_accounts",
   description: "List the profile's default and additional CZK accounts for bank transfers.",
@@ -469,15 +527,12 @@ export const listInvoiceBankAccounts = defineOperation({
   kind: "read",
   input: businessInput,
   output: invoiceBankAccounts,
-  async run({ tx, business }) {
-    const [accounts] = await tx
-      .select({
-        bankAccount: supplierSettings.bankAccount,
-        additionalBankAccounts: supplierSettings.additionalBankAccounts,
-      })
-      .from(supplierSettings)
-      .where(eq(supplierSettings.organizationId, business.id));
-    return accounts ?? { bankAccount: "", additionalBankAccounts: [] };
+  async run(context, input) {
+    const { bankAccount, additionalBankAccounts } = await listInvoiceAccountChoices.run(
+      context,
+      input
+    );
+    return { bankAccount, additionalBankAccounts };
   },
 });
 

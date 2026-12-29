@@ -1,4 +1,5 @@
 import type { InvoiceDetail } from "@cinkbot/core/invoice";
+import { accountLabel } from "../account-label.ts";
 import { date, money } from "./format.ts";
 import { colorLabels } from "../colors.ts";
 import { templateLabels } from "./templates.ts";
@@ -77,7 +78,7 @@ function label({ field, before, after }: Change) {
   return fields[field] ?? field;
 }
 
-function display(field: string, value: string, previous: boolean) {
+function display(field: string, value: string, previous: boolean, labels?: Record<string, string>) {
   if (field === "appearance.logoId")
     return value ? (previous ? "Původní logo" : "Nové logo") : "Bez loga";
   if (field === "appearance.stampId")
@@ -87,6 +88,8 @@ function display(field: string, value: string, previous: boolean) {
   if (field === "bankAccountOverride" && !value) return "Podle dodavatele";
   if (field === "appearance.template" && !value) return "Původní šablona";
   if (!value) return "—";
+  if (["bankAccount", "bankAccountOverride", "supplier.bankAccount"].includes(field))
+    return accountLabel(value, labels);
   if (field.endsWith("Halere")) return money(Number(value));
   if (field.endsWith("Date")) return date(value);
   if (field.endsWith(".quantity")) return value.replace(".", ",");
@@ -105,7 +108,7 @@ function summarizeLine(parts: Change[], side: "before" | "after") {
     .join("\n");
 }
 
-export function visibleChanges(changes: Change[]) {
+export function visibleChanges(changes: Change[], labels?: Record<string, string>) {
   // Avoid repeating the very same amount for invoices without VAT.
   const gross = changes.find((change) => change.field === "totals.grossHalere");
   const wholeLines = new Map<string, Change[]>();
@@ -134,11 +137,11 @@ export function visibleChanges(changes: Change[]) {
       before:
         line && change.before
           ? summarizeLine(line, "before")
-          : display(change.field, change.before, true),
+          : display(change.field, change.before, true, labels),
       after:
         line && change.after
           ? summarizeLine(line, "after")
-          : display(change.field, change.after, false),
+          : display(change.field, change.after, false, labels),
     });
   }
   return result;

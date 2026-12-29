@@ -11,9 +11,18 @@ const line = (max: number) =>
     .max(max)
     .regex(/^[^\r\n\0]*$/, "Use a single line.");
 
+export { accountKey };
+
 const bankAccount = line(22).regex(
   /^(?:(?:\d{1,6}-)?\d{2,10}\/\d{4})?$/,
   "Use a domestic account number and a four-digit bank code."
+);
+
+export const bankAccountLabels = z.record(
+  bankAccount.min(1),
+  line(40)
+    .min(1)
+    .regex(/^[^\p{Cc}\p{Bidi_Control}]+$/u)
 );
 
 export const logoMaxBytes = 2 * 1024 * 1024;
@@ -184,6 +193,7 @@ export const supplierWrite = z
     reminderTemplate: message.optional(),
     bankAccount,
     additionalBankAccounts: z.array(bankAccount.min(1)).optional(),
+    bankAccountLabels: bankAccountLabels.optional(),
     appearance: invoiceAppearance.optional(),
   })
   .refine(
@@ -227,28 +237,35 @@ export const supplierSettings = supplierWrite.safeExtend({
 });
 export type SupplierSettings = z.infer<typeof supplierSettings>;
 
+// Keep the stored spelling for references in recurring invoices and bank
+// connections. Never silently merge two aliases from a legacy profile.
+export function accountsByKey(accounts: readonly string[]) {
+  const byKey = new Map<string, string | null>();
+  for (const account of accounts) {
+    const key = accountKey(account);
+    byKey.set(key, byKey.has(key) ? null : account);
+  }
+  return byKey;
+}
+
 // Reads must accept legacy settings. An unrelated change must not force a
 // supplier to rewrite old accounts or lose their associated bank connections.
 export function checkSupplierWrite(
   input: Pick<
     z.output<typeof supplierWrite>,
-    "bankAccount" | "additionalBankAccounts" | "numberPrefix"
+    "bankAccount" | "additionalBankAccounts" | "bankAccountLabels" | "numberPrefix"
   >,
   saved: SupplierSettings
 ) {
   const issues: { field: string; code: string }[] = [];
   if (input.bankAccount && input.bankAccount !== saved.bankAccount && !czechIban(input.bankAccount))
     issues.push({ field: "bankAccount", code: "invalid_bank_account" });
-  // Keep the stored spelling for references in recurring invoices and bank
-  // connections. Never silently merge two aliases from a legacy profile.
   const previous = [saved.bankAccount, ...saved.additionalBankAccounts];
   const existing = new Set(previous);
-  const byKey = new Map<string, string | null>();
-  for (const account of previous) {
-    const key = accountKey(account);
-    byKey.set(key, byKey.has(key) ? null : account);
-  }
+  const byKey = accountsByKey(previous);
   const additional = input.additionalBankAccounts ?? saved.additionalBankAccounts;
+  const labels = input.bankAccountLabels ?? saved.bankAccountLabels;
+  const registeredLabels: Record<string, string> = {};
   const seen = new Set<string>();
   const [bankAccount, ...additionalBankAccounts] = [input.bankAccount, ...additional].map(
     (value, index) => {
@@ -261,12 +278,19 @@ export function checkSupplierWrite(
       else if (index && !existing.has(value) && !czechIban(value))
         issues.push({ field, code: "invalid_bank_account" });
       seen.add(identity);
+      // Keep labels with the account, even when changing the default or its
+      // zero padding. Dropping an account also drops its private label.
+      const label = labels?.[value] ?? labels?.[original ?? value];
+      if (value && label) registeredLabels[original ?? value] = label;
       return original ?? value;
     }
   );
   if (input.numberPrefix !== saved.numberPrefix && !isXmlText(input.numberPrefix))
     issues.push({ field: "numberPrefix", code: "invalid_xml_character" });
-  return { issues, accounts: { bankAccount, additionalBankAccounts } };
+  return {
+    issues,
+    accounts: { bankAccount, additionalBankAccounts, bankAccountLabels: registeredLabels },
+  };
 }
 
 // The web settings form also owns the URL, avatar, images, bank accounts and defaults.

@@ -8,6 +8,7 @@
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as Item from "@cinkbot/ui/item";
+  import { accountLabel } from "../account-label.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { labels, viewHref } from "../navigation.ts";
   import { count } from "./format.ts";
@@ -33,7 +34,9 @@
       {
         target: "bank",
         icon: Landmark,
-        detail: bankAccount || "Přidat účet pro platby převodem",
+        detail: bankAccount
+          ? accountLabel(bankAccount, settings.bankAccountLabels)
+          : "Přidat účet pro platby převodem",
       },
       {
         target: "defaults",

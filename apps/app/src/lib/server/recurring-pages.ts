@@ -6,7 +6,7 @@ import { readPagination } from "../pagination.ts";
 import { newestIssued, readOrder, sortColumns } from "../invoices/invoice-sorting.ts";
 import { getInvoiceDefaults, getInvoices } from "../invoices.remote.ts";
 import { recurringHref, viewHref } from "../navigation.ts";
-import { getRecurring, getRecurringList } from "../recurring.remote.ts";
+import { getRecurring, getRecurringList, getRecurringPage } from "../recurring.remote.ts";
 import type { RecurringEditorData } from "../recurring.ts";
 import type { WorkspaceData } from "../workspace.ts";
 
@@ -17,9 +17,9 @@ type Page = {
   depends: (key: string) => void;
 };
 
-function read(organizationId: string, id?: string) {
+function recurringKey(organizationId: string, id?: string) {
   if (!id || !z.uuid().safeParse(id).success) error(404, "Šablona nebyla nalezena.");
-  return getRecurring({ organizationId, id });
+  return { organizationId, id };
 }
 
 export async function recurringListPage({ parent, url, depends }: Page) {
@@ -38,7 +38,7 @@ export async function recurringDetailPage({ parent, params, url, depends }: Page
   depends("app:recurring");
   depends("app:invoice");
   const { profile } = await parent();
-  const template = await read(profile.id, params.id);
+  const { template, namedAccount } = await getRecurringPage(recurringKey(profile.id, params.id));
   const { offset, limit } = readPagination(url.searchParams);
   const order = readOrder(url.searchParams, sortColumns(false, true));
   const invoices = await getInvoices({
@@ -50,7 +50,7 @@ export async function recurringDetailPage({ parent, params, url, depends }: Page
     status: "issued",
     search: "",
   });
-  return { template, invoices, offset, limit, order };
+  return { template, namedAccount, invoices, offset, limit, order };
 }
 
 export function recurringEditor(mode: "new" | "edit" | "copy") {
@@ -60,7 +60,8 @@ export function recurringEditor(mode: "new" | "edit" | "copy") {
       ? recurringHref(profile.slug, params.id)
       : viewHref(profile.slug, "recurring");
     if (profile.role === "accountant") redirect(303, back);
-    const template = mode === "new" ? null : await read(profile.id, params.id);
+    const template =
+      mode === "new" ? null : await getRecurring(recurringKey(profile.id, params.id));
     const saved = mode === "edit" ? template : null;
     if (saved?.status === "ended") redirect(303, back);
     const defaults = await getInvoiceDefaults({ organizationId: profile.id });

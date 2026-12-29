@@ -5,6 +5,7 @@
   import { bankPageSize, bankForSource, type BankEntry } from "@cinkbot/core/bank";
   import { Button } from "@cinkbot/ui/button";
   import { Badge } from "@cinkbot/ui/badge";
+  import { accountLabel } from "#lib/account-label.ts";
   import { invoiceHref, labels, viewHref } from "#lib/navigation.ts";
   import { onResume } from "#lib/refresh.svelte.ts";
   import { getWorkspace } from "#lib/workspace.ts";
@@ -120,7 +121,12 @@
       </p>
     </div>
     <div class="flex flex-wrap gap-2 max-sm:w-full">
-      <BankNoticePreview accounts={list.accounts} organizationId={profile.id} disabled={!ready} />
+      <BankNoticePreview
+        accounts={list.accounts}
+        bankAccountLabels={list.bankAccountLabels}
+        organizationId={profile.id}
+        disabled={!ready}
+      />
       {#if list.accounts.length}
         <Button
           variant={data.bankMail ? "outline" : "default"}
@@ -203,7 +209,10 @@
             </span>
           </div>
           <div class="col-span-full text-[13px] text-muted-foreground md:mt-1">
-            <time datetime={row.paidOn}>{date(row.paidOn)}</time> · {row.account}
+            <time datetime={row.paidOn}>{date(row.paidOn)}</time> · {accountLabel(
+              row.account,
+              list.bankAccountLabels
+            )}
           </div>
           <div
             class="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:mt-1"
@@ -343,6 +352,7 @@
     slug={profile.slug}
     organizationId={profile.id}
     accounts={list.accounts}
+    bankAccountLabels={list.bankAccountLabels}
     row={dialog.row}
     onresult={saved}
     onclose={() => {

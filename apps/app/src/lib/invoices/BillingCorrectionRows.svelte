@@ -8,6 +8,7 @@
 
   let {
     items,
+    bankAccountLabels,
     total,
     offset,
     pending,
@@ -17,6 +18,7 @@
     selected = $bindable(),
   }: {
     items: BulkPreview["items"];
+    bankAccountLabels?: Record<string, string>;
     total: number;
     offset: number;
     pending: boolean;
@@ -86,7 +88,7 @@
         <dt class="text-muted-foreground">
           {change.field === "bankAccount" ? "Účet na faktuře" : fieldLabels[change.field]}
         </dt>
-        <dd class="min-w-0"><ChangedValue {change} /></dd>
+        <dd class="min-w-0"><ChangedValue {change} {bankAccountLabels} /></dd>
       </div>
     {/each}
   </dl>

@@ -11,6 +11,7 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import { Switch } from "@cinkbot/ui/switch";
   import { Textarea } from "@cinkbot/ui/textarea";
+  import { accountLabel } from "../account-label.ts";
   import { compareTransfer } from "../bank.remote.ts";
   import { discrepancyLabel } from "./bank.ts";
   import { date, money } from "./format.ts";
@@ -18,8 +19,14 @@
   let {
     organizationId,
     accounts,
+    bankAccountLabels,
     disabled,
-  }: { organizationId: string; accounts: string[]; disabled: boolean } = $props();
+  }: {
+    organizationId: string;
+    accounts: string[];
+    bankAccountLabels?: Record<string, string>;
+    disabled: boolean;
+  } = $props();
 
   const examples = [
     [
@@ -204,7 +211,7 @@ Aktuální zůstatek: 8 523,70 CZK`,
             class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 tabular-nums [&_dd]:text-right [&_dd]:font-medium [&_dt]:text-muted-foreground"
           >
             <dt>Účet</dt>
-            <dd>{notice.account}</dd>
+            <dd>{accountLabel(notice.account, bankAccountLabels)}</dd>
             {#if transfer}
               <dt>Variabilní symbol</dt>
               <dd>{transfer.variableSymbol || "Neuveden"}</dd>

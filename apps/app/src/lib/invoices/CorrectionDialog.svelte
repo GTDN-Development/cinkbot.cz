@@ -354,6 +354,7 @@
           </p>
         {/if}
         <BillingCorrectionRows
+          bankAccountLabels={"id" in party ? undefined : party.bankAccountLabels}
           items={result.items}
           total={result.total}
           {offset}

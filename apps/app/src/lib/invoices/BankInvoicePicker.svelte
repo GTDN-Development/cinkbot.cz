@@ -2,6 +2,7 @@
   import type { BankCandidate, BankEntry } from "@cinkbot/core/bank";
   import { Input } from "@cinkbot/ui/input";
   import { Button } from "@cinkbot/ui/button";
+  import { accountLabel } from "../account-label.ts";
   import { getBankSuggestions } from "../bank.remote.ts";
   import { getInvoices } from "../invoices.remote.ts";
   import { money } from "./format.ts";
@@ -9,10 +10,12 @@
 
   let {
     organizationId,
+    bankAccountLabels,
     row,
     onselect,
   }: {
     organizationId: string;
+    bankAccountLabels?: Record<string, string>;
     row?: BankEntry;
     onselect: (item: BankCandidate) => void;
   } = $props();
@@ -64,6 +67,7 @@
 </script>
 
 {#snippet option(item: BankCandidate, hint?: string)}
+  {@const account = accountLabel(item.bankAccount, bankAccountLabels)}
   <button
     type="button"
     class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted focus-visible:bg-muted"
@@ -73,6 +77,9 @@
       <span class="block font-medium">{item.number} · {item.customerName}</span>
       <span class="block text-xs text-muted-foreground">
         {item.variableSymbol ? "VS " + item.variableSymbol : "Bez VS"}
+        {#if item.paymentMethod === "bank" && account !== item.bankAccount}
+          · {account}
+        {/if}
       </span>
     </span>
     <span class="tabular-nums">{money(item.outstandingHalere)}</span>

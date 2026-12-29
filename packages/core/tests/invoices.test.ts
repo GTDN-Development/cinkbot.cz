@@ -25,6 +25,7 @@ import {
   importInvoice,
   issueCreditNote,
   issueInvoice,
+  listInvoiceAccountChoices,
   listInvoiceBankAccounts,
   listInvoices,
   prepareInvoice,
@@ -33,6 +34,7 @@ import {
   previewInvoiceCorrection,
   previewInvoiceImport,
   readInvoice,
+  readInvoicePage,
   readInvoiceWriteReceipt,
   readInvoiceForPdf,
   readInvoiceSources,
@@ -1332,6 +1334,12 @@ it("limits bank choices to saved accounts in the acting profile and excludes the
   await execute(db, actor, updateSupplierSettings, {
     ...settings,
     additionalBankAccounts: [secondary],
+    bankAccountLabels: { [secondary]: "E-shop", [settings.bankAccount]: "Provoz" },
+  });
+  const choices = await execute(db, actor, listInvoiceAccountChoices, key);
+  expect(choices.bankAccountLabels).toEqual({
+    [secondary]: "E-shop",
+    [settings.bankAccount]: "Provoz",
   });
   expect(await execute(db, writer, listInvoiceBankAccounts, key)).toEqual({
     bankAccount: settings.bankAccount,
@@ -1339,6 +1347,7 @@ it("limits bank choices to saved accounts in the acting profile and excludes the
   });
   const defaults = await execute(db, writer, prepareInvoice, key);
   expect(defaults.supplier.fields).not.toHaveProperty("additionalBankAccounts");
+  expect(defaults.supplier.fields).not.toHaveProperty("bankAccountLabels");
   expect(invoiceBankAccount(defaults)).toBe(settings.bankAccount);
   const { bankAccountOverride: _, ...legacy } = invoice;
   const draft = await execute(db, writer, saveInvoiceDraft, write(legacy));
@@ -1361,6 +1370,9 @@ it("limits bank choices to saved accounts in the acting profile and excludes the
   );
   expect(invoiceBankAccount(changed)).toBe(secondary);
   expect(changed.supplier.fields.bankAccount).toBe(settings.bankAccount);
+  const page = await execute(db, actor, readInvoicePage, { ...key, id: draft.id });
+  expect(page.bankAccountLabels).toEqual({ [secondary]: "E-shop" });
+  expect(JSON.stringify(page.detail)).not.toContain("E-shop");
   const primary = await execute(
     db,
     writer,

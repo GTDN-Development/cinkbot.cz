@@ -11,7 +11,7 @@ import {
   readInvoiceActivityRows,
   readCustomerBilling,
   previewAccountingExport,
-  listInvoiceBankAccounts,
+  listInvoiceAccountChoices,
   deleteInvoiceDraft,
   deleteInvoiceDrafts,
   setInvoiceLocks,
@@ -34,8 +34,8 @@ import {
 } from "@cinkbot/core";
 import { read, write } from "./server/run.ts";
 
-export const getInvoiceBankAccounts = query(listInvoiceBankAccounts.input, (input) =>
-  read(listInvoiceBankAccounts, input)
+export const getInvoiceBankAccounts = query(listInvoiceAccountChoices.input, (input) =>
+  read(listInvoiceAccountChoices, input)
 );
 export const getInvoices = query(listInvoiceRows.input, (input) => read(listInvoiceRows, input));
 export const getInvoiceActivity = query(readInvoiceActivity.input, (input) =>

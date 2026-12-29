@@ -5,7 +5,9 @@ import { invoiceAppearance, logoMaxBytes, type SupplierSettings } from "@cinkbot
 import { getSupplierSettings, saveSupplierSettings } from "../supplier.remote.ts";
 import {
   addressError,
+  labelAccounts,
   saveErrors,
+  setAccountLabel,
   setDefaultBankAccount,
   validateSupplier,
 } from "../supplier-form.ts";
@@ -61,6 +63,18 @@ export async function saveSettings(event: RequestEvent) {
       ? form.getAll("additionalBankAccounts").map(String)
       : [...settings.additionalBankAccounts];
     if (value("newBankAccount").trim()) draft.additionalBankAccounts.push(value("newBankAccount"));
+    // Read names before swapping the default or removing empty rows. A browser
+    // without JS keeps the former name in the field when the number changes.
+    const labels = form.getAll("bankAccountLabels").map(String);
+    const previous = [settings.bankAccount, ...settings.additionalBankAccounts];
+    labelAccounts(draft, settings).forEach((account, index) => {
+      const label = labels[index];
+      if (label === undefined) return;
+      const original = previous[index];
+      if (original !== account && label.trim() === (settings.bankAccountLabels?.[original] ?? ""))
+        return;
+      setAccountLabel(draft, account, label);
+    });
     const selected = value("defaultBankAccount");
     if (/^\d+$/.test(selected)) setDefaultBankAccount(draft, Number(selected));
     draft.additionalBankAccounts = draft.additionalBankAccounts.filter((account) => account.trim());

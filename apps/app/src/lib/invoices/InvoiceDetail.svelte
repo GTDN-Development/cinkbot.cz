@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invalidate } from "$app/navigation";
+  import { accountLabel } from "../account-label.ts";
   import { refreshOnReuse } from "../refresh.svelte.ts";
   import {
     ArrowLeft,
@@ -47,6 +48,7 @@
     fromCustomer,
     profile,
     detail,
+    bankAccountLabels,
     payments,
     onprint,
     ondelete,
@@ -57,6 +59,7 @@
     fromCustomer: boolean;
     profile: WorkspaceData["profile"];
     detail: Detail;
+    bankAccountLabels?: Record<string, string>;
     payments: InvoicePayment[];
     onprint: () => void;
     ondelete: () => void;
@@ -506,9 +509,9 @@
               <dd>{invoice.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
               {#if invoice.paymentMethod === "bank"}
                 <dt>Účet</dt>
-                <dd>
+                <dd class="min-w-0 wrap-anywhere">
                   {#if invoiceBankAccount(invoice)}
-                    {invoiceBankAccount(invoice)}
+                    {accountLabel(invoiceBankAccount(invoice), bankAccountLabels)}
                   {:else if profile.role === "owner"}
                     <a class="underline underline-offset-2" href={viewHref(profile.slug, "bank")}>
                       Doplnit v nastavení
@@ -614,7 +617,7 @@
       </Card.Content>
     </Card.Root>
     {#if detail.events.length}
-      <InvoiceHistory {detail} path={invoiceHref(profile.slug, invoice.id)} />
+      <InvoiceHistory {detail} {bankAccountLabels} path={invoiceHref(profile.slug, invoice.id)} />
     {/if}
   </aside>
 </div>

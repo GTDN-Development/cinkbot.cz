@@ -15,7 +15,11 @@
   import { visibleChanges } from "./history.ts";
   import InvoicePdfLink from "./InvoicePdfLink.svelte";
 
-  let { detail, path }: { detail: InvoiceDetail; path: string } = $props();
+  let {
+    detail,
+    path,
+    bankAccountLabels,
+  }: { detail: InvoiceDetail; path: string; bankAccountLabels?: Record<string, string> } = $props();
 
   const labels = {
     created: "Koncept vytvořen",
@@ -40,7 +44,7 @@
   <Card.Content>
     <ol>
       {#each detail.events as event (event.lockVersion ? "lock-" + event.lockVersion : event.version)}
-        {@const changes = visibleChanges(event.changes)}
+        {@const changes = visibleChanges(event.changes, bankAccountLabels)}
         {@const first = changes[0]}
         {@const current = event.version === detail.latestVersion}
         <li

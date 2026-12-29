@@ -24,6 +24,7 @@
   import * as Dialog from "@cinkbot/ui/dialog";
   import { Checkbox } from "@cinkbot/ui/checkbox";
   import { invoiceHref, recurringHref, viewHref } from "#lib/navigation.ts";
+  import { getInvoiceBankAccounts } from "#lib/invoices.remote.ts";
   import { getUnreadCount, openAlert, saveDigest } from "#lib/notifications.remote.ts";
   import { getWorkspace } from "#lib/workspace.ts";
   import { date, money, wrapAmount } from "#lib/invoices/format.ts";
@@ -412,10 +413,12 @@
 {/if}
 
 {#if transfer}
+  {@const accounts = getInvoiceBankAccounts({ organizationId: profile.id })}
   <BankDialog
     slug={profile.slug}
     organizationId={profile.id}
     accounts={[]}
+    bankAccountLabels={accounts.error ? undefined : accounts.current?.bankAccountLabels}
     row={transfer}
     onresult={async (entry) => {
       message = entry.status === "matched" ? "Platba je spárovaná." : "Platba je vyřazená.";

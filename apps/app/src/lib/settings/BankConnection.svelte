@@ -25,11 +25,13 @@
   let {
     organizationId,
     account,
+    caption,
     connection,
     disabled,
   }: {
     organizationId: string;
     account: string;
+    caption: string;
     connection?: Connection;
     disabled: boolean;
   } = $props();
@@ -148,7 +150,7 @@
   </div>
   <div class="grid min-w-0 flex-1 gap-1 wrap-anywhere">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <h3 id={uid + "-account"} class="font-semibold">{bankName} · {account}</h3>
+      <h3 id={uid + "-account"} class="font-semibold">{bankName} · {caption}</h3>
       {#if connection}
         <Badge variant="secondary">
           {connection.autoMatch ? "Automatické párování" : "Ruční kontrola"}
@@ -207,7 +209,7 @@
                 ? "Nastavení avíz"
                 : "Připojit " + bankName}
         </Dialog.Title>
-        <Dialog.Description>{bankName} · {account}</Dialog.Description>
+        <Dialog.Description>{bankName} · {caption}</Dialog.Description>
       </Dialog.Header>
       <Dialog.Close
         disabled={saving}
@@ -280,7 +282,7 @@
                 <ol class="my-2 grid list-decimal gap-2 pl-4 marker:font-semibold">
                   <li>
                     V internetovém bankovnictví otevřete <strong>Účty a karty</strong> a vyberte
-                    účet <strong>{account}</strong>.
+                    účet <strong>{caption}</strong>.
                   </li>
                   <li>
                     V nabídce <strong>Možnosti</strong> otevřete

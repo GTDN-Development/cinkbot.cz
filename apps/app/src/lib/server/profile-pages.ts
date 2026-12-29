@@ -24,7 +24,12 @@ export async function overview({
     getOverview({ ...input, period }),
     bankMatching ? getBankOverview(input) : null,
   ]);
-  return { ...overview, bankBalances: bank?.balances ?? [], bankPending: bank?.pending ?? 0 };
+  return {
+    ...overview,
+    bankBalances: bank?.balances ?? [],
+    bankAccountLabels: bank?.bankAccountLabels,
+    bankPending: bank?.pending ?? 0,
+  };
 }
 
 export async function supplierPanel({

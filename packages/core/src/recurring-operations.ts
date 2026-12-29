@@ -129,7 +129,13 @@ function record(
 
 async function find(tx: Transaction, input: Key) {
   const [result] = await tx
-    .select({ row: template, buyer: customer, review: reviewReason() })
+    .select({
+      row: template,
+      buyer: customer,
+      review: reviewReason(),
+      account: supplierSettings.bankAccount,
+      labels: supplierSettings.bankAccountLabels,
+    })
     .from(template)
     .innerJoin(customer, buyerJoin)
     .leftJoin(supplierSettings, profileJoin)
@@ -149,6 +155,25 @@ export const readRecurringInvoice = defineOperation({
   async run({ tx }, input) {
     const { row, buyer, review } = await find(tx, input);
     return record(row, buyer, review);
+  },
+});
+
+// Resolve the current account for display only. A template with no override
+// must still follow future changes to the profile's default.
+export const readRecurringPage = defineOperation({
+  ...readRecurringInvoice,
+  name: "read_recurring_page",
+  output: z.strictObject({
+    template: recurringRecord,
+    namedAccount: z.object({ number: z.string(), label: z.string() }).optional(),
+  }),
+  async run(context, input) {
+    const { row, buyer, review, account, labels } = await find(context.tx, input);
+    const template = record(row, buyer, review);
+    if (template.paymentMethod !== "bank") return { template };
+    const number = template.bankAccountOverride ?? account;
+    const label = number && labels?.[number];
+    return number && label ? { template, namedAccount: { number, label } } : { template };
   },
 });
 

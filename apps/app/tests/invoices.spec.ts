@@ -430,7 +430,7 @@ test("updating the directory only changes selected fields after review and save"
   await expect(page).toHaveURL(contactDetail);
 });
 
-test("choosing a saved account stays with the draft and issued invoice without changing new invoices or copies", async ({
+test("choosing a named account keeps only its number on the invoice and preserves the default for new invoices and copies", async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.11" });
@@ -438,12 +438,15 @@ test("choosing a saved account stays with the draft and issued invoice without c
   const { path } = await currentProfile(page);
   const primary = "123456796/0100";
   const selected = "19-7654322/0300";
+  const internalName = "Provoz e-shopu";
+  const namedAccount = internalName + " · " + selected;
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto(path + "/nastaveni/banka");
   await expectTools(page, true);
   await page.getByLabel("Číslo účtu a kód banky").fill(primary);
   await button("Přidat účet").click();
   await page.getByLabel("Další účet 1", { exact: true }).fill(selected);
+  await page.getByLabel("Název účtu 1 (nepovinné)", { exact: true }).fill(internalName);
   await button("Uložit změny").click();
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   expect(await invoke(page, "list_invoice_bank_accounts")).toEqual({
@@ -461,14 +464,18 @@ test("choosing a saved account stays with the draft and issued invoice without c
   await page.getByLabel("Cena za jednotku 1").fill("950");
   await button("Změnit").click();
   const account = page.getByLabel("Bankovní účet", { exact: true });
-  await account.selectOption(selected);
+  await account.selectOption({ label: namedAccount });
+  await expect(account).toHaveValue(selected);
   await button("Uložit koncept").click();
   await expect(page).toHaveURL(/\/upravit$/);
   const detail = page.url().replace(/\/upravit$/, "");
   await page.reload();
   await expectTools(page, true);
   await expect(account).toHaveValue(selected);
-  expect(await invoke(page, "read_invoice", { id: detail.split("/").at(-1) })).toMatchObject({
+  await expect(account.locator("option:checked")).toHaveText(namedAccount);
+  const draft = await invoke(page, "read_invoice", { id: detail.split("/").at(-1) });
+  expect(JSON.stringify(draft)).not.toContain(internalName);
+  expect(draft).toMatchObject({
     invoice: {
       status: "draft",
       bankAccountOverride: selected,
@@ -477,7 +484,7 @@ test("choosing a saved account stays with the draft and issued invoice without c
   });
   await button("Vystavit fakturu").click();
   await expect(page).toHaveURL(detail);
-  await expect(page.getByText(selected, { exact: true })).toBeVisible();
+  await expect(page.getByText(namedAccount, { exact: true })).toBeVisible();
   await expect(page.getByText(primary, { exact: true })).toHaveCount(0);
 
   await page.goto(list + "/nova");

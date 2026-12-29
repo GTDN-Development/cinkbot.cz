@@ -1,4 +1,6 @@
 import {
+  accountKey,
+  accountsByKey,
   supplierSettings,
   checkSupplierWrite,
   type SupplierSettings,
@@ -21,13 +23,43 @@ const messages: Partial<Record<keyof SupplierSettings, string>> = {
   dueDays: "Zadejte počet dní od 0 do 365.",
   bankAccount: bankAccountError,
   additionalBankAccounts: "Zkontrolujte čísla účtů a kódy bank.",
+  bankAccountLabels: "Zadejte název na jeden řádek do 40 znaků bez řídicích znaků.",
 };
+
+// Look up a name by number, never by row. Extra leading zeros still identify
+// the saved account unless two historical spellings coexist in this profile.
+export function labelAccounts(draft: SupplierSettings, saved: SupplierSettings) {
+  const byKey = accountsByKey([saved.bankAccount, ...saved.additionalBankAccounts]);
+  return [draft.bankAccount, ...draft.additionalBankAccounts].map((value) => {
+    const account = supplierSettings.shape.bankAccount.safeParse(value);
+    if (!account.success || !account.data) return "";
+    return byKey.get(accountKey(account.data)) ?? account.data;
+  });
+}
+
+export function setAccountLabel(draft: SupplierSettings, account: string, label: string) {
+  if (!account) return;
+  const labels = { ...draft.bankAccountLabels };
+  if (label.trim()) labels[account] = label;
+  else delete labels[account];
+  draft.bankAccountLabels = labels;
+}
 
 export function validateSupplier(input: SupplierSettings, saved: SupplierSettings) {
   const minimumNumber = saved.nextNumber;
-  const parsed = supplierSettings.safeParse(input);
+  const labelKeys = labelAccounts(input, saved);
+  const labels = input.bankAccountLabels;
+  const parsed = supplierSettings.safeParse({
+    ...input,
+    bankAccountLabels:
+      labels &&
+      Object.fromEntries(
+        labelKeys.filter((key) => Object.hasOwn(labels, key)).map((key) => [key, labels[key]])
+      ),
+  });
   const errors: Partial<Record<keyof SupplierSettings, string>> = {};
   const accountErrors: Record<number, string> = {};
+  const labelErrors: Record<string, string> = {};
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const field = issue.path[0] as keyof SupplierSettings;
@@ -35,6 +67,8 @@ export function validateSupplier(input: SupplierSettings, saved: SupplierSetting
       if (field === "additionalBankAccounts" && typeof issue.path[1] === "number") {
         accountErrors[issue.path[1]] = bankAccountError;
       }
+      if (field === "bankAccountLabels" && typeof issue.path[1] === "string")
+        labelErrors[issue.path[1]] = messages.bankAccountLabels!;
     }
     if (errors.additionalBankAccounts) {
       const seen = new Set([input.bankAccount.trim()]);
@@ -65,7 +99,13 @@ export function validateSupplier(input: SupplierSettings, saved: SupplierSetting
   if (input.nextNumber < minimumNumber && !errors.nextNumber) {
     errors.nextNumber = `Číselnou řadu nelze vrátit zpět. Zadejte alespoň ${minimumNumber}.`;
   }
-  return { errors, accountErrors, value: Object.keys(errors).length ? undefined : parsed.data };
+  return {
+    errors,
+    accountErrors,
+    labelErrors,
+    labelKeys,
+    value: Object.keys(errors).length ? undefined : parsed.data,
+  };
 }
 
 export function setDefaultBankAccount(draft: SupplierSettings, index: number) {

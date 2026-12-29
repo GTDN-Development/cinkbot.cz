@@ -24,6 +24,7 @@
   import DirectoryPicker from "./DirectoryPicker.svelte";
   import LineRow from "./LineRow.svelte";
   import type { getInvoiceBankAccounts } from "../invoices.remote.ts";
+  import { accountLabel } from "../account-label.ts";
   import { viewHref } from "../navigation.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import DatePicker from "../components/DatePicker.svelte";
@@ -64,6 +65,9 @@
   let submitted = $state(false);
   let issuing = $state(false);
   const account = $derived(invoiceBankAccount(draft));
+  const bankAccountLabels = $derived(
+    accounts.error ? undefined : accounts.current?.bankAccountLabels
+  );
   const supplier = $derived(draft.supplier.fields);
   const vat = $derived(supplier.vatStatus === "payer");
   // Keep the original rates available after edits and on new discount lines.
@@ -352,7 +356,11 @@
       </NativeSelect.Root>
       {#if draft.paymentMethod === "bank"}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-          {#if account}<span class="text-muted-foreground tabular-nums">{account}</span>{/if}
+          {#if account}
+            <span class="min-w-0 wrap-anywhere text-muted-foreground tabular-nums">
+              {accountLabel(account, bankAccountLabels)}
+            </span>
+          {/if}
           <Button
             variant="link"
             class="h-auto p-0 text-[13px] underline underline-offset-2 max-md:-my-1 max-md:h-11 max-md:px-2"
@@ -421,6 +429,7 @@
             {stampOptions}
             value={draft.appearance ?? defaultAppearance}
             {account}
+            {bankAccountLabels}
             bankHref={profile.role === "owner" ? viewHref(profile.slug, "bank") : undefined}
             transfer={draft.paymentMethod === "bank"}
             onchange={(appearance) => (draft.appearance = appearance)}

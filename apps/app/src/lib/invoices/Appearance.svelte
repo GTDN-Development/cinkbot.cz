@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ExternalLink } from "@lucide/svelte";
+  import { accountLabel } from "../account-label.ts";
   import { paletteKeys } from "@cinkbot/core/profile-colors";
   import {
     appearanceColors,
@@ -22,6 +23,7 @@
     value,
     onchange,
     account,
+    bankAccountLabels,
     bankHref,
     transfer = true,
     compact = false,
@@ -34,6 +36,7 @@
     value: InvoiceAppearance;
     onchange: (appearance: InvoiceAppearance) => void;
     account: string;
+    bankAccountLabels?: Record<string, string>;
     bankHref?: string;
     transfer?: boolean;
     compact?: boolean;
@@ -234,7 +237,8 @@
         {#if value.qrPayment && !account}
           Pro QR platbu nejdřív doplňte bankovní účet.
         {:else if value.qrPayment && !czechIban(account)}
-          Pro účet {account} nelze vytvořit QR kód. Zkontrolujte číslo účtu.
+          Pro účet {accountLabel(account, bankAccountLabels)} nelze vytvořit QR kód. Zkontrolujte číslo
+          účtu.
         {:else if !value.qrPayment}
           Odběratel zadá platební údaje ručně.
         {:else}

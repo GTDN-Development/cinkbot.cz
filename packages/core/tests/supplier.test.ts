@@ -23,6 +23,34 @@ import {
 
 const initial = defaultSupplierSettings("supplier", "Supplier");
 
+it("keeps labels on account numbers across swaps, legacy saves and changes of padding", () => {
+  const first = "123457/3030";
+  const second = "7654322/0800";
+  const saved = supplierSettings.parse({
+    ...initial,
+    bankAccount: first,
+    additionalBankAccounts: [second],
+    bankAccountLabels: { [first]: "  Provoz  ", [second]: "E-shop" },
+  });
+  const swapped = { ...initial, bankAccount: second, additionalBankAccounts: ["0123457/3030"] };
+  const { accounts } = checkSupplierWrite(swapped, saved);
+  expect(accounts).toEqual({
+    bankAccount: second,
+    additionalBankAccounts: [first],
+    bankAccountLabels: { [first]: "Provoz", [second]: "E-shop" },
+  });
+  const removed = checkSupplierWrite({ ...saved, additionalBankAccounts: [] }, saved);
+  expect(removed.accounts.bankAccountLabels).toEqual({ [first]: "Provoz" });
+  expect(
+    checkSupplierWrite({ ...saved, bankAccountLabels: {} }, saved).accounts.bankAccountLabels
+  ).toEqual({});
+  for (const invalid of [" ", "a\nb", "a".repeat(41), "a\u202eb"]) {
+    expect(
+      supplierSettings.safeParse({ ...saved, bankAccountLabels: { [first]: invalid } }).success
+    ).toBe(false);
+  }
+});
+
 it("detects aliases within one submission but preserves old duplicate records on unrelated saves", () => {
   const duplicate = {
     ...initial,

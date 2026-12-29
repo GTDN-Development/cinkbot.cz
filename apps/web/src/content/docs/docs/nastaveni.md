@@ -26,7 +26,9 @@ V **Nastavení → Fakturační profil** upravíte adresu, režim DPH nebo e-mai
 
 Chcete na starších dokladech opravit třeba adresu dodavatele? Po uložení profilu zvolte **Hromadná oprava faktur**. V poli **Vystaveno od (včetně)** přepište dnešní datum a v náhledu zkontrolujte změny. Najednou můžete potvrdit až 50 oprav. Režim DPH se tím nezmění.
 
-V části **Banka a platby** přidáte účty a vyberete výchozí. Pro jednu fakturu můžete při vystavování vybrat jiný účet přes **Další možnosti → Bankovní účet**.
+V části **Banka a platby** přidáte účty a vyberete výchozí. Ke každému číslu můžete doplnit **Název účtu**, třeba „Provoz“ nebo „E-shop“. Název vidí jen váš tým v aplikaci. Na faktuře ani v QR platbě se neobjeví.
+
+Při vystavování faktury nebo úpravě pravidelné šablony vyberete jiný účet přes **Další možnosti → Bankovní účet**. Přejmenování účtu nezmění platební údaje na vystavených fakturách.
 
 ## Splatnost a e-mailové šablony
 

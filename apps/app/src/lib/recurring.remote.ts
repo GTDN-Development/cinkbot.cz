@@ -2,6 +2,7 @@ import { command, query } from "$app/server";
 import {
   listRecurringInvoices,
   readRecurringInvoice,
+  readRecurringPage,
   saveRecurringInvoice,
   changeRecurringInvoice,
 } from "@cinkbot/core";
@@ -12,6 +13,9 @@ export const getRecurringList = query(listRecurringInvoices.input, (input) =>
 );
 export const getRecurring = query(readRecurringInvoice.input, (input) =>
   read(readRecurringInvoice, input)
+);
+export const getRecurringPage = query(readRecurringPage.input, (input) =>
+  read(readRecurringPage, input)
 );
 export const saveRecurring = command(saveRecurringInvoice.input, (input) =>
   write(saveRecurringInvoice, input)

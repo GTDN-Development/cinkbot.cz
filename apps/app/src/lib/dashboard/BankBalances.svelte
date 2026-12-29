@@ -3,17 +3,20 @@
   import { Badge } from "@cinkbot/ui/badge";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
+  import { accountLabel } from "../account-label.ts";
   import type { getBankOverview } from "../bank.remote.ts";
   import { date, money } from "../invoices/format.ts";
   import { viewHref } from "../navigation.ts";
 
   let {
     balances,
+    bankAccountLabels,
     pending,
     today,
     slug,
   }: {
     balances: Awaited<ReturnType<typeof getBankOverview>>["balances"];
+    bankAccountLabels?: Record<string, string>;
     pending: number;
     today: string;
     slug: string;
@@ -92,7 +95,9 @@
             <div
               class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 sm:flex-col"
             >
-              <span class="font-medium tabular-nums">{balance.account}</span>
+              <span class="font-medium tabular-nums">
+                {accountLabel(balance.account, bankAccountLabels)}
+              </span>
               <span class="text-[13px] text-muted-foreground">{names[balance.kind]}</span>
             </div>
             <div

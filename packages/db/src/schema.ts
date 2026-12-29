@@ -185,6 +185,10 @@ export const supplierSettings = pgTable(
     reminderTemplate: text("reminder_template").notNull().default(""),
     bankAccount: text("bank_account").notNull(),
     additionalBankAccounts: text("additional_bank_accounts").array().notNull().default([]),
+    bankAccountLabels: jsonb("bank_account_labels")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
     appearance: jsonb("appearance")
       .notNull()
       .default({ template: "classic-v3", color: "fruit-plum", qrPayment: true }),

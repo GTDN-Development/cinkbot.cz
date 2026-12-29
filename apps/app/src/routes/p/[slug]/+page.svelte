@@ -147,6 +147,7 @@
   {#if data.bankMatching && profile.role === "owner" && (data.bankPending > 0 || bankBalances.length)}
     <BankBalances
       balances={bankBalances}
+      bankAccountLabels={data.bankAccountLabels}
       pending={data.bankPending}
       today={dashboard.today}
       slug={profile.slug}

@@ -18,6 +18,7 @@ export async function databaseReady(db: Pick<Database, "execute">) {
     select has_table_privilege('invoice', 'select')
       and has_column_privilege('invoice_tag', 'palette_key', 'select')
       and has_column_privilege('invoice_delivery', 'credit_version', 'select')
+      and has_column_privilege('supplier_settings', 'bank_account_labels', 'select')
       and to_regclass('graphile_worker.jobs') is not null as ready
     from drizzle.__drizzle_migrations
     where created_at = ${required.folderMillis} and hash = ${required.hash}

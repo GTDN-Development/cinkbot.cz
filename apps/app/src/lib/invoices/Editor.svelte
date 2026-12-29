@@ -505,6 +505,7 @@
         </Alert.Root>
       {/if}
       <SourceChanges
+        bankAccountLabels={accounts.error ? undefined : accounts.current?.bankAccountLabels}
         {defaultUnit}
         slug={profile.slug}
         bind:draft

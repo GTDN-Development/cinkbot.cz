@@ -25,6 +25,7 @@
   let {
     profile,
     template,
+    namedAccount,
     invoices,
     order,
     offset,
@@ -32,6 +33,7 @@
   }: {
     profile: WorkspaceData["profile"];
     template: RecurringInvoice;
+    namedAccount?: { number: string; label: string };
     invoices: InvoiceRowList;
     order: InvoiceOrder;
     offset: number;
@@ -339,7 +341,18 @@
           <dd>{template.paymentMethod === "bank" ? "Převodem" : "Hotově"}</dd>
           {#if template.paymentMethod === "bank"}
             <dt>Účet</dt>
-            <dd>{template.bankAccountOverride ?? "Výchozí účet profilu"}</dd>
+            <dd class="min-w-0 wrap-anywhere">
+              {#if namedAccount}
+                {namedAccount.label} · {namedAccount.number}
+                {#if !template.bankAccountOverride}
+                  <span class="block text-[13px] font-normal text-muted-foreground">
+                    Výchozí účet profilu
+                  </span>
+                {/if}
+              {:else}
+                {template.bankAccountOverride ?? "Výchozí účet profilu"}
+              {/if}
+            </dd>
           {/if}
           {#if template.payer}
             <dt><abbr title="Datum uskutečnění zdanitelného plnění">DUZP</abbr></dt>

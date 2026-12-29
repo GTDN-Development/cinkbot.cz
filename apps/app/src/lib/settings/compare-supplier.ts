@@ -1,5 +1,6 @@
 import { formatInvoiceNumber, type SupplierSettings } from "@cinkbot/core/supplier";
 import { compareFields } from "../directory/changes.ts";
+import { accountLabel } from "../account-label.ts";
 import { displayValue, fieldLabels } from "../invoices/source-changes.ts";
 
 // Keep related settings together. Choosing a different default account also changes
@@ -14,6 +15,7 @@ function fields({
   dic,
   bankAccount,
   additionalBankAccounts,
+  bankAccountLabels,
   numberFormat,
   numberDigits,
   numberPrefix,
@@ -24,7 +26,7 @@ function fields({
     ...other,
     counter: { year: seriesYear, value: nextNumber },
     vat: { vatStatus, dic },
-    accounts: { bankAccount, additionalBankAccounts },
+    accounts: { bankAccount, additionalBankAccounts, bankAccountLabels },
     series: { numberFormat, numberDigits, numberPrefix, numberSeparator },
   };
 }
@@ -78,8 +80,12 @@ export function compareSupplier(
             .join(" · ");
         case "accounts":
           return [
-            "Výchozí účet " + (values.accounts.bankAccount || "není zadaný"),
-            ...values.accounts.additionalBankAccounts,
+            "Výchozí účet " +
+              (accountLabel(values.accounts.bankAccount, values.accounts.bankAccountLabels) ||
+                "není zadaný"),
+            ...values.accounts.additionalBankAccounts.map((account) =>
+              accountLabel(account, values.accounts.bankAccountLabels)
+            ),
           ].join("\n");
         case "series":
           return formatInvoiceNumber({ ...values.series, nextNumber: 1 }, values.counter.year);

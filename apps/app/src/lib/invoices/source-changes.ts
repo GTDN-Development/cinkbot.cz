@@ -1,3 +1,4 @@
+import { accountLabel } from "../account-label.ts";
 import {
   applyRefresh,
   draftSnapshot,
@@ -39,8 +40,13 @@ export const fieldLabels: Record<string, string> = {
   priceHalere: "Cena za jednotku",
 };
 
-export function displayValue(field: string, value: string | number) {
+export function displayValue(
+  field: string,
+  value: string | number,
+  labels?: Record<string, string>
+) {
   if (typeof value === "number") return money(value);
+  if (field === "bankAccount" && value) return accountLabel(value, labels);
   if (field === "vatStatus")
     return value === "payer"
       ? "Plátce DPH"

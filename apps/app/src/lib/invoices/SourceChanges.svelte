@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { accountLabel } from "../account-label.ts";
   import { CircleAlert, RefreshCw } from "@lucide/svelte";
   import type { InvoiceInput } from "@cinkbot/core/invoice";
   import * as Alert from "@cinkbot/ui/alert";
@@ -14,12 +15,14 @@
 
   let {
     defaultUnit,
+    bankAccountLabels,
     slug,
     draft = $bindable(),
     persisted,
     disabled,
   }: {
     defaultUnit: string;
+    bankAccountLabels?: Record<string, string>;
     slug: string;
     draft: InvoiceInput;
     persisted: InvoiceInput | null;
@@ -277,11 +280,13 @@
                 />
                 <Field.Content class="min-w-0">
                   <Field.Title>{fieldLabels[change.field]}</Field.Title>
-                  <ChangedValue {change} />
+                  <ChangedValue {change} {bankAccountLabels} />
                   {#if change.field === "bankAccount" && draft.bankAccountOverride}
                     <Field.Description>
-                      Na této faktuře zůstane vybraný účet {draft.bankAccountOverride}. Změnit ho
-                      můžete v dalších možnostech.
+                      Na této faktuře zůstane vybraný účet {accountLabel(
+                        draft.bankAccountOverride,
+                        bankAccountLabels
+                      )}. Změnit ho můžete v dalších možnostech.
                     </Field.Description>
                   {:else if change.field === "vatStatus" && change.after === "payer"}
                     <Field.Description>
