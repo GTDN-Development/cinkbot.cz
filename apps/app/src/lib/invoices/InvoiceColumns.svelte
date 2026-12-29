@@ -86,7 +86,7 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <Button {...props} variant="outline" class="justify-self-end max-[54rem]:hidden">
+      <Button {...props} variant="outline" class="justify-self-end">
         <Columns3 />Sloupce
       </Button>
     {/snippet}

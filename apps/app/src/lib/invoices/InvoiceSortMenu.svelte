@@ -40,7 +40,7 @@
         title={label}
         size="icon"
         variant={order ? "secondary" : "outline"}
-        class="justify-self-end max-md:size-11 min-[54rem]:hidden"
+        class="justify-self-end max-md:size-11 @min-[51rem]/invoices:hidden"
       >
         <ArrowUpDown />
       </Button>

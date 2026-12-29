@@ -53,6 +53,7 @@
   );
   let quickActions = $state<InvoiceQuickActions>();
   let historyTitle: HTMLElement;
+  let listWidth = $state<number>();
   let pending = $state(false);
   let deleting = $state(false);
   let problem = $state("");
@@ -318,7 +319,11 @@
   {/if}
 </div>
 
-<section id="faktury" class="mt-6 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]">
+<section
+  id="faktury"
+  bind:clientWidth={listWidth}
+  class="@container/invoices mt-6 min-w-0 scroll-mt-[calc(var(--header-height)+1.5rem)]"
+>
   <div class="mb-3 flex items-center justify-between gap-2">
     <h2 bind:this={historyTitle} tabindex="-1" class="text-lg font-semibold tracking-tight">
       Faktury ze šablony
@@ -329,6 +334,7 @@
   </div>
   {#if invoices.items.length}
     <InvoiceRows
+      {listWidth}
       {profile}
       rows={invoices.items}
       {order}

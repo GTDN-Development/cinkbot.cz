@@ -45,6 +45,7 @@
   import type { InvoiceRow as Row } from "./list-rows.ts";
 
   let {
+    listWidth,
     rows,
     order,
     defaultOrder = newestIssued,
@@ -58,6 +59,7 @@
     checked = $bindable([]),
     management,
   }: {
+    listWidth: number | undefined;
     rows: Row[];
     order: InvoiceOrder;
     defaultOrder?: InvoiceOrder;
@@ -83,8 +85,13 @@
   const selectedTotal = $derived(
     formatTotal(selected.reduce((sum, row) => sum + BigInt(row.totals.grossHalere), 0n).toString())
   );
-  // Leave room for prefixed numbers, a customer name and both dates.
-  const compact = compactLayout("(width < 54rem)");
+  // Match the controls' container query after hydration, including enlarged text.
+  const initialLayout = compactLayout("(width < 54rem)");
+  const compact = $derived(
+    listWidth
+      ? listWidth < 51 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+      : initialLayout.current
+  );
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -133,7 +140,7 @@
             {...props}
             variant="ghost"
             size="icon-sm"
-            class="data-open:bg-muted max-[54rem]:size-11 noscript:hidden"
+            class="data-open:bg-muted @max-[51rem]/invoices:size-11 noscript:hidden"
           >
             <Ellipsis /><span class="sr-only">Akce pro {invoice.number ?? customer(invoice)}</span>
           </Button>
@@ -198,7 +205,7 @@
     <Button
       variant="ghost"
       size="icon-sm"
-      class="max-[54rem]:size-11 noscript:hidden"
+      class="@max-[51rem]/invoices:size-11 noscript:hidden"
       aria-label={pdfLabel + " · " + (invoice.number ?? customer(invoice))}
       title={pdfLabel}
       onclick={() => onaction("pdf", invoice)}
@@ -226,7 +233,7 @@
       {#if invoice.number}<span class="sr-only">{invoice.number} · </span>{/if}
       <span class="line-clamp-2">{label}</span>
     {:else}
-      <span class="max-xl:line-clamp-3">{label}</span>
+      <span class="@max-[76rem]/invoices:line-clamp-3">{label}</span>
     {/if}
   </a>
   {#if customerName}
@@ -323,7 +330,7 @@
       variant="ghost"
       size="sm"
       class={[
-        "-mx-1.5 gap-1 px-1.5 max-xl:text-[13px]",
+        "-mx-1.5 gap-1 px-1.5 @max-[76rem]/invoices:text-[0.8125rem]",
         current && order && "bg-accent text-accent-foreground",
       ]}
       title={columnLabels[key] + " · " + action}
@@ -334,7 +341,7 @@
       {key === "symbol" ? "VS" : columnLabels[key]}
       <Icon
         aria-hidden="true"
-        class={["size-3.5 max-xl:size-3", !current && "text-muted-foreground"]}
+        class={["size-3.5 @max-[76rem]/invoices:size-3", !current && "text-muted-foreground"]}
       />
     </Button>
   </Table.Head>
@@ -348,7 +355,7 @@
       onclick={rememberCheckbox}
       aria-label={"Vybrat fakturu " + (row.number || customer(row))}
       checked={checked.includes(row.id)}
-      class="max-[54rem]:size-5 max-[54rem]:after:-inset-y-3"
+      class="@max-[51rem]/invoices:size-5 @max-[51rem]/invoices:after:-inset-y-3"
       onCheckedChange={(active) =>
         (checked = active ? [...checked, row.id] : checked.filter((id) => id !== row.id))}
     />
@@ -367,12 +374,12 @@
           <span class="max-sm:sr-only">Vybráno</span>{" "}{selected.length} z {selectable.length}
         </span>
         <span
-          class="hidden min-w-0 truncate border-l pl-3 text-muted-foreground min-[54rem]:inline"
+          class="hidden min-w-0 truncate border-l pl-3 text-muted-foreground @min-[51rem]/invoices:inline"
         >
           Celkem <span class="ml-1 font-semibold text-foreground">{selectedTotal}</span>
         </span>
       </div>
-      {#if compact.current && !all}
+      {#if compact && !all}
         <Button
           variant="link"
           size="sm"
@@ -421,7 +428,7 @@
   </ActionBar.Root>
 {/if}
 
-{#if compact.current}
+{#if compact}
   <Item.Group aria-label="Faktury" class="gap-0 overflow-hidden rounded-xl border">
     {#each rows as row (row.id)}
       <Item.Root
@@ -512,28 +519,47 @@
             </Table.Head>
           {/if}
           {#if !drafts}
-            {@render heading("number", "w-24 lg:w-26 xl:w-[11%]" + (canSelect ? "" : " pl-4"))}
-            {#if columns.symbol}{@render heading("symbol", "w-[6.25rem] max-lg:hidden")}{/if}
+            {@render heading(
+              "number",
+              "w-24 @min-[60rem]/invoices:w-26 @min-[76rem]/invoices:w-[11%]" +
+                (canSelect ? "" : " pl-4")
+            )}
+            {#if columns.symbol}{@render heading(
+                "symbol",
+                "w-[6.25rem] @max-[60rem]/invoices:hidden"
+              )}{/if}
           {/if}
           {@render heading(
             customerName ? "description" : "customer",
             drafts && !canSelect ? "pl-4" : ""
           )}
-          {#if showTags}{@render heading("tags", "w-25 lg:w-28 xl:w-[15%]")}{/if}
+          {#if showTags}{@render heading(
+              "tags",
+              "w-22 @min-[60rem]/invoices:w-28 @min-[76rem]/invoices:w-[15%]"
+            )}{/if}
           {#if drafts}
             {#if columns.itemCount}{@render heading("itemCount", "w-[12%] text-right")}{/if}
             {#if columns.saved}{@render heading("saved", "w-[23%]")}{/if}
           {:else}
-            {#if columns.issueDate}{@render heading("issueDate", "w-24 px-1.5 xl:w-[9%]")}{/if}
-            {#if columns.dueDate}{@render heading("dueDate", "w-[5.625rem] px-1.5 xl:w-[9%]")}{/if}
+            {#if columns.issueDate}{@render heading(
+                "issueDate",
+                "w-24 px-1.5 @min-[76rem]/invoices:w-[9%]"
+              )}{/if}
+            {#if columns.dueDate}{@render heading(
+                "dueDate",
+                "w-[5.625rem] px-1.5 @min-[76rem]/invoices:w-[9%]"
+              )}{/if}
           {/if}
-          {#if columns.amount}{@render heading("amount", "w-30 text-right xl:w-[13%]")}{/if}
+          {#if columns.amount}{@render heading(
+              "amount",
+              "w-30 text-right @min-[76rem]/invoices:w-[13%]"
+            )}{/if}
           {#if !drafts && columns.status}
-            {@render heading("status", "w-32 xl:w-36")}
+            {@render heading("status", "w-32 @min-[76rem]/invoices:w-36")}
           {:else if drafts && editable}<Table.Head scope="col" class="w-32">
               <span class="sr-only">Úpravy</span>
             </Table.Head>{/if}
-          <Table.Head scope="col" class="w-10 lg:w-12">
+          <Table.Head scope="col" class="w-10 @min-[60rem]/invoices:w-12">
             <span class="sr-only">Akce</span>
           </Table.Head>
         </Table.Row>
@@ -555,11 +581,15 @@
                   <span class="text-[13px] text-muted-foreground">Bez čísla</span>
                 {/if}
                 {#if columns.symbol && row.variableSymbol}
-                  <p class="text-xs text-muted-foreground lg:hidden">VS {row.variableSymbol}</p>
+                  <p class="text-xs text-muted-foreground @min-[60rem]/invoices:hidden">
+                    VS {row.variableSymbol}
+                  </p>
                 {/if}
               </Table.Cell>
               {#if columns.symbol}
-                <Table.Cell class="wrap-anywhere whitespace-normal tabular-nums max-lg:hidden">
+                <Table.Cell
+                  class="wrap-anywhere whitespace-normal tabular-nums @max-[60rem]/invoices:hidden"
+                >
                   {row.variableSymbol ?? "—"}
                 </Table.Cell>
               {/if}

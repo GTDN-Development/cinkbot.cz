@@ -139,6 +139,18 @@ test("invoice filters, column preferences and grouped actions fit mobile and des
   const first = table.getByRole("checkbox", { name: /Vybrat fakturu / }).first();
   await first.click();
   await expect(first).toBeChecked();
+  // Keep the table, its controls and the selection in sync as the text grows.
+  await page.setViewportSize({ width: 900, height: 800 });
+  const enlarged = await page.addStyleTag({ content: "html { font-size: 125% }" });
+  await expect(columns).toBeHidden();
+  await expect(main.getByRole("button", { name: /Řazení faktur/ })).toBeVisible();
+  const list = main.getByRole("list", { name: "Faktury", exact: true });
+  await expect(list.getByRole("checkbox", { name: /Vybrat fakturu / }).first()).toBeChecked();
+  await enlarged.evaluate((node) => {
+    node.parentNode?.removeChild(node);
+  });
+  await expect(columns).toBeVisible();
+  await expect(first).toBeChecked();
   await status.click();
   await page.getByRole("menuitemradio", { name: "Neuhrazené" }).click();
   await expect(page).toHaveURL(/status=unpaid/);

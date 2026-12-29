@@ -54,6 +54,7 @@
   let columns = $state.raw(defaultColumns);
   let statusSelect = $state<HTMLButtonElement | null>(null);
   const workspace = getWorkspace();
+  let listWidth = $state<number>();
   const report = reportPreferences();
   let cards = $state<InvoiceSummary>();
   const editable = $derived(profile.role !== "accountant");
@@ -346,6 +347,7 @@
 {#snippet rows(data: Results)}
   {#if data.items.length}
     <InvoiceRows
+      {listWidth}
       rows={data.items}
       {profile}
       {columns}
@@ -507,7 +509,7 @@
   </form>
 </noscript>
 
-<div class="grid min-w-0 gap-3">
+<div class="@container/invoices grid min-w-0 gap-3" bind:clientWidth={listWidth}>
   <div
     class={[
       "grid min-w-0 items-center gap-2 noscript:hidden",
@@ -566,7 +568,7 @@
     {/if}
     <div
       class={[
-        "flex min-w-0 items-center gap-2 min-[54rem]:max-w-96",
+        "flex min-w-0 items-center gap-2 @min-[51rem]/invoices:max-w-96",
         showTagFilter && "max-md:col-span-full",
       ]}
     >
@@ -592,7 +594,7 @@
         href={sortHref}
       />
     </div>
-    <div class="flex items-center justify-between gap-3 max-[54rem]:hidden">
+    <div class="flex items-center justify-between gap-3 @max-[51rem]/invoices:hidden">
       {#if !customer && status !== "draft" && !report.hidden}
         <span class="text-[13px] text-muted-foreground max-lg:hidden">Všechny roky</span>
       {/if}
@@ -617,7 +619,10 @@
       variant="secondary"
       class={[
         "w-fit",
-        !hiddenOrder && (order.sort === "symbol" ? "lg:hidden" : "min-[54rem]:hidden"),
+        !hiddenOrder &&
+          (order.sort === "symbol"
+            ? "@min-[60rem]/invoices:hidden"
+            : "@min-[51rem]/invoices:hidden"),
       ]}
       href={sortHref(null)}
       data-sveltekit-reset={false}
