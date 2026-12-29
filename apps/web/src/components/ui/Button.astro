@@ -13,7 +13,11 @@ const { variant, size, class: className, ...props } = Astro.props;
 const classes = buttonVariants({
   variant,
   size,
-  class: ["transition-colors", size === "icon" ? "max-md:size-11" : "max-md:min-h-11", className],
+  class: [
+    "rounded-full transition-colors",
+    size === "icon" ? "max-md:size-11" : "max-md:min-h-11",
+    className,
+  ],
 });
 ---
 
