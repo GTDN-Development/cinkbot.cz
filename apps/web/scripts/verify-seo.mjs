@@ -164,6 +164,24 @@ test("Homepage search content and navigation", async () => {
   assert.equal(sample.toString("ascii", 0, 5), "%PDF-");
 });
 
+test("Feature guides and help after the FAQ are available in HTML and Markdown", async () => {
+  const doc = pages.get("/");
+  const markdown = await read("index.md");
+  const questions = querySelectorAll(doc, "#otazky details");
+  for (const href of ["/docs", "/kontakt"]) {
+    const [link] = querySelectorAll(doc, `#otazky a[href="${href}"]`);
+    assert.ok(link && link.loc[0].start > questions.at(-1).loc[1].end, href);
+    assert.ok(markdown.includes(`](${origin}${href})`), href);
+  }
+  const guides = querySelectorAll(doc, '#funkce a[href^="/docs/"]').map((a) => a.attributes.href);
+  for (const href of ["/docs/pravidelne-faktury", "/docs/uhrady-a-upominky", "/docs/ucetni"]) {
+    assert.ok(guides.includes(href), href);
+  }
+  for (const href of guides) {
+    assert.ok(markdown.includes(`](${new URL(href, origin)})`), href);
+  }
+});
+
 test("Guide links use the same app origin in HTML and Markdown", async () => {
   const homepage = pages.get("/");
   const login = querySelectorAll(homepage, 'header a[data-slot="button"]')[0].attributes.href;

@@ -6,22 +6,21 @@ import Symbol from "@cinkbot/ui/brand/symbol-lime.svg";
   <div class="back"></div>
   {["PDF", "ISDOC", "CSV"].map((format) => (
     <div class="sheet">
-      <span class="text-sm font-bold tracking-tight sm:text-base">{format}</span>
+      <span class="hidden text-xs font-bold tracking-tight md:block">{format}</span>
     </div>
   ))}
   <div class="cover">
-    <Symbol class="w-9 h-auto sm:w-12" />
+    <Symbol class="h-auto w-1/5" />
   </div>
 </div>
 
 <style>
   .folder {
-    width: min(94%, 21rem);
+    width: min(92%, 10.5rem);
     aspect-ratio: 1.35;
-    margin: auto auto 0;
+    margin: auto;
     position: relative;
     isolation: isolate;
-    translate: 0 14%;
     rotate: -4deg;
     filter: drop-shadow(0 1.25rem 1.2rem #31173c29);
   }
@@ -44,6 +43,7 @@ import Symbol from "@cinkbot/ui/brand/symbol-lime.svg";
     left: 3.8%;
   }
   .sheet {
+    white-space: nowrap;
     background: linear-gradient(white 40%, #eae5ef);
     position: absolute;
     top: 4%;
@@ -80,9 +80,8 @@ import Symbol from "@cinkbot/ui/brand/symbol-lime.svg";
     height: 3%;
     background: #e4dfe8;
     box-shadow:
-      0 0.65rem #e4dfe8,
-      0 1.3rem #e4dfe8,
-      0 1.95rem #e4dfe8;
+      0 0.4rem #e4dfe8,
+      0 0.8rem #e4dfe8;
   }
   .cover {
     display: grid;

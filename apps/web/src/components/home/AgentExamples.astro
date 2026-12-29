@@ -6,48 +6,50 @@ import MCP from "../../assets/mcp/mcp.svg";
 const examples = [
   {
     label: "Faktura",
-    prompt: "Vystav Studiu Lístek fakturu na 8 000 Kč za focení.",
-    reply: "Faktura 2026-031 je vystavená. Mám ji poslat na e-mail ze seznamu kontaktů?",
+    prompt: "Vystav Studiu Lístek fakturu na 8 000 Kč za focení. Zatím ji neposílej.",
+    reply: "Faktura 2026-031 je vystavená. E‑mail jsem neodeslal.",
     tool: "issue_invoice",
-    access: "Čtení kontaktů a zápis faktur",
+    access: "Odeslání povolujete zvlášť.",
+    guide: { label: "Co smí agent", href: "/docs/opravneni" },
   },
   {
     label: "Přehled",
-    prompt: "Kolik mi ještě dluží?",
+    prompt: "Kolik mi zákazníci dluží?",
     reply:
       "Za tři faktury zbývá doplatit 18 800 Kč. Dílna Kmen měla zaplatit 6 500 Kč před třemi dny.",
     tool: "read_dashboard",
-    access: "Čtení přehledu",
+    access: "Stačí čtení přehledu.",
+    guide: { label: "Další příklady", href: "/docs/agenti" },
   },
   {
     label: "Upomínka",
-    prompt: "Napiš mi do chatu upomínku k faktuře 2026-026.",
+    prompt: "Navrhni upomínku k faktuře 2026-026.",
     reply:
       "Dobrý den, u faktury 2026-026 zbývá doplatit 6 500 Kč. Můžete prosím ověřit, že platba odešla?",
     tool: "read_invoice",
-    access: "Čtení faktur",
+    access: "Stačí čtení faktur.",
+    guide: { label: "Jak ji odeslat", href: "/docs/uhrady-a-upominky#jak-poslat-upomínku" },
   },
 ];
 ---
 
 <section
-  class="flex min-w-0 scroll-mt-6 flex-col rounded-2xl bg-plum p-6 text-white sm:p-8 min-[54rem]:col-span-3"
+  class="flex min-w-0 scroll-mt-8 flex-col rounded-2xl bg-plum p-5 text-white sm:p-6 lg:p-8"
   id="agenti"
   aria-labelledby="ukazky-nadpis"
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2
-      id="ukazky-nadpis"
-      class="inline-flex items-center gap-2 text-lg font-semibold tracking-tight text-lime"
-    >
-      <MCP class="size-6" aria-hidden="true" />
-      <span lang="en">Agent ready</span>
+    <h2 id="ukazky-nadpis" class="text-2xl font-semibold tracking-[-0.035em] lg:text-3xl">
+      Ukázky z&nbsp;chatu
     </h2>
-    <p class="text-sm font-medium text-white/75">Ukázková data</p>
+    <span class="inline-flex items-center gap-1.5 text-sm font-semibold text-lime" lang="en">
+      <MCP class="size-5" aria-hidden="true" />
+      Agent ready
+    </span>
   </div>
-  <fieldset class="mt-4 grid min-w-0 grow grid-cols-3 grid-rows-[auto_1fr]">
-    <legend class="sr-only">Vyberte, co má AI agent udělat</legend>
-    {examples.map(({ label, prompt, reply, tool, access }, index) => (
+  <fieldset class="relative mt-4 grid min-w-0 grow grid-cols-3 grid-rows-[auto_1fr] before:col-span-full before:row-start-1 before:rounded-full before:bg-white/6 lg:mt-5">
+    <legend class="sr-only">Vyberte ukázku práce s AI agentem přes MCP</legend>
+    {examples.map(({ label, prompt, reply, tool, access, guide }, index) => (
       <div class="contents">
         <input
           type="radio"
@@ -59,16 +61,17 @@ const examples = [
         />
         <label
           for={tool}
-          class="inline-flex row-start-1 min-h-11 cursor-pointer items-center justify-center border-b-2 border-white/15 text-sm font-medium tracking-tight text-white/75 hover:text-white peer-checked:border-lime peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-lime sm:text-base"
+          style={{ gridColumn: index + 1 }}
+          class="inline-flex row-start-1 min-h-11 cursor-pointer items-center justify-center rounded-full border-3 border-transparent bg-clip-padding text-sm font-medium tracking-tight text-white/75 hover:text-white peer-checked:bg-white/12 peer-checked:text-lime peer-focus-visible:outline-2 peer-focus-visible:outline-lime sm:text-base"
         >
           {label}
         </label>
         <div
           id={`${tool}-text`}
-          class="invisible col-span-full row-start-2 flex min-w-0 flex-col gap-5 pt-6 peer-checked:visible"
+          class="invisible col-span-full row-start-2 flex min-w-0 flex-col gap-5 pt-5 peer-checked:visible"
         >
-          <p class="mt-auto max-w-md text-xl font-semibold leading-tight tracking-tight text-balance lg:text-2xl">
-            „{prompt}“
+          <p class="mt-auto ml-5 max-w-sm self-end rounded-2xl rounded-br-sm bg-white/10 px-4 py-3 text-base font-medium tracking-tight text-balance lg:text-lg">
+            {prompt}
           </p>
           <div class="flex max-w-lg items-start gap-3 pb-1">
             <Symbol class="mt-1 h-auto w-6 shrink-0" aria-hidden="true" />
@@ -76,13 +79,13 @@ const examples = [
               {reply}
             </p>
           </div>
-          <div class="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/20 pt-3 text-sm text-white/75">
+          <div class="mt-auto -mb-2 flex flex-wrap items-center justify-between gap-x-4 border-t border-white/20 pt-3 text-sm text-white/75">
             <span>{access}</span>
             <a
               class="inline-flex min-h-11 items-center gap-1 font-semibold text-lime underline-offset-4 hover:underline"
-              href="/docs/opravneni"
+              href={guide.href}
             >
-              Co smí agent <Icon name="arrow" size={16} />
+              {guide.label} <Icon name="arrow" size={16} />
             </a>
           </div>
         </div>

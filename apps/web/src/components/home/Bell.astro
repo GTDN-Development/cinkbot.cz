@@ -3,27 +3,38 @@ import { Image } from "astro:assets";
 import bell from "../../assets/cinkbot.webp";
 ---
 
-<div class="relative mx-auto w-full max-w-36 select-none sm:max-w-44" aria-hidden="true">
-  <Image
-    class="bell w-full rotate-12"
-    src={bell}
-    width={208}
-    densities={[1, 2]}
-    quality={90}
-    alt=""
-    draggable="false"
-    loading="lazy"
-  />
-  <svg
-    class="absolute -top-[4%] -right-[6%] w-[30%] rotate-6 text-plum"
-    viewBox="0 0 120 100"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="7"
-    stroke-linecap="round"
-  >
-    <path d="M19 54L24 15M48 65l28-38M68 87l38-14" />
-  </svg>
+<div
+  class="relative mx-auto flex w-full max-w-64 items-center justify-end select-none"
+  aria-hidden="true"
+>
+  <div class="absolute left-0 hidden w-[78%] -rotate-6 rounded-xl bg-white px-4 py-4 shadow-lg shadow-plum/10 md:grid">
+    <span class="text-xs font-medium tracking-tight text-[#a3333c] lg:text-sm">
+      3 dny po splatnosti
+    </span>
+    <span class="text-xl font-semibold tracking-tight lg:text-2xl">6&nbsp;500&nbsp;Kč</span>
+  </div>
+  <div class="relative w-full max-w-28 md:w-[40%]">
+    <Image
+      class="bell w-full rotate-12"
+      src={bell}
+      width={112}
+      densities={[1, 2]}
+      quality={90}
+      alt=""
+      draggable="false"
+      loading="lazy"
+    />
+    <svg
+      class="absolute -top-[4%] -right-[6%] w-[30%] rotate-6 text-plum"
+      viewBox="0 0 120 100"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="7"
+      stroke-linecap="round"
+    >
+      <path d="M19 54L24 15M48 65l28-38M68 87l38-14" />
+    </svg>
+  </div>
 </div>
 
 <style>
@@ -32,23 +43,11 @@ import bell from "../../assets/cinkbot.webp";
   }
   @media (prefers-reduced-motion: no-preference) {
     .bell {
-      animation: ring 0.62s 0.16s;
       transition: rotate 0.36s;
     }
     :global(.group:hover) .bell,
     :global(.group:focus-within) .bell {
       rotate: -5deg;
-    }
-  }
-  @keyframes ring {
-    28% {
-      rotate: -5deg;
-    }
-    58% {
-      rotate: 20deg;
-    }
-    80% {
-      rotate: 8deg;
     }
   }
 </style>

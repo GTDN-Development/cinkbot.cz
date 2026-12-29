@@ -1,83 +1,99 @@
 ---
 import { Image } from "astro:assets";
-import Bell from "./Bell.astro";
 import invoice from "../../assets/vzor-faktury.webp";
 import Icon from "../ui/Icon.astro";
-import ExportFolder from "./ExportFolder.astro";
 import AgentExamples from "./AgentExamples.astro";
+import Bell from "./Bell.astro";
+import ExportFolder from "./ExportFolder.astro";
+import RecurringDates from "./RecurringDates.astro";
 ---
 
-<section
-  id="funkce"
-  aria-label="Funkce Cinkbotu"
-  class="grid gap-4 py-6 sm:py-10 min-[54rem]:grid-cols-5 lg:gap-5 lg:py-12"
->
-  <AgentExamples />
-  <article class="feature group flex flex-col bg-[#eeeaf1] min-[54rem]:col-span-2">
-    <h2>Kdo ještě dluží?</h2>
-    <p>
-      Přišla jen část platby? Zapište částku a&nbsp;Cinkbot spočítá, kolik zbývá doplatit.
-      Po&nbsp;splatnosti můžete poslat upomínku přímo z&nbsp;přehledu.
-    </p>
-    <a class="action" href="/docs/uhrady-a-upominky">
-      Jak zapsat úhradu <Icon name="arrow" size={16} />
-    </a>
-    <div class="my-auto py-6">
-      <Bell />
-    </div>
-  </article>
+<section id="funkce" aria-label="Funkce Cinkbotu" class="grid scroll-mt-8 gap-4 lg:gap-5">
+  <div class="grid gap-4 md:grid-cols-[5fr_7fr] lg:gap-5">
+    <article class="feature group flex flex-col bg-lime px-5 pt-5 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8">
+      <h2 class="text-2xl font-semibold tracking-[-0.035em] lg:text-3xl">Od IČO k&nbsp;faktuře</h2>
+      <p>
+        Podle IČO načtete údaje odběratele z&nbsp;ARESu. Fakturu s&nbsp;vlastním logem a&nbsp;QR
+        kódem pošlete rovnou e‑mailem.
+      </p>
+      <a
+        class="mt-1 inline-flex min-h-11 w-fit items-center gap-1.5 text-sm font-semibold underline decoration-plum/40 underline-offset-4 group-hover:decoration-plum"
+        href="/vzor-faktury.pdf"
+      >
+        Otevřít vzor faktury v&nbsp;PDF <Icon name="arrow" size={16} />
+      </a>
+      <div class="paper mx-auto mt-3 min-h-32 w-full max-w-sm grow md:min-h-40 lg:min-h-44">
+        <Image
+          class="w-full -rotate-4"
+          src={invoice}
+          width={384}
+          densities={[1, 2]}
+          quality={88}
+          alt=""
+          loading="lazy"
+        />
+      </div>
+    </article>
+    <AgentExamples />
+  </div>
 
-  <article class="feature group grid grid-rows-[auto_auto_auto_minmax(13rem,1fr)] bg-lime lg:grid-rows-[auto_auto_auto_minmax(15rem,1fr)] min-[54rem]:col-span-2">
-    <h2>Od IČO k&nbsp;PDF.</h2>
-    <p>
-      Údaje odběratele načtete podle IČO z&nbsp;ARES. Přidejte logo a&nbsp;QR kód pro platbu.
-      Hotovou fakturu pošlete e‑mailem.
-    </p>
-    <a class="action" href="/vzor-faktury.pdf">
-      Otevřít vzor faktury v&nbsp;PDF <Icon name="arrow" size={16} />
-    </a>
-    <div class="paper mx-auto w-full max-w-sm">
-      <Image
-        class="w-full -rotate-6"
-        src={invoice}
-        width={384}
-        densities={[1, 2]}
-        quality={88}
-        alt=""
-        loading="lazy"
-      />
-    </div>
-  </article>
-  <article class="feature group flex flex-col border border-border bg-[#faf9fb] min-[54rem]:col-span-3">
-    <h2>Všechno pro účetní.</h2>
-    <p>
-      Stáhněte až 100 dokladů v&nbsp;jednom ZIPu. Najdete v&nbsp;něm faktury v&nbsp;PDF a&nbsp;ISDOC
-      i&nbsp;přehled v&nbsp;CSV. Účetní můžete také pozvat přímo do týmu.
-    </p>
-    <a class="action" href="/docs/ucetni">
-      Jak předat podklady <Icon name="arrow" size={16} />
-    </a>
-    <ExportFolder />
-  </article>
+  <div class="grid gap-4 md:grid-cols-3 lg:gap-5">
+    <article class="feature extra group">
+      <div>
+        <h2>
+          <a href="/docs/pravidelne-faktury">
+            Pravidelné faktury <Icon name="arrow" />
+          </a>
+        </h2>
+        <p>
+          Paušál nastavíte jednou. Cinkbot každý měsíc vystaví fakturu a&nbsp;vy ji jen pošlete.
+        </p>
+      </div>
+      <div class="art">
+        <RecurringDates />
+      </div>
+    </article>
+    <article class="feature extra group">
+      <div>
+        <h2>
+          <a href="/docs/uhrady-a-upominky">
+            Kdo ještě dluží? <Icon name="arrow" />
+          </a>
+        </h2>
+        <p>Zapište i&nbsp;částečnou úhradu. Po&nbsp;splatnosti pošlete upomínku jen na doplatek.</p>
+      </div>
+      <div class="art">
+        <Bell />
+      </div>
+    </article>
+    <article class="feature extra group">
+      <div>
+        <h2>
+          <a href="/docs/ucetni">
+            ZIP pro účetní <Icon name="arrow" />
+          </a>
+        </h2>
+        <p>
+          Stáhněte PDF, ISDOC a&nbsp;přehled v&nbsp;CSV najednou. Nebo pozvěte účetní přímo do týmu.
+        </p>
+      </div>
+      <div class="art">
+        <ExportFolder />
+      </div>
+    </article>
+  </div>
 </section>
 
 <style>
   @reference "../../styles/global.css";
 
   .feature {
-    position: relative;
-    @apply min-w-0 overflow-hidden rounded-2xl px-6 pt-6 sm:px-8 sm:pt-8;
-  }
-  .feature h2 {
-    @apply text-2xl font-semibold tracking-[-0.035em] lg:text-3xl;
+    @apply relative min-w-0 overflow-hidden rounded-2xl;
   }
   p {
-    @apply mt-2 max-w-lg text-base leading-normal tracking-tight text-pretty text-plum/85;
+    @apply mt-2 text-base leading-normal tracking-tight text-pretty text-plum/85;
   }
-  .action {
-    @apply mt-1 mb-3 inline-flex min-h-11 w-fit items-center gap-1.5 text-sm font-semibold underline decoration-plum/40 underline-offset-4 group-hover:decoration-plum;
-  }
-  .action::after {
+  .feature a::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -92,12 +108,31 @@ import AgentExamples from "./AgentExamples.astro";
       0 0 0 1px #2a18320d,
       0 12px 34px #2a18321f;
   }
+  .extra {
+    @apply flex items-center justify-between gap-3 bg-[#f5f3f6] p-4 min-[23.4375rem]:gap-4 min-[23.4375rem]:p-5 sm:p-6 md:flex-col md:items-stretch md:gap-6 md:p-5 lg:p-7;
+  }
+  .extra a {
+    @apply flex items-center justify-between gap-2 text-lg font-semibold tracking-[-0.035em] min-[23.4375rem]:text-xl sm:text-2xl md:max-lg:text-lg;
+  }
+  .extra a :global(svg) {
+    flex-shrink: 0;
+  }
+  .extra p {
+    @apply max-sm:text-sm md:max-lg:text-sm;
+  }
+  .art {
+    @apply grid w-1/4 max-w-36 shrink-0 place-items-center md:mt-auto md:h-32 md:w-full md:max-w-none;
+  }
   @media (prefers-reduced-motion: no-preference) {
-    .paper img {
+    .paper img,
+    .extra a :global(svg) {
       transition: translate 0.3s;
     }
-    .feature:hover .paper img {
+    .feature:is(:hover, :focus-within) .paper img {
       translate: 0 -0.5rem;
+    }
+    .extra:is(:hover, :focus-within) a :global(svg) {
+      translate: 0.25rem 0;
     }
   }
 </style>

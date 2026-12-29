@@ -1,0 +1,88 @@
+---
+const dates = [
+  ["Leden", 31],
+  ["Únor", 28],
+  ["Březen", 31],
+];
+---
+
+<div class="dates" aria-hidden="true">
+  {dates.map(([month, day]) => (
+    <div class="page">
+      <span class="text-xs font-semibold lg:text-sm">{month}</span>
+      <span class="text-3xl font-semibold tracking-tighter lg:text-4xl">{day}</span>
+    </div>
+  ))}
+</div>
+
+<style>
+  .dates {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    max-width: 16rem;
+    isolation: isolate;
+  }
+  .page {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    position: relative;
+    width: 34%;
+    aspect-ratio: 0.92;
+    padding-top: 0.35rem;
+    border-radius: 0.85rem;
+    background: white;
+    box-shadow:
+      0 2px 0 #e7e1eb,
+      0 4px 0 white,
+      0 10px 24px #2a18321a;
+    rotate: -10deg;
+  }
+  .page::before,
+  .page::after {
+    content: "";
+    position: absolute;
+    width: 8%;
+    height: 18%;
+    background: var(--plum);
+    border-radius: 1rem;
+    top: -7%;
+    left: 21%;
+  }
+  .page::after {
+    left: auto;
+    right: 21%;
+  }
+  .page:nth-child(2) {
+    z-index: 1;
+    translate: 0 -9%;
+    rotate: 0deg;
+    color: var(--lime);
+    background: var(--plum);
+  }
+  .page:last-child {
+    rotate: 10deg;
+  }
+  @media (width < 48rem) {
+    .page:not(:nth-child(2)) {
+      display: none;
+    }
+    .page:nth-child(2) {
+      width: min(94%, 5rem);
+      rotate: 6deg;
+      translate: 0;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .page {
+      transition: translate 0.3s;
+    }
+    :global(.group:is(:hover, :focus-within)) .page:first-child {
+      translate: -9% -3%;
+    }
+    :global(.group:is(:hover, :focus-within)) .page:last-child {
+      translate: 9% -3%;
+    }
+  }
+</style>

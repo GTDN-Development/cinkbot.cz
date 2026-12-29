@@ -20,27 +20,20 @@ import { repositoryUrl } from "../site";
   <main id="obsah">
     <Hero />
     <div class="bg-white text-plum">
-      <div class="wrapper">
+      <div class="wrapper flex flex-col gap-10 pt-10 sm:gap-14 sm:pt-14 lg:gap-18 lg:pt-16">
         <Features />
         <section
           id="otazky"
           aria-labelledby="otazky-nadpis"
-          class="grid gap-4 border-t border-border py-10 md:grid-cols-[1fr_2fr] md:gap-12 md:py-14 lg:py-16"
+          class="grid scroll-mt-8 md:grid-cols-3 md:gap-4 lg:gap-5"
         >
-          <div>
-            <h2 id="otazky-nadpis" class="text-2xl font-semibold tracking-tight lg:text-3xl">
-              Časté dotazy
-            </h2>
-            <div class="mt-2 flex flex-wrap gap-x-6 md:flex-col md:items-start">
-              <a href="/docs" class="text-link">
-                Nápověda <Icon name="arrow" size={16} />
-              </a>
-              <a href="/kontakt" class="text-link">
-                Napište nám <Icon name="arrow" size={16} />
-              </a>
-            </div>
-          </div>
-          <div class="md:-my-3">
+          <h2
+            id="otazky-nadpis"
+            class="sticky top-0 z-10 self-start bg-white text-2xl font-semibold tracking-tight max-md:-mt-3 max-md:py-3 md:top-8 lg:text-3xl"
+          >
+            Časté dotazy
+          </h2>
+          <div class="md:col-span-2 md:-mt-3">
             <details>
               <summary>
                 Je Cinkbot opravdu zdarma? <FaqIcon />
@@ -105,6 +98,17 @@ import { repositoryUrl } from "../site";
                 </p>
               </details>
             )}
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-x-6">
+              <p class="text-base tracking-tight text-muted-foreground">Nenašli jste odpověď?</p>
+              <div class="flex flex-wrap gap-x-6">
+                <a href="/docs" class="text-link">
+                  Nápověda <Icon name="arrow" size={16} />
+                </a>
+                <a href="/kontakt" class="text-link">
+                  Napište nám <Icon name="arrow" size={16} />
+                </a>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -180,7 +184,11 @@ import { repositoryUrl } from "../site";
     @apply decoration-plum;
   }
   details {
-    @apply border-b border-border last:border-b-0;
+    @apply border-b border-border;
+  }
+  /* Keep the focused question visible when tabbing back through a single column. */
+  #otazky:has(:focus-visible) h2 {
+    @apply max-md:static;
   }
   summary {
     @apply flex min-h-14 list-none items-center justify-between gap-4 py-4 text-base font-semibold tracking-tight text-pretty hover:underline hover:underline-offset-4 focus-visible:outline-offset-0 lg:text-lg;
