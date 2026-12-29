@@ -15,7 +15,7 @@ Spletli jste se? V detailu faktury najděte příslušný záznam v části **Ú
 
 ## Jak poslat upomínku
 
-Po splatnosti nejdřív ověřte, že peníze opravdu nedorazily. Zvolte **Poslat upomínku**. Zkontrolujte zbývající částku, adresu a text. Potvrďte tlačítkem **Odeslat upomínku**.
+Po splatnosti nejdřív ověřte, že peníze opravdu nedorazily. V detailu faktury zvolte **Poslat upomínku**. Zkontrolujte zbývající částku, adresu a text. Potvrďte tlačítkem **Odeslat upomínku**.
 
 Upomínka dorazí bez přílohy. Původní PDF totiž uvádí celou částku faktury, i když zákazník už část zaplatil.
 
