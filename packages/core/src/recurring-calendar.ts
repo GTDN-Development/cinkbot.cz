@@ -5,6 +5,17 @@ export type Interval = {
   anchorDay: number;
 };
 
+const clock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Prague",
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function pragueTime(now = new Date()) {
+  return clock.format(now);
+}
+
 // The caller supplies Prague calendar dates. UTC arithmetic keeps each day the same length.
 const dayMs = 86_400_000;
 

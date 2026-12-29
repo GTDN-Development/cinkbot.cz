@@ -33,6 +33,7 @@ export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Context = {
   tx: Transaction;
   actor: Actor;
+  permissions: readonly Permission[];
   memberId: string;
   business: z.output<typeof profile>;
   // Batches report the records actually changed, including when some rows were skipped.
@@ -378,7 +379,7 @@ async function perform<I extends z.ZodType<{ organizationId: string }>, O extend
           "snapshot"
         );
         if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
-        await uploads.check({ tx, actor, business, memberId });
+        await uploads.check({ tx, actor, business, memberId, permissions });
       }, readSnapshot);
       staged = await uploads.prepare();
     }
@@ -406,7 +407,7 @@ async function perform<I extends z.ZodType<{ organizationId: string }>, O extend
     );
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     authorized = performance.now();
-    const context: Context = { tx, actor, business, memberId };
+    const context: Context = { tx, actor, business, memberId, permissions };
     const result = operation.output.parse(
       "fetchPublic" in operation ? fetched : await (staged ?? operation.run)(context, input.data)
     );

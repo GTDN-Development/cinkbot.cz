@@ -98,6 +98,221 @@ async function example() {
   return { ...profile, input, key, buyer, supplier };
 }
 
+async function mailingExample() {
+  const profile = await example();
+  const { actor, supplier, input, buyer, organizationId } = profile;
+  const settings = await execute(db, actor, updateSupplierSettings, {
+    ...supplier,
+    email: "reply@example.test",
+    emailSubject: "Doklad {číslo}",
+  });
+  const schedule = { ...input, sendTime: "00:30", expectedRecipient: buyer.email };
+  const deliveries = () =>
+    db.select().from(invoiceDelivery).where(eq(invoiceDelivery.organizationId, organizationId));
+  const issued = () => execute(db, actor, listInvoices, { organizationId });
+  return { ...profile, settings, schedule, deliveries, issued };
+}
+
+it("queues the current customer's PDF once at the Prague minute across concurrent scheduler ticks", async () => {
+  const { actor, schedule, key, buyer, deliveries, issued } = await mailingExample();
+  expect(await execute(db, actor, previewRecurringInvoice, schedule)).toMatchObject({
+    sendTime: "00:30",
+    issuesOnSave: false,
+  });
+  const saved = await execute(db, actor, saveRecurringInvoice, schedule);
+  expect(saved).toMatchObject({ sendTime: "00:30", lastDate: null });
+  const { archived: _, ...contact } = buyer;
+  await execute(db, actor, updateCustomer, { ...contact, email: "current@example.test" });
+  vi.setSystemTime(new Date("2032-01-30T23:29:59Z"));
+  await runRecurringInvoices(db);
+  expect((await issued()).total).toBe(0);
+  expect(await deliveries()).toHaveLength(0);
+  vi.setSystemTime(new Date("2032-01-30T23:30:00Z"));
+  await Promise.all([runRecurringInvoices(db), runRecurringInvoices(db)]);
+  await runRecurringInvoices(db);
+  const { items } = await issued();
+  expect(items).toMatchObject([{ number: "2032-001", issueDate: "2032-01-31" }]);
+  expect(await deliveries()).toMatchObject([
+    {
+      invoiceId: items[0].id,
+      version: 1,
+      status: "queued",
+      recipient: "current@example.test",
+      replyTo: "reply@example.test",
+      subject: "Doklad 2032-001",
+      surface: "scheduler",
+    },
+  ]);
+  expect(await execute(db, actor, readRecurringInvoice, key)).toMatchObject({
+    lastDate: "2032-01-31",
+    nextDate: "2032-02-29",
+    sendTime: "00:30",
+  });
+});
+
+it("requires send permission even on indirect edits and resume, and checks the address before sending", async () => {
+  const profile = await mailingExample();
+  const { actor, schedule, input, key, deliveries } = profile;
+  const limited = await delegateGrant(profile, [
+    "invoice:recurring:write",
+    "invoice:read",
+    "invoice:write",
+    "directory:read",
+  ]);
+  const sender = await delegateGrant(profile, ["invoice:recurring:write", "invoice:send"]);
+  const denied = { code: "access_denied" };
+  await expect(execute(db, limited, saveRecurringInvoice, schedule)).rejects.toMatchObject(denied);
+  await expect(execute(db, limited, previewRecurringInvoice, schedule)).rejects.toMatchObject(
+    denied
+  );
+  const stale = { expectedRecipient: "outdated@example.test" };
+  await expect(
+    execute(db, actor, saveRecurringInvoice, { ...schedule, ...stale })
+  ).rejects.toMatchObject({
+    code: "conflict",
+    issues: [{ field: "expectedRecipient", code: "changed" }],
+  });
+  const saved = await execute(db, sender, saveRecurringInvoice, schedule);
+  await expect(
+    execute(db, limited, saveRecurringInvoice, { ...input, version: saved.version })
+  ).rejects.toMatchObject(denied);
+  const paused = await execute(db, limited, changeRecurringInvoice, {
+    ...key,
+    version: saved.version,
+    action: "pause",
+  });
+  vi.setSystemTime(new Date("2032-01-30T23:32:00Z"));
+  await runRecurringInvoices(db);
+  const resume = { ...key, version: paused.version, action: "resume" };
+  await expect(execute(db, limited, changeRecurringInvoice, resume)).rejects.toMatchObject(denied);
+  await expect(
+    execute(db, actor, changeRecurringInvoice, { ...resume, ...stale })
+  ).rejects.toMatchObject({ code: "conflict" });
+  expect(await deliveries()).toHaveLength(0);
+  await execute(db, sender, changeRecurringInvoice, resume);
+  expect(await deliveries()).toHaveLength(1);
+});
+
+it("keeps a directory-only client from redirecting active invoice deliveries", async () => {
+  const profile = await mailingExample();
+  const { actor, schedule, buyer } = profile;
+  const directory = await delegateGrant(profile, ["directory:write"]);
+  const { archived: _, ...original } = buyer;
+  await execute(db, actor, saveRecurringInvoice, schedule);
+  const changes = { ...original, email: "updated@example.test" };
+  await expect(execute(db, directory, updateCustomer, changes)).rejects.toMatchObject({
+    code: "access_denied",
+  });
+  const updated = await execute(db, directory, updateCustomer, {
+    ...original,
+    name: "Pekárna s.r.o.",
+  });
+  expect(updated.email).toBe(buyer.email);
+  const sender = await delegateGrant(profile, ["directory:write", "invoice:send"]);
+  expect(
+    await execute(db, sender, updateCustomer, { ...changes, version: updated.version })
+  ).toMatchObject({
+    email: changes.email,
+  });
+});
+
+it("leaves a schedule paused when a reply address is missing on resume", async () => {
+  const { actor, schedule, key, settings, deliveries } = await mailingExample();
+  const saved = await execute(db, actor, saveRecurringInvoice, schedule);
+  const paused = await execute(db, actor, changeRecurringInvoice, {
+    ...key,
+    version: saved.version,
+    action: "pause",
+  });
+  await execute(db, actor, updateSupplierSettings, { ...settings, email: "" });
+  await expect(
+    execute(db, actor, changeRecurringInvoice, {
+      ...key,
+      version: paused.version,
+      action: "resume",
+    })
+  ).rejects.toMatchObject({
+    code: "invalid_input",
+    issues: [{ field: "sendTime", code: "missing_reply_to" }],
+  });
+  expect(await execute(db, actor, readRecurringInvoice, key)).toMatchObject({
+    status: "paused",
+    version: paused.version,
+  });
+  expect(await deliveries()).toHaveLength(0);
+});
+
+it("warns before the due date and blocks issuance if a scheduled recipient is removed", async () => {
+  const { actor, key, schedule, buyer, deliveries, issued, organizationId } =
+    await mailingExample();
+  await execute(db, actor, saveRecurringInvoice, schedule);
+  const { archived: _, ...contact } = buyer;
+  await execute(db, actor, updateCustomer, { ...contact, email: "" });
+  expect(await execute(db, actor, listRecurringInvoices, { organizationId })).toMatchObject({
+    activeCount: 0,
+    items: [{ status: "active", problem: expect.stringContaining("e-mail odběratele") }],
+  });
+  vi.setSystemTime(new Date("2032-01-30T23:30:00Z"));
+  await runRecurringInvoices(db);
+  const blocked = await execute(db, actor, readRecurringInvoice, key);
+  expect(blocked).toMatchObject({
+    status: "blocked",
+    lastDate: null,
+    problem: expect.stringContaining("e-mail odběratele"),
+  });
+  expect((await issued()).total).toBe(0);
+  await expect(
+    execute(db, actor, saveRecurringInvoice, {
+      ...schedule,
+      expectedRecipient: undefined,
+      version: blocked.version,
+    })
+  ).rejects.toMatchObject({
+    code: "invalid_input",
+    issues: [{ field: "customerId", code: "missing_email" }],
+  });
+  await execute(db, actor, saveRecurringInvoice, {
+    ...schedule,
+    sendTime: null,
+    version: blocked.version,
+  });
+  expect((await issued()).items).toMatchObject([{ number: "2032-001" }]);
+  expect(await deliveries()).toHaveLength(0);
+});
+
+it("rolls back the invoice and number when the generated mail cannot be queued and allows repair", async () => {
+  const { actor, schedule, settings, deliveries, issued } = await mailingExample();
+  const bad = await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    emailSubject: "{částka}".repeat(25),
+  });
+  const due = {
+    ...schedule,
+    sendTime: "00:10",
+    endDate: schedule.nextDate,
+    items: [{ ...schedule.items[0], priceHalere: 1234567 }],
+  };
+  expect(await execute(db, actor, previewRecurringInvoice, due)).toMatchObject({
+    issuesOnSave: true,
+  });
+  const blocked = await execute(db, actor, saveRecurringInvoice, due);
+  expect(blocked).toMatchObject({
+    status: "blocked",
+    lastDate: null,
+    problem: expect.stringContaining("šablonu"),
+  });
+  expect((await issued()).total).toBe(0);
+  expect(await deliveries()).toHaveLength(0);
+  await execute(db, actor, updateSupplierSettings, { ...bad, emailSubject: "Doklad {číslo}" });
+  const repaired = await execute(db, actor, saveRecurringInvoice, {
+    ...due,
+    version: blocked.version,
+  });
+  expect(repaired.status).toBe("ended");
+  expect((await issued()).items).toMatchObject([{ number: "2032-001" }]);
+  expect(await deliveries()).toMatchObject([{ subject: "Doklad 2032-001" }]);
+});
+
 it("previews the next expanded invoice without saving, issuing or consuming its number", async () => {
   const profile = await example();
   const { actor, input, key, organizationId } = profile;
@@ -510,6 +725,10 @@ it("isolates profiles, permissions and schedule inputs", async () => {
     { nextDate: "2032-01-30" },
     { dueDays: 366 },
     { sendEmail: true },
+    { sendTime: "24:00" },
+    { sendTime: "8:15" },
+    { sendTime: "12:60" },
+    { sendTime: "09:15:00" },
   ]) {
     await expect(
       execute(db, actor, previewRecurringInvoice, { ...input, ...changes })

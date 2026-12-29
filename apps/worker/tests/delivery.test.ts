@@ -7,6 +7,7 @@ import {
   applyInvoiceRenumbering,
   createCustomer,
   correctInvoice,
+  enqueueScheduledInvoice,
   execute,
   importInvoice,
   issueInvoice,
@@ -91,7 +92,7 @@ async function withStaleJob(
 }
 
 async function queued(
-  kind: "invoice" | "reminder" = "invoice",
+  kind: "invoice" | "reminder" | "scheduled" = "invoice",
   paidHalere = 0,
   originalNumber?: string
 ) {
@@ -105,7 +106,11 @@ async function queued(
     city: "Plzeň",
     postalCode: "301 00",
   });
-  const customer = await execute(db, actor, createCustomer, { organizationId, name: "Studio" });
+  const customer = await execute(db, actor, createCustomer, {
+    organizationId,
+    name: "Studio",
+    email: kind === "scheduled" ? "customer@example.test" : "",
+  });
   const initial = await execute(db, actor, prepareInvoice, { organizationId });
   const invoice = {
     ...initial,
@@ -129,16 +134,16 @@ async function queued(
   };
   const id = randomUUID();
   const write = { id, organizationId, version: 0, invoice, requestId: randomUUID() };
-  if (originalNumber)
-    await execute(db, actor, importInvoice, {
-      ...write,
-      source: "archivace",
-      externalId: "private-import-id",
-      number: originalNumber,
-      variableSymbol: "0000123",
-      tags: [{ name: "private-tag" }],
-    });
-  else await execute(db, actor, issueInvoice, write);
+  const issued = originalNumber
+    ? await execute(db, actor, importInvoice, {
+        ...write,
+        source: "archivace",
+        externalId: "private-import-id",
+        number: originalNumber,
+        variableSymbol: "0000123",
+        tags: [{ name: "private-tag" }],
+      })
+    : await execute(db, actor, issueInvoice, write);
   const payment = {
     organizationId,
     id,
@@ -160,15 +165,15 @@ async function queued(
     requestId: randomUUID(),
     recipient: "customer@example.test",
   };
-  const delivery =
-    kind === "invoice"
-      ? await execute(db, actor, sendInvoiceEmail, {
-          ...request,
-          subject: "Faktura",
-          message: "Dobrý den",
-        })
-      : await reminder();
-  async function reminder() {
+  async function queue() {
+    if (kind === "scheduled")
+      return db.transaction((tx) => enqueueScheduledInvoice(tx, issued, actor.userId));
+    if (kind === "invoice")
+      return execute(db, actor, sendInvoiceEmail, {
+        ...request,
+        subject: "Faktura",
+        message: "Dobrý den",
+      });
     const form = await execute(db, actor, prepareInvoiceReminder, { organizationId, id });
     return execute(db, actor, sendInvoiceReminder, {
       ...request,
@@ -179,6 +184,7 @@ async function queued(
       lastReminderId: form.lastReminderId,
     });
   }
+  const delivery = await queue();
   const render = vi.fn<Transport["render"]>(async () => pdfBytes());
   const send = vi.fn<Transport["send"]>(async () => "sent");
   const transport = { render, send, from: delivery.fromAddress };
@@ -222,7 +228,7 @@ async function queued(
   };
 }
 
-it.each(["invoice", "reminder"] as const)(
+it.each(["invoice", "scheduled", "reminder"] as const)(
   "sends the %s from the invoice address with replies to the supplier",
   async (kind) => {
     const { commands, message } = await captureSmtp(async () => {
@@ -236,6 +242,10 @@ it.each(["invoice", "reminder"] as const)(
     expect(headers).toMatch(/^Reply-To: .*<supplier@example\.test>/m);
     expect(message).not.toContain("notifications@example.test");
     expect(message).not.toContain("support@example.test");
+    if (kind !== "reminder") {
+      expect(message).toContain("application/pdf");
+      expect(message).toContain(pdfBytes().toString("base64"));
+    }
   }
 );
 

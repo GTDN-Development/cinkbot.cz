@@ -1721,7 +1721,20 @@ test.describe("delegated previews", () => {
     const url = api + "/recurring-invoices/" + templateId + "/preview";
     const preview = await request.post(url, { headers, data });
     expect(preview.status()).toBe(200);
-    const summary = { issuesOnSave: true, totals: { grossHalere: 15002 } };
+    const summary = { issuesOnSave: true, sendTime: null, totals: { grossHalere: 15002 } };
+    const scheduled = { ...data, sendTime: "00:00", expectedRecipient: business.customer.email };
+    expect((await request.post(url, { headers, data: scheduled })).status()).toBe(403);
+    expect(
+      (
+        await request.put(api + "/recurring-invoices/" + templateId, { headers, data: scheduled })
+      ).status()
+    ).toBe(403);
+    expect(
+      await invoke(page, "preview_recurring_invoice", { id: templateId, ...scheduled })
+    ).toMatchObject({
+      sendTime: "00:00",
+      issuesOnSave: true,
+    });
     expect(await preview.json()).toMatchObject(summary);
     expect(await invoke(page, "preview_recurring_invoice", template)).toMatchObject(summary);
     const pdf = await request.post(url, {

@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   invoice as invoices,
   invoiceDelivery as delivery,
+  operationEvent,
   supplierSettings,
   user,
 } from "@cinkbot/db";
@@ -62,6 +63,16 @@ const retryInput = recordKey.extend({
 export function invoiceFromAddress() {
   const result = invoiceDelivery.shape.fromAddress.safeParse(process.env.INVOICE_MAIL_FROM);
   return result.success ? result.data : "";
+}
+
+export function scheduledMailProblem(recipient: string, replyTo: string): string | null {
+  if (!invoiceEmailInput.shape.recipient.safeParse(recipient).success)
+    return "V kontaktech doplňte platný e-mail odběratele.";
+  if (!invoiceEmailInput.shape.replyTo.safeParse(replyTo).success)
+    return "Ve fakturačním profilu doplňte platný e-mail pro odpovědi.";
+  if (!invoiceFromAddress())
+    return "Odesílání faktur e-mailem není nastavené. Kontaktujte podporu.";
+  return null;
 }
 
 async function defaults(tx: Transaction, invoice: Invoice) {
@@ -145,6 +156,36 @@ function templateData(invoice: Invoice, amountHalere: number) {
   };
 }
 
+async function invoiceEmail(tx: Transaction, invoice: Invoice) {
+  const { replyTo, settings } = await defaults(tx, invoice);
+  // Keep dedicated corrective wording even when the owner customizes ordinary invoices.
+  const creditVersion = await creditVersionFor(tx, invoice);
+  const message = creditMessage(invoice, creditVersion);
+  return {
+    version: invoice.version,
+    ...(creditVersion ? { creditVersion } : {}),
+    recipient: invoice.customer?.fields.email ?? "",
+    ...(message
+      ? {
+          subject:
+            (invoice.credit ? creditTitle(invoice) : "Faktura") +
+            " " +
+            invoice.number +
+            " – " +
+            invoice.supplier.fields.name,
+          message,
+        }
+      : renderEmailTemplate(
+          "invoice",
+          settings?.emailSubject ?? "",
+          settings?.emailTemplate ?? "",
+          templateData(invoice, invoice.totals.grossHalere)
+        )),
+    replyTo,
+    fromAddress: invoiceFromAddress(),
+  };
+}
+
 export const prepareInvoiceEmail = defineOperation({
   name: "prepare_invoice_email",
   description:
@@ -155,33 +196,7 @@ export const prepareInvoiceEmail = defineOperation({
   output: invoiceEmailForm,
   async run({ tx }, input) {
     const invoice = await getIssuedRevision(tx, input);
-    const { replyTo, settings } = await defaults(tx, invoice);
-    // Keep dedicated corrective wording even when the owner customizes ordinary invoices.
-    const creditVersion = await creditVersionFor(tx, input);
-    const message = creditMessage(invoice, creditVersion);
-    return {
-      version: invoice.version,
-      ...(creditVersion ? { creditVersion } : {}),
-      recipient: invoice.customer?.fields.email ?? "",
-      ...(message
-        ? {
-            subject:
-              (invoice.credit ? creditTitle(invoice) : "Faktura") +
-              " " +
-              invoice.number +
-              " – " +
-              invoice.supplier.fields.name,
-            message,
-          }
-        : renderEmailTemplate(
-            "invoice",
-            settings?.emailSubject ?? "",
-            settings?.emailTemplate ?? "",
-            templateData(invoice, invoice.totals.grossHalere)
-          )),
-      replyTo,
-      fromAddress: invoiceFromAddress(),
-    };
+    return invoiceEmail(tx, invoice);
   },
 });
 
@@ -299,6 +314,8 @@ function visible({
   row: typeof delivery.$inferSelect;
   name: string | null;
 }): InvoiceDelivery {
+  const channel =
+    row.surface === "ui" ? "" : row.surface === "webmcp" ? "WebMCP" : row.surface.toUpperCase();
   return {
     id: row.id,
     invoiceId: row.invoiceId,
@@ -317,12 +334,10 @@ function visible({
     startedAt: row.startedAt?.toISOString() ?? null,
     sentAt: row.sentAt?.toISOString() ?? null,
     ...(row.bouncedAt ? { bouncedAt: row.bouncedAt.toISOString() } : {}),
-    actor: [
-      name || "Uživatel",
-      row.surface === "ui" ? "" : row.surface === "webmcp" ? "WebMCP" : row.surface.toUpperCase(),
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    actor:
+      row.surface === "scheduler"
+        ? "Automaticky podle šablony"
+        : [name || "Uživatel", channel].filter(Boolean).join(" · "),
     retryOf: row.retryOf,
   };
 }
@@ -426,7 +441,9 @@ async function approvedMessage(tx: Transaction, input: MailRequest) {
   };
 }
 
-async function enqueue({ tx, actor }: { tx: Transaction; actor: Actor }, input: MailRequest) {
+type MailActor = Actor | { userId: string; surface: "scheduler" };
+
+async function enqueue({ tx, actor }: { tx: Transaction; actor: MailActor }, input: MailRequest) {
   const { organizationId, id: invoiceId, requestId } = input;
   const requestHash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
   // On a network retry return the existing receipt, even if the invoice or
@@ -440,7 +457,7 @@ async function enqueue({ tx, actor }: { tx: Transaction; actor: Actor }, input: 
   }
 
   const approved = await approvedMessage(tx, input);
-  // execute() serializes writes for the profile, including concurrent sends.
+  // Both execute() and scheduled issuance hold the profile write lock.
   const [recent] = await tx
     .select({ total: count() })
     .from(delivery)
@@ -488,6 +505,32 @@ export const sendInvoiceEmail = defineOperation({
   output: invoiceDelivery,
   run: enqueue,
 });
+
+// Internal only. The caller has just issued this occurrence under the profile
+// lock. Its receipt, job and audit must commit or roll back with that invoice.
+export async function enqueueScheduledInvoice(tx: Transaction, invoice: Invoice, userId: string) {
+  if (!invoice.number || !invoice.dueDate) throw new OperationError("invalid_input");
+  const { fromAddress, ...form } = await invoiceEmail(tx, invoice);
+  // Expanding a valid saved template can exceed the delivery limits.
+  const input = sendInput.safeParse({
+    organizationId: invoice.organizationId,
+    id: invoice.id,
+    requestId: randomUUID(),
+    expectedFromAddress: fromAddress,
+    ...form,
+  });
+  if (!input.success) throw new OperationError("invalid_input");
+  const actor = { userId, surface: "scheduler" as const };
+  const receipt = await enqueue({ tx, actor }, input.data);
+  await tx.insert(operationEvent).values({
+    id: randomUUID(),
+    organizationId: invoice.organizationId,
+    ...actor,
+    operation: sendInvoiceEmail.name,
+    recordId: receipt.id,
+  });
+  return receipt;
+}
 
 export const sendInvoiceReminder = defineOperation({
   name: "send_invoice_reminder",

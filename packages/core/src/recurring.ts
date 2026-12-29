@@ -45,10 +45,27 @@ const editable = {
     .max(120)
     .regex(/^[^\0\r\n]*$/),
   customerId: z.uuid(),
-  nextDate: date.describe("First or next issue day in Prague. Today issues immediately if active."),
+  nextDate: date.describe(
+    "First or next issue day in Prague. See sendTime for the time of issuance."
+  ),
   endDate: date.nullable().describe("Inclusive last day. Null keeps the schedule open."),
 };
+const sendTime = z
+  .string()
+  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+  .nullable()
+  .describe(
+    "HH:mm in Europe/Prague to issue and email the PDF to the current customer address. Requires invoice:send. Null issues without email."
+  );
+const expectedRecipient = z
+  .email()
+  .max(254)
+  .optional()
+  .describe(
+    "When scheduling email, reject a changed customer address at save or resume. Later occurrences use the current address."
+  );
 export const recurringTerms = z.strictObject({
+  sendTime: sendTime.default(null),
   payer: z.boolean(),
   dueDays: supplierSettings.shape.dueDays,
   previousMonthTax: z.boolean(),
@@ -64,6 +81,12 @@ export const recurringWrite = z
     ...editable,
     ...interval.omit({ anchorDay: true }).shape,
     ...recurringTerms.omit({ payer: true }).shape,
+    sendTime: sendTime
+      .optional()
+      .describe(
+        "Omit on creation for issue only. On edit, omit to keep the current time or set null to disable email."
+      ),
+    expectedRecipient,
   })
   .refine((value) => (value.unit === "months" ? value.every <= 120 : !value.monthEnd));
 export type RecurringWrite = z.input<typeof recurringWrite>;
@@ -89,6 +112,7 @@ export type RecurringInvoice = z.output<typeof recurringRecord>;
 export const recurringChange = recurringKey.extend({
   version: invoiceRecord.shape.version,
   action: z.enum(["pause", "resume", "delete"]),
+  expectedRecipient,
 });
 export const recurringSearch = z.strictObject({
   organizationId: invoiceListInput.shape.organizationId,

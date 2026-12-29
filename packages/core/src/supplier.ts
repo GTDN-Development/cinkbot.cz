@@ -297,8 +297,8 @@ const pragueDate = new Intl.DateTimeFormat("sv-SE", {
   day: "2-digit",
 });
 
-export function pragueToday() {
-  return pragueDate.format(new Date());
+export function pragueToday(now = new Date()) {
+  return pragueDate.format(now);
 }
 
 export function currentYear() {

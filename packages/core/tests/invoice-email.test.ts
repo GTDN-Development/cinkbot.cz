@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { invoiceDelivery, member } from "@cinkbot/db";
+import { invoiceDelivery, member, operationEvent } from "@cinkbot/db";
 import { createCustomer, updateCustomer } from "../src/directory-operations.ts";
 import type { InvoiceReminderForm } from "../src/invoice-email.ts";
 import {
+  enqueueScheduledInvoice,
   listInvoiceEmails,
   prepareInvoiceEmail,
   prepareInvoiceReminder,
   retryInvoiceEmail,
+  scheduledMailProblem,
   sendInvoiceEmail,
   sendInvoiceReminder,
 } from "../src/invoice-email-operations.ts";
@@ -266,6 +268,86 @@ async function jobs(deliveryId: string) {
   return rows;
 }
 
+it("checks recipient, reply address and configured sender before scheduling mail", () => {
+  const to = "billing@example.test";
+  const replyTo = "supplier@example.test";
+  expect(scheduledMailProblem(to, replyTo)).toBeNull();
+  for (const invalid of ["", "invalid address", to + ",other@example.test", to + "\n"]) {
+    expect(scheduledMailProblem(invalid, replyTo)).toContain("odběratele");
+    expect(scheduledMailProblem(to, invalid)).toContain("odpovědi");
+  }
+  vi.stubEnv("INVOICE_MAIL_FROM", "");
+  expect(scheduledMailProblem(to, replyTo)).toContain("Odesílání");
+});
+
+it("queues the scheduled PDF with the same template, receipt, job and audit as a reviewed send", async () => {
+  const { actor, issued, settings, key, customer } = await example();
+  await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    email: "reply@example.test",
+    emailSubject: "Doklad {číslo}",
+    emailTemplate: "{částka} do {splatnost}",
+  });
+  const prepared = await execute(db, actor, prepareInvoiceEmail, key);
+  const audit = (id: string) =>
+    db.select().from(operationEvent).where(eq(operationEvent.recordId, id));
+  let abortedId = "";
+  await expect(
+    db.transaction(async (tx) => {
+      abortedId = (await enqueueScheduledInvoice(tx, issued, actor.userId)).id;
+      throw new Error("rollback");
+    })
+  ).rejects.toThrow("rollback");
+  expect(await jobs(abortedId)).toEqual([]);
+  expect(await audit(abortedId)).toEqual([]);
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [] });
+
+  const receipt = await db.transaction((tx) => enqueueScheduledInvoice(tx, issued, actor.userId));
+  expect(receipt).toMatchObject({
+    ...prepared,
+    actor: "Automaticky podle šablony",
+    kind: "invoice",
+    invoiceId: issued.id,
+    recipient: customer.email,
+    replyTo: "reply@example.test",
+    subject: "Doklad " + issued.number,
+    status: "queued",
+  });
+  expect(receipt.message.replace(/\s/g, " ")).toBe("12 345,67 Kč do 15. 3. 2002");
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [receipt] });
+  expect(await jobs(receipt.id)).toEqual([
+    {
+      payload: { deliveryId: receipt.id },
+      max_attempts: 5,
+      task_identifier: "send_invoice_email",
+    },
+  ]);
+  expect(await audit(receipt.id)).toMatchObject([
+    {
+      userId: actor.userId,
+      organizationId: key.organizationId,
+      surface: "scheduler",
+      operation: "send_invoice_email",
+    },
+  ]);
+});
+
+it("rejects undeliverable scheduled mail including oversized expanded templates", async () => {
+  const { actor, issued, settings, key } = await example();
+  const schedule = (invoice = issued) =>
+    db.transaction((tx) => enqueueScheduledInvoice(tx, invoice, actor.userId));
+  await expect(schedule({ ...issued, customer: null })).rejects.toMatchObject(invalid);
+  vi.stubEnv("INVOICE_MAIL_FROM", "invalid address");
+  await expect(schedule()).rejects.toMatchObject(invalid);
+  vi.stubEnv("INVOICE_MAIL_FROM", "mailer@example.test");
+  await execute(db, actor, updateSupplierSettings, {
+    ...settings,
+    emailSubject: "{částka}".repeat(25),
+  });
+  await expect(schedule()).rejects.toMatchObject(invalid);
+  expect(await execute(db, actor, listInvoiceEmails, key)).toEqual({ items: [] });
+});
+
 it("queues only an opaque ID, rolls back with its receipt and deduplicates concurrent requests", async () => {
   const { actor, command, key } = await example();
   let abortedId = "";
@@ -394,7 +476,7 @@ it("isolates profiles, forbids drafts and checks mail permissions on every attem
 });
 
 it("limits new deliveries per profile over a rolling 24-hour window", async () => {
-  const { actor, key, command, fromAddress } = await example();
+  const { actor, key, command, fromAddress, issued } = await example();
   const reminder = reminderRequest(key, await execute(db, actor, prepareInvoiceReminder, key));
   const { id, expectedFromAddress: _, ...fields } = command;
   await db.insert(invoiceDelivery).values(
@@ -414,6 +496,11 @@ it("limits new deliveries per profile over a rolling 24-hour window", async () =
     code: "rate_limited",
   });
   await expect(execute(db, actor, sendInvoiceReminder, reminder)).rejects.toMatchObject({
+    code: "rate_limited",
+  });
+  await expect(
+    db.transaction((tx) => enqueueScheduledInvoice(tx, issued, actor.userId))
+  ).rejects.toMatchObject({
     code: "rate_limited",
   });
   await db

@@ -188,6 +188,8 @@ export function listTools(
         openWorld:
           op === lookupCustomerInAres ||
           op === lookupSupplierInAres ||
+          op === saveRecurringInvoice ||
+          op === changeRecurringInvoice ||
           op === sendInvoiceEmail ||
           op === retryInvoiceEmail ||
           op === sendInvoiceReminder,

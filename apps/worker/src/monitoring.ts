@@ -30,7 +30,9 @@ export async function reportWorkerTick(db: Pick<Database, "execute">, issued: nu
         ))), 0)::int as "oldestDueMailSeconds",
         count(*) filter (where attempts >= max_attempts and locked_at is null)::int as "exhaustedJobs",
         (select count(*)::int from recurring_invoice
-          where status = 'active' and next_date <= (now() at time zone 'Europe/Prague')::date
+          where status = 'active' and (next_date < (now() at time zone 'Europe/Prague')::date or
+              (next_date = (now() at time zone 'Europe/Prague')::date and
+                coalesce(terms ->> 'sendTime', '00:00') <= to_char(now() at time zone 'Europe/Prague', 'HH24:MI')))
         ) as "dueRecurring"
       from graphile_worker.jobs
     `);

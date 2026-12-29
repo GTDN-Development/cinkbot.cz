@@ -7,8 +7,17 @@ import {
   offsetDate,
   periodLabel,
   previousMonthEnd,
+  pragueTime,
   scheduleDate,
 } from "../src/recurring-calendar.ts";
+
+it("compares local minutes across both Prague clock changes", () => {
+  expect(pragueTime(new Date("2026-03-29T00:59:59Z"))).toBe("01:59");
+  expect(pragueTime(new Date("2026-03-29T01:00:00Z"))).toBe("03:00");
+  expect(pragueTime(new Date("2026-10-25T00:30:00Z"))).toBe("02:30");
+  expect(pragueTime(new Date("2026-10-25T01:30:00Z"))).toBe("02:30");
+  expect(pragueTime(new Date("2026-10-25T23:00:00Z"))).toBe("00:00");
+});
 
 function days(every: number): Interval {
   return { unit: "days", every, monthEnd: false, anchorDay: 1 };

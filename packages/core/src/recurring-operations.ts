@@ -15,10 +15,14 @@ import {
   copySupplier,
   draftSnapshot,
   invoiceInput,
-  invoiceIssues,
-  invalidInvoiceAccount,
+  invoiceBlockers,
 } from "./invoice.ts";
 import { issueScheduledInvoice, previewInvoice } from "./invoice-operations.ts";
+import {
+  enqueueScheduledInvoice,
+  invoiceFromAddress,
+  scheduledMailProblem,
+} from "./invoice-email-operations.ts";
 import { defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 import {
@@ -28,6 +32,7 @@ import {
   forecast,
   offsetDate,
   previousMonthEnd,
+  pragueTime,
   recurringChange,
   recurringKey,
   recurringList,
@@ -58,16 +63,28 @@ const vatProblem = "Změnilo se plátcovství DPH. Zkontrolujte sazby DPH na pol
 
 // Show a known blocker before the next due date. This is a read projection
 // only. Restoring the profile or contact before the run needs no repair.
-const needsReview = sql<boolean>`(${template.status} = 'active' and (
-  ${customer.archived} or
-  (${template.terms} ->> 'payer')::boolean <> coalesce(${supplierSettings.vatStatus} = 'payer', false)
-))`;
+function reviewReason() {
+  return sql<string | null>`case
+    when ${template.status} <> 'active' then null
+    when ${customer.archived} then ${archivedProblem}
+    when (${template.terms} ->> 'payer')::boolean <> coalesce(${supplierSettings.vatStatus} = 'payer', false)
+      then ${vatProblem}
+    when ${template.terms} ->> 'sendTime' is null then null
+    when ${customer.email} = '' then 'V kontaktech doplňte e-mail odběratele.'
+    when coalesce(${supplierSettings.email}, '') = '' then 'Ve fakturačním profilu doplňte e-mail pro odpovědi.'
+    when ${!invoiceFromAddress()}::boolean then 'Odesílání faktur e-mailem není nastavené.'
+  end`;
+}
 
 function period({ unit, every, monthEnd, anchorDay }: Interval) {
   return { unit, every, monthEnd, anchorDay };
 }
 
-function record(row: Row, buyer: typeof customer.$inferSelect, review = false): RecurringInvoice {
+function record(
+  row: Row,
+  buyer: typeof customer.$inferSelect,
+  review: string | null = null
+): RecurringInvoice {
   const {
     organizationId,
     id,
@@ -94,7 +111,7 @@ function record(row: Row, buyer: typeof customer.$inferSelect, review = false): 
     lastDate,
     endDate,
     status,
-    problem: review ? (buyer.archived ? archivedProblem : vatProblem) : problem,
+    problem: review ?? problem,
     interval: period(row),
     ...terms,
     totals: calculateDraftTotals(terms.items),
@@ -112,7 +129,7 @@ function record(row: Row, buyer: typeof customer.$inferSelect, review = false): 
 
 async function find(tx: Transaction, input: Key) {
   const [result] = await tx
-    .select({ row: template, buyer: customer, review: needsReview })
+    .select({ row: template, buyer: customer, review: reviewReason() })
     .from(template)
     .innerJoin(customer, buyerJoin)
     .leftJoin(supplierSettings, profileJoin)
@@ -156,7 +173,7 @@ export const listRecurringInvoices = defineOperation({
         name: template.name,
         buyer: customer.name,
         status: template.status,
-        review: needsReview,
+        review: reviewReason(),
         nextDate: template.nextDate,
         endDate: template.endDate,
         netHalere: template.netHalere,
@@ -170,7 +187,7 @@ export const listRecurringInvoices = defineOperation({
       .leftJoin(supplierSettings, profileJoin)
       .where(and(eq(template.organizationId, organizationId), ne(template.status, "deleted")))
       .orderBy(
-        sql`case when ${needsReview} or ${template.status} = 'blocked' then 0
+        sql`case when (${reviewReason()}) is not null or ${template.status} = 'blocked' then 0
           when ${template.status} = 'active' then 1 when ${template.status} = 'paused' then 2 else 3 end`,
         template.nextDate,
         template.name,
@@ -221,7 +238,16 @@ function contents(
   buyer: typeof customer.$inferSelect
 ) {
   const { organizationId } = supplier;
-  const { dueDays, previousMonthTax, payer, items, intro, note, ...rest } = terms;
+  const {
+    dueDays,
+    previousMonthTax,
+    payer,
+    items,
+    intro,
+    note,
+    sendTime: _sendTime,
+    ...rest
+  } = terms;
   const expand = (text: string) => expandRecurring(text, issueDate);
   const { searchText: _, ...contact } = buyer;
   const result = invoiceInput.safeParse({
@@ -240,8 +266,9 @@ function contents(
     intro: expand(intro ?? ""),
     ...rest,
   });
-  if (!result.success || invoiceIssues(result.data).length || invalidInvoiceAccount(result.data))
-    throw new OperationError("invalid_input");
+  if (!result.success) throw new OperationError("invalid_input");
+  const blockers = invoiceBlockers(result.data);
+  if (blockers.length) throw new OperationError("invalid_input", blockers.slice(0, 5));
   return result.data;
 }
 
@@ -269,28 +296,60 @@ async function issueDue(
   const terms = recurringTerms.parse(row.terms);
   const { supplier } = await supplierForYear(tx, business, Number(nextDate.slice(0, 4)), false);
   if (terms.payer !== (supplier.vatStatus === "payer")) return block(vatProblem);
+  if (terms.sendTime) {
+    const problem = scheduledMailProblem(buyer.email, supplier.email);
+    if (problem) return block(problem);
+  }
+  let queuing = false;
   try {
     const values = contents(terms, nextDate, copySupplier(organizationId, supplier), buyer);
     const next = followingDate(nextDate, period(row));
-    const issued = await issueScheduledInvoice(tx, business, userId, id, values);
-    await tx.insert(operationEvent).values({
-      id: randomUUID(),
-      organizationId,
-      userId,
-      surface: "scheduler",
-      operation: "issue_recurring_invoice",
-      recordId: issued.id,
-    });
-    return update(tx, row, {
-      lastDate: nextDate,
-      nextDate: next,
-      status: row.endDate && next > row.endDate ? "ended" : "active",
+    // Roll back the number, invoice and job together before marking a rejected
+    // occurrence as blocked. SMTP runs separately, only after the commit.
+    return await tx.transaction(async (occurrence) => {
+      const issued = await issueScheduledInvoice(occurrence, business, userId, id, values);
+      await occurrence.insert(operationEvent).values({
+        id: randomUUID(),
+        organizationId,
+        userId,
+        surface: "scheduler",
+        operation: "issue_recurring_invoice",
+        recordId: issued.id,
+      });
+      if (terms.sendTime) {
+        queuing = true;
+        await enqueueScheduledInvoice(occurrence, issued, userId);
+      }
+      return update(occurrence, row, {
+        lastDate: nextDate,
+        nextDate: next,
+        status: row.endDate && next > row.endDate ? "ended" : "active",
+      });
     });
   } catch (cause) {
     if (!(cause instanceof OperationError || cause instanceof RangeError)) throw cause;
+    if (cause instanceof OperationError && cause.code === "rate_limited")
+      return block(
+        "Vyčerpali jste limit 100 e-mailů za 24 hodin. Až se limit uvolní, šablonu znovu uložte."
+      );
+    if (queuing)
+      return block("E-mail se nepodařilo připravit. Zkontrolujte adresy a e-mailovou šablonu.");
     return block(
       "Fakturu se nepodařilo vystavit. Zkontrolujte údaje dodavatele, účet, číslování a položky šablony."
     );
+  }
+}
+
+function checkRecipient(email: string, replyTo: string, expected?: string) {
+  if (expected !== undefined && expected !== email)
+    throw new OperationError("conflict", [{ field: "expectedRecipient", code: "changed" }]);
+  if (scheduledMailProblem(email, replyTo)) {
+    const issue = !email
+      ? { field: "customerId", code: "missing_email" }
+      : !replyTo
+        ? { field: "sendTime", code: "missing_reply_to" }
+        : { field: "sendTime", code: "mail_unavailable" };
+    throw new OperationError("invalid_input", [issue]);
   }
 }
 
@@ -314,11 +373,16 @@ async function prepareRecurring(
     unit,
     every,
     monthEnd,
+    expectedRecipient,
     ...fields
   } = input;
   const saved = version ? (await find(tx, input)).row : null;
   if (saved && (saved.version !== version || saved.status === "ended"))
     throw new OperationError("conflict");
+  const previous = saved ? recurringTerms.parse(saved.terms) : null;
+  const sendTime = fields.sendTime === undefined ? (previous?.sendTime ?? null) : fields.sendTime;
+  if (sendTime && !context.permissions.includes("invoice:send"))
+    throw new OperationError("access_denied");
   const [buyer] = await tx
     .select()
     .from(customer)
@@ -338,7 +402,8 @@ async function prepareRecurring(
     monthEnd,
     saved ? { nextDate: saved.nextDate, interval: period(saved) } : null
   );
-  const today = pragueToday();
+  const now = new Date();
+  const today = pragueToday(now);
   const nextDate = scheduleDate(requested, interval);
   if (
     nextDate < today ||
@@ -347,13 +412,13 @@ async function prepareRecurring(
   )
     throw new OperationError("invalid_input");
   const { supplier } = await supplierForYear(tx, business, Number(nextDate.slice(0, 4)), false);
+  if (sendTime) checkRecipient(buyer.email, supplier.email, expectedRecipient);
   const payer = supplier.vatStatus === "payer";
   if (!payer && fields.previousMonthTax) throw new OperationError("invalid_input");
   const terms = {
     ...fields,
-    intro:
-      fields.intro ??
-      (saved ? (recurringTerms.parse(saved.terms).intro ?? "") : supplier.defaultIntro),
+    sendTime,
+    intro: fields.intro ?? (previous ? (previous.intro ?? "") : supplier.defaultIntro),
     payer,
   };
   let preview: Awaited<ReturnType<typeof previewInvoice.run>>;
@@ -379,7 +444,9 @@ async function prepareRecurring(
     userId: actor.userId,
     customerId,
     name,
-    terms,
+    // Omit the new JSON key entirely for issue-only templates so older
+    // workers can continue to read those terms during a rolling upgrade.
+    terms: { ...terms, sendTime: sendTime ?? undefined },
     ...interval,
     netHalere: preview.totals.netHalere,
     startDate: saved?.lastDate ? saved.startDate : nextDate,
@@ -393,7 +460,8 @@ async function prepareRecurring(
     buyer,
     data,
     preview,
-    issuesOnSave: data.status === "active" && nextDate === today,
+    issuesOnSave:
+      data.status === "active" && nextDate === today && (!sendTime || sendTime <= pragueTime(now)),
   };
 }
 
@@ -407,6 +475,7 @@ export const previewRecurringInvoice = defineOperation({
   input: recurringWrite,
   output: previewInvoice.output.extend({
     nextDate: recurringWrite.shape.nextDate,
+    sendTime: recurringRecord.shape.sendTime,
     issuesOnSave: z
       .boolean()
       .describe(
@@ -427,6 +496,7 @@ export const previewRecurringInvoice = defineOperation({
       ...preview,
       invoice: { ...preview.invoice, items: preview.invoice.items.map(manualLine) },
       nextDate: data.nextDate,
+      sendTime: data.terms.sendTime ?? null,
       issuesOnSave,
     };
   },
@@ -435,7 +505,7 @@ export const previewRecurringInvoice = defineOperation({
 export const saveRecurringInvoice = defineOperation({
   name: "save_recurring_invoice",
   description:
-    "Use preview_recurring_invoice first when available. Create with a new UUID and version 0 or edit at the current version. Active templates automatically issue numbered invoices without email, immediately if due today. Every 1–3650 days or 1–120 months. Use {obdobi}, {minule_obdobi}, {mesic}, {rok}, {datum} in items or notes.",
+    "Preview first. Create with a new UUID and version 0 or edit at the current version. Active templates issue numbered invoices. Set sendTime (HH:mm, Prague) to issue and email the PDF at that time with invoice:send. Null disables email. If already due today, saving can issue and send immediately. Use {obdobi}, {minule_obdobi}, {mesic}, {rok}, {datum} in items or notes.",
   permission: "invoice:recurring:write",
   kind: "write",
   input: recurringWrite,
@@ -461,14 +531,14 @@ export const saveRecurringInvoice = defineOperation({
 export const changeRecurringInvoice = defineOperation({
   name: "change_recurring_invoice",
   description:
-    "Pause, resume (skip paused dates, issue today if due), or delete a recurring template. Previously issued invoices are retained.",
+    "Pause, resume or delete a recurring template. Resume skips paused dates and can issue today if due. Resuming automatic email requires invoice:send. Previously issued invoices are retained.",
   permission: "invoice:recurring:write",
   kind: "write",
   input: recurringChange,
   output: recurringKey
     .omit({ organizationId: true })
     .extend({ version: recurringRecord.shape.version }),
-  async run({ tx, business, actor }, input) {
+  async run({ tx, business, actor, permissions }, input) {
     const { row, buyer } = await find(tx, input);
     if (row.version !== input.version) throw new OperationError("conflict");
     let changed: Row;
@@ -477,14 +547,32 @@ export const changeRecurringInvoice = defineOperation({
     else if (input.action === "pause" && (row.status === "active" || row.status === "blocked"))
       changed = await update(tx, row, { status: "paused", problem: null });
     else if (input.action === "resume" && row.status === "paused") {
-      const today = pragueToday();
+      const { sendTime } = recurringTerms.parse(row.terms);
+      if (sendTime && !permissions.includes("invoice:send"))
+        throw new OperationError("access_denied");
+      const now = new Date();
+      const today = pragueToday(now);
       const nextDate = firstOnOrAfter(row.nextDate, period(row), today);
+      const ended = row.endDate && nextDate > row.endDate;
+      if (sendTime && !ended) {
+        const { supplier } = await supplierForYear(
+          tx,
+          business,
+          Number(nextDate.slice(0, 4)),
+          false
+        );
+        checkRecipient(buyer.email, supplier.email, input.expectedRecipient);
+      }
       changed = await update(tx, row, {
         nextDate,
         userId: actor.userId,
-        status: row.endDate && nextDate > row.endDate ? "ended" : "active",
+        status: ended ? "ended" : "active",
       });
-      if (changed.status === "active" && nextDate === today)
+      if (
+        changed.status === "active" &&
+        nextDate === today &&
+        (!sendTime || sendTime <= pragueTime(now))
+      )
         changed = await issueDue(tx, business, changed, buyer);
     } else throw new OperationError("conflict");
     return { id: changed.id, version: changed.version };
@@ -493,11 +581,19 @@ export const changeRecurringInvoice = defineOperation({
 
 // One indexed scan per tick, then a short transaction per template. A restart
 // catches up an overdue schedule one date at a time without flooding the queue.
-export async function runRecurringInvoices(db: Database, today = pragueToday()) {
+export async function runRecurringInvoices(db: Database, day?: string) {
+  const now = new Date();
+  const today = day ?? pragueToday(now);
+  // Filter before LIMIT so future slots cannot crowd out due templates.
+  const dueByNow = and(
+    eq(template.status, "active"),
+    lte(template.nextDate, today),
+    sql`(${template.nextDate} < ${today} or coalesce(${template.terms} ->> 'sendTime', '00:00') <= ${pragueTime(now)})`
+  );
   const due = await db
     .select({ organizationId: template.organizationId, id: template.id, version: template.version })
     .from(template)
-    .where(and(eq(template.status, "active"), lte(template.nextDate, today)))
+    .where(dueByNow)
     .orderBy(template.nextDate, template.organizationId, template.id)
     .limit(50);
   let issued = 0;
@@ -515,14 +611,7 @@ export async function runRecurringInvoices(db: Database, today = pragueToday()) 
           .select({ row: template, buyer: customer })
           .from(template)
           .innerJoin(customer, buyerJoin)
-          .where(
-            and(
-              key(candidate),
-              eq(template.status, "active"),
-              eq(template.version, candidate.version),
-              lte(template.nextDate, today)
-            )
-          );
+          .where(and(key(candidate), eq(template.version, candidate.version), dueByNow));
         if (!current) return;
         return issueDue(tx, business, current.row, current.buyer);
       });

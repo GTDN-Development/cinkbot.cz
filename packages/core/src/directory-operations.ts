@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
-import { catalogItem, customer, directoryReceipt } from "@cinkbot/db";
+import { catalogItem, customer, directoryReceipt, recurringInvoice } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import {
   catalogFields,
@@ -215,15 +215,39 @@ export const createCustomer = defineOperation({
 export const updateCustomer = defineOperation({
   name: "update_customer",
   description:
-    "Replace all customer fields at the given version. Send an empty string to clear an optional field.",
+    "Replace all customer fields at the given version. Send an empty string to clear an optional field. Changing the recipient of active scheduled emails also requires invoice:send.",
   permission: "directory:write",
   kind: "write",
   input: customerRecord.omit({ archived: true }).extend({
     dic: externalDic.describe("Czech DIČ. Empty clears it. SKUPINOVE_DPH keeps the saved value."),
   }),
   output: customerRecord,
-  async run({ tx }, input) {
+  async run({ tx, permissions }, input) {
     const { id, organizationId, version, ...fields } = input;
+    // A directory-only integration must not redirect future PDF deliveries.
+    // The profile lock also serializes activation of a schedule with this edit.
+    if (!permissions.includes("invoice:send")) {
+      const [redirect] = await tx
+        .select({ id: customer.id })
+        .from(customer)
+        .innerJoin(
+          recurringInvoice,
+          and(
+            eq(recurringInvoice.organizationId, customer.organizationId),
+            eq(recurringInvoice.customerId, customer.id)
+          )
+        )
+        .where(
+          and(
+            revision(customer, input),
+            sql`${customer.email} <> ${fields.email}`,
+            eq(recurringInvoice.status, "active"),
+            sql`${recurringInvoice.terms} ->> 'sendTime' is not null`
+          )
+        )
+        .limit(1);
+      if (redirect) throw new OperationError("access_denied");
+    }
     try {
       const [saved] = await tx
         .update(customer)
