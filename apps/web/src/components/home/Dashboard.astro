@@ -24,7 +24,7 @@ const previews = await Promise.all(
         height={mobile.height}
       />
       <img
-        class="aspect-[15/28] w-full rounded-[0.7rem] lg:aspect-[256/159]"
+        class="aspect-[195/334] w-full rounded-[0.7rem] lg:aspect-[32/19]"
         src={desktop.src}
         srcset={`${previews[0].src} 1x, ${previews[1].src} 2x`}
         width={desktop.width}
@@ -102,7 +102,7 @@ const previews = await Promise.all(
 
   @media (width >= 64rem) {
     #prehled {
-      width: min(94%, calc((100dvh - 5.5rem) * 256 / 159));
+      width: min(94%, calc((100dvh - 5.5rem) * 32 / 19));
     }
 
     /* Stop the glow above the part of the screenshot that fades into the page. */

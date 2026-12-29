@@ -8,6 +8,10 @@ After the first successful workflow run, select **Release checks** in the [rules
 
 Confirm the rule with a failing test in a disposable pull request. Confirm that the merge is blocked and verify the same change after fixing the test. Only private repositories upload traces of failed synthetic tests. They expire after three days. Reproduce failures locally before sharing redacted diagnostics.
 
+## Scheduled invoice email
+
+Deploy the app and worker from the same revision. Upgrade the worker before enabling scheduled email in the app. Older versions do not recognize `sendTime` in template terms. Issue-only templates retain the original storage format. Check a scheduled PDF in a test mailbox before using live SMTP. Before rolling back, turn off automatic delivery on affected schedules and reconcile queued messages.
+
 ## Upgrading from schema 0030
 
 1. Rehearse on an isolated copy with outbound mail disabled. Save a database backup, a separate backup of the logo and stamp bucket, and the configuration needed to restore them. Verify a historical PDF uses the expected images.

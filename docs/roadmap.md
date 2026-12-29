@@ -61,7 +61,7 @@ On an issued invoice, **Dodavatel → Opravit údaje dodavatele** opens the supp
 
 ### Recurring invoices
 
-Owners and clerks can [schedule automatic issuance](architecture.md#recurring-invoices), view a forecast and check the history of each template. Accountants have read access. Email delivery remains a separate manual action.
+Owners and clerks can [schedule automatic issuance](architecture.md#recurring-invoices), view a forecast and check the history of each template. Accountants have read access. Optional PDF delivery uses the customer’s current email at the scheduled Prague time.
 
 **Verify** the first issue today, future schedules after a worker restart, the return to the 31st after February, pause and resume without catch-up, and isolation of a blocked template. A correction or template deletion must leave each original issuance traceable.
 

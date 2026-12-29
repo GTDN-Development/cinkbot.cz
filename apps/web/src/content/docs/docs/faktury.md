@@ -3,7 +3,7 @@ title: Vystavení a odeslání faktury
 description: Jak uložit koncept, odeslat PDF zákazníkovi, opravit vystavenou fakturu nebo vystavit dobropis či storno.
 ---
 
-Otevřete **Faktury → Nová faktura**, vyberte odběratele a doplňte položky. Pokud účtujete stejnou práci jako minule, na původní faktuře zvolte **Duplikovat**. Pro opakované služby můžete [nastavit pravidelnou fakturu](/docs/pravidelne-faktury).
+Otevřete **Faktury → Nová faktura**, vyberte odběratele a doplňte položky. Pokud účtujete stejnou práci jako minule, na původní faktuře zvolte **Duplikovat**. Pro opakované služby můžete [naplánovat pravidelné vystavení a odeslání PDF](/docs/pravidelne-faktury).
 
 ## Koncept nebo vystavená faktura?
 

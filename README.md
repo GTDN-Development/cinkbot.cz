@@ -67,7 +67,7 @@ Open **Přehled** to see outstanding and overdue balances across all years. Afte
 
 Open **Faktury → Exportovat** and choose a period by issue date or tax date (DUZP). Check the invoice count and gross total. **Podklady pro účetní** downloads a ZIP with a CSV overview, PDFs and standalone ISDOC files. Cinkbot generates the files on demand. A credit belongs to the period of its own date. See [accounting exports](docs/accounting-exports.md) for the formats, limits and import checks.
 
-Open **Faktury → Pravidelné faktury** to create a recurring invoice. Check the first dates and the amount before saving. A start date of today issues a numbered invoice immediately. Later dates run in the background without opening the app. A paused schedule skips missed dates when resumed. Deleting the template keeps issued invoices. No recurring invoice is emailed automatically.
+Open **Faktury → Pravidelné faktury** to create a recurring invoice. Enable **Odesílat PDF e-mailem** and check the recipient and Prague time to issue and send the PDF automatically. If today's time has passed, saving an active template can issue and queue the first email immediately. A paused schedule skips missed dates when resumed. Deleting the template keeps issued invoices. Existing issue-only templates continue without email until you enable it.
 
 Open **Osobní účet** from the avatar menu or **Nastavení** to edit your name, upload or remove a personal photo and change your password across all businesses. Only the signed-in account holder can fetch their personal photo. Changing the password signs out other sessions.
 

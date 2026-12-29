@@ -30,4 +30,4 @@ V části **Banka a platby** přidáte účty a vyberete výchozí. Pro jednu fa
 
 ## Splatnost a e-mailové šablony
 
-V části **Fakturace a číslování** nastavíte obvyklou splatnost a způsob úhrady. V e-mailové šabloně klikněte na **Vložit údaj** u předmětu nebo textu. Na místo kurzoru tak vložíte `{číslo}`, `{splatnost}` nebo `{částka}`. U faktury Cinkbot doplní celou částku, u [upomínky](/docs/uhrady-a-upominky) jen zbývající dluh.
+V části **Fakturace a číslování** nastavíte obvyklou splatnost a způsob úhrady. V e-mailové šabloně klikněte na **Vložit údaj** u předmětu nebo textu. Na místo kurzoru tak vložíte `{číslo}`, `{splatnost}` nebo `{částka}`. U faktury Cinkbot doplní celou částku, u [upomínky](/docs/uhrady-a-upominky) jen zbývající dluh. Šablona pro faktury se použije i při [automatickém odesílání PDF](/docs/pravidelne-faktury).
