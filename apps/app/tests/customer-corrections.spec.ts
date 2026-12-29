@@ -5,7 +5,8 @@ import { customerRecord } from "@cinkbot/core/directory";
 import { prepareInvoiceProfile } from "./invoice-profile.ts";
 import { expectTools, installToolManager, invoke } from "./webmcp.ts";
 
-test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.164" } });
+// Intercept the interrupted save in the page, before a service worker can forward it.
+test.use({ serviceWorkers: "block", extraHTTPHeaders: { "x-test-client": "127.0.0.164" } });
 
 test("review selected contact fields from an inclusive date and update only approved invoices on a phone", async ({
   page,
