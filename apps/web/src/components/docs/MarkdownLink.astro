@@ -1,0 +1,16 @@
+---
+import { markdownPath } from "../../data/guides";
+import Icon from "../ui/Icon.astro";
+const { entry } = Astro.locals.starlightRoute;
+---
+
+{entry.id !== "404" && (
+  <a class="guide-markdown print:hidden" href={markdownPath(entry.id)} type="text/markdown">
+    Otevřít v Markdownu <Icon name="external" size={16} />
+  </a>
+)}
+{entry.id === "docs" && (
+  <a class="guide-markdown print:hidden" href="/llms.txt" type="text/plain">
+    Seznam návodů pro AI <Icon name="external" size={16} />
+  </a>
+)}

@@ -1,0 +1,27 @@
+---
+title: Podklady pro účetní
+description: Jak stáhnout přehled v CSV, faktury v PDF a soubory ISDOC za minulý měsíc nebo jen pro vybrané doklady.
+---
+
+Účetní můžete poslat jeden ZIP nebo ji [pozvat do týmu](/docs/tym-a-pristupy), aby si podklady stáhla sama. Export zahrnuje vystavené doklady včetně dobropisů a storen. Koncepty zůstanou stranou.
+
+## Jak stáhnout doklady za minulý měsíc
+
+1. Otevřete **Faktury → Exportovat**. Na telefonu hledejte ikonu stažení.
+2. Klikněte na **Podklady za minulý měsíc**. Cinkbot v okně exportu zruší filtry hledání, štítků i úhrad.
+3. V poli **Podle data** zvolte **Vystavení** nebo **DUZP**. U faktur bez data uskutečnění zdanitelného plnění použije Cinkbot datum vystavení.
+4. Vyberte formát **Podklady pro účetní (ZIP)**. Ověřte počet dokladů a celkovou částku, potom zvolte **Stáhnout ZIP**.
+
+V archivu najdete přehled `prehled.csv` pro Excel, jednotlivá PDF a samostatné soubory ISDOC pro import do účetního programu.
+
+## Co když je dokladů víc než 100?
+
+Do jednoho balíčku pro účetní se vejde až 100 dokladů. Delší období rozdělte na kratší úseky. Samostatně můžete stáhnout ISDOC až pro 1 000 dokladů nebo CSV až pro 5 000 dokladů.
+
+## Jak stáhnout jen vybrané faktury
+
+V seznamu zaškrtněte doklady na jedné stránce. Zvolte **Hromadné akce → Exportovat výběr**, ověřte čísla faktur a vyberte formát.
+
+## Jak zamknout zkontrolovaný doklad
+
+Vlastník nebo účetní může v detailu faktury zvolit **Zamknout doklad**. Na zamčenou fakturu lze dál [zapisovat úhrady](/docs/uhrady-a-upominky) a přidávat interní poznámky.

@@ -14,6 +14,11 @@ type Props = ComponentProps<typeof Seo>;
 
 const home = Astro.url.pathname === "/";
 const Wordmark = home ? LogoInverse : Logo;
+const navigation = [
+  { label: "Funkce", href: "#funkce" },
+  { label: "Nápověda", href: "/docs" },
+  { label: "Časté dotazy", href: "#otazky" },
+];
 ---
 
 <!doctype html>
@@ -64,22 +69,21 @@ const Wordmark = home ? LogoInverse : Logo;
       </a>
       {home ? (
         <nav
-          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-5 sm:text-base lg:grow lg:gap-7"
+          class="flex flex-wrap items-center gap-1 text-sm font-medium tracking-tight sm:gap-4 sm:text-base lg:grow lg:gap-7"
           aria-label="Hlavní navigace"
         >
           <div class="mx-auto hidden items-center gap-7 lg:flex xl:gap-9">
-            <a href="#funkce">Funkce</a>
-            <a href="#agenti">Pro AI agenty</a>
-            <a href="#otazky">Časté dotazy</a>
+            {navigation.map(({ href, label }) => (
+              <a href={href}>{label}</a>
+            ))}
           </div>
           {repositoryUrl && (
-            <a
-              href={repositoryUrl}
-              class="inline-flex min-h-11 min-w-9 sm:min-w-11 items-center justify-center gap-2"
-            >
-              <GitHub class="size-5" aria-hidden="true" />
-              <span class="max-sm:sr-only">GitHub</span>
-            </a>
+            <div class="hidden sm:block">
+              <a href={repositoryUrl} class="gap-2">
+                <GitHub class="size-5" aria-hidden="true" />
+                GitHub
+              </a>
+            </div>
           )}
           <div class="flex flex-wrap items-center gap-1 max-[20rem]:contents sm:gap-2">
             <Button
@@ -96,6 +100,32 @@ const Wordmark = home ? LogoInverse : Logo;
               Registrovat se
             </Button>
           </div>
+          <details class="group relative lg:hidden" data-menu>
+            <summary
+              class="flex min-h-11 min-w-9 cursor-pointer list-none items-center justify-center rounded-xl hover:text-lime group-open:text-lime"
+              aria-label="Nabídka"
+            >
+              <span class="group-open:hidden">
+                <Icon name="menu" size={22} />
+              </span>
+              <span class="hidden group-open:block">
+                <Icon name="close" size={24} />
+              </span>
+            </summary>
+            <div class="absolute top-full right-0 mt-2 grid w-52 max-w-[85vw] rounded-xl border border-border bg-white p-2 text-base font-semibold text-plum shadow-xl">
+              {navigation.map(({ href, label }) => (
+                <a href={href}>{label}</a>
+              ))}
+              {repositoryUrl && (
+                <div class="grid sm:hidden">
+                  <a href={repositoryUrl} class="gap-2">
+                    <GitHub class="size-5" aria-hidden="true" />
+                    GitHub
+                  </a>
+                </div>
+              )}
+            </div>
+          </details>
         </nav>
       ) : (
         <Button href="/" variant="link" class="h-11 gap-2 px-0 text-xs sm:text-sm">
@@ -114,6 +144,7 @@ const Wordmark = home ? LogoInverse : Logo;
           class="grid grid-cols-[auto_1fr] gap-x-6 text-white/90 max-md:order-last max-md:w-full sm:flex sm:flex-wrap"
           aria-label="Patička"
         >
+          <a href="/docs">Nápověda</a>
           <a href={contactUrl}>Kontakt</a>
           <a href="/soukromi">Ochrana osobních údajů</a>
           <a href="/znacka">Značka</a>
@@ -137,8 +168,19 @@ const Wordmark = home ? LogoInverse : Logo;
     min-height: 2.75rem;
   }
 
-  header nav a:not([data-slot]):hover {
+  header nav > div a:not([data-slot]):hover {
     color: var(--lime);
+  }
+
+  details a {
+    padding-inline: 0.75rem;
+    border-radius: 0.5rem;
+  }
+  details a:hover {
+    background: var(--muted);
+  }
+  details summary::-webkit-details-marker {
+    display: none;
   }
 
   footer a {
@@ -152,3 +194,24 @@ const Wordmark = home ? LogoInverse : Logo;
     text-decoration: underline;
   }
 </style>
+
+<script>
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>("[data-menu]")) {
+    const trigger = menu.querySelector("summary")!;
+    menu.addEventListener("toggle", () => {
+      if (menu.open) menu.querySelector("nav")?.scrollIntoView({ block: "nearest" });
+    });
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        trigger.focus();
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (event.target instanceof Node && !trigger.contains(event.target)) menu.open = false;
+    });
+    document.addEventListener("focusin", (event) => {
+      if (event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    });
+  }
+</script>

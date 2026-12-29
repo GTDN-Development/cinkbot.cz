@@ -1,0 +1,21 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+---
+
+<Search />
+
+<script>
+  // Starlight renders the platform-specific keyboard shortcut before Pagefind loads the field.
+  const search = document.querySelector("site-search");
+  const trigger = search?.querySelector("button[data-open-modal]");
+  const shortcut = trigger?.querySelector("kbd")?.textContent;
+  if (trigger && shortcut) {
+    trigger.setAttribute("aria-label", `${trigger.getAttribute("aria-label")} ${shortcut}`);
+  }
+  search?.addEventListener("focusin", (event) => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement && field.title && !field.hasAttribute("aria-label")) {
+      field.setAttribute("aria-label", field.title);
+    }
+  });
+</script>

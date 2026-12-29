@@ -30,20 +30,55 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
             <h2 id="otazky-nadpis" class="text-3xl font-semibold tracking-tight lg:text-4xl">
               Časté dotazy
             </h2>
-            <a href={contactUrl} class="text-link mt-3">
-              Napište nám <Icon name="external" size={16} />
-            </a>
+            <div class="mt-2 flex flex-wrap gap-x-6 md:flex-col md:items-start">
+              <a href="/docs" class="text-link">
+                Nápověda <Icon name="arrow" size={16} />
+              </a>
+              <a href={contactUrl} class="text-link">
+                Napište nám <Icon name="external" size={16} />
+              </a>
+            </div>
           </div>
           <div class="md:-my-5">
             <details>
               <summary>
-                Má AI přístup k&nbsp;mým fakturám? <Icon name="plus" />
+                Je Cinkbot opravdu zdarma? <Icon name="plus" />
               </summary>
               <p>
-                Jen když agenta sami připojíte. Fakturovat můžete i&nbsp;bez něj. Údaje, které mu
-                povolíte číst, může zpracovat jeho poskytovatel. Když povolíte zápis faktur, agent
-                je může vystavit bez dalšího potvrzení. Odesílání faktur a&nbsp;upomínek povolujete
-                zvlášť. Přístup omezíte nebo zrušíte v&nbsp;Nastavení → Moje propojení.
+                Ano. Za vystavování faktur, odesílání e-mailem ani export pro účetní u&nbsp;nás
+                neplatíte. Pokud si <a href="/docs/pripojeni">připojíte AI agenta</a>, jeho
+                poskytovatel může vyžadovat placený tarif.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Můžu fakturovat i&nbsp;bez AI? <Icon name="plus" />
+              </summary>
+              <p>
+                Ano. Celou fakturaci zvládnete v&nbsp;prohlížeči na počítači i&nbsp;na mobilu.
+                Projděte si <a href="/docs/prvni-faktura">první fakturu</a> nebo si nastavte{" "}
+                <a href="/docs/pravidelne-faktury">pravidelné vystavování</a>.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Co smí AI agent dělat s&nbsp;mými fakturami? <Icon name="plus" />
+              </summary>
+              <p>
+                Dokud agenta nepřipojíte, k&nbsp;fakturám se nedostane. Sami vyberete, co smí číst.
+                Údaje, které načte, může zpracovat jeho poskytovatel. Když povolíte zápis, může
+                agent vystavit fakturu bez dalšího potvrzení. Odesílání faktur a&nbsp;upomínek
+                povolujete zvlášť. <a href="/docs/opravneni">Jak omezit nebo zrušit přístup</a>
+              </p>
+            </details>
+            <details>
+              <summary>
+                Co když už fakturuji jinde? <Icon name="plus" />
+              </summary>
+              <p>
+                Stačí <a href="/docs/nastaveni">navázat na poslední číslo faktury</a> z&nbsp;letošní
+                řady. Cinkbot vám ukáže, jak bude vypadat další číslo. Starší faktury můžete přenést
+                samostatně přes MCP.
               </p>
             </details>
             <details>
@@ -51,45 +86,21 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
                 Můžu fakturovat s&nbsp;DPH i&nbsp;bez DPH? <Icon name="plus" />
               </summary>
               <p>
-                Ano. V&nbsp;profilu si nastavíte, jestli jste plátci DPH. Pokud ano, u&nbsp;každé
-                položky vyberete sazbu. Faktury vystavujete v&nbsp;českých korunách.
-              </p>
-            </details>
-            <details>
-              <summary>
-                Umí Cinkbot vystavovat pravidelné faktury? <Icon name="plus" />
-              </summary>
-              <p>
-                Ano. Pokud každý měsíc fakturujete stejnou službu, nastavíte si opakování. Cinkbot
-                vystaví fakturu s&nbsp;novým číslem. Zkontrolujete ji a&nbsp;odešlete sami.
-              </p>
-            </details>
-            <details>
-              <summary>
-                Jak předám faktury účetní? <Icon name="plus" />
-              </summary>
-              <p>
-                Stáhněte pro ni soubor ZIP s&nbsp;přehledem v&nbsp;CSV. Do jednoho souboru se vejde
-                až 100&nbsp;dokladů ve formátech PDF a&nbsp;ISDOC. Jako vlastník profilu můžete
-                účetní pozvat přímo do&nbsp;Cinkbotu.
+                Ano. V&nbsp;profilu si nastavíte, jestli jste plátci DPH. Pokud ano,{" "}
+                <a href="/docs/prvni-faktura">při vystavení faktury</a> vyberete sazbu u&nbsp;každé
+                položky. Faktury vystavujete v&nbsp;českých korunách.
               </p>
             </details>
             {repositoryUrl && (
               <details>
                 <summary>
-                  Můžu Cinkbot provozovat na vlastním serveru? <Icon name="plus" />
+                  Můžu si Cinkbot spustit na vlastním serveru? <Icon name="plus" />
                 </summary>
                 <p>
-                  Ano. Podle{" "}
-                  <a href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}>
-                    návodu k&nbsp;instalaci
-                  </a>{" "}
-                  spustíte Cinkbot přes Docker Compose. Díky{" "}
-                  <a href={`${repositoryUrl}/blob/main/LICENSE`}>licenci MIT</a> můžete kód upravit
-                  i&nbsp;komerčně využít. Pro sebe a&nbsp;svůj tým si můžete nechat naše logo. Pokud
-                  nabízíte vlastní službu, zvolte si název a&nbsp;logo podle{" "}
-                  <a href="/znacka#pravidla">pravidel značky</a>. Logo na fakturách změníte
-                  v&nbsp;nastavení.
+                  Ano. Pro <a href="/docs/vlastni-instalace">vlastní instalaci</a> máme připravený
+                  Docker Compose. Díky licenci MIT můžete kód upravovat i&nbsp;komerčně využívat.
+                  Pro vlastní službu zvolte odlišný název a&nbsp;logo podle{" "}
+                  <a href="/docs/licence">pravidel značky</a>.
                 </p>
               </details>
             )}
@@ -109,7 +120,7 @@ import { contactUrl, registerUrl, repositoryUrl } from "../site";
               Založte si účet zdarma nebo{" "}
               <a
                 class="underline decoration-white/50 underline-offset-4 hover:text-lime"
-                href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}
+                href="/docs/vlastni-instalace"
               >
                 spusťte Cinkbot na vlastním serveru
               </a>

@@ -123,15 +123,17 @@ The [server check](apps/app/src/lib/server/turnstile.ts) requires a valid single
 
 ## Run the website
 
-Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The [brand page](http://localhost:4321/znacka) includes the artwork and a downloadable kit. Both pages use Astro components and the shared design tokens. They need no credentials or database.
+Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The Astro website, [Starlight help center](http://localhost:4321/docs) and [brand kit](http://localhost:4321/znacka) need no credentials or database.
 
-Registration and sign-in link to [the local app](http://127.0.0.1:5174) during development and [app.cinkbot.cz](https://app.cinkbot.cz) in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
+Edit the Czech guides in [apps/web/src/content/docs/docs](apps/web/src/content/docs/docs) and add new pages to [the navigation](apps/web/src/data/guides.ts). The same sources generate the HTML pages, their Markdown versions (for example `/docs/prvni-faktura.md`) and `/llms.txt`. Run `pnpm build:web` followed by `pnpm preview:web` to try the Pagefind search index, which is generated at build time.
+
+Registration, sign-in and the MCP examples point to [the local app](http://127.0.0.1:5174) during development and [app.cinkbot.cz](https://app.cinkbot.cz) in a static build. Set `PUBLIC_APP_URL` to the desired app origin before running the dev server or building for another environment. The links do not configure email delivery.
 
 Set `PUBLIC_REPOSITORY_URL=https://github.com/GTDN-Development/cinkbot.cz` before building to show the GitHub, license and self-hosting links. Omit it to hide the repository links. The invoice screenshots use synthetic data. Review the draft privacy and cookie notices with the service operator before launch.
 
 The [branding build](apps/web/scripts/social-images.mjs) generates 1200 × 630 PNG link previews for the homepage and the brand page. Both images ship in the brand kit. Run `pnpm build:web` and `pnpm --filter @cinkbot/web test:seo` to check the static output.
 
-The website currently allows selected link preview crawlers while blocking search crawlers. At launch, update `apps/web/public/robots.txt`, the robots meta in `Seo.astro` and the `X-Robots-Tag` in `apps/web/vercel.json` together. Publish the sitemap link at `https://cinkbot.cz/sitemap-index.xml` and adjust the pre-launch checks. Keep deployment previews, `/znacka` and the billing app out of search.
+The website currently allows selected link preview crawlers while blocking search crawlers. At launch, update `apps/web/public/robots.txt`, `prelaunchRobots` in `apps/web/src/site.ts` and the `X-Robots-Tag` in `apps/web/vercel.json` together. Include the guides in the sitemap filter in `apps/web/astro.config.mjs`, publish the sitemap link at `https://cinkbot.cz/sitemap-index.xml` and adjust the pre-launch checks. Keep deployment previews, `/znacka` and the billing app out of search.
 
 ## Workspace commands
 

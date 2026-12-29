@@ -1,5 +1,6 @@
 ---
-import { repositoryUrl } from "../site";
+import { prelaunchRobots, repositoryUrl } from "../site";
+import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?url";
 
 interface Props {
   title: string;
@@ -51,9 +52,11 @@ const jsonLd = JSON.stringify({
 ---
 
 <title>{title}</title>
+<link rel="preload" href={font} as="font" type="font/woff2" crossorigin="anonymous" />
 <meta name="description" content={description} />
-<meta name="robots" content="noindex, nofollow, noimageindex, nosnippet" />
+<meta name="robots" content={prelaunchRobots} />
 <link rel="canonical" href={canonical.href} />
+{canonical.pathname === "/" && <link rel="describedby" type="text/plain" href="/llms.txt" />}
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content={website.name} />
 <meta property="og:locale" content="cs_CZ" />

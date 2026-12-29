@@ -1,8 +1,16 @@
 ---
 import Symbol from "@cinkbot/ui/brand/symbol-lime.svg";
+import Icon from "../ui/Icon.astro";
 import MCP from "../../assets/mcp/mcp.svg";
 
 const examples = [
+  {
+    label: "Faktura",
+    prompt: "Vystav Studiu Lístek fakturu na 8 000 Kč za focení.",
+    reply: "Faktura 2026-031 je vystavená. Mám ji poslat na e-mail ze seznamu kontaktů?",
+    tool: "issue_invoice",
+    access: "Čtení kontaktů a zápis faktur",
+  },
   {
     label: "Přehled",
     prompt: "Kolik mi ještě dluží?",
@@ -12,19 +20,12 @@ const examples = [
     access: "Čtení přehledu",
   },
   {
-    label: "Koncept",
-    prompt: "Zkopíruj fakturu 2026-028 do konceptů.",
-    reply: "Kopii pro Studio Lístek máte v konceptech. Nové číslo dostane až při vystavení.",
-    tool: "save_invoice_draft",
-    access: "Čtení kontaktů a faktur, zápis faktur",
-  },
-  {
     label: "Upomínka",
-    prompt: "Napiš upomínku Dílně Kmen. Zatím ji neposílej.",
+    prompt: "Napiš mi do chatu upomínku k faktuře 2026-026.",
     reply:
       "Dobrý den, u faktury 2026-026 zbývá doplatit 6 500 Kč. Můžete prosím ověřit, že platba odešla?",
-    tool: "prepare_invoice_reminder",
-    access: "Čtení faktur a odesílání upomínek",
+    tool: "read_invoice",
+    access: "Čtení faktur",
   },
 ];
 ---
@@ -75,9 +76,14 @@ const examples = [
               {reply}
             </p>
           </div>
-          <div class="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-4 text-sm text-white/75">
-            <code class="text-lime">{tool}</code>
-            <span class="basis-full">Oprávnění · {access}</span>
+          <div class="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/20 pt-3 text-sm text-white/75">
+            <span>{access}</span>
+            <a
+              class="inline-flex min-h-11 items-center gap-1 font-semibold text-lime underline-offset-4 hover:underline"
+              href="/docs/opravneni"
+            >
+              Co smí agent <Icon name="arrow" size={16} />
+            </a>
           </div>
         </div>
       </div>

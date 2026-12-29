@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { unzipSync } from "fflate";
 import sharp from "sharp";
@@ -9,6 +9,8 @@ import { querySelectorAll } from "ultrahtml/selector";
 const origin = "https://cinkbot.cz";
 const dist = new URL("../dist/", import.meta.url);
 const read = (file) => readFile(new URL(file, dist), "utf8");
+const text = (node) =>
+  node.type === TEXT_NODE ? node.value : (node.children?.map(text).join("") ?? "");
 
 for (const [path, name] of [
   ["/", "sdileni.png"],
@@ -75,10 +77,8 @@ test("The brand kit includes the code license and separate artwork rules", async
 
 test("Homepage search content and navigation", async () => {
   const doc = parse(await read("index.html"));
-  const text = (node) =>
-    node.type === TEXT_NODE ? node.value : (node.children?.map(text).join("") ?? "");
   const heading = text(querySelectorAll(doc, "h1")[0]).trim().replace(/\s+/g, " ");
-  assert.match(heading, /faktura/i);
+  assert.match(heading, /fakturu/i);
   assert.match(text(querySelectorAll(doc, "title")[0]), /Fakturace online zdarma .*OSVČ.*Cinkbot/);
   assert.match(querySelectorAll(doc, 'meta[name="description"]')[0].attributes.content, /MCP/);
 
@@ -99,6 +99,7 @@ test("Homepage search content and navigation", async () => {
   const links = querySelectorAll(doc, "header a");
   const href = (name) => links.find((a) => text(a).trim() === name)?.attributes.href;
   const login = new URL(href("Přihlásit se"));
+  assert.equal(href("Nápověda"), "/docs");
   assert.equal(login.pathname, "/");
   const registration = new URL("/registrace", login).href;
   assert.equal(href("Registrovat se"), registration);
@@ -120,21 +121,31 @@ test("Homepage search content and navigation", async () => {
     assert.match(text(actions[1]), /Zdroják\? Poslužte si\./);
     assert.ok(actions[1].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
   }
-  assert.deepEqual(
-    querySelectorAll(querySelectorAll(doc, "#otazky")[0], "details a").map(
-      (a) => a.attributes.href
-    ),
-    github
-      ? [
-          `${github}/blob/main/docs/self-hosting.md`,
-          `${github}/blob/main/LICENSE`,
-          "/znacka#pravidla",
-        ]
-      : []
-  );
+  const questions = querySelectorAll(doc, "#otazky details");
+  assert.equal(questions.length, github ? 6 : 5);
+  for (const question of questions) {
+    assert.ok(querySelectorAll(question, 'a[href^="/docs/"]').length);
+  }
+  assert.equal(querySelectorAll(doc, '#otazky a[href="/docs/licence"]').length, github ? 1 : 0);
+  assert.equal(querySelectorAll(doc, "dialog#prehled button[aria-label]").length, 1);
   assert.equal(querySelectorAll(doc, 'main a[href="/vzor-faktury.pdf"]').length, 1);
   const sample = await readFile(new URL("vzor-faktury.pdf", dist));
   assert.equal(sample.toString("ascii", 0, 5), "%PDF-");
+});
+
+test("Guide links use the same app origin in HTML and Markdown", async () => {
+  const homepage = parse(await read("index.html"));
+  const login = querySelectorAll(homepage, 'header a[data-slot="button"]')[0].attributes.href;
+  for (const [guide, path] of [
+    ["prvni-faktura", "/registrace"],
+    ["ucet", "/"],
+    ["ucet", "/zapomenute-heslo"],
+  ]) {
+    const url = new URL(path, login).href;
+    const article = parse(await read(`docs/${guide}/index.html`));
+    assert.ok(querySelectorAll(article, `main a[href="${url}"]`).length, url);
+    assert.ok((await read(`docs/${guide}.md`)).includes(`](${url})`), url);
+  }
 });
 
 test("Agent examples, setup guides and local navigation", async () => {
@@ -149,6 +160,8 @@ test("Agent examples, setup guides and local navigation", async () => {
     querySelectorAll(doc, 'header a[data-slot="button"]')[0].attributes.href
   ).href;
   const clients = querySelectorAll(doc, "#vyber-agenta a[data-client]");
+  const guide = parse(await read("docs/pripojeni/index.html"));
+  const source = await read("docs/pripojeni.md");
   assert.deepEqual(
     clients.map((link) => link.attributes["data-client"]),
     ["ChatGPT", "Claude", "Grok Bot", "Cursor", "Codex"]
@@ -157,17 +170,73 @@ test("Agent examples, setup guides and local navigation", async () => {
     const name = link.attributes["data-client"];
     const icon = querySelectorAll(link, "use")[0].attributes.href;
     assert.ok(ids.includes(icon.slice(1)), `Missing icon for ${name}`);
-    const guide = querySelectorAll(doc, `[data-guide="${name}"]`)[0];
-    assert.equal(link.attributes.href, `#${guide.attributes.id}`);
-    assert.match(querySelectorAll(guide, "a")[0].attributes.href, /^https:\/\//);
-    assert.ok(querySelectorAll(guide, "code")[0].children[0].value.includes(endpoint));
+    const url = new URL(link.attributes.href, origin);
+    assert.equal(url.pathname, "/docs/pripojeni");
+    const title = querySelectorAll(guide, `h2${url.hash}`)[0];
+    assert.ok(title && text(title).startsWith(name), `Missing guide for ${name}`);
+    const section = source.split(`## ${name}\n`)[1].split("\n## ")[0];
+    assert.ok(section.includes(endpoint), `Missing endpoint for ${name}`);
+    assert.match(section, /\]\(https:\/\//);
   }
+  assert.equal(
+    querySelectorAll(guide, "main pre").filter((el) => text(el).includes(endpoint)).length,
+    clients.length
+  );
   const examples = querySelectorAll(doc, '#agenti input[type="radio"]');
   assert.equal(examples.length, 3);
   for (const { attributes } of examples) {
     assert.ok(ids.includes(attributes["aria-describedby"]));
     assert.equal(querySelectorAll(doc, `label[for="${attributes.id}"]`).length, 1);
   }
+});
+
+test("Starlight guides have matching HTML, Markdown and search entries", async () => {
+  const index = await read("llms.txt");
+  assert.ok(index.startsWith("\uFEFF# Cinkbot\n"));
+  const files = await readdir(new URL("docs/", dist), { withFileTypes: true });
+  const ids = ["docs", ...files.filter((f) => f.isDirectory()).map((f) => `docs/${f.name}`)];
+  const pages = new Map([["/", parse(await read("index.html"))]]);
+  for (const id of ids) {
+    const doc = parse(await read(`${id}/index.html`));
+    const path = id === "docs" ? "/docs/index.md" : `/${id}.md`;
+    pages.set(`/${id}`, doc);
+    assert.equal(querySelectorAll(doc, 'html[lang="cs"]').length, 1);
+    assert.equal(
+      querySelectorAll(doc, 'link[rel="canonical"]')[0].attributes.href,
+      `${origin}/${id}`
+    );
+    assert.equal(querySelectorAll(doc, 'link[type="text/markdown"]')[0].attributes.href, path);
+    assert.equal(querySelectorAll(doc, 'main a[type="text/markdown"]')[0].attributes.href, path);
+    assert.equal(querySelectorAll(doc, 'link[rel="describedby"]')[0].attributes.href, "/llms.txt");
+    assert.match(querySelectorAll(doc, 'meta[name="robots"]')[0].attributes.content, /noindex/);
+    const title = text(querySelectorAll(doc, "h1")[0]).trim();
+    const markdown = await read(path.slice(1));
+    assert.ok(markdown.startsWith(`\uFEFF# ${title}\n`), path);
+    assert.doesNotMatch(markdown, /\]\(\//, `Relative link in ${path}`);
+    assert.ok(index.includes(`[${title}](${origin}${path})`), path);
+  }
+  assert.ok(querySelectorAll(pages.get("/docs"), 'main a[href="/llms.txt"]').length);
+  for (const [page, doc] of pages) {
+    for (const { attributes } of querySelectorAll(doc, "a[href]")) {
+      const { origin: targetOrigin, pathname, hash } = new URL(attributes.href, origin + page);
+      if (targetOrigin !== origin || !pathname.startsWith("/docs")) continue;
+      const target = pages.get(pathname);
+      if (!target && pathname.endsWith(".md")) {
+        await read(pathname.slice(1));
+        continue;
+      }
+      assert.ok(target, `${page} links to ${pathname}`);
+      if (hash) {
+        const id = decodeURIComponent(hash.slice(1));
+        assert.ok(
+          querySelectorAll(target, `[id="${id}"]`).length,
+          `${page} links to ${pathname}${hash}`
+        );
+      }
+    }
+  }
+  const search = JSON.parse(await read("pagefind/pagefind-entry.json"));
+  assert.equal(search.languages.cs.page_count, ids.length);
 });
 
 test("Pre-launch search restrictions and the public sitemap", async () => {

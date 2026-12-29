@@ -10,7 +10,7 @@ const previews = await Promise.all(
 );
 ---
 
-<div id="ukazka" class="mx-auto w-full min-w-0 max-sm:max-w-[21rem] sm:max-lg:max-w-sm">
+<div id="ukazka" class="mx-auto w-full min-w-0 max-sm:max-w-[21rem] sm:max-lg:max-w-[17rem]">
   <a
     href={desktop.src}
     class="group relative isolate block cursor-zoom-in rounded-2xl lg:w-[60vw] xl:w-[clamp(48rem,57vw,62rem)]"
@@ -24,7 +24,7 @@ const previews = await Promise.all(
         height={mobile.height}
       />
       <img
-        class="aspect-[32/29] w-full rounded-[0.7rem] object-cover object-bottom lg:aspect-[256/159]"
+        class="aspect-[15/28] w-full rounded-[0.7rem] lg:aspect-[256/159]"
         src={desktop.src}
         srcset={`${previews[0].src} 1x, ${previews[1].src} 2x`}
         width={desktop.width}
@@ -33,7 +33,7 @@ const previews = await Promise.all(
         alt="Přehled faktur v Cinkbotu s ukázkovými daty. Na úhradu čeká 18 800 Kč, z toho 6 500 Kč je po splatnosti."
       />
     </picture>
-    <span class="absolute top-0 right-0 grid size-8 place-items-center rounded-lg bg-plum text-white shadow-md lg:top-1/2 lg:left-1/2 lg:size-10 lg:-translate-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100 motion-safe:transition-opacity">
+    <span class="absolute -top-2 -right-2 grid size-8 place-items-center rounded-full bg-white text-plum shadow-md lg:top-1/2 lg:left-1/2 lg:size-11 lg:-translate-1/2 lg:bg-plum lg:text-white lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100 motion-safe:transition-opacity">
       <Icon name="expand" size={16} />
     </span>
   </a>
@@ -41,62 +41,58 @@ const previews = await Promise.all(
 
 <dialog
   id="prehled"
-  class="m-auto max-h-[94dvh] w-[96%] max-w-7xl overscroll-contain rounded-xl bg-white text-plum shadow-xl backdrop:bg-plum/70"
-  aria-labelledby="prehled-titulek"
+  class="m-auto max-h-none w-[94%] max-w-[24.375rem] overflow-visible bg-transparent text-plum backdrop:bg-[#150b1bef] lg:max-w-7xl"
+  aria-label="Přehled s ukázkovými daty"
 >
-  <form
-    method="dialog"
-    class="sticky top-0 flex items-center justify-between border-b border-border bg-white px-4 py-1"
-  >
-    <h2 id="prehled-titulek" class="text-base font-semibold">
-      Přehled s ukázkovými daty
-    </h2>
+  <form method="dialog" class="mb-3 ml-auto w-fit">
     <button
-      class="inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline"
+      class="grid size-12 place-items-center rounded-full bg-white text-plum shadow-lg hover:bg-lime focus-visible:outline-white"
+      aria-label="Zavřít náhled"
+      title="Zavřít náhled (Esc)"
       autofocus
     >
-      Zavřít <Icon name="close" size={18} />
+      <Icon name="close" size={24} />
     </button>
   </form>
+  <div
+    tabindex="0"
+    role="region"
+    aria-label="Snímek aplikace"
+    class="max-h-[calc(100dvh-5.5rem)] overflow-auto overscroll-contain rounded-xl bg-white shadow-2xl focus-visible:outline-white"
+  ></div>
 </dialog>
 
 <script>
-  const preview = document.querySelector<HTMLElement>("#ukazka")!;
-  const trigger = preview.querySelector("a")!;
+  const trigger = document.querySelector<HTMLAnchorElement>("#ukazka a")!;
   const dialog = document.querySelector<HTMLDialogElement>("#prehled")!;
+  const viewport = dialog.querySelector("div")!;
   if (dialog.showModal) {
     trigger.setAttribute("aria-haspopup", "dialog");
     trigger.addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      if (!dialog.querySelector("picture")) {
-        const image = preview.querySelector("picture")!.cloneNode(true) as HTMLPictureElement;
-        const fullSize = image.querySelector("img")!;
-        fullSize.removeAttribute("srcset");
-        fullSize.className = "w-full";
-        image.className = "mx-auto block max-lg:max-w-sm";
-        dialog.append(image);
+      if (!viewport.firstElementChild) {
+        const picture = trigger.querySelector("picture")!.cloneNode(true) as HTMLPictureElement;
+        picture.className = "block";
+        picture.querySelector("img")!.removeAttribute("srcset");
+        viewport.append(picture);
       }
       dialog.showModal();
-      dialog.scrollTop = 0;
+      viewport.scrollTop = 0;
     });
 
     dialog.addEventListener("click", (event) => {
-      if (event.target !== dialog) return;
-      const bounds = dialog.getBoundingClientRect();
-      if (
-        event.clientX < bounds.left ||
-        event.clientX > bounds.right ||
-        event.clientY < bounds.top ||
-        event.clientY > bounds.bottom
-      )
-        dialog.close();
+      if (event.target === dialog) dialog.close();
     });
   }
 </script>
 
 <style>
   @media (width >= 64rem) {
+    #prehled {
+      width: min(94%, calc((100dvh - 5.5rem) * 256 / 159));
+    }
+
     #ukazka a::before {
       content: "";
       position: absolute;

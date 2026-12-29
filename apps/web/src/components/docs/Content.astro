@@ -1,0 +1,22 @@
+---
+import MarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
+import { repositoryUrl, withAppOrigin } from "../../site";
+
+const { entry } = Astro.locals.starlightRoute;
+const article = await Astro.slots.render("default");
+---
+
+<MarkdownContent>
+  {entry.id === "404" && (
+    <p>
+      <a href="/">Úvodní stránka</a> · <a href="/docs">Všechny návody</a>
+    </p>
+  )}
+  {entry.id === "docs/vlastni-instalace" && repositoryUrl && (
+    <p>
+      <a href={repositoryUrl}>Zdrojový kód na GitHubu</a> ·{" "}
+      <a href={`${repositoryUrl}/blob/main/docs/self-hosting.md`}>Podrobný návod pro správce</a>
+    </p>
+  )}
+  <Fragment set:html={withAppOrigin(article)} />
+</MarkdownContent>

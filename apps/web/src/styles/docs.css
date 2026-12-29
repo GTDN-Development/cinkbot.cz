@@ -1,0 +1,165 @@
+@import "@cinkbot/ui/styles/tokens.css";
+@reference "tailwindcss";
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400 700;
+  /* Keep the fallback for this visit if a late font would move the instructions. */
+  font-display: optional;
+  src: url("@cinkbot/ui/fonts/InstrumentSans.woff2") format("woff2");
+}
+
+:root {
+  --sl-font: "Instrument Sans", Arial, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  --sl-color-accent-high: var(--lime);
+  --sl-color-accent: var(--lime);
+  --sl-color-accent-low: var(--plum);
+  --sl-color-black: #201327;
+  --sl-color-gray-1: #f7f3f9;
+  --sl-color-gray-2: #e6deea;
+  --sl-color-gray-3: #bfb4c5;
+  --sl-color-gray-4: #897a92;
+  --sl-color-gray-5: #483450;
+  --sl-color-gray-6: #31213a;
+  --sl-color-bg-sidebar: #24172c;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent: #714089;
+  --sl-color-accent-high: #502766;
+  --sl-color-accent-low: #f2eaf7;
+  --sl-color-white: var(--plum);
+  --sl-color-gray-1: #392741;
+  --sl-color-gray-2: #4a3d50;
+  --sl-color-gray-3: var(--muted-foreground);
+  --sl-color-gray-4: #92879a;
+  --sl-color-gray-5: #ded8e1;
+  --sl-color-gray-6: #eeeaf1;
+  --sl-color-gray-7: #f8f6fa;
+}
+
+header.header {
+  background: var(--plum);
+  color: white;
+  border: none;
+}
+
+.guide-brand,
+.guide-brand a,
+.guide-app,
+.guide-markdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-decoration: none;
+  font-weight: 600;
+  min-height: 2.75rem;
+}
+
+.guide-brand {
+  @apply text-base tracking-tight;
+  gap: 0.875rem;
+}
+.guide-brand a {
+  color: white;
+}
+.guide-brand svg {
+  width: 7rem;
+  height: auto;
+}
+.guide-brand::before {
+  content: "";
+  width: 1px;
+  height: 1.5rem;
+  background-color: #ffffff52;
+  transform: rotate(12deg);
+  order: 1;
+}
+.guide-brand a:last-child {
+  order: 2;
+}
+.guide-brand a:hover {
+  color: var(--lime);
+}
+@media (width < 24rem) {
+  .guide-brand {
+    gap: 0.5rem;
+    @apply text-sm;
+  }
+  .guide-brand svg {
+    width: 5rem;
+  }
+}
+.guide-app {
+  @apply text-sm;
+  padding-inline: 1rem;
+  background: var(--lime);
+  border-radius: 0.75rem;
+  color: var(--plum);
+}
+.guide-app:hover {
+  background: #e6ff76;
+}
+
+header.header :is(site-search button[data-open-modal], starlight-theme-select label) {
+  color: white;
+  background-color: transparent;
+  border-color: #ffffff55;
+}
+header.header site-search kbd {
+  color: white;
+  background-color: transparent;
+}
+button.sl-menu-button {
+  background-color: #ffffff19;
+  color: white;
+  box-shadow: none;
+}
+button.sl-menu-button:has(~ :popover-open) {
+  background-color: var(--lime);
+  color: var(--plum);
+}
+.guide-markdown {
+  color: var(--sl-color-text);
+}
+.guide-markdown:hover {
+  text-decoration: underline;
+}
+.sidebar-content a[aria-current="page"] {
+  background: var(--lime);
+  color: var(--plum);
+}
+.sidebar-content a {
+  border-radius: 0.5rem;
+}
+main h1 {
+  @apply text-3xl tracking-tight sm:text-4xl lg:text-5xl;
+  font-weight: 650;
+  text-wrap: balance;
+}
+.sl-markdown-content h2 {
+  @apply text-2xl tracking-tight sm:text-3xl;
+}
+.sl-markdown-content :is(p, li) {
+  text-wrap: pretty;
+}
+.sl-markdown-content a {
+  text-underline-offset: 0.2em;
+}
+.sl-markdown-content blockquote {
+  border-inline-start-color: var(--lime);
+  color: var(--sl-color-white);
+}
+.sl-markdown-content .expressive-code pre code {
+  @apply tracking-tight;
+}
+.sl-markdown-content .expressive-code .copy button {
+  opacity: 0.8;
+}
+::selection {
+  background: var(--lime);
+  color: var(--plum);
+}

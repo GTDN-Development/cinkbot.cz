@@ -35,7 +35,8 @@ import bell from "../../assets/cinkbot.webp";
       animation: ring 0.62s 0.16s;
       transition: rotate 0.36s;
     }
-    .bell:hover {
+    :global(.group:hover) .bell,
+    :global(.group:focus-within) .bell {
       rotate: -5deg;
     }
   }

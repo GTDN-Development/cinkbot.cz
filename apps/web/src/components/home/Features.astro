@@ -3,7 +3,7 @@ import { Image } from "astro:assets";
 import Bell from "./Bell.astro";
 import invoice from "../../assets/vzor-faktury.webp";
 import Icon from "../ui/Icon.astro";
-import Connect from "./Connect.astro";
+import ExportFolder from "./ExportFolder.astro";
 import AgentExamples from "./AgentExamples.astro";
 ---
 
@@ -13,13 +13,16 @@ import AgentExamples from "./AgentExamples.astro";
   class="grid gap-4 py-6 sm:py-12 min-[54rem]:grid-cols-5 lg:gap-5 lg:py-16"
 >
   <AgentExamples />
-  <article class="feature flex flex-col bg-[#eeeaf1] min-[54rem]:col-span-2">
-    <h2>Kdo už zaplatil?</h2>
+  <article class="feature group flex flex-col bg-[#eeeaf1] min-[54rem]:col-span-2">
+    <h2>Kdo ještě dluží?</h2>
     <p>
-      Přišla jen část peněz? Zapište, kolik dorazilo. Po splatnosti můžete poslat upomínku přímo
-      z&nbsp;přehledu.
+      Přišla jen část platby? Zapište částku a&nbsp;Cinkbot spočítá, kolik zbývá doplatit.
+      Po&nbsp;splatnosti můžete poslat upomínku přímo z&nbsp;přehledu.
     </p>
-    <div class="my-auto py-8">
+    <a class="action" href="/docs/uhrady-a-upominky">
+      Jak zapsat úhradu <Icon name="arrow" size={16} />
+    </a>
+    <div class="my-auto py-6">
       <Bell />
     </div>
   </article>
@@ -45,7 +48,17 @@ import AgentExamples from "./AgentExamples.astro";
       />
     </div>
   </article>
-  <Connect />
+  <article class="feature group flex flex-col border border-border bg-[#faf9fb] min-[54rem]:col-span-3">
+    <h2>Všechno pro účetní.</h2>
+    <p>
+      Stáhněte až 100 dokladů v&nbsp;jednom ZIPu. Najdete v&nbsp;něm faktury v&nbsp;PDF a&nbsp;ISDOC
+      i&nbsp;přehled v&nbsp;CSV. Účetní můžete také pozvat přímo do týmu.
+    </p>
+    <a class="action" href="/docs/ucetni">
+      Jak předat podklady <Icon name="arrow" size={16} />
+    </a>
+    <ExportFolder />
+  </article>
 </section>
 
 <style>
