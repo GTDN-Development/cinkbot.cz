@@ -21,7 +21,7 @@
     type ExportFormat,
     type Period,
   } from "./export.ts";
-  import { today } from "./format.ts";
+  import { date, today, wrapAmount } from "./format.ts";
   import InvoiceSelection from "./InvoiceSelection.svelte";
   import type { InvoiceRow } from "./list-rows.ts";
 
@@ -228,18 +228,20 @@
   {/if}
   <Dialog.Content
     {@attach fitDialog}
+    mobileSheet
     showCloseButton={false}
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none"
+    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:gap-0 max-sm:overflow-hidden max-sm:p-0"
   >
     <div
-      class="grid min-w-0 content-start gap-5 overflow-y-auto p-4 sm:p-6"
+      class="grid min-w-0 content-start gap-4 overflow-y-auto p-4 max-[22rem]:gap-3 sm:p-6"
       onchange={() => (problem = "")}
     >
       <Dialog.Header class="relative pr-10 text-left">
-        <Dialog.Title>{targets ? "Export výběru" : "Export faktur"}</Dialog.Title>
+        <Dialog.Title class="text-lg tracking-tight">
+          {targets ? "Export výběru" : "Export faktur"}
+        </Dialog.Title>
         <Dialog.Description class="wrap-anywhere">
-          {profile.name} · {#if targets}Pouze označené vystavené doklady.{:else}Poslední verze
-            vystavených faktur včetně dobropisů a storen.{/if} Koncepty se neexportují.
+          {profile.name} · {targets ? "Jen označené doklady" : "Včetně dobropisů a storen"}
         </Dialog.Description>
         <Dialog.Close
           aria-label="Zavřít"
@@ -254,21 +256,6 @@
       </Dialog.Header>
       {#if targets}
         <InvoiceSelection {targets} />
-      {:else}
-        <Button
-          variant="outline"
-          class="w-full max-md:h-11"
-          disabled={pending}
-          onclick={() => {
-            invoiceStatus = "issued";
-            term = "";
-            label = undefined;
-            changePeriod("previousMonth");
-            problem = "";
-          }}
-        >
-          Podklady za minulý měsíc
-        </Button>
       {/if}
       <Field.Field class="min-w-0 gap-2">
         <Field.Label for="export-format">Formát</Field.Label>
@@ -283,12 +270,12 @@
             <NativeSelect.Option value={key}>{option[0]}</NativeSelect.Option>
           {/each}
         </NativeSelect.Root>
-        <Field.Description id="format-help" class="min-h-10 text-[13px]">
+        <Field.Description id="format-help" class="text-[13px]">
           {formats[format][1]}
         </Field.Description>
       </Field.Field>
       {#if !targets}
-        <div class="grid min-w-0 grid-cols-2 gap-3">
+        <div class="grid min-w-0 grid-cols-2 gap-3 max-[19rem]:grid-cols-1">
           <Field.Field class="min-w-0 gap-2">
             <Field.Label for="export-period">Období</Field.Label>
             <NativeSelect.Root
@@ -314,49 +301,41 @@
               <NativeSelect.Option value="tax">DUZP</NativeSelect.Option>
             </NativeSelect.Root>
           </Field.Field>
-          <Field.Field class="min-w-0 gap-2" data-invalid={!validFrom}>
-            <Field.Label for="export-from">Od</Field.Label>
-            <DatePicker
-              id="export-from"
-              label="Datum od"
-              disabled={pending}
-              invalid={!validFrom}
-              bind:value={
-                () => range.from,
-                (value) => {
-                  period = "custom";
-                  range.from = value;
-                  problem = "";
-                }
-              }
-            />
-          </Field.Field>
-          <Field.Field class="min-w-0 gap-2" data-invalid={!validTo || backwards}>
-            <Field.Label for="export-to">Do</Field.Label>
-            <DatePicker
-              id="export-to"
-              label="Datum do"
-              disabled={pending}
-              invalid={!validTo || backwards}
-              bind:value={
-                () => range.to,
-                (value) => {
-                  period = "custom";
-                  range.to = value;
-                  problem = "";
-                }
-              }
-            />
-          </Field.Field>
+          {#if period === "custom" || !validFrom || !validTo || backwards}
+            <Field.Field class="min-w-0 gap-2" data-invalid={!validFrom}>
+              <Field.Label for="export-from">Od</Field.Label>
+              <DatePicker
+                id="export-from"
+                label="Datum od"
+                disabled={pending}
+                invalid={!validFrom}
+                bind:value={range.from}
+              />
+            </Field.Field>
+            <Field.Field class="min-w-0 gap-2" data-invalid={!validTo || backwards}>
+              <Field.Label for="export-to">Do</Field.Label>
+              <DatePicker
+                id="export-to"
+                label="Datum do"
+                disabled={pending}
+                invalid={!validTo || backwards}
+                bind:value={range.to}
+              />
+            </Field.Field>
+          {:else}
+            <p class="col-span-full text-[13px] text-muted-foreground tabular-nums">
+              {date(range.from)} – {date(range.to)}
+            </p>
+          {/if}
           {#if !validFrom || !validTo || backwards}
-            <Field.Error role="alert" class="col-span-2">
+            <Field.Error role="alert" class="col-span-full">
               {backwards
                 ? "Konec období nesmí být před začátkem."
                 : "Zadejte platné datum od i do."}
             </Field.Error>
           {/if}
           {#if dateBy === "tax"}
-            <p class="col-span-2 text-[13px] text-muted-foreground">
+            <p class="col-span-full text-[13px] text-muted-foreground">
               U faktur bez DUZP použijeme datum vystavení.
             </p>
           {/if}
@@ -413,6 +392,22 @@
             <Field.Description class="text-[13px]">
               Úhrady odpovídají stavu v okamžiku exportu.
             </Field.Description>
+          {/if}
+          {#if term || label || invoiceStatus !== "issued"}
+            <Button
+              variant="link"
+              class="h-auto w-fit max-w-full justify-start px-0 text-left text-[13px] whitespace-normal max-md:min-h-11"
+              disabled={pending}
+              onclick={() => {
+                invoiceStatus = "issued";
+                term = "";
+                label = undefined;
+                changePeriod("previousMonth");
+                problem = "";
+              }}
+            >
+              Všechny faktury za minulý měsíc
+            </Button>
           {/if}
         </Field.Field>
       {/if}
@@ -499,7 +494,7 @@
         </div>
       {/if}
     </div>
-    <div class="grid min-w-0 gap-3 border-t p-4 sm:px-6">
+    <div class="grid min-w-0 gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
       <div
         role="status"
         aria-live="polite"
@@ -507,7 +502,7 @@
       >
         {#if summary?.total}
           <span>{invoices(summary.total)}</span>
-          <strong>Vyfakturováno {amount(summary.grossHalere)}</strong>
+          <strong class="min-w-0 wrap-anywhere">{wrapAmount(amount(summary.grossHalere))}</strong>
         {:else if summary}
           <span>Výběru neodpovídá žádná vystavená faktura.</span>
         {:else if preview?.error}
@@ -533,7 +528,7 @@
       {:else if problem}
         <p role="alert" class="text-destructive text-sm">{problem}</p>
       {/if}
-      <Dialog.Footer class="flex-row justify-end">
+      <Dialog.Footer class="flex-row flex-wrap justify-end max-sm:[&>button:last-child]:grow">
         <Dialog.Close class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}>
           Zrušit
         </Dialog.Close>

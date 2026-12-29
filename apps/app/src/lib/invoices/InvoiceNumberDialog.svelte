@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import { fitDialog } from "../components/viewport.ts";
   import { tick, untrack } from "svelte";
   import { ArrowRight, LoaderCircle, TriangleAlert } from "@lucide/svelte";
   import {
@@ -201,7 +202,9 @@
   }}
 >
   <Dialog.Content
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-3xl"
+    {@attach fitDialog}
+    mobileSheet
+    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:gap-0 max-sm:overflow-hidden max-sm:p-0 sm:max-w-3xl"
     showCloseButton={false}
     onInteractOutside={(e) => {
       if (pending || changes.length || paste.trim()) e.preventDefault();
@@ -210,26 +213,27 @@
       if (pending) e.preventDefault();
     }}
   >
-    <Dialog.Header class="border-b p-4 text-left sm:px-6">
-      <Dialog.Title>{preview ? "Zkontrolujte změny" : "Upravit číslo a VS"}</Dialog.Title>
-      <Dialog.Description>
-        {#if preview}
-          {invoices(preview.items.length)} · Každá opravená faktura dostane novou verzi. Úhrady i předchozí
-          verze zůstanou zachované.
-        {:else}
-          Číslo faktury a variabilní symbol (VS) můžete měnit nezávisle. Pokud VS vymažete, faktura
-          zůstane bez něj.
-          {#if rows.length > renumberLimit}
-            Najednou můžete opravit až {renumberLimit} faktur.
-          {/if}
-        {/if}
-      </Dialog.Description>
-    </Dialog.Header>
     <div
       bind:this={panel}
       tabindex="-1"
       class="min-w-0 overflow-y-auto px-4 wrap-anywhere outline-none sm:px-6"
     >
+      <Dialog.Header class="border-b py-4 text-left">
+        <Dialog.Title class="text-lg tracking-tight">
+          {preview ? "Zkontrolujte změny" : "Upravit číslo a VS"}
+        </Dialog.Title>
+        <Dialog.Description>
+          {#if preview}
+            {invoices(preview.items.length)} · Úhrady i předchozí verze zůstanou zachované.
+          {:else}
+            Číslo faktury a variabilní symbol (VS) se mění zvlášť. Pro odstranění VS nechte jeho
+            pole prázdné.
+            {#if rows.length > renumberLimit}
+              Najednou můžete opravit až {renumberLimit} faktur.
+            {/if}
+          {/if}
+        </Dialog.Description>
+      </Dialog.Header>
       {#if preview}
         <ul class="divide-y">
           {#each preview.items as item (item.id)}
@@ -362,7 +366,7 @@
         </ul>
       {/if}
     </div>
-    <div class="grid gap-2 border-t p-4 sm:px-6">
+    <div class="grid gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
       {#if problem}
         <Field.Error role="alert">{problem}</Field.Error>
       {:else if stale}
@@ -390,7 +394,7 @@
       {:else if changes.length && !selection}
         <Field.Error role="alert">Zkontrolujte zvýrazněná pole.</Field.Error>
       {/if}
-      <Dialog.Footer class="flex-row flex-wrap justify-end">
+      <Dialog.Footer class="flex-row flex-wrap justify-end max-sm:[&>button:last-child]:grow">
         {#if preview && !saved}
           <Button
             variant="outline"

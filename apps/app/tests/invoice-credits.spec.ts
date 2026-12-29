@@ -174,11 +174,16 @@ test("the VAT credit agrees with the exported invoice, CSV, ISDOC and mailed PDF
   await page.getByRole("button", { name: "Vystavit dobropis", exact: true }).click();
   await expect(tax).toHaveValue(await date.inputValue());
   await dialog.locator("#credit-reason").fill("Reklamace části zakázky");
+  await expect(dialog.getByText("Celá faktura")).toBeVisible();
+  await expect(dialog).toContainText("-345 Kč");
+  await dialog.getByRole("button", { name: /Upravit částky/ }).click();
   await dialog.getByRole("button", { name: "Vynulovat vše" }).click();
   const amounts = dialog.locator("input[id^=credit-line-]");
   await expect(amounts.first()).toHaveValue("0");
   await amounts.first().fill("50");
   await amounts.last().fill("25");
+  await dialog.getByRole("button", { name: /Skrýt rozpis/ }).click();
+  await expect(dialog.getByText("Částečná oprava")).toBeVisible();
   await expect(dialog).toContainText("-88,50 Kč");
   await dialog.getByRole("button", { name: "Vystavit dobropis" }).click();
   await expect(page.getByRole("heading", { name: /^Opravný daňový doklad .*002$/ })).toBeVisible();

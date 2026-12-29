@@ -43,6 +43,7 @@ test("export an accounting bundle and a filtered CSV without changing any invoic
   const summary = dialog.getByRole("status");
   await expect(summary).toContainText("1 faktura");
   await expect(summary).toContainText("150,02 Kč");
+  await expect(dialog.getByRole("textbox", { name: "Datum od" })).toHaveCount(0);
   await expect(button).toBeEnabled();
   await dialog.getByLabel("Období", { exact: true }).selectOption("previousMonth");
   await expect(summary).toContainText("žádná vystavená faktura");
@@ -109,6 +110,7 @@ test("export an accounting bundle and a filtered CSV without changing any invoic
   await expect(dialog).toContainText("Hledaný výraz „sici“");
   await expect(dialog.getByLabel("Stav faktur")).toHaveValue("unpaid");
   expect(await dialog.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(360);
+  await dialog.getByLabel("Období", { exact: true }).selectOption("custom");
   await dialog.getByRole("button", { name: "Vybrat datum od", exact: true }).click();
   await expect(page.getByRole("button", { name: "Další měsíc" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -121,6 +123,7 @@ test("export an accounting bundle and a filtered CSV without changing any invoic
   await expect(dialog.getByRole("alert")).toContainText("Konec období");
   await expect(csvButton).toBeDisabled();
   await dialog.getByLabel("Období", { exact: true }).selectOption("year");
+  await expect(from).toHaveCount(0);
   await expect(summary).toContainText("1 faktura");
   const csvFile = page.waitForEvent("download");
   await csvButton.click();

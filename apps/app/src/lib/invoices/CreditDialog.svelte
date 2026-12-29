@@ -2,7 +2,7 @@
   import { fitDialog } from "../components/viewport.ts";
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
-  import { FileMinus2, LoaderCircle, X } from "@lucide/svelte";
+  import { ChevronDown, FileMinus2, LoaderCircle, X } from "@lucide/svelte";
   import {
     calculateLineTotals,
     invoiceLine,
@@ -42,6 +42,8 @@
     payer && earliest > invoice.issueDate ? earliest : invoice.issueDate
   );
   let open = $state(false);
+  let title = $state<HTMLElement | null>(null);
+  let showLines = $state(false);
   let reason = $state("");
   let issueDate = $state("");
   let taxDate = $state("");
@@ -72,6 +74,7 @@
       issueDate = today();
       taxDateLinked = true;
       taxDate = payer ? issueDate : "";
+      showLines = false;
       fillAmounts(false);
       reason = problem = "";
       submitted = conflict = false;
@@ -129,6 +132,7 @@
       })
   );
   const invalid = $derived(rows.some((row) => row.error));
+  const full = $derived(rows.every(({ line, totals }) => totals?.netHalere === line.netHalere));
   const net = $derived(rows.reduce((sum, row) => sum + (row.totals?.netHalere ?? 0), 0));
   const vat = $derived(rows.reduce((sum, row) => sum + (row.totals?.vatHalere ?? 0), 0));
   const gross = $derived(net + vat);
@@ -140,6 +144,7 @@
     submitted = true;
     problem = "";
     if (reasonError || issueError || taxError || invalid || !gross) {
+      if (invalid || !gross) showLines = true;
       const form = event.currentTarget as HTMLFormElement;
       await tick();
       form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -201,8 +206,18 @@
   </Dialog.Trigger>
   <Dialog.Content
     {@attach fitDialog}
+    mobileSheet
     showCloseButton={false}
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
+    class="group/credit max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:overflow-hidden max-sm:p-0 max-sm:pb-0 sm:max-w-xl"
+    onOpenAutoFocus={(event) => {
+      if (title) {
+        event.preventDefault();
+        const target = matchMedia("(pointer: coarse)").matches
+          ? title
+          : document.getElementById("credit-reason");
+        target?.focus({ preventScroll: true });
+      }
+    }}
     onEscapeKeydown={(event) => {
       if (pending) event.preventDefault();
     }}
@@ -215,14 +230,29 @@
       novalidate
       onsubmit={submit}
       aria-busy={pending}
-      class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
+      class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-y-auto group-data-[over-keyboard]/credit:block [@media(max-height:36rem)]:block"
     >
       <div class="grid min-w-0 content-start gap-4 overflow-y-auto p-4 sm:gap-3 sm:px-6 sm:py-5">
-        <Dialog.Header class="pr-8 text-left">
-          <Dialog.Title>{payer ? "Vystavit dobropis" : "Stornovat fakturu"}</Dialog.Title>
+        <Dialog.Header class="relative pr-9 text-left">
+          <Dialog.Title tabindex={-1} bind:ref={title} class="text-base outline-none">
+            {payer ? "Vystavit dobropis" : "Stornovat fakturu"}
+          </Dialog.Title>
           <Dialog.Description class="wrap-anywhere">
-            {creditTitle(invoice)} k faktuře {invoice.number} · {invoice.customer?.fields.name}
+            {payer ? creditTitle(invoice) + " k faktuře" : "Faktura"}
+            {invoice.number} · {invoice.customer?.fields.name}
           </Dialog.Description>
+          <Dialog.Close
+            disabled={pending}
+            aria-label="Zavřít"
+            type="button"
+            class={buttonVariants({
+              variant: "ghost",
+              size: "icon-sm",
+              class: "absolute -top-2 -right-2 max-md:size-11",
+            })}
+          >
+            <X />
+          </Dialog.Close>
         </Dialog.Header>
         <Field.Field class="gap-2" data-invalid={reasonError}>
           <Field.Label for="credit-reason">Důvod opravy</Field.Label>
@@ -293,70 +323,99 @@
             </Field.Field>
           {/if}
         </div>
-        <section class="min-w-0 space-y-1">
-          <div class="flex flex-wrap items-center justify-between gap-x-2">
-            <h3 class="font-semibold">{payer ? "Částky bez DPH" : "Částky ke stornu"}</h3>
-            {#if rows.length > 1}
-              <Button
-                type="button"
-                variant="link"
-                class="h-auto p-0 text-[13px] underline max-md:h-11"
-                disabled={pending}
-                onclick={() => fillAmounts(!!gross || invalid)}
-              >
-                {gross || invalid ? "Vynulovat vše" : "Doplnit vše"}
-              </Button>
-            {/if}
-          </div>
-          <p class="text-[13px] text-muted-foreground">
-            Pro částečnou opravu snižte částky. Nulou položku vynecháte.
-          </p>
-          <ul class="divide-y">
-            {#each rows as { item, line, totals, error }, index (item.id)}
-              {@const id = "credit-line-" + item.id}
-              {@const empty = submitted && !invalid && !gross && !index}
-              <li
-                class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(8rem,40%)] items-center gap-x-3 gap-y-1 py-2 last:pb-0 sm:grid-cols-[minmax(0,1fr)_10rem]"
-              >
-                <div class="min-w-0 wrap-anywhere">
-                  <Field.Label for={id}>{item.name}</Field.Label>
-                  {#if item.description}
-                    <p class="line-clamp-2 text-[13px] text-muted-foreground">{item.description}</p>
+        {#if rows.length > 1}
+          <button
+            type="button"
+            class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-muted/60 px-3 py-2 text-left hover:bg-muted"
+            aria-expanded={showLines}
+            disabled={pending}
+            onclick={() => (showLines = !showLines)}
+          >
+            <span class="font-medium">
+              {invalid || !gross
+                ? "Zkontrolujte částky"
+                : full
+                  ? settlement.creditedHalere
+                    ? "Zbývající část faktury"
+                    : "Celá faktura"
+                  : "Částečná oprava"}
+            </span>
+            <span class="flex items-center gap-1 text-[13px] text-muted-foreground">
+              {showLines ? "Skrýt rozpis" : "Upravit částky"}
+              <ChevronDown class={showLines ? "size-4 rotate-180" : "size-4"} />
+            </span>
+          </button>
+        {/if}
+        {#if rows.length < 2 || showLines}
+          <section class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-x-2">
+              <h3 class="font-semibold">{payer ? "Částky bez DPH" : "Částky ke stornu"}</h3>
+              {#if rows.length > 1}
+                <Button
+                  type="button"
+                  variant="link"
+                  class="h-auto p-0 text-[13px] underline max-md:h-11"
+                  disabled={pending}
+                  onclick={() => fillAmounts(!!gross || invalid)}
+                >
+                  {gross || invalid ? "Vynulovat vše" : "Doplnit vše"}
+                </Button>
+              {/if}
+            </div>
+            <p class="text-[13px] text-muted-foreground">
+              {rows.length > 1 ? "Nulou položku vynecháte." : "Pro částečnou opravu částku snižte."}
+            </p>
+            <ul class="divide-y">
+              {#each rows as { item, line, totals, error }, index (item.id)}
+                {@const id = "credit-line-" + item.id}
+                {@const empty = submitted && !invalid && !gross && !index}
+                <li
+                  class="grid min-w-0 items-center gap-x-3 gap-y-1 py-2 last:pb-0 min-[23rem]:grid-cols-[minmax(0,1fr)_minmax(8rem,40%)] sm:grid-cols-[minmax(0,1fr)_10rem]"
+                >
+                  <div class="min-w-0 wrap-anywhere">
+                    <Field.Label for={id}>{item.name}</Field.Label>
+                    {#if item.description}
+                      <p class="line-clamp-2 text-[13px] text-muted-foreground">
+                        {item.description}
+                      </p>
+                    {/if}
+                    <p id={id + "-hint"} class="mt-1 text-[13px] text-muted-foreground">
+                      Zbývá {money(line.netHalere)}{payer ? " · DPH " + item.vatRate + " %" : ""}
+                    </p>
+                  </div>
+                  <InputGroup.Root class="min-w-0 max-md:h-11">
+                    <InputGroup.Input
+                      {id}
+                      bind:value={amounts[item.id]}
+                      inputmode="decimal"
+                      autocomplete="off"
+                      maxlength={30}
+                      class="min-w-0 text-right tabular-nums"
+                      disabled={pending}
+                      aria-invalid={!!error || empty}
+                      aria-describedby={id + (error || empty ? "-error" : "-hint")}
+                      onfocus={(event) => event.currentTarget.select()}
+                    />
+                    <InputGroup.Addon align="inline-end">
+                      <InputGroup.Text>Kč</InputGroup.Text>
+                    </InputGroup.Addon>
+                  </InputGroup.Root>
+                  {#if error || empty}
+                    <Field.Error class="col-span-full" id={id + "-error"}>
+                      {error || "Zadejte alespoň jednu kladnou částku."}
+                    </Field.Error>
+                  {:else if payer && totals}
+                    <p
+                      class="col-span-full text-right text-[13px] text-muted-foreground tabular-nums"
+                    >
+                      S DPH {money(-totals.grossHalere)}
+                    </p>
                   {/if}
-                  <p id={id + "-hint"} class="mt-1 text-[13px] text-muted-foreground">
-                    Zbývá {money(line.netHalere)}{payer ? " · DPH " + item.vatRate + " %" : ""}
-                  </p>
-                </div>
-                <InputGroup.Root class="min-w-0 max-md:h-11">
-                  <InputGroup.Input
-                    {id}
-                    bind:value={amounts[item.id]}
-                    inputmode="decimal"
-                    autocomplete="off"
-                    maxlength={30}
-                    class="min-w-0 text-right tabular-nums"
-                    disabled={pending}
-                    aria-invalid={!!error || empty}
-                    aria-describedby={id + (error || empty ? "-error" : "-hint")}
-                    onfocus={(event) => event.currentTarget.select()}
-                  />
-                  <InputGroup.Addon align="inline-end">
-                    <InputGroup.Text>Kč</InputGroup.Text>
-                  </InputGroup.Addon>
-                </InputGroup.Root>
-                {#if error || empty}
-                  <Field.Error class="col-span-2" id={id + "-error"}>
-                    {error || "Zadejte alespoň jednu kladnou částku."}
-                  </Field.Error>
-                {:else if payer && totals}
-                  <p class="col-span-2 text-right text-[13px] text-muted-foreground tabular-nums">
-                    S DPH {money(-totals.grossHalere)}
-                  </p>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </section>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
       </div>
       <div
         class="grid min-w-0 gap-3 border-t p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6"
@@ -396,7 +455,7 @@
           Po vystavení už nelze fakturu ani doklad upravit. Peníze ani e-mail se neodešlou.
         </p>
         {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
-        <Dialog.Footer class="flex-row justify-end">
+        <Dialog.Footer class="flex-row flex-wrap justify-end">
           <Dialog.Close
             type="button"
             disabled={pending}
@@ -413,18 +472,6 @@
           </Button>
         </Dialog.Footer>
       </div>
-      <Dialog.Close
-        disabled={pending}
-        aria-label="Zavřít"
-        type="button"
-        class={buttonVariants({
-          variant: "ghost",
-          size: "icon-sm",
-          class: "absolute top-2 right-2 max-md:size-11 md:top-4 md:right-4",
-        })}
-      >
-        <X />
-      </Dialog.Close>
     </form>
   </Dialog.Content>
 </Dialog.Root>

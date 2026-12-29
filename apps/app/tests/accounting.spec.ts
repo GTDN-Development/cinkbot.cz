@@ -77,7 +77,7 @@ test("owner hands off a period, reviews a billing change and sees the new revisi
   expect(await (await filtered).failure()).toBeNull();
   await button("Exportovat faktury").click();
   await expect(dialog).toContainText("Hledaný výraz");
-  await button("Podklady za minulý měsíc").click();
+  await button("Všechny faktury za minulý měsíc").click();
   await expect(page.getByLabel("Období", { exact: true })).toHaveValue("previousMonth");
   await expect(dialog.getByLabel("Stav faktur")).toHaveValue("issued");
   await expect(dialog).not.toContainText("Hledaný výraz");

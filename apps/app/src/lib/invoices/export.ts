@@ -2,12 +2,9 @@ import type { ExportFormat } from "@cinkbot/core/accounting";
 export { exportLimits, exportFormat, type ExportFormat } from "@cinkbot/core/accounting";
 
 export const formats = {
-  bundle: [
-    "Podklady pro účetní (ZIP)",
-    "Přehled pro Excel a každý doklad ve dvou souborech. PDF ke čtení a ISDOC pro import.",
-  ],
+  bundle: ["Podklady pro účetní (ZIP)", "Přehled pro Excel a každý doklad v PDF a ISDOC."],
   pdf: ["Faktury v PDF (ZIP)", "Každý doklad jako samostatné PDF v původním vzhledu."],
-  isdoc: ["ISDOC 6.0.2 (ZIP)", "Každý doklad jako soubor .isdoc pro import do účetního programu."],
+  isdoc: ["ISDOC 6.0.2 (ZIP)", "Samostatné soubory pro import do účetního programu."],
   excel: [
     "CSV pro Excel",
     "Středník a desetinná čárka. IČO a variabilní symbol načtěte v Excelu jako text, aby zůstaly úvodní nuly.",
