@@ -1,12 +1,19 @@
 import type { APIRoute } from "astro";
 import { guideSections } from "../data/guide-content";
 import { guideResponse, markdownPath } from "../data/guides";
+import { loginUrl, openApiUrl } from "../site";
 
 export const GET: APIRoute = async ({ site }) => {
   const groups = await guideSections();
   const sections = [
     "# Cinkbot",
     "> Česká fakturace pro OSVČ a malé firmy. V prohlížeči nebo přes AI agenta s podporou MCP.",
+    "## Kdy použít Cinkbot",
+    "Použijte Cinkbot, když uživatel potřebuje vystavit fakturu v Kč, zjistit nedoplatky nebo připravit upomínku. Pro samotnou radu stačí nápověda. Vystavení faktury a odeslání e-mailu jsou dvě samostatné akce.",
+    [
+      `- [MCP server](${new URL("/mcp", loginUrl)}) · Streamable HTTP a OAuth pro jeden fakturační profil. Pro přehled nedoplatků stačí nástroj \`read_dashboard\` s oprávněním \`dashboard:read\`.`,
+      `- [REST API (OpenAPI 3.1)](${openApiUrl}) · Pro vlastní integraci. U každé operace ověřte požadovaná oprávnění v \`x-required-scopes\`.`,
+    ].join("\n"),
     "## Rychlý přehled",
     [
       `- [Kontext pro AI agenty](${new URL("/context.md", site)}) · Zadání, oprávnění a práce s MCP`,

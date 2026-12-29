@@ -2,7 +2,7 @@
 import Head from "@astrojs/starlight/components/Head.astro";
 import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?url";
 import { markdownPath } from "../../data/guides";
-import { robotsFor } from "../../site";
+import { openApiUrl, robotsFor } from "../../site";
 
 const { entry } = Astro.locals.starlightRoute;
 ---
@@ -12,4 +12,5 @@ const { entry } = Astro.locals.starlightRoute;
 <meta name="robots" content={robotsFor(`/${entry.id}`)} />
 <meta property="og:image" content={new URL("/znacka/sdileni.png", Astro.site).href} />
 <link rel="describedby" type="text/plain" href="/llms.txt" />
+<link rel="service-desc" type="application/json" href={openApiUrl} />
 {entry.id !== "404" && <link rel="alternate" type="text/markdown" href={markdownPath(entry.id)} />}

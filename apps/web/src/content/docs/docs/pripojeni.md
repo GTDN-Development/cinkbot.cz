@@ -68,3 +68,7 @@ Pokud se přihlášení nespustí, zadejte `codex mcp login cinkbot`.
 ## Dokončení připojení
 
 Při přihlášení v Cinkbotu zkontrolujte fakturační profil a [oprávnění](/docs/opravneni). Pro první dotaz stačí zapnout jen **Čtení → Číst přehled fakturace**. Zvolte **Povolit přístup** a v chatu se zeptejte [„Kolik mi ještě dluží?“](/docs/agenti#kolik-mi-ještě-dluží).
+
+## Vlastní integrace přes REST API
+
+Pro propojení s vlastním softwarem použijte [specifikaci OpenAPI 3.1](https://app.cinkbot.cz/api/v1/openapi.json). Požadovaná oprávnění najdete u každé operace v `x-required-scopes`. Fakturační profil určuje přístupový token, při volání ho nezadáváte.

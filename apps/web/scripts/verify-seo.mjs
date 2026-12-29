@@ -253,6 +253,12 @@ test("Starlight guides can be copied, opened, searched and read in bulk", async 
   assert.ok(context.startsWith("\uFEFF# Cinkbot"));
   const login = querySelectorAll(pages.get("/"), 'header a[data-slot="button"]')[0].attributes.href;
   assert.ok(context.includes(new URL("/mcp", login).href));
+  const spec = new URL("/api/v1/openapi.json", login).href;
+  assert.ok(index.includes(`](${spec})`) && full.includes(`](${spec})`));
+  assert.ok(index.includes("## Kdy použít Cinkbot"));
+  for (const [page, doc] of pages) {
+    assert.equal(querySelectorAll(doc, 'link[rel="service-desc"]')[0].attributes.href, spec, page);
+  }
   for (const path of ["/context.md", "/llms.txt", "/llms-full.txt"]) {
     assert.ok(querySelectorAll(pages.get("/docs"), `main a[href="${path}"]`).length, path);
   }
@@ -398,8 +404,8 @@ test("Middleware respects Accept weights, methods and paths outside negotiation"
   for (const [path, method] of [
     ["/", "POST"],
     ["/docs/index.md", "POST"],
-    ["/docs/unknown"],
-    ["/404"],
+    ["/docs/"],
+    ["/znacka/LICENSE"],
     ["/context.md"],
     ["/llms.txt"],
     ["/_astro/style.css"],
@@ -408,5 +414,31 @@ test("Middleware respects Accept weights, methods and paths outside negotiation"
     assert.equal(result.get("x-middleware-next"), "1", path);
     assert.equal(result.get("Vary"), null, path);
     assert.equal(result.get("Link"), null, path);
+  }
+});
+
+test("Agents can find the live API and recover from missing pages", async () => {
+  const spec = new URL(
+    "/api/v1/openapi.json",
+    process.env.PUBLIC_APP_URL || "https://app.cinkbot.cz"
+  ).href;
+  const response = (path, accept, method = "GET") =>
+    middleware(new Request(origin + path, { method, headers: { accept } }));
+  const redirect = response("/openapi.json", "application/json");
+  assert.equal(redirect.status, 307);
+  assert.equal(redirect.headers.get("location"), spec);
+  for (const path of ["/missing", "/docs/unknown", "/api/unknown"]) {
+    assert.equal(response(path, "text/html").headers.get("x-middleware-next"), "1");
+    const markdown = response(path, "text/markdown");
+    assert.equal(markdown.status, 404);
+    assert.equal(markdown.headers.get("Vary"), "Accept");
+    assert.match(markdown.headers.get("Content-Type"), /^text\/markdown/);
+    assert.ok((await markdown.text()).includes(`](${origin}/llms.txt)`));
+    const json = response(path, "application/json");
+    assert.equal(json.status, 404);
+    assert.equal((await json.json()).openapi, spec);
+    const head = response(path, "text/markdown", "HEAD");
+    assert.equal(head.status, 404);
+    assert.equal(head.body, null);
   }
 });

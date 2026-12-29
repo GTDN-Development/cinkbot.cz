@@ -1,10 +1,12 @@
-const hosted = "https://app.cinkbot.cz";
+import { apiSpec, hosted } from "./data/links";
+
 const appOrigin = new URL(
   import.meta.env.PUBLIC_APP_URL || (import.meta.env.DEV ? "http://127.0.0.1:5174" : hosted)
 ).origin;
 
 export const loginUrl = new URL("/", appOrigin).href;
 export const registerUrl = new URL("/registrace", appOrigin).href;
+export const openApiUrl = apiSpec(appOrigin);
 export const isPreview = import.meta.env.DEV || process.env.VERCEL_ENV === "preview";
 
 export function robotsFor(path: string) {
