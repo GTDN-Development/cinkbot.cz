@@ -11,14 +11,15 @@
   import { customerHref, recurringHref, viewHref } from "../navigation.ts";
   import { changeRecurring } from "../recurring.remote.ts";
   import type { WorkspaceData } from "../workspace.ts";
-  import { date, today } from "./format.ts";
+  import { date } from "./format.ts";
+  import ConfirmRecurringEmail from "./ConfirmRecurringEmail.svelte";
   import InvoiceBreakdown from "./InvoiceBreakdown.svelte";
   import InvoiceQuickActions from "./InvoiceQuickActions.svelte";
   import InvoiceRows from "./InvoiceRows.svelte";
   import { sortColumns, type InvoiceOrder } from "./invoice-sorting.ts";
   import InvoiceSortMenu from "./InvoiceSortMenu.svelte";
   import type { InvoiceRowList } from "./list-rows.ts";
-  import { recurringUrl, watchRecurring } from "./recurring.ts";
+  import { deliveryProblem, recurringClock, recurringUrl, watchRecurring } from "./recurring.ts";
   import RecurringPages from "./RecurringPages.svelte";
 
   let {
@@ -46,6 +47,13 @@
   const active = $derived(template.status === "active" && !template.problem);
   const paused = $derived(template.status === "paused");
   const ended = $derived(template.status === "ended");
+  const clock = $derived(recurringClock());
+  const next = $derived(
+    paused ? firstOnOrAfter(template.nextDate, template.interval, clock.day) : template.nextDate
+  );
+  const expired = $derived(!!template.endDate && next > template.endDate);
+  const resumeEmail = $derived(paused && !expired && !!template.sendTime);
+  const immediate = $derived(resumeEmail && next === clock.day && template.sendTime! <= clock.time);
   const address = $derived(
     [customer.street, [customer.postalCode, customer.city].filter(Boolean).join(" ")]
       .filter(Boolean)
@@ -55,21 +63,43 @@
   let historyTitle: HTMLElement;
   let pending = $state(false);
   let deleting = $state(false);
+  let confirming = $state(false);
   let problem = $state("");
-  const refresh = watchRecurring(() => pending || deleting);
+  const refresh = watchRecurring(() => pending || deleting || confirming);
 
-  async function change(action: "pause" | "resume" | "delete") {
+  async function change(action: "pause" | "resume" | "delete", confirmed = false) {
     if (pending || !editable) return;
+    if (action === "resume" && resumeEmail && !confirmed) {
+      if (!customer.email) {
+        problem = "Odběratel nemá e-mail. Doplňte ho v kontaktu nebo v šabloně vypněte odesílání.";
+        return;
+      }
+      const now = recurringClock();
+      if (next === now.day && template.sendTime! <= now.time) {
+        confirming = true;
+        return;
+      }
+    }
     pending = true;
     problem = "";
     try {
       const { id, version } = template;
-      const result = await changeRecurring({ organizationId: profile.id, id, version, action });
+      const result = await changeRecurring({
+        organizationId: profile.id,
+        id,
+        version,
+        action,
+        ...(action === "resume" && resumeEmail && { expectedRecipient: customer.email }),
+      });
       if (!result.ok) {
         problem =
-          result.reason === "access_denied"
-            ? "Nemáte oprávnění měnit pravidelné faktury."
-            : "Šablona se mezitím změnila nebo už není dostupná. Obnovte stránku.";
+          deliveryProblem(result.issues) ??
+          (result.reason === "access_denied"
+            ? action === "resume" && resumeEmail
+              ? "K obnovení potřebujete oprávnění spravovat pravidelné faktury i odesílat faktury e-mailem."
+              : "Nemáte oprávnění měnit pravidelné faktury."
+            : "Šablona se mezitím změnila nebo už není dostupná. Obnovte stránku.");
+        if (result.issues?.some((issue) => issue.field === "expectedRecipient")) await refresh();
       } else if (action === "delete") {
         deleting = false;
         await goto(list, { replace: true });
@@ -118,20 +148,26 @@
       </div>
       <p class="mt-1 text-muted-foreground">
         {#if active}
-          Příští vystavení <time
-            class="font-medium whitespace-nowrap text-foreground"
-            datetime={template.nextDate}
-          >
+          {template.sendTime ? "Příští vystavení a odeslání" : "Příští vystavení"}
+          <time class="font-medium whitespace-nowrap text-foreground" datetime={template.nextDate}>
             {date(template.nextDate)}
           </time>
+          {#if template.sendTime}
+            v <time class="font-medium text-foreground" datetime={template.sendTime}>
+              {template.sendTime}
+            </time>
+          {/if}
         {:else if paused}
-          {@const next = firstOnOrAfter(template.nextDate, template.interval, today())}
-          {#if template.endDate && next > template.endDate}
+          {#if expired}
             Po obnovení se šablona ukončí. Do konce období už nezbývá žádný termín.
+          {:else if immediate}
+            Po obnovení se faktura vystaví a odešle hned.
           {:else}
-            Po obnovení se další faktura vystaví
-            <time class="font-medium text-foreground" datetime={next}>{date(next)}</time>. Vynechané
-            termíny se přeskočí.
+            Po obnovení se další faktura {template.sendTime ? "vystaví a odešle" : "vystaví"}
+            <time class="font-medium text-foreground" datetime={next}>
+              {date(next)}
+            </time>{template.sendTime ? " v " + template.sendTime : ""}. Vynechané termíny se
+            přeskočí.
           {/if}
         {:else if ended}
           Další faktury se už nevystaví.
@@ -155,11 +191,12 @@
           </Button>
           <Button
             variant="outline"
-            class="max-md:h-11 noscript:hidden"
+            class="h-auto min-h-9 whitespace-normal max-md:min-h-11 max-sm:px-2 noscript:hidden"
             disabled={pending}
             onclick={() => change(paused ? "resume" : "pause")}
           >
-            {#if paused}<Play />Obnovit{:else}<Pause />Pozastavit{/if}
+            {#if paused}<Play />{resumeEmail ? "Obnovit odesílání" : "Obnovit"}{:else}<Pause
+              />Pozastavit{/if}
           </Button>
         {/if}
         <Button
@@ -194,6 +231,8 @@
               <AlertDialog.Description class="wrap-anywhere">
                 Šablonu „{template.name}“ smažete natrvalo. Už vystavené faktury zůstanou v přehledu
                 faktur.
+                {#if template.sendTime && template.lastDate}Smazání nezruší e-maily čekající na
+                  odeslání.{/if}
               </AlertDialog.Description>
             </AlertDialog.Header>
             {#if problem}<p role="alert" class="text-destructive text-sm">{problem}</p>{/if}
@@ -257,6 +296,10 @@
             {#if customer.dic}DIČ {customer.dic}{/if}
           </p>
         {/if}
+        {#if template.sendTime}
+          <h3 class="pt-2 text-[13px] font-medium text-muted-foreground">Příjemce PDF</h3>
+          <p>{customer.email || "Chybí e-mail v kontaktu"}</p>
+        {/if}
       </section>
       <section>
         <h2 class="mb-2 text-[13px] font-medium text-muted-foreground">Vystavování</h2>
@@ -265,6 +308,10 @@
         >
           <dt>Perioda</dt>
           <dd>{periodLabel(template.interval)}</dd>
+          <dt>Odesílání</dt>
+          <dd>
+            {template.sendTime ? "E-mailem v " + template.sendTime + " (Praha)" : "Bez odeslání"}
+          </dd>
           {#if template.interval.unit === "months"}
             <dt>Den v měsíci</dt>
             <dd>{template.interval.monthEnd ? "Poslední" : template.interval.anchorDay + "."}</dd>
@@ -354,4 +401,10 @@
     label="Stránky faktur ze šablony"
   />
 </section>
+<ConfirmRecurringEmail
+  bind:open={confirming}
+  recipient={customer.email}
+  immediate
+  onconfirm={() => change("resume", true)}
+/>
 <InvoiceQuickActions bind:this={quickActions} {profile} {refresh} fallback={() => historyTitle} />

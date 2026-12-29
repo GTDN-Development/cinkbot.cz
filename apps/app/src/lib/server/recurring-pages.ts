@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { invoiceFromAddress } from "@cinkbot/core";
 import { error, redirect } from "@sveltejs/kit";
 import { z } from "zod";
 import { readPagination } from "../pagination.ts";
@@ -78,6 +79,7 @@ export function recurringEditor(mode: "new" | "edit" | "copy") {
         id: saved?.id ?? randomUUID(),
         version: saved?.version ?? 0,
         today: draft.issueDate,
+        mailAvailable: !!invoiceFromAddress(),
         defaultUnit: defaults.defaultUnit,
         template,
         copy: mode === "copy",

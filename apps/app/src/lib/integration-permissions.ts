@@ -75,6 +75,8 @@ export const descriptions: Partial<Record<Scope, string>> = {
     "Aplikace si může přístup průběžně obnovovat. Kdykoli ho můžete odebrat v Nastavení v části Moje propojení.",
   "directory:read":
     "Aplikace uvidí také kontaktní údaje a poznámky. Podle IČO může vyhledat veřejné údaje v ARES.",
+  "directory:write":
+    "Ke změně e-mailu odběratele s aktivním automatickým odesíláním potřebuje aplikace i oprávnění odesílat faktury.",
   "supplier:read":
     "Aplikace uvidí název, IČO, DIČ, registraci, režim DPH, adresu a kontakty dodavatele. Podle IČO může vyhledat veřejné údaje v ARES.",
   "supplier:write":
@@ -100,11 +102,11 @@ export const descriptions: Partial<Record<Scope, string>> = {
   "invoice:corrections:write":
     "Aplikace může bez dalšího potvrzení změnit i částku nebo bankovní účet na vystavené faktuře. Při povoleném čtení může také hromadně opravit čísla, variabilní symboly a údaje odběratele. Se čtením faktur a fakturačního profilu může hromadně opravit i dodavatele na dokladech. Původní verze zůstanou v historii.",
   "invoice:recurring:write":
-    "Aplikace může nastavit, upravit i zastavit automatické vystavování faktur. K náhledu potřebuje i čtení kontaktů a faktur a oprávnění vystavovat faktury. Šablony zůstanou v provozu i po odpojení aplikace.",
+    "Aplikace může nastavit, upravit i zastavit automatické vystavování. S oprávněním odesílat faktury může naplánovat i zasílání PDF. Šablony zůstanou v provozu i po odpojení aplikace. Náhled vyžaduje čtení kontaktů a faktur a oprávnění vystavovat faktury.",
   "invoice:credits:write":
     "Aplikace může vystavit samostatný doklad na část nebo celou výši faktury. Sníží tím zůstatek faktury. Peníze se tím nepřevádějí.",
   "invoice:send":
-    "Aplikace uvidí předvyplněný e-mail a může bez dalšího potvrzení odeslat fakturu v PDF i na jinou adresu, než má odběratel.",
+    "Aplikace uvidí předvyplněný e-mail a může bez dalšího potvrzení odeslat PDF i na jinou adresu, než má odběratel. Se správou pravidelných faktur může zapnout automatické odesílání na aktuální e-mail odběratele.",
   "invoice:remind":
     "Aplikace uvidí dlužnou částku, návrh zprávy s platebními údaji, příjemce, adresu pro odpověď a stav poslední upomínky. Po splatnosti může bez dalšího potvrzení poslat upomínku i na jinou adresu, než má odběratel.",
 };

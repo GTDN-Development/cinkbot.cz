@@ -164,6 +164,8 @@
                     {/if}
                     <dt>Perioda</dt>
                     <dd>{periodLabel(row.interval)}</dd>
+                    <dt>Odesílání</dt>
+                    <dd>{row.sendTime ? "PDF v " + row.sendTime : "Bez odeslání"}</dd>
                     <dt>Bez DPH</dt>
                     <dd class="text-base font-semibold wrap-anywhere">
                       {wrapAmount(money(row.totals.netHalere))}
@@ -196,7 +198,12 @@
                           <time datetime={row.nextDate}>{date(row.nextDate)}</time>
                         </Table.Cell>
                       {/if}
-                      <Table.Cell>{periodLabel(row.interval)}</Table.Cell>
+                      <Table.Cell>
+                        {periodLabel(row.interval)}
+                        <span class="mt-0.5 block text-[13px] text-muted-foreground">
+                          {row.sendTime ? "PDF v " + row.sendTime : "Bez odeslání"}
+                        </span>
+                      </Table.Cell>
                       <Table.Cell class="pr-4 text-right font-semibold">
                         {wrapAmount(money(row.totals.netHalere))}
                       </Table.Cell>
@@ -232,7 +239,7 @@
             {#if search}
               Zkuste jiný název šablony nebo odběratele.
             {:else if editable}
-              Nastavte odběratele, položky a termín automatického vystavení.
+              Nastavte, kdy se mají faktury vystavit a jestli je má odběratel dostat e-mailem.
             {:else}
               Pravidelnou fakturaci může nastavit vlastník nebo fakturant.
             {/if}

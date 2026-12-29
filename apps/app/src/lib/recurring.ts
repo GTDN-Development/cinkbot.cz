@@ -7,6 +7,7 @@ export type RecurringEditorData = {
   draft: InvoiceInput;
   defaultUnit: string;
   today: string;
+  mailAvailable: boolean;
   copy: boolean;
   template: RecurringInvoice | null;
 };

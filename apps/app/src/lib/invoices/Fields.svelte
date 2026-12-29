@@ -120,8 +120,8 @@
     if (!record) {
       draft.customer = null;
     } else if ("ico" in record) {
-      // Selecting the same client must not refresh an existing invoice implicitly.
-      if (draft.customer?.sourceId !== record.id)
+      // Templates use the live contact. Individual invoices keep their snapshot.
+      if (recurring || draft.customer?.sourceId !== record.id)
         draft.customer = copyCustomer(draft.organizationId, record);
     } else {
       const { sourceId, sourceVersion, fields } = copyCatalogItem(draft.organizationId, record);
@@ -277,7 +277,7 @@
         Vyberte odběratele nebo přidejte nového.
       </Field.Error>
     {:else if customerInfo}
-      <Field.Description>{customerInfo}</Field.Description>
+      <Field.Description class="wrap-anywhere">{customerInfo}</Field.Description>
     {/if}
   </Field.Field>
 

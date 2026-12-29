@@ -10,7 +10,12 @@
     LoaderCircle,
     Repeat2,
   } from "@lucide/svelte";
-  import { calculateDraftTotals, totalsByVatRate, type InvoiceInput } from "@cinkbot/core/invoice";
+  import {
+    calculateDraftTotals,
+    copyCustomer,
+    totalsByVatRate,
+    type InvoiceInput,
+  } from "@cinkbot/core/invoice";
   import {
     expandRecurring,
     firstOnOrAfter,
@@ -32,11 +37,14 @@
   import { Separator } from "@cinkbot/ui/separator";
   import { Switch } from "@cinkbot/ui/switch";
   import DatePicker from "../components/DatePicker.svelte";
-  import { getInvoiceBankAccounts } from "../invoices.remote.ts";
+  import { getInvoiceBankAccounts, getInvoiceDefaults } from "../invoices.remote.ts";
   import { recurringHref, viewHref } from "../navigation.ts";
+  import { onResume } from "../refresh.svelte.ts";
   import type { RecurringEditorData } from "../recurring.ts";
   import { saveRecurring } from "../recurring.remote.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
+  import AddRecipientEmail from "./AddRecipientEmail.svelte";
+  import ConfirmRecurringEmail from "./ConfirmRecurringEmail.svelte";
   import DueTerm from "./DueTerm.svelte";
   import Fields from "./Fields.svelte";
   import SupplierNotice from "./SupplierNotice.svelte";
@@ -44,6 +52,7 @@
   import { emptyLine, isBlankLine } from "./line.ts";
   import { editorPanel, reserveFooter } from "./footer.ts";
   import { showPdf } from "./print.ts";
+  import { deliveryProblem, recurringClock } from "./recurring.ts";
 
   let {
     profile,
@@ -54,7 +63,16 @@
   } = $props();
 
   const workspace = getWorkspace();
-  const { id, version, template, copy, today, defaultUnit, draft: initial } = untrack(() => editor);
+  const {
+    id,
+    version,
+    template,
+    copy,
+    today,
+    defaultUnit,
+    mailAvailable,
+    draft: initial,
+  } = untrack(() => editor);
   const editing = copy ? null : template;
   const paused = editing?.status === "paused";
   const title = editing
@@ -69,6 +87,28 @@
   if (!data.items.length) data.items.push(emptyLine(payer, defaultUnit, id));
   if (!payer) for (const item of data.items) item.vatRate = 0;
   let draft = $state<InvoiceInput>(data);
+  const clock = $derived(recurringClock());
+  const recipient = $derived(draft.customer?.fields.email ?? "");
+  let replyTo = $state(initial.supplier.fields.email);
+  // Only new templates suggest delivery. Never enable it on a copy or when
+  // editing a saved issue-only template, even if a contact later gets email.
+  let choice = $state<boolean | undefined>(template ? !!editing?.sendTime : undefined);
+  let sendTime = $state(editing?.sendTime ?? "08:00");
+  const missingEmail = $derived(!mailAvailable || !replyTo || (!!draft.customer && !recipient));
+  const sending = $derived(choice ?? !missingEmail);
+  const timeError = $derived(sending && !recurringWrite.shape.sendTime.safeParse(sendTime).success);
+  let confirming = $state(false);
+
+  onResume(async () => {
+    if (replyTo || !mailAvailable || profile.role !== "owner") return;
+    try {
+      const request = getInvoiceDefaults({ organizationId: profile.id });
+      if (request.ready || request.error) await request.refresh();
+      replyTo = (await request).draft.supplier.fields.email;
+    } catch {
+      // Keep issue-only mode available if the profile could not be refreshed.
+    }
+  });
   let name = $state(
     copy && template ? ("Kopie – " + template.name).slice(0, 120) : (template?.name ?? "")
   );
@@ -116,11 +156,14 @@
   const dateError = $derived(
     !recurringWrite.shape.nextDate.safeParse(nextDate).success
       ? "Zadejte platné datum."
-      : nextDate < minimum
-        ? "Zvolte datum od " + date(minimum) + "."
+      : nextDate < minimum || nextDate < clock.day
+        ? "Zvolte datum od " + date(minimum > clock.day ? minimum : clock.day) + "."
         : ""
   );
   const first = $derived(dateError || periodError ? "" : scheduleDate(nextDate, interval));
+  const immediate = $derived(
+    !paused && first === clock.day && (!sending || sendTime <= clock.time)
+  );
   const endError = $derived(
     endDate && !recurringWrite.shape.endDate.safeParse(endDate).success
       ? "Zadejte platné datum nebo pole nechte prázdné."
@@ -163,6 +206,8 @@
     version,
     name,
     nextDate,
+    sendTime: sending ? sendTime : null,
+    ...(sending && recipient && { expectedRecipient: recipient }),
     unit,
     every,
     dueDays,
@@ -199,7 +244,7 @@
     void focus("#recurring-error");
   }
 
-  async function submit(intent: "preview" | "save") {
+  async function submit(intent: "preview" | "save", confirmed = false) {
     if (pending || workspace.departing) return;
     submitted = true;
     problem = "";
@@ -207,7 +252,14 @@
       void focus('[aria-invalid="true"]');
       return;
     }
-    const input = recurringWrite.safeParse(values);
+    if (intent === "save" && sending && (missingEmail || timeError)) {
+      void focus(missingEmail ? "#recurring-send" : "#recurring-time");
+      return;
+    }
+    // Reviewing the document should work even without a complete email setup.
+    const input = recurringWrite.safeParse(
+      intent === "preview" ? { ...values, sendTime: null, expectedRecipient: undefined } : values
+    );
     if (!input.success || !totals) {
       report("Zkontrolujte položky a celkovou částku na faktuře.");
       return;
@@ -224,6 +276,17 @@
       fields.editAccount();
       return;
     }
+    if (intent === "save" && !confirmed && sending && !paused) {
+      // Recheck the clock at the click, including when a sleeping tab just resumed.
+      const now = recurringClock();
+      if (
+        (first === now.day && sendTime <= now.time) ||
+        (editing?.sendTime && editing.customerId !== values.customerId)
+      ) {
+        confirming = true;
+        return;
+      }
+    }
     action = intent;
     try {
       if (intent === "preview") {
@@ -233,10 +296,23 @@
       }
       const result = await saveRecurring(input.data);
       if (!result.ok) {
+        const delivery = deliveryProblem(result.issues);
+        if (delivery) {
+          report(
+            result.issues?.some(
+              (issue) => issue.field === "expectedRecipient" || issue.field === "customerId"
+            )
+              ? delivery + " Vyberte odběratele znovu."
+              : delivery
+          );
+          return;
+        }
         report(
           {
             conflict: "Šablona se mezitím změnila. Zkontrolujte uloženou verzi.",
-            access_denied: "K úpravě pravidelných faktur už nemáte oprávnění.",
+            access_denied: sending
+              ? "Potřebujete oprávnění spravovat pravidelné faktury i odesílat faktury e-mailem."
+              : "K úpravě pravidelných faktur už nemáte oprávnění.",
             not_found: "Šablona nebo odběratel už nejsou dostupní. Zkontrolujte výběr.",
             invalid_input: "Zkontrolujte fakturační údaje, termíny, účet a položky šablony.",
             duplicate: "Zkontrolujte číselnou řadu a uložené pravidelné faktury.",
@@ -281,9 +357,6 @@
     </p>
   </div>
   <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-  <p class="mt-2 text-sm text-muted-foreground">
-    Cinkbot vystaví faktury automaticky a ponechá je bez odeslání.
-  </p>
 </header>
 
 {#snippet recurring()}
@@ -405,6 +478,93 @@
       {/if}
     </div>
   {/if}
+
+  <div
+    class="col-span-full grid min-w-0 items-start gap-x-5 gap-y-3 rounded-lg border p-3 @md/editor:grid-cols-[minmax(0,1fr)_auto]"
+  >
+    <div class="grid min-w-0 gap-1">
+      <Field.Field orientation="horizontal" class="min-h-7">
+        <Switch
+          id="recurring-send"
+          class="max-md:after:-inset-y-3"
+          disabled={pending || (missingEmail && !sending)}
+          aria-describedby="recurring-send-info"
+          aria-invalid={submitted && sending && missingEmail}
+          checked={sending}
+          onCheckedChange={(enabled) => (choice = enabled)}
+        />
+        <Field.Label for="recurring-send">Odesílat PDF e-mailem</Field.Label>
+      </Field.Field>
+      <div
+        id="recurring-send-info"
+        role="status"
+        class={[
+          "text-[13px] leading-relaxed wrap-anywhere",
+          missingEmail && sending ? "text-destructive" : "text-muted-foreground",
+        ]}
+      >
+        {#if !mailAvailable}
+          Odesílání e-mailů není na serveru nastavené.
+        {:else if !replyTo}
+          {#if profile.role === "owner"}
+            Doplňte e-mail pro odpovědi ve
+            <a
+              class="font-medium underline underline-offset-2"
+              href={viewHref(profile.slug, "supplier")}
+              target="_blank"
+              rel="noopener"
+            >
+              fakturačním profilu<span class="sr-only"> (otevře se v nové kartě)</span>
+            </a>.
+          {:else}
+            Požádejte vlastníka profilu o doplnění e-mailu pro odpovědi.
+          {/if}
+        {:else if draft.customer && !recipient}
+          Odběratel nemá e-mail.
+          {#key draft.customer.sourceId}
+            <AddRecipientEmail
+              organizationId={profile.id}
+              customerId={draft.customer.sourceId}
+              onsaved={(saved) => {
+                if (!pending && draft.customer?.sourceId === saved.id) {
+                  draft.customer = copyCustomer(profile.id, saved);
+                  void focus("#recurring-send");
+                }
+              }}
+            />
+          {/key}
+        {:else if sending}
+          Při vystavení použijeme e-mailovou šablonu pro faktury a aktuální adresu z kontaktu.
+        {:else}
+          Faktury se automaticky vystaví bez odeslání.
+        {/if}
+        {#if missingEmail && sending}
+          Vypnutím odesílání můžete pokračovat.{/if}
+      </div>
+    </div>
+    {#if sending}
+      <Field.Field class="min-w-0 gap-1.5" data-invalid={submitted && timeError}>
+        <Field.Label for="recurring-time">Čas odeslání</Field.Label>
+        <div class="flex flex-wrap items-center gap-2">
+          <Input
+            id="recurring-time"
+            type="time"
+            required
+            class="w-32 max-w-full tabular-nums max-md:h-11"
+            bind:value={sendTime}
+            aria-invalid={submitted && timeError}
+            aria-describedby={submitted && timeError
+              ? "recurring-time-error recurring-zone"
+              : "recurring-zone"}
+          />
+          <span id="recurring-zone" class="text-[13px] text-muted-foreground">Praha</span>
+        </div>
+        {#if submitted && timeError}
+          <Field.Error id="recurring-time-error">Zadejte čas odeslání.</Field.Error>
+        {/if}
+      </Field.Field>
+    {/if}
+  </div>
 
   <div
     role="status"
@@ -578,15 +738,27 @@
             {totals ? wrapAmount(money(totals.grossHalere)) : "—"}
           </p>
         </div>
-        <p role="status" class="text-[13px]">
-          {#if paused}
-            Po uložení zůstane vystavování pozastavené.
-          {:else if dates[0] === today}
-            <strong>Uložením ihned vystavíte fakturu.</strong>
+        <p role="status" class="min-w-0 text-[13px] wrap-anywhere">
+          {#if sending && (timeError || missingEmail)}
+            Zkontrolujte odesílání e-mailem.
+          {:else if paused}
+            Šablona zůstane pozastavená.
+          {:else if immediate && dates.length}
+            <strong>
+              {sending ? "První PDF odešleme hned." : "Fakturu vystavíme hned bez odeslání."}
+            </strong>
           {:else if dates.length}
-            {editing ? "Další" : "První"} fakturu vystavíme <strong>{date(dates[0])}</strong>.
+            {editing ? "Další" : "První"} fakturu {sending ? "odešleme" : "vystavíme"}
+            <strong>{date(dates[0])}{sending ? " v " + sendTime : ""}</strong>{sending
+              ? "."
+              : " bez odeslání."}
           {:else}
             Zkontrolujte termín vystavení.
+          {/if}
+          {#if sending && recipient}
+            <span class="block text-muted-foreground">
+              Příjemce <strong class="font-medium text-foreground">{recipient}</strong>
+            </span>
           {/if}
         </p>
         <div
@@ -614,17 +786,30 @@
             onclick={() => submit("save")}
           >
             <Repeat2 class="@max-[24rem]/actions:hidden" />
-            {action === "save"
-              ? "Ukládám…"
-              : editing
-                ? "Uložit změny"
-                : "Vytvořit pravidelnou fakturu"}
+            {#if action === "save"}
+              Ukládám…
+            {:else if sending && !paused}
+              {immediate
+                ? "Vystavit a odeslat PDF"
+                : editing
+                  ? "Uložit a odesílat PDF"
+                  : "Naplánovat odesílání"}
+            {:else}
+              {editing ? "Uložit změny" : "Vytvořit pravidelnou fakturu"}
+            {/if}
           </Button>
         </div>
       </Card.Content>
     </Card.Root>
   </aside>
 </div>
+
+<ConfirmRecurringEmail
+  bind:open={confirming}
+  {immediate}
+  {recipient}
+  onconfirm={() => submit("save", true)}
+/>
 
 <UnsavedChanges
   dirty={!leaving && !workspace.departing && dirty}
