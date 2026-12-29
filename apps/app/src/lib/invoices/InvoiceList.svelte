@@ -54,7 +54,6 @@
   let columns = $state.raw(defaultColumns);
   let statusSelect = $state<HTMLButtonElement | null>(null);
   const workspace = getWorkspace();
-  let listWidth = $state<number>();
   const report = reportPreferences();
   let cards = $state<InvoiceSummary>();
   const editable = $derived(profile.role !== "accountant");
@@ -347,7 +346,6 @@
 {#snippet rows(data: Results)}
   {#if data.items.length}
     <InvoiceRows
-      {listWidth}
       rows={data.items}
       {profile}
       {columns}
@@ -509,7 +507,7 @@
   </form>
 </noscript>
 
-<div class="@container/invoices grid min-w-0 gap-3" bind:clientWidth={listWidth}>
+<div class="@container/invoices grid min-w-0 gap-3">
   <div
     class={[
       "grid min-w-0 items-center gap-2 noscript:hidden",

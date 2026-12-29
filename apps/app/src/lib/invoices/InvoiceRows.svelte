@@ -45,7 +45,6 @@
   import type { InvoiceRow as Row } from "./list-rows.ts";
 
   let {
-    listWidth,
     rows,
     order,
     defaultOrder = newestIssued,
@@ -59,7 +58,6 @@
     checked = $bindable([]),
     management,
   }: {
-    listWidth: number | undefined;
     rows: Row[];
     order: InvoiceOrder;
     defaultOrder?: InvoiceOrder;
@@ -85,13 +83,9 @@
   const selectedTotal = $derived(
     formatTotal(selected.reduce((sum, row) => sum + BigInt(row.totals.grossHalere), 0n).toString())
   );
-  // Match the controls' container query after hydration, including enlarged text.
   const initialLayout = compactLayout("(width < 54rem)");
-  const compact = $derived(
-    listWidth
-      ? listWidth < 51 * parseFloat(getComputedStyle(document.documentElement).fontSize)
-      : initialLayout.current
-  );
+  let compactWidth = $state<number>();
+  const compact = $derived(compactWidth === undefined ? initialLayout.current : compactWidth > 0);
   const saved = new Intl.DateTimeFormat("cs-CZ", {
     timeZone: "Europe/Prague",
     dateStyle: "medium",
@@ -361,6 +355,14 @@
     />
   {/if}
 {/snippet}
+
+<!-- Measure only the table controls' breakpoint. Observing the list itself also
+     watches its height, which changes when cards replace rows and retriggers the observer. -->
+<span
+  aria-hidden="true"
+  class="absolute h-0 w-px @min-[51rem]/invoices:w-0"
+  bind:clientWidth={compactWidth}
+></span>
 
 {#if management && selected.length}
   <ActionBar.Root label="Vybrané faktury" actionsLabel="Hromadné akce" ondismiss={clearSelection}>
