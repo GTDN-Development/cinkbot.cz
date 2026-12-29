@@ -258,18 +258,6 @@
         <Card.Action class="max-sm:row-span-1">{@render progress()}</Card.Action>
       </Card.Header>
       <Card.Content class="grid min-w-0 gap-5">
-        <div class="grid gap-1 rounded-lg bg-muted/50 p-4 text-sm wrap-anywhere">
-          <p class="font-medium">{draft.name}</p>
-          <p class="text-muted-foreground">{draft.street}, {draft.postalCode} {draft.city}</p>
-          {#if draft.email.trim()}
-            <p class="text-muted-foreground">{draft.email}</p>
-          {/if}
-          <p class="text-muted-foreground">
-            IČO {draft.ico}{draft.dic ? " · DIČ " + draft.dic : ""} · {vat.find(
-              (item) => item.value === draft.vatStatus
-            )?.label}
-          </p>
-        </div>
         <Field.Field class="gap-1.5" data-invalid={!!accountError}>
           <Field.Label for="setup-account">Číslo účtu a kód banky</Field.Label>
           <Questionnaire.Input
@@ -301,6 +289,18 @@
             </Field.Description>
           {/if}
         </Field.Field>
+        <div class="grid gap-1 border-t pt-4 text-[13px] wrap-anywhere">
+          <p class="text-sm font-medium">{draft.name}</p>
+          <p class="text-muted-foreground">{draft.street}, {draft.postalCode} {draft.city}</p>
+          {#if draft.email.trim()}
+            <p class="text-muted-foreground">{draft.email}</p>
+          {/if}
+          <p class="text-muted-foreground">
+            IČO {draft.ico}{draft.dic ? " · DIČ " + draft.dic : ""} · {vat.find(
+              (item) => item.value === draft.vatStatus
+            )?.label}
+          </p>
+        </div>
         {#if navigationFailed}
           <p role="alert">
             Profil je uložený. Přehled se nepodařilo otevřít.

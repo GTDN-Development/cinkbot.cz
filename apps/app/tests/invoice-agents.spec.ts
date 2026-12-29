@@ -1708,6 +1708,12 @@ test.describe("import verification", () => {
     await expect(dialog).toContainText("ke stejnému profilu");
     await expect(dialog.getByRole("button", { name: "Doplnit čtení pro import" })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Jen čtení" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /^(Zapnout|Vypnout) vše$/ })).toHaveCount(0);
+    const write = dialog.getByRole("checkbox", { name: "Zápis" });
+    await write.uncheck();
+    await expect(dialog.getByText(/Vyberte alespoň jednu činnost/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Uložit změny" })).toBeDisabled();
+    await write.check();
     const details = dialog.locator("details").filter({ hasText: "list_invoices" });
     await expect(details.getByText(/list_invoices/)).toBeHidden();
     await details.locator("summary").press("Enter");

@@ -587,12 +587,27 @@ test("membership is limited to the invited business and ends on the next request
     await owner.reload();
     await expect(profileButton(owner, shared)).toBeVisible();
     const teammate = owner.getByRole("listitem").filter({ hasText: memberEmail });
-    await expect(teammate.getByRole("combobox")).toHaveValue("accountant");
-    await teammate.getByRole("combobox").selectOption("clerk");
-    await expect(teammate.getByRole("combobox")).toHaveValue("clerk");
-    await teammate.getByRole("button", { name: "Uložit" }).click();
+    const role = teammate.getByRole("combobox");
+    const saveRole = teammate.getByRole("button", { name: /^Uložit roli pro/ });
+    await expect(role).toHaveValue("accountant");
+    await expect(saveRole).toBeHidden();
+    await role.selectOption("clerk");
+    await expect(saveRole).toBeVisible();
+    await role.selectOption("accountant");
+    await expect(saveRole).toBeHidden();
+    await role.selectOption("clerk");
+    await owner.route(
+      (url) => url.searchParams.has("/changeRole"),
+      (route) => route.abort(),
+      { times: 1 }
+    );
+    await saveRole.click();
+    await expect(owner.getByRole("alert")).toContainText("Změnu přístupu se nepodařilo ověřit");
+    await expect(role).toHaveValue("clerk");
+    await saveRole.click();
     await expect(owner.getByRole("status")).toContainText("Role byla změněna");
-    await expect(teammate.getByRole("combobox")).toHaveValue("clerk");
+    await expect(role).toHaveValue("clerk");
+    await expect(saveRole).toBeHidden();
     // A role change in a different session must reach the shell on SPA navigation.
     await member.getByRole("button", { name: "Otevřít nabídku" }).click();
     await member

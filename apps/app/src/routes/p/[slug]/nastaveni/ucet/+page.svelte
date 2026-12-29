@@ -16,6 +16,7 @@
   const user = $derived(data.user);
   const feedback: Feedback | null = $derived(form);
   let name = $derived(user.name);
+  let nameError = $derived(feedback?.field === "name" ? feedback.error : undefined);
   let avatar = $state<AvatarField>();
   let pending = $state(false);
   let savingProfile = $state.raw<Promise<void> | null>(null);
@@ -23,12 +24,13 @@
 
   function discardPersonal() {
     name = user.name;
+    nameError = undefined;
     avatar?.reset();
   }
 
   const submit: SubmitFunction = ({ action, cancel, formElement, formData }) => {
     const password = action.searchParams.has("/changePassword");
-    if (pending || avatar?.busy() || (password && dirty)) return cancel();
+    if (pending || avatar?.busy() || (password ? dirty : !dirty)) return cancel();
     // Let navigation wait for a profile save. A password change issues its own redirect.
     let finish: (() => void) | undefined;
     if (!password) {
@@ -99,16 +101,15 @@
         name="name"
         autocomplete="name"
         bind:value={name}
+        oninput={() => (nameError = undefined)}
         required
         maxlength={100}
         readonly={pending}
         class="max-md:h-11"
-        aria-invalid={feedback?.field === "name"}
-        aria-describedby={feedback?.field === "name" ? "name-error" : undefined}
+        aria-invalid={!!nameError}
+        aria-describedby={nameError ? "name-error" : undefined}
       />
-      {#if feedback?.field === "name"}<Field.Error id="name-error">
-          {feedback.error}
-        </Field.Error>{/if}
+      {#if nameError}<Field.Error id="name-error">{nameError}</Field.Error>{/if}
     </Field.Field>
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="min-w-0 text-sm">
@@ -117,7 +118,12 @@
           <Mail class="size-4 shrink-0" />{user.email}
         </p>
       </div>
-      <div class="ml-auto flex flex-wrap gap-2 @max-[28rem]/panel:w-full">
+      <div
+        class={[
+          "ml-auto flex-wrap gap-2 @max-[28rem]/panel:w-full",
+          dirty || savingProfile ? "flex" : "hidden noscript:flex",
+        ]}
+      >
         {#if dirty}
           <Button
             type="button"

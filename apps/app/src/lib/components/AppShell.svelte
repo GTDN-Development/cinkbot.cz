@@ -16,7 +16,6 @@
     X,
   } from "@lucide/svelte";
   import MobileAccount from "./MobileAccount.svelte";
-  import MobileSubmenu from "./MobileSubmenu.svelte";
   import ProfileAvatar from "./ProfileAvatar.svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -338,19 +337,13 @@
                       signOut={() => logoutForm.requestSubmit()}
                     />
                   {/if}
-                  <MobileSubmenu title="Vzhled" description="Vyberte barevný režim aplikace.">
-                    {#snippet trigger()}
-                      <currentTheme.icon
-                        aria-hidden="true"
-                        class="size-[18px] text-muted-foreground"
-                      />
-                      Vzhled
-                      <span class="ml-auto text-[13px] font-normal text-muted-foreground">
-                        {currentTheme.label}
-                      </span>
-                    {/snippet}
-                    <ThemeSwitcher list />
-                  </MobileSubmenu>
+                  <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1">
+                    <div class="grid">
+                      <span class="font-medium">Vzhled</span>
+                      <span class="text-[13px] text-muted-foreground">{currentTheme.label}</span>
+                    </div>
+                    <ThemeSwitcher />
+                  </div>
                 </div>
               </div>
               <Sheet.Close class={closeButton} aria-label="Zavřít nabídku"><X /></Sheet.Close>

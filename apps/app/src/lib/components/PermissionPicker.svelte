@@ -92,7 +92,7 @@
     <h2 class="text-base font-medium" id="access-heading">
       {editing && custom ? "Vlastní výběr" : "Oprávnění"}
     </h2>
-    {#if canAct}
+    {#if canAct && (!editing || available.length > 1)}
       <div
         class="flex flex-wrap items-center gap-1 max-sm:w-full noscript:hidden max-md:[&>button]:h-11 max-sm:[&>button]:grow max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-[13px]"
       >
@@ -161,7 +161,7 @@
             <div class="min-w-0 grow">
               <div class="flex items-center gap-2">
                 <span class="font-medium">{group.title}</span>
-                {#if mounted && total > 0 && (editing || total > 1)}
+                {#if mounted && total > 1}
                   <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {count}/{total}
                   </span>

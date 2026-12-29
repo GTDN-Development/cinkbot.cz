@@ -33,9 +33,13 @@ test("opens one unmatched transfer, preserves it on read and opts into only the 
   await preference.click();
   await button("Uložit").click();
   await expect(page.getByText("Ranní souhrn jsme nastavili.")).toBeVisible();
-  await button("Vyřešit").click();
+  const row = page.getByRole("listitem").filter({ has: button("Vyřešit") });
+  await expect(row.getByRole("button")).toHaveCount(1);
+  // The icon and summary belong to the same target as the action on the right.
+  await row.click({ position: { x: 18, y: 22 } });
   await expect(page.getByRole("dialog")).toContainText("Kontrola platby");
   await button("Zrušit").click();
+  await expect(button("Vyřešit")).toBeFocused();
   await expect(bell).toHaveAccessibleName("Upozornění");
   await page.reload();
   await expect(button("Vyřešit")).toBeVisible();

@@ -74,6 +74,7 @@ test("a new owner can save a draft before completing supplier details and open s
     "href",
     path + "/zacit"
   );
+  await expect(page.getByRole("link", { name: /Přizvat účetní nebo fakturanta/ })).toHaveCount(0);
   const list = path + "/faktury";
   await page.goto(list);
   await page.getByRole("link", { name: "Nová faktura" }).click();
@@ -210,7 +211,6 @@ test("mobile setup resumes, validates VAT details and explicitly saves one billi
   await issue.fill("1. 3. 2028");
   await expect(issue).toHaveValue("1. 3. 2028");
   await expect(tax).toHaveValue("28. 2. 2028");
-  await page.getByRole("combobox", { name: "Splatnost", exact: true }).selectOption("custom");
   const days = page.getByRole("spinbutton", { name: "Splatnost ve dnech" });
   await days.fill("-1");
   await button("Uložit koncept").click();

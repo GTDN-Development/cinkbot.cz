@@ -26,10 +26,15 @@ test("personal details and password belong to the signed-in user across business
   const name = page.getByLabel("Jméno a příjmení");
   await expect(name).toHaveValue("Eva Testová");
   const save = page.getByRole("button", { name: "Uložit profil" });
+  await expect(save).toBeHidden();
   await name.fill("   ");
   await save.click();
   await expect(name).toHaveAccessibleDescription("Zadejte jméno do 100 znaků.");
   await expect(name).toBeFocused();
+  await page.getByRole("button", { name: "Zrušit změny" }).click();
+  await expect(name).toHaveValue("Eva Testová");
+  await expect(name).toHaveAttribute("aria-invalid", "false");
+  await expect(save).toBeHidden();
   const file = page.locator("#avatar");
   const png = await page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 72 } });
   await file.setInputFiles({
@@ -57,6 +62,7 @@ test("personal details and password belong to the signed-in user across business
   expect(size).toBeGreaterThan(0);
   expect(size).toBeLessThan(200_000);
   await expect(menu).toHaveAttribute("title", "Eva Nová");
+  await expect(save).toBeHidden();
   const photo = menu.locator("img");
   await expect(photo).toBeVisible();
   const src = await photo.getAttribute("src");
@@ -254,7 +260,7 @@ test("each billing profile has its own optimized switcher icon and address", asy
 
 test.describe("native profile forms", () => {
   test.use({ javaScriptEnabled: false });
-  test("checks and stores business images without the browser optimizer", async ({ page }) => {
+  test("stores business images and personal details without JavaScript", async ({ page }) => {
     await page.goto("/registrace");
     await register(page, "Jana Procházková", "native-" + randomUUID() + "@example.test");
     await page.getByLabel("Jméno nebo název firmy").fill("Květinářství");
@@ -288,6 +294,11 @@ test.describe("native profile forms", () => {
       "teal"
     );
     await expect(page.getByRole("status")).toContainText("Změny byly uloženy");
+    await page.goto(path + "/nastaveni/ucet");
+    await page.getByLabel("Jméno a příjmení").fill("Jana Nová");
+    await page.getByRole("button", { name: "Uložit profil" }).click();
+    await expect(page.getByRole("status")).toContainText("Profil byl uložen");
+    await expect(page.getByLabel("Jméno a příjmení")).toHaveValue("Jana Nová");
   });
 });
 

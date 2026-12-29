@@ -74,16 +74,7 @@
     {/each}
   </dl>
 
-  {#if hasActivity}
-    <BillingChart {rows} label={label + " · " + range} />
-  {:else}
-    <div
-      class="grid min-h-44 content-center justify-items-center gap-2 text-center text-muted-foreground"
-    >
-      <ChartColumn class="size-6" />
-      <p>V tomto období zatím nejsou žádné vystavené faktury ani úhrady.</p>
-    </div>
-  {/if}
+  <BillingChart {rows} label={label + " · " + range} />
 {/snippet}
 
 <Card.Root
@@ -104,14 +95,24 @@
         <h2 id="trend-title" class="text-base font-semibold">Fakturace a úhrady</h2>
         <p class="text-[13px] font-normal text-muted-foreground">{range}</p>
       </Card.Title>
-      {#if annual}<Tabs.List aria-label="Členění grafu" class="max-sm:h-11! max-sm:w-full">
+      {#if annual && hasActivity}<Tabs.List
+          aria-label="Členění grafu"
+          class="max-sm:h-11! max-sm:w-full"
+        >
           {#each tabs as tab}
             <Tabs.Trigger value={tab.id}>{tab.label}</Tabs.Trigger>
           {/each}
         </Tabs.List>{/if}
     </Card.Header>
     <Card.Content class="min-w-0">
-      {#if annual}
+      {#if !hasActivity}
+        <div
+          class="grid min-h-28 content-center justify-items-center gap-2 text-center text-muted-foreground"
+        >
+          <ChartColumn class="size-6" />
+          <p>V tomto období nejsou žádné faktury ani úhrady.</p>
+        </div>
+      {:else if annual}
         {#each tabs as tab}
           <Tabs.Content
             value={tab.id}

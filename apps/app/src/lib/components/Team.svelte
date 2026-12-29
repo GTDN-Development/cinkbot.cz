@@ -274,18 +274,21 @@
                       method="POST"
                       action="?/changeRole"
                       use:enhance={submit}
-                      class="flex min-w-0 items-center gap-2 @max-xl/team:flex-1"
+                      class="group/role flex min-w-0 items-center gap-2 @max-xl/team:flex-1"
                     >
                       <input type="hidden" name="organizationId" value={organizationId} />
                       <input type="hidden" name="memberId" value={member.id} />
                       {@render rolePicker("Role pro " + member.name, member.role)}
+                      <!-- [selected] is the saved role, :checked the current choice, even without JS. -->
                       <Button
                         type="submit"
                         disabled={!!pending}
                         variant="outline"
-                        class="relative max-md:h-11"
+                        class="relative group-has-[option[selected]:checked]/role:hidden max-md:h-11"
                       >
-                        <span class:invisible={pending === "role-" + member.id}>Uložit</span>
+                        <span class:invisible={pending === "role-" + member.id}>
+                          Uložit <span class="sr-only">roli pro {member.name}</span>
+                        </span>
                         {#if pending === "role-" + member.id}<LoaderCircle
                             class="absolute animate-spin motion-reduce:animate-none"
                           /><span class="sr-only">Ukládám roli…</span>{/if}

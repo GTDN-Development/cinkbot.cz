@@ -5,9 +5,11 @@
     BellRing,
     Bell,
     CalendarClock,
+    ChevronRight,
     Clock3,
     Landmark,
     History,
+    LoaderCircle,
     Mail,
     MailWarning,
   } from "@lucide/svelte";
@@ -24,7 +26,7 @@
   import { invoiceHref, recurringHref, viewHref } from "#lib/navigation.ts";
   import { getUnreadCount, openAlert, saveDigest } from "#lib/notifications.remote.ts";
   import { getWorkspace } from "#lib/workspace.ts";
-  import { date, money } from "#lib/invoices/format.ts";
+  import { date, money, wrapAmount } from "#lib/invoices/format.ts";
   import BankDialog from "#lib/invoices/BankDialog.svelte";
   import type { PageProps } from "./$types";
 
@@ -294,11 +296,11 @@
 {/if}
 
 {#if list.items.length}
-  <ul class="divide-y rounded-xl border">
+  <ul class="divide-y overflow-hidden rounded-xl border">
     {#each list.items as row (row.id)}
       {@const Icon = icons[row.kind]}
       <li
-        class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 p-4 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:p-5"
+        class="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-4 text-sm hover:bg-muted/50 max-[23rem]:gap-2 max-[23rem]:px-3 sm:p-5"
       >
         <div
           class={[
@@ -328,21 +330,36 @@
             {/if}
             {#if row.amountHalere}
               <span class="font-medium text-foreground tabular-nums">
-                {row.kind === "reminder" ? "Zbývá uhradit " : ""}{money(row.amountHalere)}
+                {row.kind === "reminder" ? "Zbývá uhradit " : ""}{wrapAmount(
+                  money(row.amountHalere)
+                )}
               </span>
             {/if}
             {#if row.kind === "recurring"}<span>{row.detail}</span>{/if}
           </div>
         </div>
-        <Button
-          class="max-sm:col-start-2 max-sm:h-11 max-sm:w-fit"
-          variant="outline"
+        <!-- Keep the trigger focusable if a payment dialog closes before its list refresh finishes. -->
+        <button
+          type="button"
+          class="focus-visible:after:ring-ring flex min-h-11 items-center gap-1 font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset"
+          aria-label={labels[row.kind]}
           aria-describedby={"notification-" + row.id}
-          disabled={!!pending}
+          aria-haspopup={row.kind === "payment" ? "dialog" : undefined}
+          aria-busy={pending === row.id}
+          aria-disabled={!!pending}
+          disabled={!!pending && pending !== row.id}
           onclick={(event) => openItem(event.currentTarget, row.id)}
         >
-          {pending === row.id ? "Otevírám…" : labels[row.kind]}
-        </Button>
+          {#if row.kind === "payment"}{labels.payment}{/if}
+          {#if pending === row.id}
+            <LoaderCircle
+              aria-hidden="true"
+              class="size-4 animate-spin motion-reduce:animate-none"
+            />
+          {:else}
+            <ChevronRight aria-hidden="true" class="size-4 text-muted-foreground" />
+          {/if}
+        </button>
       </li>
     {/each}
   </ul>

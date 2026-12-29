@@ -119,21 +119,6 @@
         <Field.Error id="catalog-name-error">Zadejte název položky.</Field.Error>
       {/if}
     </Field.Field>
-    <Field.Field class="gap-1.5" data-invalid={invalid.includes("description")}>
-      <Field.Label for="catalog-description">Popis</Field.Label>
-      <Textarea
-        id="catalog-description"
-        name="description"
-        placeholder="Nepovinný popis na faktuře"
-        maxlength={1000}
-        bind:value={draft.description}
-        aria-invalid={invalid.includes("description")}
-        aria-describedby={invalid.includes("description") ? "catalog-description-error" : undefined}
-      />
-      {#if invalid.includes("description")}
-        <Field.Error id="catalog-description-error">Zkontrolujte popis položky.</Field.Error>
-      {/if}
-    </Field.Field>
     <div class="grid gap-4 @xs/field-group:grid-cols-[2fr_3fr]">
       <Field.Field class="min-w-0 gap-1.5" data-invalid={invalid.includes("unit")}>
         <Field.Label for="catalog-unit">Jednotka</Field.Label>
@@ -182,5 +167,20 @@
         {/if}
       </Field.Field>
     </div>
+    <Field.Field class="gap-1.5" data-invalid={invalid.includes("description")}>
+      <Field.Label for="catalog-description">Popis</Field.Label>
+      <Textarea
+        id="catalog-description"
+        name="description"
+        placeholder="Nepovinný popis na faktuře"
+        maxlength={1000}
+        bind:value={draft.description}
+        aria-invalid={invalid.includes("description")}
+        aria-describedby={invalid.includes("description") ? "catalog-description-error" : undefined}
+      />
+      {#if invalid.includes("description")}
+        <Field.Error id="catalog-description-error">Zkontrolujte popis položky.</Field.Error>
+      {/if}
+    </Field.Field>
   </Field.Group>
 </EditorSheet>

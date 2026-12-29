@@ -28,7 +28,7 @@
       {
         target: "supplier",
         icon: Building2,
-        detail: needsSetup ? "Chybí údaje dodavatele" : `IČO ${ico} · ${city}`,
+        detail: `IČO ${ico} · ${city}`,
       },
       {
         target: "bank",
@@ -52,37 +52,44 @@
 {#if settings}
   <Card.Root size="sm" class="min-w-0 gap-2 sm:[--card-spacing:--spacing(5)]!">
     <Card.Header class="flex flex-wrap items-center justify-between gap-2">
-      <Card.Title><h2 class="text-base font-semibold">Nastavení fakturace</h2></Card.Title>
+      <div class="grid gap-1">
+        <Card.Title><h2 class="text-base font-semibold">Nastavení fakturace</h2></Card.Title>
+        {#if needsSetup}<Card.Description>
+            Pro vystavení první faktury doplňte údaje dodavatele.
+          </Card.Description>{/if}
+      </div>
       {#if needsSetup}
         <Button class="max-md:h-11 max-sm:w-full" href={viewHref(profile.slug, "setup")}>
           Dokončit nastavení <ChevronRight />
         </Button>
       {/if}
     </Card.Header>
-    <Card.Content>
-      <Item.Group class="grid min-w-0 gap-x-8 gap-y-0 md:grid-cols-2">
-        {#each setupSteps(settings) as step (step.target)}
-          <div role="listitem" class="min-w-0 border-t">
-            <Item.Root class="-mx-3 h-full w-auto flex-nowrap gap-3 px-3 py-3">
-              {#snippet child({ props })}
-                <a {...props} href={viewHref(profile.slug, step.target)}>
-                  <Item.Media variant="icon"><step.icon /></Item.Media>
-                  <Item.Content class="min-w-0 gap-0.5">
-                    <Item.Title>{labels[step.target]}</Item.Title>
-                    <Item.Description class="line-clamp-none text-[13px] wrap-anywhere">
-                      {step.detail}
-                    </Item.Description>
-                  </Item.Content>
-                  <Item.Actions>
-                    <ChevronRight class="size-4 text-muted-foreground" />
-                  </Item.Actions>
-                </a>
-              {/snippet}
-            </Item.Root>
-          </div>
-        {/each}
-      </Item.Group>
-    </Card.Content>
+    {#if !needsSetup}
+      <Card.Content>
+        <Item.Group class="grid min-w-0 gap-x-8 gap-y-0 md:grid-cols-2">
+          {#each setupSteps(settings) as step (step.target)}
+            <div role="listitem" class="min-w-0 border-t">
+              <Item.Root class="-mx-3 h-full w-auto flex-nowrap gap-3 px-3 py-3">
+                {#snippet child({ props })}
+                  <a {...props} href={viewHref(profile.slug, step.target)}>
+                    <Item.Media variant="icon"><step.icon /></Item.Media>
+                    <Item.Content class="min-w-0 gap-0.5">
+                      <Item.Title>{labels[step.target]}</Item.Title>
+                      <Item.Description class="line-clamp-none text-[13px] wrap-anywhere">
+                        {step.detail}
+                      </Item.Description>
+                    </Item.Content>
+                    <Item.Actions>
+                      <ChevronRight class="size-4 text-muted-foreground" />
+                    </Item.Actions>
+                  </a>
+                {/snippet}
+              </Item.Root>
+            </div>
+          {/each}
+        </Item.Group>
+      </Card.Content>
+    {/if}
   </Card.Root>
 {:else}
   <Item.Root variant="outline">

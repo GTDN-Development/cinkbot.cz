@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { ImageUp, LoaderCircle, Trash2, Undo2 } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import { avatarAccept, avatarMaxMB, prepareAvatar } from "../avatar-upload.ts";
@@ -73,6 +73,11 @@
       if (current === selection) preparing = false;
     }
   }
+
+  // A file chosen before hydration must also enable the profile's save actions.
+  onMount(() => {
+    if (input.files?.length) void choose();
+  });
 
   onDestroy(() => {
     selection++;
