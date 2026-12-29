@@ -42,6 +42,14 @@ const sections: Partial<Record<View, Section[]>> = {
     },
     { id: "upominky", label: "Šablona upomínky", keywords: "upomínka upomínky", searchOnly: true },
   ],
+  bank: [
+    {
+      id: "aviza",
+      label: "Bankovní avíza",
+      keywords: "automatické párování plateb avízo",
+      searchOnly: true,
+    },
+  ],
   accounting: [
     {
       id: "export",

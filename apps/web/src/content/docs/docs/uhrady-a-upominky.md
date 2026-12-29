@@ -5,6 +5,8 @@ description: Jak zapsat přijatou částku, připomenout doplatek po splatnosti,
 
 V části **Přehled → Splatnosti** najdete faktury, které podle zapsaných úhrad ještě čekají na zaplacení. Odtud můžete platbu rovnou zapsat nebo otevřít detail faktury.
 
+Automatické párování plateb z bankovních avíz připravujeme. Zatím u faktury zvolte **Zapsat úhradu**.
+
 ## Částečná úhrada
 
 1. U faktury klikněte na **Zapsat úhradu**. Cinkbot předvyplní celý zbývající dluh.

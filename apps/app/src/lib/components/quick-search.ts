@@ -134,7 +134,7 @@ export function shortcuts(
     team: "uživatelé a oprávnění účetní",
     notifications: "ranní souhrn nepřečtené" + (bankMatching ? " nespárované platby" : ""),
     matching: "párování plateb příchozí platby bankovní platby transakce",
-    bank: "bankovní účet" + (bankMatching ? " avíza párování plateb automatické párování" : ""),
+    bank: "bankovní účet název účtu účty",
     integrations: "propojené aplikace integrace MCP WebMCP OAuth agent",
     account: "můj profil heslo fotka",
   };

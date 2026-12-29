@@ -30,6 +30,7 @@ test("opts in to Air Bank notices, changes settings, rotates and disconnects on 
 
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto(path + "/nastaveni/banka");
+  await expect(notices).not.toContainText("Brzy dostupné");
   await expect(form.getByRole("link", { name: "Historie plateb" })).toHaveAttribute(
     "href",
     viewHref(path.split("/").at(-1)!, "matching")

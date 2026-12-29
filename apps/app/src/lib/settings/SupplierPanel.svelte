@@ -4,6 +4,7 @@
   import UnsavedChanges from "../components/UnsavedChanges.svelte";
   import { CircleAlert, RefreshCw } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
+  import { Badge } from "@cinkbot/ui/badge";
   import * as Alert from "@cinkbot/ui/alert";
   import type { SupplierSettings } from "@cinkbot/core/supplier";
   import { bankForAccount, mailBanks } from "@cinkbot/core/bank";
@@ -187,15 +188,23 @@
   {/if}
 {/key}
 
-{#if data.bankConnections}
-  <section id="aviza" aria-labelledby="bank-notices-title" class="grid min-w-0 gap-4 border-t pt-7">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+{#if view === "bank"}
+  <section
+    id="aviza"
+    tabindex="-1"
+    data-settings-section
+    aria-labelledby="bank-notices-title"
+    class="grid min-w-0 gap-4 border-t pt-7"
+  >
+    <div class="flex flex-wrap items-center gap-2">
       <h2 id="bank-notices-title" class="text-lg font-semibold tracking-tight">Bankovní avíza</h2>
-      {#if data.bankConnections.length}
+      {#if !data.bankConnections}
+        <Badge variant="secondary">Brzy dostupné</Badge>
+      {:else if data.bankConnections.length}
         <Button
           variant="outline"
           size="sm"
-          class="max-md:h-11 noscript:hidden"
+          class="ml-auto max-md:h-11 noscript:hidden"
           aria-busy={refreshing}
           disabled={!ready || refreshing || !editor.canRefresh}
           onclick={refresh}
@@ -204,30 +213,37 @@
         </Button>
       {/if}
     </div>
-    <p class="-mt-2 text-sm text-muted-foreground">
-      U každého účtu můžete zapnout automatické párování plateb a zobrazení zůstatku v přehledu.
-    </p>
-    {#if editor.dirty}
-      <p class="text-sm font-medium">Před nastavením avíz uložte nebo zrušte změny účtů.</p>
+    {#if !data.bankConnections}
+      <p class="-mt-2 text-sm text-muted-foreground">
+        Automatické párování plateb z bankovních avíz připravujeme. Zatím zapište úhradu ručně u
+        faktury.
+      </p>
+    {:else}
+      <p class="-mt-2 text-sm text-muted-foreground">
+        U každého účtu můžete zapnout automatické párování plateb a zobrazení zůstatku v přehledu.
+      </p>
+      {#if editor.dirty}
+        <p class="text-sm font-medium">Před nastavením avíz uložte nebo zrušte změny účtů.</p>
+      {/if}
+      <div class="divide-y rounded-xl border">
+        {#each accounts as account (account)}
+          <BankConnection
+            organizationId={data.profile.id}
+            {account}
+            caption={accountLabel(account, data.settings.bankAccountLabels)}
+            connection={data.bankConnections?.find((item) => item.account === account)}
+            disabled={!ready || refreshing || refreshFailed || !editor.canRefresh}
+          />
+        {:else}
+          <p class="p-4 text-sm">
+            Pro příjem avíz nejdřív uložte korunový účet u podporované banky.
+            <span class="mt-1 block font-medium">
+              {mailBanks.map((bank) => bank.name + " (" + bank.code + ")").join(", ")}
+            </span>
+          </p>
+        {/each}
+      </div>
     {/if}
-    <div class="divide-y rounded-xl border">
-      {#each accounts as account (account)}
-        <BankConnection
-          organizationId={data.profile.id}
-          {account}
-          caption={accountLabel(account, data.settings.bankAccountLabels)}
-          connection={data.bankConnections?.find((item) => item.account === account)}
-          disabled={!ready || refreshing || refreshFailed || !editor.canRefresh}
-        />
-      {:else}
-        <p class="p-4 text-sm">
-          Pro příjem avíz nejdřív uložte korunový účet u podporované banky.
-          <span class="mt-1 block font-medium">
-            {mailBanks.map((bank) => bank.name + " (" + bank.code + ")").join(", ")}
-          </span>
-        </p>
-      {/each}
-    </div>
   </section>
 {/if}
 

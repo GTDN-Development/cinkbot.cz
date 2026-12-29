@@ -46,6 +46,8 @@ test("the palette opens contextual actions and keeps navigation usable on a phon
   await trigger.click();
   await expect(input).toHaveValue("");
   await expect(search).toBeInViewport({ ratio: 1 });
+  await input.fill("aviza");
+  await expect(link("Bankovní avíza")).toHaveAttribute("href", path + "/nastaveni/banka#aviza");
   await input.fill("sici dilna");
   await expect(link("Šicí dílna")).toBeVisible();
   await expect(search.getByRole("button", { name: "Zavřít" })).toBeInViewport({ ratio: 1 });
