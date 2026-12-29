@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -735 2730 750" width="2730" height="750">
   <!-- Outlined GTDN wordmark from the supplied brand-page design. Geometry matches the production favicon. -->
-  <g fill="#ffffff" transform="scale(1,-1)">
+  <g fill="#2a1832" transform="scale(1,-1)">
     <path
       transform="translate(0.0000 0)"
       d="M407 -10Q293 -10 210 35.5Q127 81 82 163.5Q37 246 37 357Q37 468 82 551.5Q127 635 207 682.5Q287 730 393 730Q479 730 547.5 698.5Q616 667 658.5 612.5Q701 558 710 486L580 486Q570 550 520 587Q470 624 395 624Q327 624 276 592Q225 560 197 501Q169 442 169 360Q169 276 197.5 216.5Q226 157 280.5 126Q335 95 414 95Q475 95 519 110.5Q563 126 590 157L715 108Q658 50 583 20Q508 -10 407 -10ZM585 108L585 318L616 287L413 287L413 389L715 389L715 108Z"

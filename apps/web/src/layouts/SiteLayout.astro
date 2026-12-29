@@ -140,18 +140,22 @@ const navigation = [
       )}
     </header>
     <slot />
-    <footer class="mt-auto bg-plum text-white">
+    <footer class:list={["mt-auto bg-white text-plum", !home && "border-t border-border"]}>
       <div class="wrapper flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-6 text-sm font-medium tracking-tight md:py-8">
-        <span class="text-white/75">© {new Date().getFullYear()} Cinkbot</span>
+        <span class="text-muted-foreground">© {new Date().getFullYear()} Cinkbot</span>
         <nav
-          class="grid grid-cols-[auto_1fr] gap-x-6 text-white/90 max-[56rem]:order-last max-[56rem]:w-full sm:flex sm:flex-wrap sm:justify-between"
+          class="flex flex-wrap justify-center gap-x-6 max-[56rem]:order-first max-[56rem]:w-full max-[56rem]:border-b max-[56rem]:border-border max-[56rem]:pb-3"
           aria-label="Patička"
         >
-          <a href="/docs">Nápověda</a>
-          <a href="/kontakt">Kontakt</a>
-          <a href="/soukromi">Ochrana osobních údajů</a>
-          <a href="/znacka">Značka</a>
-          <a href="/cookies">Cookies</a>
+          <div class="flex flex-wrap justify-center gap-x-6">
+            <a href="/docs">Nápověda</a>
+            <a href="/kontakt">Kontakt</a>
+            <a href="/znacka">Značka</a>
+          </div>
+          <div class="flex flex-wrap justify-center gap-x-6">
+            <a href="/soukromi">Ochrana osobních údajů</a>
+            <a href="/cookies">Cookies</a>
+          </div>
         </nav>
         <a
           href="https://www.gtdn.online/"
