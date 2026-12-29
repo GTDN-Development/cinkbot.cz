@@ -42,10 +42,17 @@ test("invoice actions and decimal prices fit a narrow phone", async ({ page }) =
 
   await page.goto(path + "/faktury/pravidelne/nova");
   await expectTools(page, true);
-  await expectActionRow(button("Náhled PDF"), button("Vytvořit pravidelnou fakturu"));
+  const delivery = page.getByRole("switch", { name: "Odesílat PDF e-mailem" });
+  await expect(delivery).toBeChecked();
+  await page.getByLabel("Čas odeslání").fill("00:00");
+  await expectActionRow(button("Náhled PDF"), button("Vystavit a odeslat PDF"));
   await expect(actions).toBeInViewport({ ratio: 1 });
-  await expect(actions).toContainText("Uložením ihned vystavíte fakturu.");
+  await expect(actions).toContainText("První PDF odešleme hned.");
   await page.addStyleTag({ content: "html { font-size: 125% !important }" });
+  await expectActionRow(button("Náhled PDF"), button("Vystavit a odeslat PDF"));
+  await expectSingleLine(button("Vystavit a odeslat PDF"));
+  await delivery.tap();
+  await expect(actions).toContainText("Fakturu vystavíme hned bez odeslání.");
   await expectActionRow(button("Náhled PDF"), button("Vytvořit pravidelnou fakturu"));
   await expectSingleLine(button("Vytvořit pravidelnou fakturu"));
 
