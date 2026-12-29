@@ -146,6 +146,14 @@ test("Homepage search content and navigation", async () => {
     assert.ok(actions[1].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
   }
   const markdown = await read("index.md");
+  const sourceCard = querySelectorAll(main, "#funkce #open-source");
+  assert.equal(sourceCard.length, github ? 1 : 0);
+  if (github) {
+    const links = querySelectorAll(sourceCard[0], "a[href]").map((a) => a.attributes.href);
+    assert.ok(links.includes(github));
+    assert.ok(links.includes("/docs/vlastni-instalace"));
+    assert.ok(markdown.includes(line(querySelectorAll(sourceCard[0], "h2")[0])));
+  }
   for (const url of [login.href, registration, github, origin + "/vzor-faktury.pdf"].filter(
     Boolean
   )) {

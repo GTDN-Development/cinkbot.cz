@@ -1,6 +1,9 @@
 ---
 import { Image } from "astro:assets";
+import Symbol from "@cinkbot/ui/brand/symbol.svg";
+import GitHub from "../../assets/github.svg";
 import invoice from "../../assets/vzor-faktury.webp";
+import { externalLink, repositoryUrl } from "../../site";
 import Icon from "../ui/Icon.astro";
 import AgentExamples from "./AgentExamples.astro";
 import Bell from "./Bell.astro";
@@ -82,6 +85,57 @@ import RecurringDates from "./RecurringDates.astro";
       </div>
     </article>
   </div>
+
+  {repositoryUrl && (
+    <article
+      id="open-source"
+      class="grid scroll-mt-8 grid-cols-[1fr_auto] items-center gap-x-2 rounded-2xl bg-lime/50 p-4 min-[23.4375rem]:p-5 sm:gap-x-6 sm:p-6 md:grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto] lg:gap-x-8 lg:p-8"
+    >
+      <div
+        class="relative grid aspect-[104/48] w-13 place-items-center max-md:col-start-2 max-md:row-start-1 sm:w-22 md:row-span-2 lg:w-26"
+        aria-hidden="true"
+      >
+        <svg
+          class="absolute inset-0 size-full"
+          viewBox="0 0 104 48"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M21 6 3 24l18 18M83 6l18 18-18 18" />
+        </svg>
+        <Symbol class="h-auto w-[46%]" />
+      </div>
+      <h2 class="text-lg font-semibold tracking-[-0.035em] min-[23.4375rem]:text-xl sm:text-2xl lg:text-3xl">
+        Cinkbot je{" "}
+        <span lang="en" class="whitespace-nowrap">
+          open source
+        </span>
+      </h2>
+      <p class="max-w-md text-balance max-md:col-span-full max-sm:text-sm">
+        Spusťte si ho na vlastním serveru přes Docker&nbsp;Compose. Kód pod licencí&nbsp;MIT si
+        můžete upravit podle sebe.
+      </p>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-semibold tracking-tight min-[23.4375rem]:gap-x-5 max-lg:mt-4 max-md:col-span-full md:max-lg:col-start-2 lg:col-start-3 lg:row-span-2 lg:row-start-1">
+        <a
+          href="/docs/vlastni-instalace"
+          class="inline-flex min-h-11 items-center gap-2 rounded-full bg-plum px-3 py-2 text-white transition-colors hover:bg-plum/85 min-[23.4375rem]:px-5"
+        >
+          Návod k&nbsp;instalaci <Icon name="arrow" size={16} />
+        </a>
+        <a
+          href={repositoryUrl}
+          {...externalLink}
+          class="inline-flex min-h-11 items-center gap-1 underline-offset-4 hover:underline"
+        >
+          <GitHub class="size-4 min-[23.4375rem]:mr-1 min-[23.4375rem]:size-5" aria-hidden="true" />
+          GitHub
+        </a>
+      </div>
+    </article>
+  )}
 </section>
 
 <style>
@@ -91,7 +145,10 @@ import RecurringDates from "./RecurringDates.astro";
     @apply relative min-w-0 overflow-hidden rounded-2xl;
   }
   p {
-    @apply mt-2 text-base leading-normal tracking-tight text-pretty text-plum/85;
+    @apply mt-2 leading-normal tracking-tight text-plum/85;
+  }
+  .feature p {
+    @apply text-base text-pretty;
   }
   .feature a::after {
     content: "";
