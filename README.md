@@ -43,9 +43,9 @@ To install Cinkbot, open the sign-in page or a billing profile over HTTPS (or on
 
 The app requires a connection. After the first online visit, the [service worker](apps/app/src/service-worker/index.ts) can show **Jste offline**. If a page fails to load while the browser still reports a connection, **Zkusit znovu** also lets you reopen the same page without resubmitting a form. The worker does not cache billing data, intercept downloads or queue submissions. The public Astro site is separate.
 
-To try invitations, open **Nastavení → Tým a přístupy**, choose a role and send an invitation. Open the link from Mailpit in another browser profile and sign in or register with the invited address. The link expires after 48 hours. If delivery fails, the owner can still copy the link on the confirmation screen.
+To try invitations, open **Nastavení → Tým a přístupy → Pozvat uživatele**, choose a role and send an invitation. Open the link from Mailpit in another browser profile and sign in or register with the invited address. The link expires after 48 hours. If delivery fails, the owner can still copy the link on the confirmation screen.
 
-Open **Kontakty** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to find a page, invoice, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.
+Open **Kontakty** to enter a customer or **Ceník** to save an item in CZK. Use Ctrl+K or ⌘K to start an action, jump to a settings section or find an invoice, customer or item. Owners and clerks can edit the directory. Accountants can read and export it. The export menu includes all matching pages of the selected list and omits customer notes.
 
 Select a name in **Kontakty** to see that contact’s invoices, annual totals and payment history. Choose **Nová faktura** to start with the contact selected. Use **Upravit** on the detail page or in the row menu to edit in a side panel. Price list items open directly in a side panel.
 
@@ -53,7 +53,7 @@ Open **Faktury → Nová faktura**. Choose a customer or add one in the side pan
 
 Choose **Upravit** on an issued invoice to open the same editor. **Uložit změny** saves a new revision with the original number and variable symbol. **Historie změn** shows who changed what and when, with PDFs of the issued versions. Saving a revision does not notify the customer. The editor previews any remaining balance or overpayment after a change.
 
-For a return or subsequent discount, open the original invoice and choose **Vystavit dobropis** (VAT payer) or **Stornovat** (non-payer). Enter the reason and dates. Keep the proposed amounts to cancel the remaining balance of every line or reduce individual amounts for a partial credit. Each [credit](docs/architecture.md#credit-notes-and-cancellations) gets its own number. The linked documents can no longer be edited. You can still issue another credit for the remainder. No email or money is sent.
+For a return or subsequent discount, open the original invoice and choose **Vystavit dobropis** (VAT payer) or **Stornovat** (non-payer). Enter the reason and dates. Keep the proposed amounts to cancel the remaining balance or reduce them for a partial credit. For multiple lines, choose **Upravit částky** to see the breakdown. Each [credit](docs/architecture.md#credit-notes-and-cancellations) gets its own number. The linked documents can no longer be edited. You can still issue another credit for the remainder. No email or money is sent.
 
 Choose **Zapsat úhradu** from an issued invoice’s menu or its **Úhrady** section. The amount defaults to the outstanding balance. Enter a smaller amount to record a partial payment. Check the date and method, optionally add an internal note and choose **Uložit úhradu**. Use **Zrušit úhradu** on a mistaken entry to reverse it while keeping its history. These actions only update the payment records in Cinkbot. See [payments](docs/architecture.md#payments) for access and retry rules.
 
@@ -77,9 +77,9 @@ Under **Nastavení**, use **Fakturační profil** for the supplier, address, VAT
 
 In **Tým a přístupy**, check the profile and permissions before inviting a colleague. Owners and accountants can choose **Zamknout doklad** on an issued invoice. The history records each lock and unlock. Payments and internal notes remain available. Everyone on the team can see **Interní poznámky** and edit their own entries. These notes stay out of PDFs, emails and exports.
 
-Saving supplier details leaves existing documents intact. To apply specific changes, the owner can choose **Fakturační profil → Hromadná oprava faktur**, select fields and a start date and review the individual changes. Confirm up to 50 documents per page. Each correction creates a new revision without sending email.
+Saving a supplier or customer leaves issued invoices intact. Choose **Hromadná oprava faktur** on the billing profile or **Aktualizovat faktury** on the contact to copy filled-in details. Set the first issue date, review the differences and confirm up to 50 documents per page. **Další možnosti** lets you select individual fields. Each correction creates a new revision without sending email.
 
-In **Daně a účetnictví**, the owner can record the accounting method and optional flat-tax band and select the team's initial export format. Cinkbot does not calculate tax or insurance contributions from these preferences. In the export dialog, **Podklady za minulý měsíc** selects all issued documents for the previous month. Check the changes since the last complete file export.
+In **Daně a účetnictví**, the owner can record the accounting method and optional flat-tax band and select the team's initial export format. Cinkbot does not calculate tax or insurance contributions from these preferences. In the export dialog, choose **Období → Minulý měsíc** and check the filters and changes since the last complete file export.
 
 Use the bell to open **Upozornění**. Review outstanding invoices after reminders, delivery problems and blocked schedules. Unmatched test payments appear only for owners. Each member can choose which alerts to include under **Ranní souhrn**. Email summaries are off by default.
 

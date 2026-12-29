@@ -55,7 +55,7 @@ Owners, clerks and accountants can add **Interní poznámky** to the invoice and
 
 ### Bulk corrections to supplier details
 
-On an issued invoice, **Dodavatel → Opravit údaje dodavatele** opens the saved supplier details for review. In **Fakturační profil → Hromadná oprava faktur**, owners can select fields from the saved profile or enter historical billing details via **Vlastní údaje**. An inclusive date range, invoice number and tag narrow the preview. Owners can select one invoice or a batch of up to 50. The preview counts invoices, credits and cancellations and explains exclusions. It skips unchanged invoices, manually locked documents, credit notes, credited originals and invalid changes.
+On an issued invoice, **Dodavatel → Opravit údaje dodavatele** opens the supplier details saved on that invoice. In **Fakturační profil → Hromadná oprava faktur**, owners can apply nonempty profile fields from an inclusive issue date. **Další možnosti** offers individual fields, historical values, an end date, invoice number and tag. Review and confirm up to 50 invoices per page. The preview explains exclusions, including unchanged invoices, locked documents, credit notes, credited originals and invalid changes.
 
 **Verify** that an intervening edit or lock rejects the entire selected batch. Each correction keeps the invoice number and earlier PDFs. The application sends no automatic email.
 
@@ -91,6 +91,6 @@ Each member can opt into a morning email summary by event type for each business
 
 ### Accounting handoff
 
-**Podklady za minulý měsíc** selects the previous month and all issued documents without changing the invoice list filters. The preview shows the period, date basis, count and total. It compares document IDs and revisions with the last successful full export for the same business, period and date basis. It flags new and revised documents as well as invoices whose dates moved outside the period.
+On a filtered list, **Všechny faktury za minulý měsíc** selects all issued documents for the previous month without changing the invoice list filters. The preview shows the period, date basis, count and total. It compares document IDs and revisions with the last successful full export for the same business, period and date basis. It flags new and revised documents as well as invoices whose dates moved outside the period.
 
 **Verify** that a preview, a filtered download or a failed export leaves the comparison unchanged. Exporting must never lock documents automatically. Test a regular invoice and its credit together in the accountant’s software before adding program-specific options.

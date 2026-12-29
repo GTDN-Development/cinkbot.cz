@@ -1,6 +1,6 @@
 # Accounting exports
 
-Open **Faktury → Exportovat** in the supplier’s profile. The dialog starts with the current month, search and payment filter. Choose **Podklady za minulý měsíc** for the whole previous month. This clears the search and selects **Všechny vystavené** inside the dialog. The invoice list keeps its filters. Owners can set the initial format in **Nastavení → Daně a účetnictví**. Check the count and gross amount across all pages before downloading.
+Open **Faktury → Exportovat** in the supplier’s profile. The initial period is the current month. Choose **Období → Minulý měsíc** to keep the current filters or **Vlastní období** to enter dates. With a search, tag or payment filter active, **Všechny faktury za minulý měsíc** clears those filters for the export only. Owners can set the initial format in **Nastavení → Daně a účetnictví**. Check the count and gross amount across all pages before downloading.
 
 To export individual invoices instead, check the rows on one page and choose **Hromadné akce → Exportovat výběr**. Review the numbers, recipients and amounts, then choose a format. Drafts are excluded. The file name contains `-vyber-`. If a selected invoice has been revised, refresh the list and review the selection again.
 

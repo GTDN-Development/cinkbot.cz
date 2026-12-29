@@ -58,7 +58,13 @@ Změna platí i pro další pravidelné faktury. Po změně režimu DPH ověř �
 
 ## Opravy a štítky
 
-V detailu faktury vyber **Dodavatel → Opravit údaje dodavatele**. Pro více dokladů otevři **Nastavení → Fakturační profil → Hromadná oprava faktur**, zvol období, číslo nebo štítek a možnost **Vlastní údaje**. Zkontroluj **Náhled změn**, vyber až 50 faktur a potvrď. Tato volba zachová profil, adresář, čísla, VS, bankovní účet, režim DPH i předchozí verze. Uzamčené doklady, dobropisy, storna a doklady s navázaným dobropisem nebo stornem se přeskočí.
+Pro jedinou fakturu vyber v jejím detailu **Dodavatel → Opravit údaje dodavatele**. Uprav jen to, co se má na dokladu změnit.
+
+Pro více dokladů otevři **Nastavení → Fakturační profil → Hromadná oprava faktur**. Zkontroluj vyplněné údaje z profilu a nastav **Vystaveno od (včetně)**. Pro starší faktury přepiš dnešní datum. Otevři **Náhled změn**, zkontroluj výběr a potvrď až 50 oprav najednou.
+
+V nabídce **Další možnosti** můžeš vybrat jednotlivá pole, zadat **Vlastní údaje** nebo omezit výběr podle období, čísla či štítku.
+
+Oprava fakturačních údajů zachová profil, adresář, čísla dokladů, VS, bankovní účet, režim DPH i předchozí verze. Zamčené doklady, dobropisy, storna a doklady s navázaným dobropisem nebo stornem se přeskočí.
 
 Hromadnou opravu dodavatele může vlastník zkontrolovat přes `preview_bulk_supplier_corrections` s oprávněními `supplier:read` a `invoice:read`. Začni například s `{ from: "2025-01-01", tag: "migrace", fields: ["city"], offset: 0 }`. Vynech položky s vyplněným `excluded`. Po kontrole pošli do `apply_bulk_supplier_corrections` stejný výběr bez `offset`, hodnotu `supplierVersion` z náhledu a pole `selected` s `id`, `version` a `lockVersion` každého schváleného dokladu. Zápis navíc vyžaduje `invoice:corrections:write`.
 
@@ -80,7 +86,7 @@ V MCP lze do `preview_accounting_export` a `export_invoices` přidat `selected` 
 
 ## Jak opravit účet dodavatele na uhrazených fakturách
 
-Vlastník může v **Nastavení → Fakturační profil → Hromadná oprava faktur → Původní účet** obnovit účet podle původních dokladů. Vyber faktury se stejným cílovým účtem. Pro jedinou fakturu zadej její číslo. Zkontroluj předčíslí, číslo účtu i kód banky. Kontrola formátu a kontrolního součtu českého účtu neověřuje jeho vlastníka.
+Jako vlastník otevři **Nastavení → Fakturační profil → Hromadná oprava faktur**. V nabídce **Další možnosti** zvol **Opravit původní účet**. Vyber faktury se stejným cílovým účtem. Pro jedinou fakturu zadej její číslo. Zkontroluj předčíslí, číslo účtu i kód banky. Kontrola formátu a kontrolního součtu českého účtu neověřuje jeho vlastníka.
 
 Účet se opravuje samostatně. V náhledu lze vybrat jen odemčené faktury s platbou převodem, plně uhrazené bez přeplatku a bez navázaného opravného dokladu. Náhled ukazuje účet skutečně uvedený na faktuře. Pokud už odpovídá originálu, doklad se přeskočí včetně případné vlastní volby účtu. Oprava uloží původní účet do `supplier.fields.bankAccount` a nastaví `bankAccountOverride` na `null`. Nezmění profil, zaznamenané úhrady ani jiné údaje faktury. Duplikát použije aktuální účet z profilu.
 
@@ -140,7 +146,9 @@ Původní pořadí v automatické řadě zůstane rezervované. Nová čísla od
 
 ## Jak převzít aktuální údaje odběratele od určitého dne
 
-V **Kontaktech** otevři uloženého odběratele a vyber **Aktualizovat faktury**. Zadej období vystavení včetně krajních dnů. Pro opravu od března 2025 zadej jen počáteční datum 1. 3. 2025. Vyber konkrétní údaje, v náhledu označ faktury a potvrď výběr. Pokud vybereš prázdnou hodnotu z kontaktu, odpovídající údaj se na faktuře smaže. Běžné uložení kontaktu samo žádné faktury nemění.
+Uložením kontaktu se vystavené faktury nemění. V **Kontaktech** otevři odběratele a vyber **Aktualizovat faktury**. Zadej datum vystavení, od kterého změna platí, třeba 1. 3. 2025. Zkontroluj rozdíly v náhledu a potvrď výběr.
+
+Přenesou se jen vyplněné údaje. V nabídce **Další možnosti** můžeš vybrat konkrétní pole a zadat i konec období. Pokud tam výslovně zaškrtneš pole označené **Vymazat údaj**, jeho hodnota se na vybraných fakturách smaže.
 
 Pro MCP navíc povol čtení kontaktů. Nástroj `preview_customer_corrections` přijímá `customerId`, volitelné `from` a `to` ve formátu RRRR-MM-DD, `offset` pro další stránky a pole `fields` s výběrem z `name`, `ico`, `dic`, `street`, `postalCode`, `city`, `email` a `phone`. Použij ID aktivního kontaktu v Cinkbotu. Oprava se týká jen faktur propojených přímo s tímto kontaktem.
 
