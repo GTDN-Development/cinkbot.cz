@@ -174,6 +174,28 @@ test("the contact shortcut previews only changed invoices, preserves missing fie
   await button("Nový náhled").click();
   await expect(dialog).toContainText("Ateliér Lípa");
   await expect(excluded).not.toBeChecked();
+  const interrupted = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    /\/remote\/[^/]+\/applyCustomerChanges(\?|$)/,
+    async (route) => {
+      interrupted.resolve();
+      await release.promise;
+      await route.abort("failed");
+    },
+    { times: 1 }
+  );
+  await button("Potvrdit opravy (1)").click();
+  await interrupted.promise;
+  try {
+    await page.keyboard.press("Escape");
+    await expect(button("Potvrdit opravy (1)")).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
+  await expect(dialog.getByRole("alert")).toContainText("Uložení se nepodařilo ověřit");
+  await button("Nový náhled").click();
+  await expect(excluded).not.toBeChecked();
   await button("Potvrdit opravy (1)").click();
   await expect(dialog).toContainText("Opravené faktury (1)");
   await button("Hotovo").click();

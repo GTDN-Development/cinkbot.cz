@@ -285,6 +285,12 @@
     {@attach fitDialog}
     mobileSheet
     showCloseButton={false}
+    onEscapeKeydown={(event) => {
+      if (pending) event.preventDefault();
+    }}
+    onInteractOutside={(event) => {
+      if (pending) event.preventDefault();
+    }}
     class={[
       "grid max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 max-sm:gap-0 max-sm:overflow-hidden max-sm:p-0 max-sm:pb-0",
       advanced || result ? "sm:max-w-2xl" : "sm:max-w-lg",

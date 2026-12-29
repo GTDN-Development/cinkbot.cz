@@ -303,7 +303,7 @@
   <Dialog.Content
     {@attach fitDialog}
     showCloseButton={false}
-    class="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
+    class="group/mail max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none sm:max-w-xl"
     onCloseAutoFocus={(event) => {
       if (onclose) event.preventDefault();
     }}
@@ -321,9 +321,10 @@
       onsubmit={send}
       class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]"
     >
-      <!-- WebKit scrolls to the caret. Leave room for the rest of the message above the footer. -->
+      <!-- WebKit scrolls to the caret. When the keyboard opens, fitDialog
+           scrolls the field itself, so extra bottom padding would hide the first line. -->
       <div
-        class="relative grid min-w-0 content-start gap-4 overflow-y-auto overscroll-contain p-4 has-[textarea:focus]:scroll-pb-[min(14rem,45%)] sm:p-6"
+        class="relative grid min-w-0 content-start gap-4 overflow-y-auto overscroll-contain p-4 group-not-data-[over-keyboard]/mail:has-[textarea:focus]:scroll-pb-[min(14rem,45%)] sm:p-6"
       >
         <Dialog.Header class="pr-10 text-left">
           <Dialog.Title class="text-base leading-snug font-semibold">
@@ -614,7 +615,7 @@
           </p>
         {/if}
         {#if problem}<p role="alert" class="text-destructive">{problem}</p>{/if}
-        <Dialog.Footer class="flex-row justify-end">
+        <Dialog.Footer class="flex-row flex-wrap justify-end">
           <Dialog.Close
             disabled={pending}
             class={buttonVariants({ variant: "outline", class: "max-md:h-11" })}
