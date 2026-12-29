@@ -4,7 +4,7 @@ import Icon from "../ui/Icon.astro";
 ---
 
 <details id="vyber-agenta" class="group relative min-w-0 max-w-full max-sm:w-full">
-  <summary class="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-white/30 bg-white/5 px-3 py-2 text-base font-semibold tracking-tight hover:border-white/60 hover:bg-white/10 group-open:border-white/60 min-[22rem]:px-4 lg:min-h-14">
+  <summary class="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-center gap-x-2 gap-y-1 xl:gap-x-3 rounded-xl border border-white/30 bg-white/5 px-3 py-2 text-base font-semibold tracking-tight hover:border-white/60 hover:bg-white/10 group-open:border-white/60 xl:px-4 lg:min-h-14">
     <span class="flex items-center gap-1 min-[22rem]:gap-1.5" aria-hidden="true">
       {clients.map(({ icon: Logo, id }) => (
         <Logo id={`znak-${id}`} class="size-4 min-[22rem]:size-5 xl:size-6" />

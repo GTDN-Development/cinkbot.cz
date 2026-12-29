@@ -3,22 +3,19 @@ import { Image } from "astro:assets";
 import bell from "../../assets/cinkbot.webp";
 ---
 
-<div
-  class="relative mx-auto w-full max-w-40 select-none sm:w-4/5 sm:max-w-[22rem]"
-  aria-hidden="true"
->
+<div class="relative mx-auto w-full max-w-40 select-none sm:max-w-52" aria-hidden="true">
   <Image
     class="bell w-full rotate-12"
     src={bell}
-    width={352}
+    width={208}
     densities={[1, 2]}
     quality={90}
     alt=""
     draggable="false"
-    priority
+    loading="lazy"
   />
   <svg
-    class="absolute -top-[4%] -right-[6%] w-[30%] rotate-6 text-lime"
+    class="absolute -top-[4%] -right-[6%] w-[30%] rotate-6 text-plum"
     viewBox="0 0 120 100"
     fill="none"
     stroke="currentColor"
@@ -31,7 +28,7 @@ import bell from "../../assets/cinkbot.webp";
 
 <style>
   .bell {
-    filter: drop-shadow(0 1.5rem 1.5rem #1609204a);
+    filter: drop-shadow(0 1.5rem 1.5rem #16092026);
   }
   @media (prefers-reduced-motion: no-preference) {
     .bell {

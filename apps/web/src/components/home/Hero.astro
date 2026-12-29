@@ -4,11 +4,11 @@ import { registerUrl, repositoryUrl } from "../../site";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import AgentPicker from "./AgentPicker.astro";
-import Bell from "./Bell.astro";
+import Dashboard from "./Dashboard.astro";
 ---
 
 <section aria-labelledby="headline">
-  <div class="wrapper grid grid-cols-1 items-center gap-y-4 pt-4 pb-8 sm:grid-cols-[57fr_43fr] sm:py-10 lg:grid-cols-[56fr_44fr] lg:pt-12 lg:pb-16 xl:grid-cols-[51fr_49fr]">
+  <div class="wrapper grid grid-cols-1 items-center gap-x-8 gap-y-6 pt-4 pb-9 sm:grid-cols-[53fr_47fr] sm:py-10 lg:pt-12 lg:pb-16 xl:grid-cols-[48fr_52fr]">
     <div class="min-w-0">
       <h1
         id="headline"
@@ -22,10 +22,10 @@ import Bell from "./Bell.astro";
         Česká {repositoryUrl && "open source "}fakturace pro OSVČ a&nbsp;malé firmy.
         V&nbsp;prohlížeči i&nbsp;v&nbsp;chatu s&nbsp;AI agentem.
       </p>
-      <div class="mt-5 flex flex-wrap items-center gap-3 sm:mt-6 lg:mt-8 lg:gap-4">
+      <div class="mt-5 flex flex-wrap items-center gap-3 sm:mt-6 lg:mt-8 xl:gap-4">
         <Button
           href={registerUrl}
-          class="h-auto min-h-12 max-w-full gap-5 rounded-xl bg-lime px-6 py-2 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-sm:w-full lg:min-h-14"
+          class="h-auto min-h-12 max-w-full gap-5 rounded-xl bg-lime px-6 py-2 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-sm:w-full lg:min-h-14 lg:max-xl:px-5"
         >
           Začít zdarma <Icon name="arrow" size={22} />
         </Button>
@@ -43,6 +43,6 @@ import Bell from "./Bell.astro";
         </Button>
       )}
     </div>
-    <Bell />
+    <Dashboard />
   </div>
 </section>
