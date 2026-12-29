@@ -1,0 +1,64 @@
+---
+import { clients } from "../../data/clients";
+import Icon from "../ui/Icon.astro";
+---
+
+<details id="vyber-agenta" class="group relative min-w-0 max-w-full max-sm:w-full">
+  <summary class="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-white/30 bg-white/5 px-3 py-2 text-base font-semibold tracking-tight hover:border-white/60 hover:bg-white/10 group-open:border-white/60 min-[22rem]:px-4 lg:min-h-14">
+    <span class="flex items-center gap-1 min-[22rem]:gap-1.5" aria-hidden="true">
+      {clients.map(({ icon: Logo, id }) => (
+        <Logo id={`znak-${id}`} class="size-4 min-[22rem]:size-5 xl:size-6" />
+      ))}
+    </span>
+    <span class="inline-flex items-center gap-2">
+      Připojit agenta<span class="sr-only"> přes MCP</span>
+      <span class="group-open:rotate-180">
+        <Icon name="chevron" size={16} />
+      </span>
+    </span>
+  </summary>
+  <nav
+    aria-label="Návody pro připojení přes MCP"
+    class="absolute inset-x-0 top-full z-10 mt-2 rounded-xl border border-border bg-white p-2 text-plum shadow-xl"
+  >
+    <p class="px-3 py-2 text-sm font-medium text-muted-foreground">Připojení přes MCP</p>
+    {clients.map(({ name, id }) => (
+      <a
+        href={`#${id}`}
+        class="flex min-h-11 items-center gap-3 rounded-lg px-3 font-semibold tracking-tight hover:bg-plum/5 focus-visible:outline-offset-0"
+        data-client={name}
+      >
+        <svg aria-hidden="true" class="size-5 shrink-0" viewBox="0 0 24 24">
+          <use href={`#znak-${id}`} width="24" height="24" />
+        </svg>
+        <span class="grow">{name}</span>
+        <Icon name="arrow" size={16} />
+      </a>
+    ))}
+  </nav>
+</details>
+
+<script>
+  const picker = document.querySelector<HTMLDetailsElement>("#vyber-agenta")!;
+  const trigger = picker.querySelector("summary")!;
+
+  picker.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && picker.open) {
+      picker.open = false;
+      trigger.focus();
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Element && !trigger.contains(event.target)) picker.open = false;
+  });
+  document.addEventListener("focusin", (event) => {
+    if (event.target instanceof Node && !picker.contains(event.target)) picker.open = false;
+  });
+</script>
+
+<style>
+  summary::-webkit-details-marker {
+    display: none;
+  }
+</style>

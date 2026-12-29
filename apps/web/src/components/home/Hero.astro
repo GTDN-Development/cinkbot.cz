@@ -1,83 +1,48 @@
 ---
 import GitHub from "../../assets/github.svg";
-import MCP from "../../assets/mcp/mcp.svg";
-import { clients } from "../../data/clients";
 import { registerUrl, repositoryUrl } from "../../site";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
-import InvoiceScene from "./InvoiceScene.astro";
+import AgentPicker from "./AgentPicker.astro";
+import Bell from "./Bell.astro";
 ---
 
-<section class="overflow-clip" aria-labelledby="headline">
-  <div class="wrapper">
-    <div class="grid grid-cols-1 items-center py-4 sm:grid-cols-[53fr_47fr] sm:py-8 min-[54rem]:grid-cols-[51fr_49fr] lg:py-9">
-      <div class="relative z-1">
-        <h1
-          id="headline"
-          class="text-5xl leading-[0.99] font-[650] tracking-[-0.04em] min-[22rem]:text-6xl min-[28rem]:max-sm:text-7xl min-[54rem]:text-7xl xl:text-8xl"
-        >
-          Faktura na
-          <br />
-          jednu větu.
-        </h1>
-        <p class="mt-4 max-w-lg text-lg leading-snug tracking-tight text-pretty text-white/85 sm:mt-6 min-[54rem]:text-xl lg:mt-8 xl:leading-normal">
-          Česká {repositoryUrl && "open source "}fakturace pro OSVČ a&nbsp;malé firmy.
-          V&nbsp;prohlížeči i&nbsp;v&nbsp;chatu s&nbsp;AI agentem.
-        </p>
-        <div class="mt-4 flex flex-wrap items-center gap-x-6 sm:mt-6 sm:gap-y-2 lg:mt-8 lg:gap-x-7">
-          <Button
-            href={registerUrl}
-            class="h-auto min-h-12 max-w-full gap-5 rounded-xl bg-lime px-6 py-2 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-sm:w-full lg:min-h-14"
-          >
-            Začít zdarma <Icon name="arrow" size={22} />
-          </Button>
-          {repositoryUrl && (
-            <Button
-              href={repositoryUrl}
-              variant="link"
-              class="h-auto min-h-11 max-w-full gap-2.5 px-0 py-2 text-base font-semibold tracking-tight whitespace-normal text-white hover:text-lime max-sm:w-full"
-            >
-              <GitHub class="size-5" aria-hidden="true" />
-              Ukradněte nám kód. Legálně.
-              <span class="sr-only">Zdrojový kód na GitHubu</span>
-            </Button>
-          )}
-        </div>
-      </div>
-      <div class="mx-auto w-full max-w-[33.5rem] max-sm:mt-5 max-sm:max-w-sm">
-        <InvoiceScene />
-      </div>
-    </div>
-
-    <nav
-      class="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 border-t border-white/20 pt-2 pb-4 min-[54rem]:py-6"
-      aria-label="Připojení AI agentů"
-    >
-      <a
-        href="#pripojeni"
-        class="group inline-flex min-h-11 items-center gap-2.5 text-lg font-semibold tracking-tight text-lime max-md:w-full"
+<section aria-labelledby="headline">
+  <div class="wrapper grid grid-cols-1 items-center gap-y-4 pt-4 pb-8 sm:grid-cols-[57fr_43fr] sm:py-10 lg:grid-cols-[56fr_44fr] lg:pt-12 lg:pb-16 xl:grid-cols-[51fr_49fr]">
+    <div class="min-w-0">
+      <h1
+        id="headline"
+        class="text-5xl leading-[0.99] font-[650] tracking-[-0.04em] min-[22rem]:text-6xl min-[28rem]:max-sm:text-7xl min-[54rem]:text-7xl xl:text-8xl"
       >
-        <MCP class="size-6" aria-hidden="true" />
-        Připojit přes MCP
-        <span class="motion-safe:transition-transform motion-safe:group-hover:translate-y-1">
-          <Icon name="down" size={18} />
-        </span>
-      </a>
-      <div class="flex grow flex-wrap items-center justify-between gap-x-1 gap-y-2 sm:gap-x-5 min-[54rem]:ml-5 xl:ml-16">
-        {clients.map(({ name, icon: Logo, id }) => (
-          <a
-            href={`#${id}`}
-            class="inline-flex min-h-11 min-w-11 items-center gap-2 font-semibold tracking-tight text-white/85 hover:text-white hover:underline hover:underline-offset-4 max-sm:flex-col max-sm:gap-1.5 max-sm:text-xs lg:gap-2.5 lg:text-lg xl:text-xl"
-            data-client={name}
-          >
-            <Logo aria-hidden="true" class="size-5 lg:size-6 xl:size-7" />
-            <span>
-              <span class="sr-only">Jak připojit </span>
-              {name}
-            </span>
-          </a>
-        ))}
+        Faktura na
+        <br />
+        jednu větu.
+      </h1>
+      <p class="mt-4 max-w-lg text-lg leading-snug tracking-tight text-pretty text-white/85 sm:mt-6 min-[54rem]:text-xl lg:mt-8 xl:leading-normal">
+        Česká {repositoryUrl && "open source "}fakturace pro OSVČ a&nbsp;malé firmy.
+        V&nbsp;prohlížeči i&nbsp;v&nbsp;chatu s&nbsp;AI agentem.
+      </p>
+      <div class="mt-5 flex flex-wrap items-center gap-3 sm:mt-6 lg:mt-8 lg:gap-4">
+        <Button
+          href={registerUrl}
+          class="h-auto min-h-12 max-w-full gap-5 rounded-xl bg-lime px-6 py-2 text-lg font-semibold tracking-tight text-plum whitespace-normal hover:bg-[#e6ff76] max-sm:w-full lg:min-h-14"
+        >
+          Začít zdarma <Icon name="arrow" size={22} />
+        </Button>
+        <AgentPicker />
       </div>
-    </nav>
+      {repositoryUrl && (
+        <Button
+          href={repositoryUrl}
+          variant="link"
+          class="mt-2 h-auto min-h-11 max-w-full gap-2.5 px-0 py-2 text-base font-semibold tracking-tight whitespace-normal text-white/80 hover:text-lime max-sm:w-full sm:mt-4"
+        >
+          <GitHub class="size-5" aria-hidden="true" />
+          Ukradněte nám kód. Legálně.
+          <span class="sr-only">Zdrojový kód na GitHubu</span>
+        </Button>
+      )}
+    </div>
+    <Bell />
   </div>
 </section>

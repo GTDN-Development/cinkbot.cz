@@ -1,0 +1,56 @@
+---
+import { Image } from "astro:assets";
+import bell from "../../assets/cinkbot.webp";
+---
+
+<div
+  class="relative mx-auto w-full max-w-40 select-none sm:w-4/5 sm:max-w-[22rem]"
+  aria-hidden="true"
+>
+  <Image
+    class="bell w-full rotate-12"
+    src={bell}
+    width={352}
+    densities={[1, 2]}
+    quality={90}
+    alt=""
+    draggable="false"
+    priority
+  />
+  <svg
+    class="absolute -top-[4%] -right-[6%] w-[30%] rotate-6 text-lime"
+    viewBox="0 0 120 100"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="7"
+    stroke-linecap="round"
+  >
+    <path d="M19 54L24 15M48 65l28-38M68 87l38-14" />
+  </svg>
+</div>
+
+<style>
+  .bell {
+    filter: drop-shadow(0 1.5rem 1.5rem #1609204a);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bell {
+      animation: ring 0.62s 0.16s;
+      transition: rotate 0.36s;
+    }
+    .bell:hover {
+      rotate: -5deg;
+    }
+  }
+  @keyframes ring {
+    28% {
+      rotate: -5deg;
+    }
+    58% {
+      rotate: 20deg;
+    }
+    80% {
+      rotate: 8deg;
+    }
+  }
+</style>

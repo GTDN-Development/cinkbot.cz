@@ -121,7 +121,9 @@ test("Homepage search content and navigation", async () => {
     assert.ok(actions[1].loc[0].start < querySelectorAll(main, "picture")[0].loc[0].start);
   }
   assert.deepEqual(
-    querySelectorAll(doc, "details a").map((a) => a.attributes.href),
+    querySelectorAll(querySelectorAll(doc, "#otazky")[0], "details a").map(
+      (a) => a.attributes.href
+    ),
     github
       ? [
           `${github}/blob/main/docs/self-hosting.md`,
@@ -146,13 +148,15 @@ test("Agent examples, setup guides and local navigation", async () => {
     "/mcp",
     querySelectorAll(doc, 'header a[data-slot="button"]')[0].attributes.href
   ).href;
-  const clients = querySelectorAll(doc, "a[data-client]");
+  const clients = querySelectorAll(doc, "#vyber-agenta a[data-client]");
   assert.deepEqual(
     clients.map((link) => link.attributes["data-client"]),
     ["ChatGPT", "Claude", "Grok Bot", "Cursor", "Codex"]
   );
   for (const link of clients) {
     const name = link.attributes["data-client"];
+    const icon = querySelectorAll(link, "use")[0].attributes.href;
+    assert.ok(ids.includes(icon.slice(1)), `Missing icon for ${name}`);
     const guide = querySelectorAll(doc, `[data-guide="${name}"]`)[0];
     assert.equal(link.attributes.href, `#${guide.attributes.id}`);
     assert.match(querySelectorAll(guide, "a")[0].attributes.href, /^https:\/\//);
