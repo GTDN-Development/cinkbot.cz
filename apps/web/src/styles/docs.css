@@ -12,6 +12,7 @@
 
 :root {
   --sl-font: "Instrument Sans", Arial, sans-serif;
+  --sl-color-bg-nav: var(--sl-color-bg);
 }
 
 :root[data-theme="dark"] {
@@ -26,6 +27,8 @@
   --sl-color-gray-5: #483450;
   --sl-color-gray-6: #31213a;
   --sl-color-bg-sidebar: #24172c;
+  --guide-current-bg: color-mix(in srgb, var(--lime) 12%, var(--sl-color-bg-sidebar));
+  --guide-current-text: var(--lime);
 }
 
 :root[data-theme="light"] {
@@ -40,12 +43,12 @@
   --sl-color-gray-5: #ded8e1;
   --sl-color-gray-6: #eeeaf1;
   --sl-color-gray-7: #f8f6fa;
+  --guide-current-bg: color-mix(in srgb, var(--lime) 38%, var(--sl-color-bg-sidebar));
+  --guide-current-text: var(--plum);
 }
 
 header.header {
-  background: var(--plum);
-  color: white;
-  border: none;
+  border-bottom-color: var(--sl-color-hairline);
 }
 
 .guide-brand,
@@ -64,7 +67,7 @@ header.header {
   gap: 0.875rem;
 }
 .guide-brand a {
-  color: white;
+  color: var(--sl-color-white);
 }
 .guide-brand svg {
   width: 7rem;
@@ -74,7 +77,7 @@ header.header {
   content: "";
   width: 1px;
   height: 1.5rem;
-  background-color: #ffffff52;
+  background-color: var(--sl-color-gray-5);
   transform: rotate(12deg);
   order: 1;
 }
@@ -82,7 +85,7 @@ header.header {
   order: 2;
 }
 .guide-brand a:hover {
-  color: var(--lime);
+  color: var(--sl-color-accent);
 }
 @media (width < 24rem) {
   .guide-brand {
@@ -94,28 +97,26 @@ header.header {
   }
 }
 .guide-app {
-  @apply text-sm;
-  padding-inline: 1rem;
+  @apply min-h-10 rounded-full px-4 text-sm;
   background: var(--lime);
-  border-radius: 0.75rem;
   color: var(--plum);
 }
 .guide-app:hover {
   background: #e6ff76;
 }
 
-header.header :is(site-search button[data-open-modal], starlight-theme-select label) {
-  color: white;
-  background-color: transparent;
-  border-color: #ffffff55;
-}
-header.header site-search kbd {
-  color: white;
-  background-color: transparent;
+@media (width >= 50rem) {
+  site-search button[data-open-modal] {
+    background-color: var(--sl-color-gray-7, var(--sl-color-gray-6));
+  }
+  site-search button > kbd {
+    background-color: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-5);
+  }
 }
 button.sl-menu-button {
-  background-color: #ffffff19;
-  color: white;
+  background-color: var(--sl-color-gray-6);
+  color: var(--sl-color-white);
   box-shadow: none;
 }
 button.sl-menu-button:has(~ :popover-open) {
@@ -131,7 +132,7 @@ button.sl-menu-button:has(~ :popover-open) {
   color: var(--sl-color-text);
 }
 .guide-tools :where(a, summary, button:not([hidden])) {
-  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-1 font-semibold tracking-tight no-underline;
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-1 font-semibold tracking-tight no-underline lg:min-h-9;
   color: inherit;
   overflow-wrap: anywhere;
 }
@@ -205,18 +206,28 @@ button.sl-menu-button:has(~ :popover-open) {
   }
 }
 .sidebar-content a[aria-current="page"] {
-  background: var(--lime);
-  color: var(--plum);
+  background: var(--guide-current-bg);
+  color: var(--guide-current-text);
 }
 .sidebar-content a {
   border-radius: 0.5rem;
 }
+starlight-toc h2 {
+  @apply text-base font-semibold tracking-tight;
+}
+starlight-toc a {
+  @apply text-sm;
+  --pad-inline: 0;
+}
+starlight-toc a[aria-current="true"] {
+  @apply font-semibold;
+}
 main h1 {
-  @apply text-3xl tracking-tight sm:text-4xl;
+  @apply text-3xl tracking-tight max-md:mt-0 sm:text-4xl;
   font-weight: 650;
   text-wrap: balance;
 }
-.sl-markdown-content h2 {
+.sl-markdown-content :is(.sl-heading-wrapper.level-h2, h2) {
   @apply text-xl tracking-tight sm:text-2xl;
 }
 .sl-markdown-content :is(p, li) {
@@ -224,6 +235,14 @@ main h1 {
 }
 .sl-markdown-content a {
   text-underline-offset: 0.2em;
+}
+/* Reserve space on the last line so an external arrow never wraps on its own. */
+.sl-markdown-content a[target="_blank"] {
+  padding-inline-end: 1em;
+}
+.sl-markdown-content a[target="_blank"]::after {
+  position: absolute;
+  margin-block-start: calc((1lh - 1em) / 2);
 }
 .sl-markdown-content blockquote {
   border-inline-start-color: var(--lime);
@@ -234,6 +253,31 @@ main h1 {
 }
 .sl-markdown-content .expressive-code .copy button {
   opacity: 0.8;
+}
+main footer {
+  @apply mt-10;
+}
+main footer .meta:empty {
+  display: none;
+}
+.pagination-links {
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+}
+.pagination-links [rel="next"] {
+  grid-column: -2 / -1;
+}
+.pagination-links a {
+  @apply gap-3 rounded-xl px-4 py-3 text-sm;
+  box-shadow: none;
+  color: var(--sl-color-gray-3);
+}
+.pagination-links .link-title {
+  @apply text-base font-semibold tracking-tight;
+}
+.pagination-links :is(a:hover, a:focus-visible) {
+  background-color: var(--sl-color-gray-7, var(--sl-color-gray-6));
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-accent);
 }
 ::selection {
   background: var(--lime);

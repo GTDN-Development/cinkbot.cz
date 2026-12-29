@@ -1,7 +1,6 @@
 ---
 title: S čím potřebujete pomoct?
 description: Návody k české fakturaci v Cinkbotu od první faktury přes úhrady až po připojení AI agenta.
-tableOfContents: false
 ---
 
 Podívejte se, [jak začít s Cinkbotem a vystavit první fakturu](/docs/prvni-faktura). Pokud už fakturujete jinde, můžete [navázat na dosavadní číslování](/docs/nastaveni).
