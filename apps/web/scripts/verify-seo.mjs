@@ -255,7 +255,7 @@ test("Starlight guides can be copied, opened, searched and read in bulk", async 
   assert.ok(context.includes(new URL("/mcp", login).href));
   const spec = new URL("/api/v1/openapi.json", login).href;
   assert.ok(index.includes(`](${spec})`) && full.includes(`](${spec})`));
-  assert.ok(index.includes("## Kdy použít Cinkbot"));
+  assert.match(index, /^## When to use Cinkbot$/m);
   for (const [page, doc] of pages) {
     assert.equal(querySelectorAll(doc, 'link[rel="service-desc"]')[0].attributes.href, spec, page);
   }
