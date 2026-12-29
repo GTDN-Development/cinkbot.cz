@@ -24,15 +24,28 @@ async function refresh(page: Page, status: number) {
   expect((await response).status()).toBe(status);
 }
 
+async function revalidatedCatalog(page: Page) {
+  const response = await page.waitForResponse(
+    (res) =>
+      catalog.test(res.url()) && res.status() !== 503 && !!res.request().headers()["if-none-match"],
+    { timeout: 5000 }
+  );
+  // WebKit can report 200 to Playwright even when fetch receives 304.
+  // Replay that same conditional GET outside the browser to check the wire status.
+  const raw = response.status() === 200 ? await page.request.fetch(response.request()) : response;
+  expect(raw.status()).toBe(304);
+  expect(raw.headers().etag).toBe(response.request().headers()["if-none-match"]);
+  return response;
+}
+
 test.describe("conditional discovery", () => {
   test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.246" } });
 
   test("a matching tag only reuses tools for the current authorized profile", async ({ page }) => {
-    const recheck = page.waitForResponse(catalog);
+    const recheck = revalidatedCatalog(page);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const same = await recheck;
     const etag = same.headers().etag;
-    expect(same.status()).toBe(304);
     expect(etag).toBeTruthy();
     expect(same.request().headers()["if-none-match"]).toBe(etag);
     expect(same.headers()["cache-control"]).toBe("private, no-store");
@@ -122,10 +135,7 @@ test("a temporary catalog failure keeps an in-flight write and retries only disc
   const write = invoke(page, "create_customer", { name });
   try {
     await stored.promise;
-    const recovery = page.waitForResponse(
-      (response) => catalog.test(response.url()) && response.status() === 304,
-      { timeout: 5000 }
-    );
+    const recovery = revalidatedCatalog(page);
     await refresh(page, 503);
     await recovery;
   } finally {
@@ -144,9 +154,7 @@ test("denied discovery removes tools and online recovery retries a failed regist
   await refresh(page, 401);
   await expect.poll(count).toBe(0);
   const initial = page.waitForResponse(catalog);
-  const retry = page.waitForResponse(
-    (response) => catalog.test(response.url()) && response.status() === 304
-  );
+  const retry = revalidatedCatalog(page);
   await page.evaluate(() => {
     // Simulate one temporary registration collision in the browser's tool manager.
     const tools = window.testTools;
