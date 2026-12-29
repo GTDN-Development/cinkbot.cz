@@ -32,7 +32,12 @@ it("keeps labels on account numbers across swaps, legacy saves and changes of pa
     additionalBankAccounts: [second],
     bankAccountLabels: { [first]: "  Provoz  ", [second]: "E-shop" },
   });
-  const swapped = { ...initial, bankAccount: second, additionalBankAccounts: ["0123457/3030"] };
+  const swapped = {
+    ...initial,
+    bankAccount: second,
+    additionalBankAccounts: ["0123457/3030"],
+    bankAccountLabels: undefined,
+  };
   const { accounts } = checkSupplierWrite(swapped, saved);
   expect(accounts).toEqual({
     bankAccount: second,

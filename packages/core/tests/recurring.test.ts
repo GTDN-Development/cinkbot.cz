@@ -28,6 +28,7 @@ import {
   saveRecurringInvoice,
   changeRecurringInvoice,
   readRecurringInvoice,
+  readRecurringPage,
   listRecurringInvoices,
   runRecurringInvoices,
 } from "../src/recurring-operations.ts";
@@ -622,6 +623,27 @@ it("reports unexpected template errors without starving other profiles or duplic
   await runRecurringInvoices(db, "2032-02-02");
   expect(await invoices(first)).toHaveLength(1);
   expect(await invoices(second)).toHaveLength(1);
+});
+
+it("follows a renamed default on the recurring page without changing the saved template", async () => {
+  const { actor, input, key, supplier } = await example();
+  const template = await execute(db, actor, saveRecurringInvoice, {
+    ...input,
+    nextDate: "2032-02-01",
+  });
+  const number = supplier.bankAccount;
+  const saved = await execute(db, actor, updateSupplierSettings, {
+    ...supplier,
+    bankAccountLabels: { [number]: "Provoz" },
+  });
+  const page = () => execute(db, actor, readRecurringPage, key);
+  expect((await page()).namedAccount).toEqual({ number, label: "Provoz" });
+  await execute(db, actor, updateSupplierSettings, {
+    ...saved,
+    bankAccountLabels: { [number]: "E-shop" },
+  });
+  expect((await page()).namedAccount).toEqual({ number, label: "E-shop" });
+  expect(await execute(db, actor, readRecurringInvoice, key)).toEqual(template);
 });
 
 it("previews VAT changes and leaves a reversible warning before the worker runs", async () => {

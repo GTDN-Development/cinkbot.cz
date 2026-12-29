@@ -361,6 +361,7 @@ export function defaultSupplierSettings(organizationId: string, name: string): S
     reminderTemplate: "",
     bankAccount: "",
     additionalBankAccounts: [],
+    bankAccountLabels: {},
     appearance: { ...defaultAppearance },
   };
 }

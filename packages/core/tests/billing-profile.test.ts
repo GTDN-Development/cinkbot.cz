@@ -114,6 +114,7 @@ it("preserves private preferences, appearance and secondary accounts on partial 
     ...defaultSupplierSettings(organizationId, "Firma"),
     bankAccount: "123457/0100",
     additionalBankAccounts: [secondary],
+    bankAccountLabels: { [secondary]: "E-shop" },
     numberFormat: "custom",
     numberPrefix: "D",
     nextNumber: 44,
@@ -129,6 +130,7 @@ it("preserves private preferences, appearance and secondary accounts on partial 
   for (const key of [
     "bankAccount",
     "additionalBankAccounts",
+    "bankAccountLabels",
     "appearance",
     "nextNumber",
     "emailSubject",
@@ -138,7 +140,7 @@ it("preserves private preferences, appearance and secondary accounts on partial 
     expect(result).not.toHaveProperty(key);
   const after = await execute(db, actor, readSupplierSettings, { organizationId });
   expect(after).toEqual({ ...saved, phone: result.phone, version: 2 });
-  const { additionalBankAccounts: _, ...legacy } = after;
+  const { additionalBankAccounts: _, bankAccountLabels: _labels, ...legacy } = after;
   await expect(
     execute(db, actor, updateSupplierSettings, { ...legacy, bankAccount: secondary })
   ).rejects.toMatchObject(invalid);
@@ -157,4 +159,5 @@ it("preserves private preferences, appearance and secondary accounts on partial 
     profile: identity,
   });
   expect(cleared.additionalBankAccounts).toEqual([]);
+  expect(cleared.bankAccountLabels).toEqual({});
 });
