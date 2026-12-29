@@ -6,6 +6,7 @@ import { bulkPreview } from "@cinkbot/core/accounting";
 import { renumberPreview } from "@cinkbot/core/invoice";
 import { customerCorrectionPreview } from "@cinkbot/core/customer-corrections";
 import { connectionAccess } from "../src/lib/integration-permissions.ts";
+import { mcpGuidance } from "../src/lib/server/mcp-instructions.ts";
 import { prepareInvoiceProfile, recurringInput } from "./invoice-profile.ts";
 import { register } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
@@ -34,6 +35,23 @@ test("connection summaries distinguish role restrictions from permissions switch
   expect(blocked.sections).toEqual([]);
   expect(blocked.editable).toEqual([]);
   expect(blocked.needsReconnect).toBe(false);
+});
+
+test("MCP guidance distinguishes missing import reads from steps the caller can take", () => {
+  const writer = mcpGuidance(["invoice:write", "invoice:payments:read"]);
+  expect(writer.missing).toEqual(["invoice:read", "dashboard:read"]);
+  expect(writer.instructions).toContain("Use import_invoice for historical invoices.");
+  expect(writer.instructions).toContain(
+    "Import verification cannot use invoice:read (preview_invoice_import"
+  );
+  expect(writer.instructions).not.toContain("list_invoice_payments");
+  expect(writer.instructions).not.toContain("search_workspace");
+
+  // A grant can lack the secondary permission required by its only operation.
+  const blocked = mcpGuidance(["supplier:write"]);
+  expect(blocked.instructions).toContain("No tools are available");
+  expect(blocked.instructions).toContain("Moje propojení");
+  expect(blocked.instructions).not.toContain("update_billing_profile");
 });
 
 function submittedScopes(page: Page) {
@@ -192,6 +210,19 @@ test("MCP clients use independent grants and only the checked permissions", asyn
       await client.connect(transport(access));
       const { tools } = await client.listTools();
       const names = tools.map((tool) => tool.name).sort();
+      const instructions = client.getInstructions() ?? "";
+      // These clients have full, read-only or directory access. None need
+      // unavailable import tools explained during initialization.
+      expect(instructions).not.toContain("Moje propojení");
+      for (const name of [
+        "search_workspace",
+        "list_invoice_summaries",
+        "prepare_invoice",
+        "preview_invoice_import",
+        "import_invoice",
+      ])
+        expect(instructions.includes(name), name).toBe(names.includes(name));
+      if (!names.includes("search_workspace")) expect(instructions).toContain("list_customers");
       if (migration === "start")
         expectToolSchemas(operations, "mcp", business.organizationId, tools);
       if (!migration) return names;
@@ -649,7 +680,13 @@ test("MCP clients use independent grants and only the checked permissions", asyn
         name: "delete_invoice_draft",
         arguments: { id: randomUUID(), version: 1 },
       })
-    ).toMatchObject({ isError: true, structuredContent: { error: { code: "access_denied" } } });
+    ).toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: { code: "access_denied", message: expect.not.stringContaining("[access_denied]") },
+      },
+      content: [{ type: "text", text: expect.stringMatching(/^\[access_denied\] .+/) }],
+    });
     expect(await checkCatalog(clients.get("Claude")!)).toEqual(
       namesFor(["directory:read", "directory:write"])
     );

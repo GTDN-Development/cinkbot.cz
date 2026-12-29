@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { invoice } from "@cinkbot/db";
 import { createCustomer } from "../src/directory-operations.ts";
+import { listInvoiceSummaries } from "../src/invoice-list-operations.ts";
 import {
   exportInvoices,
   importInvoice,
@@ -99,11 +100,11 @@ async function setup() {
   const reader = await delegateGrant(profile, ["invoice:read"]);
   const list = (options: Omit<InvoiceListInput, "organizationId">) =>
     execute(db, reader, listInvoices, { organizationId, ...options });
-  return { actor, organizationId, customer, draft, add, list };
+  return { actor, reader, organizationId, customer, draft, add, list };
 }
 
-it("keeps the web list in sync with full documents without transferring private snapshots and lines", async () => {
-  const { actor, organizationId, draft, customer, add } = await setup();
+it("keeps web rows and public summaries in sync with full documents without exposing private details", async () => {
+  const { actor, reader, organizationId, draft, customer, add } = await setup();
   const first = await add("FB10", {
     name: "Původní jméno",
     item: "Kurz",
@@ -116,12 +117,16 @@ it("keeps the web list in sync with full documents without transferring private 
     { customerId: customer.id, status: "unpaid", sort: "status", direction: "asc", limit: 1 },
     { customerId: customer.id, tag: "Školení", sort: "issueDate", direction: "desc" },
     { status: "draft" },
+    { offset: 1, limit: 1 },
     { offset: 100 },
   ] as const) {
     const query = { organizationId, ...filter };
     const { items: full, ...summary } = await execute(db, actor, listInvoices, query);
     const { items: rows, ...compact } = await execute(db, actor, listInvoiceRows, query);
+    const { items: summaries, ...page } = await execute(db, reader, listInvoiceSummaries, query);
     expect(compact).toEqual(summary);
+    expect(page).toEqual(summary);
+    expect(summaries.map((row) => row.id)).toEqual(full.map((row) => row.id));
     expect(rows.map((row) => row.id)).toEqual(full.map((row) => row.id));
     for (const [i, row] of rows.entries()) {
       const original = full[i];
@@ -138,11 +143,32 @@ it("keeps the web list in sync with full documents without transferring private 
       expect(row).not.toHaveProperty("items");
       expect(row).not.toHaveProperty("note");
       expect(row.supplier.fields).not.toHaveProperty("email");
+      const brief = summaries[i];
+      expect(brief).toMatchObject({
+        version: original.version,
+        status: original.status,
+        number: original.number,
+        issueDate: original.issueDate,
+        dueDate: original.dueDate,
+        totals: row.totals,
+        tags: row.tags,
+        settlement: row.settlement,
+        itemCount: row.itemCount,
+        firstItemName: row.firstItemName,
+      });
+      expect(brief.customer).toEqual(
+        row.customer
+          ? { sourceId: row.customer.sourceId, fields: { name: row.customer.fields.name } }
+          : null
+      );
+      for (const field of ["organizationId", "bankAccount", "supplier", "items", "note"]) {
+        expect(brief).not.toHaveProperty(field);
+      }
     }
   }
 });
 
-it("requires both sorting parameters only for list_invoices", () => {
+it("requires both sorting parameters only for invoice lists", () => {
   const base = { organizationId: randomUUID(), search: "test" };
   for (const extra of [
     { sort: "amount" },

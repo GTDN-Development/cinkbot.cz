@@ -2,13 +2,52 @@ import { customerRecord } from "@cinkbot/core/directory";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+  discoverOAuthProtectedResourceMetadata,
+  discoverAuthorizationServerMetadata,
+} from "@modelcontextprotocol/client";
 import { expect, test } from "@playwright/test";
 import { register as registerAccount } from "./auth.ts";
 import { currentProfile } from "./profile.ts";
 
 const clientAddress = { "x-test-client": "127.0.0.5" };
 test.use({ extraHTTPHeaders: clientAddress });
+
+test("the SDK discovers both resources and their authorization server from public URLs", async ({
+  baseURL,
+  request,
+}) => {
+  const localFetch = async (input: string | URL, init?: RequestInit) => {
+    const target = new URL(input);
+    expect(target.origin).toBe(baseURL);
+    const headers = new Headers(init?.headers);
+    headers.set("x-test-client", clientAddress["x-test-client"]);
+    return fetch(target, { ...init, headers, redirect: "error" });
+  };
+  for (const path of ["/api/v1", "/mcp"]) {
+    const target = baseURL + path;
+    const response =
+      path === "/mcp"
+        ? await request.post(target, {
+            headers: { accept: "application/json, text/event-stream" },
+            data: { jsonrpc: "2.0", method: "tools/list", id: 2 },
+          })
+        : await request.get(target + "/invoices");
+    expect(response.status()).toBe(401);
+    expect(response.headers()["www-authenticate"]).toContain(
+      'resource_metadata="' + baseURL + "/.well-known/oauth-protected-resource" + path + '"'
+    );
+    const resource = await discoverOAuthProtectedResourceMetadata(target, {}, localFetch);
+    expect(resource.resource).toBe(target);
+    expect(resource.authorization_servers).toEqual([baseURL + "/api/auth"]);
+    const issuer = resource.authorization_servers![0];
+    const server = await discoverAuthorizationServerMetadata(issuer, { fetchFn: localFetch });
+    expect(server?.issuer).toBe(issuer);
+    expect(server?.code_challenge_methods_supported).toContain("S256");
+  }
+});
 
 test("REST and MCP honor the profile, scope, audience and lifetime of each consent", async ({
   page,

@@ -88,6 +88,11 @@ it("previews original and automatic imports without reserving any numbers or cha
   const automatic = { ...request, numbering: "automatic", number: undefined };
   const proposal = await preview(automatic);
   expect(proposal.number).toBeTruthy();
+  expect(proposal.blockers).toEqual([]);
+  const missingTax = { ...request, invoice: { ...request.invoice, taxDate: "" } };
+  const issue = { code: "invalid_input", issues: [{ field: "invoice.taxDate", code: "required" }] };
+  await expect(preview(missingTax)).rejects.toMatchObject(issue);
+  await expect(execute(db, agent, importInvoice, missingTax)).rejects.toMatchObject(issue);
   expect(await preview({ ...automatic, id: randomUUID(), requestId: undefined })).toEqual(proposal);
   const original = { ...request, variableSymbol: "000021" };
   await expect(preview({ ...original, expectedGrossHalere: 1 })).rejects.toMatchObject({

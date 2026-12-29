@@ -617,6 +617,38 @@ export const invoiceRowList = invoiceList.extend({ items: z.array(invoiceRow) })
 export type InvoiceRowList = z.output<typeof invoiceRowList>;
 export type InvoiceRow = z.output<typeof invoiceRow>;
 
+// execute() projects the app's rows through this allowlist. Keep quick-action
+// details such as bank accounts and email addresses out of the public summary.
+const invoiceSummary = invoiceRow
+  .pick({
+    id: true,
+    version: true,
+    status: true,
+    number: true,
+    variableSymbol: true,
+    issueDate: true,
+    dueDate: true,
+    updatedAt: true,
+    credit: true,
+    totals: true,
+    settlement: true,
+    tags: true,
+    lockedAt: true,
+    lockVersion: true,
+    firstItemName: true,
+    itemCount: true,
+  })
+  .extend({
+    customer: z
+      .object({
+        sourceId: customer.shape.sourceId,
+        fields: z.object({ name: customer.shape.fields.shape.name }),
+      })
+      .nullable(),
+  })
+  .strip();
+export const invoiceSummaryList = invoiceList.extend({ items: z.array(invoiceSummary) });
+
 const billingYear = z.int().min(1000).max(9999);
 const balance = z.strictObject({ count: z.int().nonnegative(), amountHalere: billingAmount });
 
@@ -701,28 +733,72 @@ export function invalidInvoiceAccount(input: InvoiceInput, issued?: Invoice | nu
   );
 }
 
-// Drafts may be incomplete. Both the editor and final issuance check the same fields.
-export function invoiceIssues(input: InvoiceInput): string[] {
-  const result: string[] = [];
-  const supplier = input.supplier.fields;
-  const missing = missingSupplierFields(supplier);
-  const textIssue = invoiceTextIssue(input);
-  if (textIssue) result.push(textIssue.message);
-  if (missing.some((field) => field !== "name" && field !== "dic")) {
-    result.push("Doplňte IČO a celou adresu dodavatele.");
+export const invoiceBlocker = z.strictObject({
+  field: z.string().describe("Path in the request, with zero-based item indexes."),
+  code: z.enum(["required", "before_issue_date", "invalid_bank_account", "invalid_xml_character"]),
+});
+type Blocker = z.output<typeof invoiceBlocker>;
+
+// Drafts may be incomplete. Associate each check with both its request path and
+// the editor's message so the two presentations cannot drift apart.
+function invoiceProblems(input: InvoiceInput) {
+  const result: (Blocker & { message: string })[] = [];
+  function required(field: string, message: string) {
+    result.push({ field: "invoice." + field, code: "required", message });
   }
-  if (missing.includes("name")) result.push("Doplňte jméno nebo název dodavatele.");
-  if (missing.includes("dic")) result.push("Doplňte DIČ dodavatele.");
-  if (!input.customer) result.push("Vyberte odběratele.");
-  if (!input.issueDate) result.push("Vyplňte datum vystavení.");
-  if (!input.dueDate) result.push("Vyplňte datum splatnosti.");
-  else if (input.dueDate < input.issueDate) result.push("Splatnost nemůže předcházet vystavení.");
+  const supplier = input.supplier.fields;
+  const textIssue = invoiceTextIssue(input);
+  if (textIssue)
+    result.push({
+      field: "invoice." + textIssue.field,
+      code: "invalid_xml_character",
+      message: textIssue.message,
+    });
+  for (const field of missingSupplierFields(supplier)) {
+    const message =
+      field === "name"
+        ? "Doplňte jméno nebo název dodavatele."
+        : field === "dic"
+          ? "Doplňte DIČ dodavatele."
+          : "Doplňte IČO a celou adresu dodavatele.";
+    required("supplier.fields." + field, message);
+  }
+  if (!input.customer) required("customer", "Vyberte odběratele.");
+  if (!input.issueDate) required("issueDate", "Vyplňte datum vystavení.");
+  if (!input.dueDate) required("dueDate", "Vyplňte datum splatnosti.");
+  else if (input.dueDate < input.issueDate)
+    result.push({
+      field: "invoice.dueDate",
+      code: "before_issue_date",
+      message: "Splatnost nemůže předcházet vystavení.",
+    });
   if (supplier.vatStatus === "payer" && !input.taxDate)
-    result.push("Vyplňte datum zdanitelného plnění.");
+    required("taxDate", "Vyplňte datum zdanitelného plnění.");
   if (input.paymentMethod === "bank" && !invoiceBankAccount(input))
-    result.push("Doplňte bankovní účet dodavatele.");
-  if (!input.items.length) result.push("Přidejte alespoň jednu položku.");
-  else if (input.items.some((item) => !item.name.trim()))
-    result.push("U každé položky vyplňte popis.");
+    required("supplier.fields.bankAccount", "Doplňte bankovní účet dodavatele.");
+  if (!input.items.length) required("items", "Přidejte alespoň jednu položku.");
+  for (const [index, item] of input.items.entries()) {
+    if (!item.name.trim()) required(`items.${index}.name`, "U každé položky vyplňte popis.");
+  }
   return result;
+}
+
+export function invoiceIssues(input: InvoiceInput): string[] {
+  return [...new Set(invoiceProblems(input).map(({ message }) => message))];
+}
+
+export function invoiceBlockers(
+  input: InvoiceInput,
+  { issued, historical }: { issued?: Invoice; historical?: boolean } = {}
+): Blocker[] {
+  const blockers: Blocker[] = invoiceProblems(input).map(({ field, code }) => ({ field, code }));
+  if (!historical && invalidInvoiceAccount(input, issued)) {
+    blockers.push({
+      field: input.bankAccountOverride
+        ? "invoice.bankAccountOverride"
+        : "invoice.supplier.fields.bankAccount",
+      code: "invalid_bank_account",
+    });
+  }
+  return blockers;
 }

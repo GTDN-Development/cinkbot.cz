@@ -26,6 +26,7 @@ import {
   invoiceExportInput,
   invoiceList,
   invoiceRowList,
+  invoiceSummaryList,
   invoiceListInput,
   type InvoiceList,
   type InvoiceRow,
@@ -420,7 +421,7 @@ export const readInvoiceActivityRows = defineOperation({
 export const listInvoices = defineOperation({
   name: "list_invoices",
   description:
-    "Search invoices and drafts, optionally by tag. Use source and externalId to find a prior import before retrying. Reconcile all matching issued documents across pages with issuedSummary.",
+    "List complete invoices and drafts including all lines and billing details. Use source and externalId to check a prior import before retrying. Prefer list_invoice_summaries for browsing and totals.",
   permission: "invoice:read",
   kind: "read",
   input: invoiceListInput,
@@ -471,6 +472,14 @@ export const listInvoiceRows = defineOperation({
       }),
     };
   },
+});
+
+export const listInvoiceSummaries = defineOperation({
+  ...listInvoiceRows,
+  name: "list_invoice_summaries",
+  description:
+    "Browse invoices and drafts with the same filters and order as list_invoices. Includes balances, the first line name and item count. Use issuedSummary for totals across all pages and read_invoice for a full document.",
+  output: invoiceSummaryList,
 });
 
 export function invoicePeriod(

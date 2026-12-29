@@ -11,6 +11,7 @@ import {
   invoiceList,
   invoicePayment,
   invoiceRecord,
+  invoiceSummaryList,
 } from "@cinkbot/core/invoice";
 import {
   invoiceDelivery,
@@ -219,6 +220,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     await prepareInvoiceProfile(page);
   const draft = { id, version: 0, invoice };
   expect(await invoke(page, "preview_invoice", draft)).toMatchObject({
+    blockers: [],
     totals: { grossHalere: 15002 },
   });
   expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
@@ -496,6 +498,7 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     const { tools } = await reader.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "export_invoices",
+      "list_invoice_summaries",
       "list_invoice_tags",
       "list_invoices",
       "list_recurring_invoices",
@@ -614,6 +617,69 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
   await checkConnections(page, "send", 2, "Odesílat faktury e-mailem");
   await checkConnections(page, "history", 1, "Číst historii e-mailů s fakturami a upomínkami");
   await checkConnections(page, "issue", 1, "Pro kontrolu importu chybí čtení úhrad, přehledu.");
+});
+
+test.describe("invoice readiness", () => {
+  const headers = { "x-test-client": "127.0.0.197" };
+  test.use({ extraHTTPHeaders: headers });
+  test("incomplete previews explain how to fix issuance across all transports", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id, invoice } = await prepareInvoiceProfile(page);
+    const note = "Private " + randomUUID();
+    const draft = { version: 0, invoice: { ...invoice, customer: null, items: [], note } };
+    const issue = { ...draft, requestId: randomUUID() };
+    const blockers = [
+      { field: "invoice.customer", code: "required" },
+      { field: "invoice.items", code: "required" },
+    ];
+    const error = { code: "invalid_input", issues: blockers };
+    const preview = await invoke(page, "preview_invoice", { id, ...draft });
+    expect(preview).toMatchObject({ blockers });
+    expect(await invoke(page, "issue_invoice", { id, ...issue })).toMatchObject({
+      code: error.code,
+    });
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, headers);
+    const api = baseURL + "/api/v1";
+    const auth = { authorization: "Bearer " + (await connect(api, "issue")) };
+    const url = api + "/invoices/" + id;
+    const response = await request.post(url + "/preview", { headers: auth, data: draft });
+    expect(await response.json()).toEqual(preview);
+    const failed = await request.post(url + "/issue", { headers: auth, data: issue });
+    expect(failed.status()).toBe(400);
+    const problem = await failed.json();
+    expect(problem).toMatchObject({ error });
+    expect(JSON.stringify(problem)).not.toContain(note);
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "issue");
+    const client = new Client({ name: "invoice-check", version: "1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const result = await client.callTool({
+        name: "preview_invoice",
+        arguments: { id, ...draft },
+      });
+      expect(result.structuredContent).toEqual(preview);
+      const rejected = await client.callTool({
+        name: "issue_invoice",
+        arguments: { id, ...issue },
+      });
+      expect(rejected).toMatchObject({
+        isError: true,
+        content: [{ type: "text", text: expect.stringContaining("[invalid_input]") }],
+        structuredContent: { error },
+      });
+      expect(JSON.stringify(rejected)).not.toContain(note);
+      expect(await invoke(page, "list_invoices")).toMatchObject({ total: 0 });
+    } finally {
+      await client.close();
+    }
+  });
 });
 
 test.describe("MCP invoice issuance", () => {
@@ -793,6 +859,21 @@ test.describe("customer billing", () => {
     });
     const filter = { customerId, status: "unpaid" };
     const invoices = invoiceList.parse(await invoke(page, "list_invoices", filter));
+    const summaries = await invoke(page, "list_invoice_summaries", filter);
+    const { items, ...counts } = invoiceSummaryList.parse(summaries);
+    expect(summaries).toEqual({ items, ...counts });
+    expect(invoices).toMatchObject(counts);
+    expect(items).toMatchObject([
+      {
+        id: issued.id,
+        customer: { sourceId: customer.id, fields: { name: customer.name } },
+        itemCount: 1,
+        firstItemName: "Oprava",
+        totals: { grossHalere: 15002 },
+        settlement: { outstandingHalere: 10000 },
+      },
+    ]);
+    expect(JSON.stringify(summaries)).not.toContain(customer.email);
     expect(invoices).toMatchObject({
       total: 1,
       unpaidCount: 1,
@@ -817,6 +898,12 @@ test.describe("customer billing", () => {
     });
     const pageOfInvoices = await request.get(api + "/invoices", { headers, params: filter });
     expect(await pageOfInvoices.json()).toEqual(invoices);
+    const brief = api + "/invoices/summaries";
+    const pageOfSummaries = await request.get(brief, { headers, params: filter });
+    expect(await pageOfSummaries.json()).toEqual(summaries);
+    for (const invalid of ["?customerId=invalid", "?sort=amount", "?limit=0"]) {
+      expect((await request.get(brief + invalid, { headers })).status()).toBe(400);
+    }
     for (const invalid of ["&year=02025", "&year=2025.5", "&year=0", "&customerId=" + other.id]) {
       expect((await request.get(endpoint + invalid, { headers })).status()).toBe(400);
     }
@@ -841,6 +928,8 @@ test.describe("customer billing", () => {
         arguments: { organizationId, ...filter },
       });
       expect(rows.structuredContent).toEqual(invoices);
+      const results = await reader.callTool({ name: "list_invoice_summaries", arguments: filter });
+      expect(results.structuredContent).toEqual(summaries);
     } finally {
       await reader.close();
     }
@@ -1330,6 +1419,7 @@ test.describe("dashboard access", () => {
     for (const resource of [
       "/customers",
       "/invoices",
+      "/invoices/summaries",
       "/invoices/customer-billing?customerId=" + customer.id,
       "/invoices/" + id + "/payments",
     ]) {

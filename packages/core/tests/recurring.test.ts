@@ -115,6 +115,7 @@ it("previews the next expanded invoice without saving, issuing or consuming its 
   const preview = (values: RecurringWrite) => execute(db, agent, previewRecurringInvoice, values);
   const result = await preview(input);
   expect(result).toMatchObject({
+    blockers: [],
     nextDate: input.nextDate,
     issuesOnSave: true,
     invoice: {

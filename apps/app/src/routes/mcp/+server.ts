@@ -1,32 +1,19 @@
 import { createMcpHandler, McpServer, type Tool } from "@modelcontextprotocol/server";
 import { OperationError, type OAuthActor, type Permission } from "@cinkbot/core";
-import { importReads, missingImportReads } from "../../lib/import-access.ts";
+import { mcpGuidance } from "../../lib/server/mcp-instructions.ts";
 import { withBearer } from "../../lib/server/oauth.ts";
 import { failure, listTools, useTool } from "../../lib/server/tools.ts";
 import type { RequestHandler } from "./$types";
 
 function transport(actor: OAuthActor, permissions: readonly Permission[]) {
-  const missing = missingImportReads(permissions);
+  const { instructions, missing } = mcpGuidance(permissions);
   return createMcpHandler(
     () => {
       const server = new McpServer(
         { name: "cinkbot", version: "0.1.0" },
         {
           capabilities: { tools: {} },
-          instructions:
-            "Calls use the invoicing profile chosen at authorization. Omit organizationId only at the top level. " +
-            "Keep nested organizationId fields in the invoice returned by prepare_invoice, including supplier and customer. " +
-            "Use only the tools listed for this connection. Amounts in haléře are integers (100 = 1 CZK). " +
-            "For historical invoices use preview_invoice_import when available, then import_invoice. " +
-            "Use previews before saving templates, issuing credits or changing historical invoices. " +
-            "Previews reserve nothing. On a conflict, read the current record and review the new preview before retrying." +
-            (missing.length
-              ? " For import verification, ask the user to enable needed reads in Nastavení → Moje propojení. " +
-                "Refresh tools/list after changes. If a scope was never granted, reauthorize the same profile. " +
-                "Missing permissions include " +
-                missing.map((scope) => scope + " (" + importReads[scope].tools + ")").join(", ") +
-                "."
-              : ""),
+          instructions,
         }
       );
       server.server.setRequestHandler("tools/list", async () => {
@@ -67,7 +54,7 @@ function transport(actor: OAuthActor, permissions: readonly Permission[]) {
           return {
             isError: true,
             structuredContent: { error },
-            content: [{ type: "text" as const, text: error.message }],
+            content: [{ type: "text" as const, text: "[" + error.code + "] " + error.message }],
           };
         }
       });

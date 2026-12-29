@@ -22,6 +22,13 @@ type ToolManager = {
 
 type LegacyContext = { modelContext?: ToolManager };
 
+type Registration = {
+  controller: AbortController;
+  tools: Definition[];
+  registered: Set<string>;
+  etag: string | null;
+};
+
 // Newer WebMCP implementations separate registration from tool discovery.
 function manager() {
   const current = (window as Window & { toolManager?: ToolManager }).toolManager;
@@ -47,9 +54,7 @@ export function connectWebMcp(
   const endpoint = "/api/webmcp";
   const profile = "?business=" + encodeURIComponent(organizationId);
   const headers = { "x-cinkbot-user": userId };
-  let registration: AbortController | undefined;
-  const registered = new Set<string>();
-  let previous = "";
+  let registration: Registration | undefined;
   let syncing = false;
   let resync = false;
   const delays = [1000, 3000, 10000];
@@ -59,9 +64,8 @@ export function connectWebMcp(
   function disconnect() {
     window.clearTimeout(timer);
     resync = false;
-    registration?.abort();
+    registration?.controller.abort();
     registration = undefined;
-    registered.clear();
   }
 
   // Retry discovery only. A failed POST may already have applied a change.
@@ -123,31 +127,41 @@ export function connectWebMcp(
     syncing = true;
     const initial = registration;
     try {
+      // Only this connection keeps the manifest. Never reuse a browser cache
+      // entry across sign-in, permission or profile changes.
       const response = await fetch(endpoint + profile, {
-        headers,
+        headers: initial?.etag ? { ...headers, "if-none-match": initial.etag } : headers,
         signal: lifetime.signal,
         redirect: "error",
         cache: "no-store",
       });
-      if (!response.ok) {
-        if (initial !== registration) return;
-        if (response.status === 408 || response.status === 429 || response.status >= 500)
-          retryDiscovery(response);
-        else disconnect();
-        return;
-      }
-      const { tools }: { tools: Definition[] } = await response.json();
       // A tool call may have reported an expired session during discovery.
       if (lifetime.signal.aborted || initial !== registration) return;
-      if (!Array.isArray(tools)) return retryDiscovery();
-      const fingerprint = JSON.stringify(tools);
-      if (!registration || previous !== fingerprint) {
-        registration?.abort();
-        registration = new AbortController();
-        registered.clear();
-        previous = fingerprint;
+      const etag = response.headers.get("etag");
+      if (response.status === 304) {
+        if (!registration?.etag || registration.etag !== etag) {
+          if (registration) registration.etag = null;
+          return retryDiscovery();
+        }
+      } else {
+        if (!response.ok) {
+          if (response.status === 408 || response.status === 429 || response.status >= 500)
+            retryDiscovery(response);
+          else disconnect();
+          return;
+        }
+        const { tools }: { tools: Definition[] } = await response.json();
+        if (lifetime.signal.aborted || initial !== registration) return;
+        if (!Array.isArray(tools)) return retryDiscovery();
+        // A proxy can strip validators. An unchanged 200 must not abort a write.
+        if (!registration || JSON.stringify(registration.tools) !== JSON.stringify(tools)) {
+          registration?.controller.abort();
+          registration = { controller: new AbortController(), registered: new Set(), tools, etag };
+        } else registration.etag = etag;
       }
-      const signal = registration.signal;
+      // A 304 confirms the catalog, not that every browser registration succeeded.
+      const { tools, registered, controller } = registration;
+      const { signal } = controller;
       for (const tool of tools) {
         signal.throwIfAborted();
         const { name, description, inputSchema, outputSchema, readOnly } = tool;

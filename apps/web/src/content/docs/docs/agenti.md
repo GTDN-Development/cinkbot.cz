@@ -15,7 +15,7 @@ Pro první dotaz stačí povolit **Číst přehled fakturace**. Nástroj `read_d
 
 > Vystav Studiu Lístek fakturu na 8 000 Kč za focení. Zatím ji neposílej.
 
-Použijte název [uloženého zákazníka](/docs/kontakty-a-cenik). Pokud jste plátci DPH, doplňte sazbu a upřesněte, zda je cena s daní. Agent načte nastavení přes `prepare_invoice`, údaje odběratele přes `read_invoice_sources` a doklad vystaví přes `issue_invoice`.
+Použijte název [uloženého zákazníka](/docs/kontakty-a-cenik). Pokud jste plátci DPH, doplňte sazbu a upřesněte, zda je cena s daní. Agent načte nastavení přes `prepare_invoice`, údaje odběratele přes `read_invoice_sources` a v náhledu `preview_invoice` zjistí, které údaje ještě chybí. Jakmile je doplníte, může fakturu vystavit přes `issue_invoice`.
 
 Potřebuje čtení kontaktů a zápis faktur. Odeslání e-mailem má [samostatné oprávnění](/docs/opravneni).
 
@@ -29,4 +29,4 @@ Doplňte číslo své faktury. Agent potřebuje číst kontakty a faktury a mít
 
 > Najdi fakturu 2026-026. Pokud je po splatnosti, napiš mi sem krátkou upomínku na zbývající částku.
 
-Na návrh textu v chatu stačí čtení faktur (`list_invoices` a `read_invoice`). Před [odesláním upomínky](/docs/uhrady-a-upominky) ověřte, zda mezitím nepřišla platba. Odesílání můžete nechat v [oprávněních agenta](/docs/opravneni) vypnuté.
+Na návrh textu v chatu stačí čtení faktur (`list_invoice_summaries` pro vyhledání a `read_invoice` pro detail). Před [odesláním upomínky](/docs/uhrady-a-upominky) ověřte, zda mezitím nepřišla platba. Odesílání můžete nechat v [oprávněních agenta](/docs/opravneni) vypnuté.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { json } from "@sveltejs/kit";
 import { listPermissions, OperationError } from "@cinkbot/core";
 import { identity, services } from "../../../../lib/server/services.ts";
@@ -15,7 +16,11 @@ const handle: RequestHandler = async ({ request, url, params }) => {
     const actor = { ...current.actor, surface: "webmcp" as const };
     if (request.method === "GET" && !params.tool) {
       const permissions = await listPermissions(services().db, actor, organizationId);
-      return json({ tools: listTools("webmcp", organizationId, permissions) });
+      // SvelteKit checks If-None-Match after this handler, so even a 304 requires
+      // a live session and the same profile-bound, permission-filtered catalog.
+      const body = JSON.stringify({ tools: listTools("webmcp", organizationId, permissions) });
+      const etag = '"' + createHash("sha256").update(body).digest("base64url") + '"';
+      return new Response(body, { headers: { "content-type": "application/json", etag } });
     }
     if (!params.tool || request.method !== "POST") throw new OperationError("not_found");
     if (request.headers.get("origin") !== services().origin)

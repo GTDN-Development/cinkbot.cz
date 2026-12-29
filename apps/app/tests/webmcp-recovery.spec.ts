@@ -24,6 +24,55 @@ async function refresh(page: Page, status: number) {
   expect((await response).status()).toBe(status);
 }
 
+test.describe("conditional discovery", () => {
+  test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.246" } });
+
+  test("a matching tag only reuses tools for the current authorized profile", async ({ page }) => {
+    const recheck = page.waitForResponse(catalog);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const same = await recheck;
+    const etag = same.headers().etag;
+    expect(same.status()).toBe(304);
+    expect(etag).toBeTruthy();
+    expect(same.request().headers()["if-none-match"]).toBe(etag);
+    expect(same.headers()["cache-control"]).toBe("private, no-store");
+    const mismatch = await page.request.get(same.url(), {
+      headers: { "if-none-match": etag, "x-cinkbot-user": randomUUID() },
+    });
+    expect(mismatch.status()).toBe(403);
+
+    await page.getByRole("button", { name: /Přepnout fakturační profil/ }).click();
+    await page.getByRole("link", { name: "Přidat profil" }).click();
+    await expect.poll(() => page.evaluate(() => window.testTools.size)).toBe(0);
+    await page.getByLabel("Jméno nebo název firmy").fill("Jiný profil");
+    const discovery = page.waitForResponse(
+      (response) => catalog.test(response.url()) && response.url() !== same.url()
+    );
+    await page.getByRole("button", { name: "Vytvořit profil" }).click();
+    const next = await discovery;
+    expect(next.status()).toBe(200);
+    expect(next.request().headers()["if-none-match"]).toBeUndefined();
+    expect(next.headers().etag).not.toBe(etag);
+    await expectTools(page, true);
+    const otherProfile = await page.request.get(next.url(), {
+      headers: {
+        "if-none-match": etag,
+        "x-cinkbot-user": same.request().headers()["x-cinkbot-user"],
+      },
+    });
+    expect(otherProfile.status()).toBe(200);
+    expect(otherProfile.headers().etag).toBe(next.headers().etag);
+
+    await page.context().clearCookies();
+    const expired = page.waitForResponse(catalog);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const denied = await expired;
+    expect(denied.request().headers()["if-none-match"]).toBe(next.headers().etag);
+    expect(denied.status()).toBe(401);
+    await expect.poll(() => page.evaluate(() => window.testTools.size)).toBe(0);
+  });
+});
+
 test.describe("contact creation", () => {
   test.use({ extraHTTPHeaders: { "x-test-client": "127.0.0.97" } });
 
@@ -74,7 +123,7 @@ test("a temporary catalog failure keeps an in-flight write and retries only disc
   try {
     await stored.promise;
     const recovery = page.waitForResponse(
-      (response) => catalog.test(response.url()) && response.ok(),
+      (response) => catalog.test(response.url()) && response.status() === 304,
       { timeout: 5000 }
     );
     await refresh(page, 503);
@@ -94,6 +143,10 @@ test("denied discovery removes tools and online recovery retries a failed regist
   const count = () => page.evaluate(() => window.testTools.size);
   await refresh(page, 401);
   await expect.poll(count).toBe(0);
+  const initial = page.waitForResponse(catalog);
+  const retry = page.waitForResponse(
+    (response) => catalog.test(response.url()) && response.status() === 304
+  );
   await page.evaluate(() => {
     // Simulate one temporary registration collision in the browser's tool manager.
     const tools = window.testTools;
@@ -107,6 +160,10 @@ test("denied discovery removes tools and online recovery retries a failed regist
     };
     window.dispatchEvent(new Event("online"));
   });
+  const first = await initial;
+  expect(first.status()).toBe(200);
+  expect(first.request().headers()["if-none-match"]).toBeUndefined();
+  expect((await retry).request().headers()["if-none-match"]).toBe(first.headers().etag);
   await expectTools(page, true);
   await refresh(page, 403);
   await expect.poll(count).toBe(0);

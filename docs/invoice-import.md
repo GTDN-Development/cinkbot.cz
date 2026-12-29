@@ -40,7 +40,7 @@ Nejdřív zavolej `preview_invoice_import(request)` s oprávněními `invoice:re
 
 ## Kontrola přenosu
 
-U `list_invoices` použij `status: "issued"` a filtr `tag` společný všem dávkám. Výsledek `issuedSummary` zahrnuje všechny stránky. Stačí si vyžádat jednu položku přes `limit: 1`. Pokud první část vznikla běžným vystavením, filtr `source` ji nezahrne.
+Pro kontrolu součtů stačí `list_invoice_summaries`. Použij `status: "issued"` a filtr `tag` společný všem dávkám. Výsledek `issuedSummary` zahrnuje všechny stránky. Stačí si vyžádat jednu položku přes `limit: 1`. Pokud první část vznikla běžným vystavením, filtr `source` ji nezahrne.
 
 - `count` počítá vystavené doklady včetně storen a dobropisů.
 - `grossHalere` je částka včetně daně. Dobropisy a storna ve výběru ji snižují.

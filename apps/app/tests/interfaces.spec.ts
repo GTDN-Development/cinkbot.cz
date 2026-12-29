@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import SwaggerParser from "@apidevtools/swagger-parser";
 import { customerRecord } from "@cinkbot/core/directory";
 import { expect, test, type Page } from "@playwright/test";
 import { register } from "./auth.ts";
@@ -232,6 +233,10 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     ])
   );
   const api = await response.json();
+  const validated = await SwaggerParser.validate(structuredClone(api), {
+    resolve: { external: false },
+  });
+  expect(validated).toMatchObject({ openapi: "3.1.0", info: { title: "Cinkbot" } });
   const search = api.paths["/search"].get;
   expect(search).toMatchObject({
     operationId: "search_workspace",
@@ -350,6 +355,9 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(preview.responses["200"].content["application/pdf"]).toBeDefined();
   expect(preview.responses["200"].content["application/json"]).toBeDefined();
   expect(api.paths["/invoices/{id}/preview"].post["x-required-scope"]).toBe("invoice:write");
+  const previewSchema =
+    api.paths["/invoices/{id}/preview"].post.responses["200"].content["application/json"].schema;
+  expect(previewSchema.properties.blockers.items.required).toEqual(["field", "code"]);
   const importPreview = api.paths["/invoices/{id}/import/preview"].post;
   expect(importPreview.operationId).toBe("preview_invoice_import");
   expect(importPreview["x-required-scopes"].sort()).toEqual(["invoice:read", "invoice:write"]);
@@ -408,6 +416,17 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect(api.paths["/invoices"].get.parameters).toContainEqual(
     expect.objectContaining({ name: "customerId", in: "query", required: false })
   );
+  const summaries = api.paths["/invoices/summaries"].get;
+  expect(summaries).toMatchObject({
+    operationId: "list_invoice_summaries",
+    "x-required-scope": "invoice:read",
+  });
+  expect(summaries.parameters).toEqual(api.paths["/invoices"].get.parameters);
+  const fields =
+    summaries.responses["200"].content["application/json"].schema.properties.items.items.properties;
+  expect(fields).toHaveProperty("itemCount");
+  expect(fields).not.toHaveProperty("bankAccount");
+  expect(fields).not.toHaveProperty("supplier");
   expect(api.paths["/invoices/customer-rankings"].get).toMatchObject({
     operationId: "read_customer_rankings",
     "x-required-scopes": ["directory:read", "invoice:read"],

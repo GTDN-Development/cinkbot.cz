@@ -39,8 +39,8 @@ import {
   invoiceCorrection,
   invoiceDetail,
   invoiceInput,
-  invoiceIssues,
-  invalidInvoiceAccount,
+  invoiceBlocker,
+  invoiceBlockers,
   invoiceTextIssue,
   isXmlText,
   invoicePreviewInput,
@@ -760,6 +760,11 @@ async function checkForm(
 
 const previewOutput = z.strictObject({
   invoice: invoiceInput,
+  blockers: z
+    .array(invoiceBlocker)
+    .describe(
+      "Content problems to fix before issuing or correcting. An empty array does not reserve a number or guarantee a later write."
+    ),
   totals: invoiceRecord.shape.totals,
   number: invoiceRecord.shape.number.optional(),
   symbol: invoiceRecord.shape.variableSymbol.optional(),
@@ -775,8 +780,10 @@ async function preview(
     input,
     target
   );
+  const values = { ...input.invoice, bankAccountOverride, appearance, intro };
   return {
-    invoice: { ...input.invoice, bankAccountOverride, appearance, intro },
+    invoice: values,
+    blockers: invoiceBlockers(values, { issued: target === "correction" ? previous : undefined }),
     totals,
     ...(previous?.number ? { number: previous.number, symbol: previous.variableSymbol } : {}),
   };
@@ -785,7 +792,7 @@ async function preview(
 export const previewInvoice = defineOperation({
   name: "preview_invoice",
   description:
-    "Preview a new invoice or draft and calculate totals without saving or assigning a number.",
+    "Preview a new invoice or incomplete draft. Check blockers before issuing. This does not save, assign or reserve a number.",
   permission: "invoice:write",
   kind: "read",
   input: invoicePreviewInput,
@@ -796,7 +803,7 @@ export const previewInvoice = defineOperation({
 export const previewInvoiceCorrection = defineOperation({
   name: "preview_invoice_correction",
   description:
-    "Preview changes to an issued invoice and calculate totals without saving a revision.",
+    "Preview changes to an issued invoice and calculate totals without saving a revision. Check blockers before submitting corrections.",
   permission: "invoice:corrections:write",
   kind: "read",
   input: invoiceCorrection.omit({ requestId: true }),
@@ -836,12 +843,19 @@ function issueFields(
   };
 }
 
-function validateIssuedText(values: InvoiceInput, number: string) {
-  const problem = invoiceTextIssue(values);
-  if (problem || !isXmlText(number))
-    throw new OperationError("invalid_input", [
-      { field: problem ? "invoice." + problem.field : "number", code: "invalid_xml_character" },
-    ]);
+function validateIssuedNumber(number: string) {
+  if (!isXmlText(number))
+    throw new OperationError("invalid_input", [{ field: "number", code: "invalid_xml_character" }]);
+}
+
+function validateIssuedContent(
+  values: InvoiceInput,
+  number: string,
+  options: Parameters<typeof invoiceBlockers>[1]
+) {
+  const blockers = invoiceBlockers(values, options);
+  if (blockers.length) throw new OperationError("invalid_input", blockers.slice(0, 5));
+  validateIssuedNumber(number);
 }
 
 export const previewInvoiceImport = defineOperation({
@@ -861,8 +875,7 @@ export const previewInvoiceImport = defineOperation({
     const { bankAccountOverride, appearance, intro, totals } = checked;
     const values = { ...input.invoice, bankAccountOverride, appearance, intro };
     const { number, variableSymbol } = issueFields(checked, input);
-    validateIssuedText(values, number);
-    if (invoiceIssues(values).length) throw new OperationError("invalid_input");
+    validateIssuedContent(values, number, { historical: true });
     const [existing] = await context.tx
       .select({ id: invoice.id })
       .from(invoice)
@@ -877,7 +890,7 @@ export const previewInvoiceImport = defineOperation({
       )
       .limit(1);
     if (existing) throw new OperationError("duplicate");
-    return { invoice: values, totals, number, symbol: variableSymbol };
+    return { invoice: values, blockers: [], totals, number, symbol: variableSymbol };
   },
 });
 
@@ -971,17 +984,10 @@ async function persist(
       ? { ...issueFields({ supplier, nextNumber, year, totals }, imported), issuedAt: now }
       : null;
   if (mode !== "save") {
-    validateIssuedText(values, issuance?.number ?? previous?.number ?? "");
-    if (!imported && invalidInvoiceAccount(values, mode === "correct" ? previous : null))
-      throw new OperationError("invalid_input", [
-        {
-          field: values.bankAccountOverride
-            ? "invoice.bankAccountOverride"
-            : "invoice.supplier.fields.bankAccount",
-          code: "invalid_bank_account",
-        },
-      ]);
-    if (invoiceIssues(values).length) throw new OperationError("invalid_input");
+    validateIssuedContent(values, issuance?.number ?? previous?.number ?? "", {
+      historical: !!imported,
+      issued: mode === "correct" ? previous : undefined,
+    });
   }
   const changes = {
     ...values,
@@ -1224,7 +1230,12 @@ async function prepareCredit(
   const { supplier, nextNumber } = await supplierForYear(tx, business, year);
   if (nextNumber > 999999) throw new OperationError("duplicate");
   const number = formatInvoiceNumber({ ...supplier, nextNumber }, year);
-  validateIssuedText({ ...original, items, intro: "", note: "" }, number);
+  const problem = invoiceTextIssue({ ...original, items, intro: "", note: "" });
+  if (problem)
+    throw new OperationError("invalid_input", [
+      { field: "invoice." + problem.field, code: "invalid_xml_character" },
+    ]);
+  validateIssuedNumber(number);
   if (!isXmlText(credit.originalNumber))
     throw new OperationError("invalid_input", [{ field: "id", code: "invalid_original_number" }]);
   const creditedHalere = row.creditedHalere - totals.grossHalere;

@@ -31,6 +31,7 @@ import {
   prepareInvoiceEditor,
   previewInvoice,
   previewInvoiceCorrection,
+  previewInvoiceImport,
   readInvoice,
   readInvoiceWriteReceipt,
   readInvoiceForPdf,
@@ -43,6 +44,7 @@ import {
   copyCustomer,
   copySupplier,
   invoiceBankAccount,
+  invoiceBlockers,
   invoiceInput,
   invoiceIssues,
   previewRefresh,
@@ -288,6 +290,88 @@ it("copies agreed prices with fresh references and live defaults, without creati
   expect(
     await execute(db, agent, prepareInvoiceCopy, { organizationId, id: saved.id })
   ).toMatchObject({ warnings: ["customer_unavailable"], draft: { customer: null } });
+});
+
+it("reports draft and correction blockers without requiring complete previews or reserving a number", async () => {
+  const { actor, base, invoice, organizationId } = await example();
+  const id = randomUUID();
+  const key = { organizationId, id, version: 0 };
+  const blank = { ...base, issueDate: "", dueDate: "" };
+  const empty = await execute(db, actor, previewInvoice, { ...key, invoice: blank });
+  expect(empty.blockers).toEqual([
+    { field: "invoice.customer", code: "required" },
+    { field: "invoice.issueDate", code: "required" },
+    { field: "invoice.dueDate", code: "required" },
+    { field: "invoice.items", code: "required" },
+  ]);
+  await expect(execute(db, actor, issueInvoice, write(blank, id))).rejects.toMatchObject({
+    ...invalid,
+    issues: empty.blockers,
+  });
+
+  const items = Array.from({ length: 6 }, () => ({
+    ...invoice.items[0],
+    id: randomUUID(),
+    name: " ",
+    description: "Private line",
+  }));
+  const incomplete = { ...invoice, items, dueDate: "2000-01-01" };
+  const result = await execute(db, actor, previewInvoice, { ...key, invoice: incomplete });
+  expect(result.blockers).toEqual([
+    { field: "invoice.dueDate", code: "before_issue_date" },
+    ...items.map((_, i) => ({ field: `invoice.items.${i}.name`, code: "required" })),
+  ]);
+  expect(invoiceIssues(incomplete)).toEqual([
+    "Splatnost nemůže předcházet vystavení.",
+    "U každé položky vyplňte popis.",
+  ]);
+  await expect(execute(db, actor, issueInvoice, write(incomplete, id))).rejects.toMatchObject({
+    ...invalid,
+    issues: result.blockers.slice(0, 5),
+  });
+  expect((await execute(db, actor, previewInvoice, { ...key, invoice })).blockers).toEqual([]);
+  const issued = await execute(db, actor, issueInvoice, write(invoice, id));
+  expect(issued.number).toMatch(/-007$/);
+  const correction = { ...key, version: issued.version, invoice: { ...invoice, dueDate: "" } };
+  const revised = await execute(db, actor, previewInvoiceCorrection, correction);
+  expect(revised.blockers).toEqual([{ field: "invoice.dueDate", code: "required" }]);
+  await expect(
+    execute(db, actor, correctInvoice, { ...correction, requestId: randomUUID() })
+  ).rejects.toMatchObject({
+    ...invalid,
+    issues: revised.blockers,
+  });
+});
+
+it("reports each missing supplier field while grouping related editor prompts", async () => {
+  const { invoice } = await example();
+  const fields = {
+    ...invoice.supplier.fields,
+    vatStatus: "payer" as const,
+    dic: "",
+    city: "",
+    ico: "",
+    bankAccount: "",
+  };
+  const input = {
+    ...invoice,
+    supplier: { ...invoice.supplier, fields },
+    taxDate: "",
+    paymentMethod: "bank" as const,
+  };
+  expect(invoiceBlockers(input)).toEqual([
+    { field: "invoice.supplier.fields.ico", code: "required" },
+    { field: "invoice.supplier.fields.city", code: "required" },
+    { field: "invoice.supplier.fields.dic", code: "required" },
+    { field: "invoice.taxDate", code: "required" },
+    { field: "invoice.supplier.fields.bankAccount", code: "required" },
+  ]);
+  expect(invoiceIssues(input)).toEqual([
+    "Doplňte IČO a celou adresu dodavatele.",
+    "Doplňte DIČ dodavatele.",
+    "Vyplňte datum zdanitelného plnění.",
+    "Doplňte bankovní účet dodavatele.",
+  ]);
 });
 
 it("previews unsaved edits, leaves incomplete drafts unnumbered and cannot recreate a deleted draft on retry", async () => {
@@ -1783,10 +1867,21 @@ it("retains a historical account inline without enrolling it or allowing new pay
       invoice: { ...invoice, bankAccountOverride: historical },
     })
   ).rejects.toMatchObject(conflict);
+  expect(invoiceBlockers(values)).toEqual([
+    { field: "invoice.supplier.fields.bankAccount", code: "invalid_bank_account" },
+  ]);
+  expect((await execute(db, actor, previewInvoiceImport, input)).blockers).toEqual([]);
   const original = await execute(db, writer, importInvoice, input);
   expect(invoiceBankAccount(original)).toBe(historical);
   expect(await execute(db, writer, importInvoice, input)).toEqual(original);
   const id = input.id;
+  const preview = await execute(db, actor, previewInvoiceCorrection, {
+    organizationId,
+    id,
+    version: original.version,
+    invoice: { ...values, note: "Updated note" },
+  });
+  expect(preview.blockers).toEqual([]);
   // A later edit must not use the historical exception for a different destination.
   const unlisted = "123457/0300";
   for (const edit of [
@@ -2160,6 +2255,8 @@ it("checks ISDOC text at issuance, import, and correction without consuming a nu
     code: "invalid_input",
     issues: [{ field: "invoice.note", code: "invalid_xml_character" }],
   };
+  const { requestId: _, ...preview } = request;
+  expect((await execute(db, actor, previewInvoice, preview)).blockers).toEqual(expected.issues);
   const draft = await execute(db, actor, saveInvoiceDraft, request);
   await expect(
     execute(db, actor, issueInvoice, write(request.invoice, draft.id, draft.version))
@@ -2222,6 +2319,15 @@ it("can read a legacy account and edit unrelated settings but cannot use it for 
   const edited = await execute(db, actor, updateSupplierSettings, { ...saved, defaultUnit: "hod" });
   expect(edited.bankAccount).toBe(invalidAccount);
   const draft = { ...invoice, supplier: copySupplier(organizationId, edited) };
+  const preview = await execute(db, actor, previewInvoice, {
+    organizationId,
+    id: randomUUID(),
+    version: 0,
+    invoice: draft,
+  });
+  expect(preview.blockers).toEqual([
+    { field: "invoice.supplier.fields.bankAccount", code: "invalid_bank_account" },
+  ]);
   await expect(execute(db, actor, issueInvoice, write(draft))).rejects.toMatchObject({
     code: "invalid_input",
     issues: [{ field: "invoice.supplier.fields.bankAccount", code: "invalid_bank_account" }],
