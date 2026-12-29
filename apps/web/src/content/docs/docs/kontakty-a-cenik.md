@@ -15,7 +15,11 @@ Kliknutím na jméno odběratele zobrazíte jeho faktury, roční součty a pře
 
 ## Jak opravit adresu odběratele
 
-V detailu kontaktu zvolte **Upravit**. Změna adresy se automaticky nepřenese na vystavené faktury. Pokud potřebujete opravit i některé doklady, použijte **Aktualizovat faktury**. Vyberte údaje a v náhledu označte konkrétní faktury. Opravené PDF můžete [poslat znovu](/docs/faktury).
+V detailu kontaktu zvolte **Upravit** a uložte novou adresu. Vystavené faktury si ponechají původní údaje.
+
+Chcete opravit i starší doklady? Zvolte **Aktualizovat faktury** a nastavte datum, od kterého změna platí. Přenesou se vyplněné údaje z kontaktu. Pokud chcete změnit jen adresu, vyberte příslušná pole přes **Další možnosti**.
+
+Otevřete **Náhled změn**, zkontrolujte výběr a potvrďte opravy. Opravené PDF můžete [poslat znovu](/docs/faktury).
 
 ## Jak použít ceník na faktuře
 

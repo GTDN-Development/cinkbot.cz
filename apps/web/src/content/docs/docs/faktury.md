@@ -25,7 +25,9 @@ Pokud už má odběratel původní doklad, pošlete mu opravené PDF znovu.
 
 ## Dobropis nebo storno
 
-Pro vrácené zboží nebo dodatečnou slevu otevřete původní fakturu. Pokud jste plátci DPH, vyberte **Vystavit dobropis**, jinak **Stornovat**. Doplňte důvod, zkontrolujte data a u částečné opravy snižte částky u položek.
+Pro vrácené zboží nebo dodatečnou slevu otevřete původní fakturu. Pokud jste plátci DPH, vyberte **Vystavit dobropis**, jinak **Stornovat**. Doplňte důvod a zkontrolujte data.
+
+Pro částečnou opravu snižte částku. U více položek otevřete rozpis přes **Upravit částky**. U položek, které chcete vynechat, zadejte nulu.
 
 Vznikne samostatný doklad s vlastním číslem. Oba propojené doklady už nelze upravovat. Případný přeplatek vraťte odběrateli a [zapište vratku](/docs/uhrady-a-upominky).
 

@@ -8,7 +8,7 @@ description: Jak stáhnout přehled v CSV, faktury v PDF a soubory ISDOC za minu
 ## Jak stáhnout doklady za minulý měsíc
 
 1. Otevřete **Faktury → Exportovat**. Na telefonu hledejte ikonu stažení.
-2. Klikněte na **Podklady za minulý měsíc**. Cinkbot v okně exportu zruší filtry hledání, štítků i úhrad.
+2. Bez filtrů zvolte **Období → Minulý měsíc**. Pokud máte zapnuté filtry, stačí kliknout na **Všechny faktury za minulý měsíc**. Filtry se zruší jen pro tento export.
 3. V poli **Podle data** zvolte **Vystavení** nebo **DUZP**. U faktur bez data uskutečnění zdanitelného plnění použije Cinkbot datum vystavení.
 4. Vyberte formát **Podklady pro účetní (ZIP)**. Ověřte počet dokladů a celkovou částku, potom zvolte **Stáhnout ZIP**.
 

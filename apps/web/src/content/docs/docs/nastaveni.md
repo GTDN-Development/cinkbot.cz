@@ -22,10 +22,12 @@ Při [připojení agenta](/docs/pripojeni) vyberte předvolbu **Import dat**. Za
 
 ## Údaje dodavatele a účty
 
-V **Nastavení → Fakturační profil** upravíte adresu, režim DPH nebo e-mail pro odpovědi. Vystavené doklady si ponechají původní údaje. Pokud potřebujete opravit i některé z nich, zvolte **Hromadná oprava faktur** a před potvrzením zkontrolujte výběr.
+V **Nastavení → Fakturační profil** upravíte adresu, režim DPH nebo e-mail pro odpovědi. Vystavené doklady si ponechají původní údaje.
+
+Chcete na starších dokladech opravit třeba adresu dodavatele? Po uložení profilu zvolte **Hromadná oprava faktur**. V poli **Vystaveno od (včetně)** přepište dnešní datum a v náhledu zkontrolujte změny. Najednou můžete potvrdit až 50 oprav. Režim DPH se tím nezmění.
 
 V části **Banka a platby** přidáte účty a vyberete výchozí. Pro jednu fakturu můžete při vystavování vybrat jiný účet přes **Další možnosti → Bankovní účet**.
 
 ## Splatnost a e-mailové šablony
 
-V části **Fakturace a číslování** nastavíte obvyklou splatnost a způsob úhrady. V šablonách e-mailů můžete používat `{číslo}`, `{splatnost}` a `{částka}`. U faktury Cinkbot doplní celou částku, u [upomínky](/docs/uhrady-a-upominky) jen zbývající dluh.
+V části **Fakturace a číslování** nastavíte obvyklou splatnost a způsob úhrady. V e-mailové šabloně klikněte na **Vložit údaj** u předmětu nebo textu. Na místo kurzoru tak vložíte `{číslo}`, `{splatnost}` nebo `{částka}`. U faktury Cinkbot doplní celou částku, u [upomínky](/docs/uhrady-a-upominky) jen zbývající dluh.
