@@ -22,7 +22,8 @@
   import { Button } from "@cinkbot/ui/button";
   import * as DropdownMenu from "@cinkbot/ui/dropdown-menu";
   import CustomerBilling from "#lib/directory/CustomerBilling.svelte";
-  import CustomerCorrections from "#lib/directory/CustomerCorrections.svelte";
+  import { billingChanged } from "#lib/directory/changes.ts";
+  import CorrectionDialog from "#lib/invoices/CorrectionDialog.svelte";
   import CustomerEditor from "#lib/directory/CustomerEditor.svelte";
   import { archiveCustomer } from "#lib/directory.remote.ts";
   import InvoiceList from "#lib/invoices/InvoiceList.svelte";
@@ -46,6 +47,14 @@
       .join(", ")
   );
   let editing = $state.raw<Customer>();
+  let updated = $state.raw<Customer>();
+  const offerUpdate = $derived(
+    editable &&
+      !customer.archived &&
+      updated?.id === customer.id &&
+      updated.version <= customer.version &&
+      (data.billing.issued.count > 0 || data.billing.years.length > 1)
+  );
   let pending = $state(false);
   let problem = $state("");
   let editButton = $state<HTMLButtonElement | null>(null);
@@ -126,6 +135,7 @@
           disabled={pending}
           onclick={() => {
             problem = "";
+            updated = undefined;
             editing = customer;
           }}
         >
@@ -199,6 +209,16 @@
       {/if}
     </div>
   {/if}
+  {#if offerUpdate}
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
+      <p class="text-sm" role="status">Údaje kontaktu jsou uložené.</p>
+      <CorrectionDialog
+        party={customer}
+        slug={profile.slug}
+        refresh={() => workspace.refresh?.()}
+      />
+    </div>
+  {/if}
   {#if customer.note}
     <div class="flex min-w-0 items-start gap-2 rounded-lg bg-muted/60 px-3 py-2.5">
       <StickyNote class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -235,8 +255,12 @@
   >
     <InvoiceList {profile} {customer} userId={data.user.id} onrefresh={refresh}>
       {#snippet customerActions()}
-        {#if editable && !customer.archived}
-          <CustomerCorrections {customer} refresh={() => workspace.refresh?.()} />
+        {#if editable && !customer.archived && !offerUpdate}
+          <CorrectionDialog
+            party={customer}
+            slug={profile.slug}
+            refresh={() => workspace.refresh?.()}
+          />
         {/if}
       {/snippet}
     </InvoiceList>
@@ -246,7 +270,8 @@
       organizationId={profile.id}
       record={editing}
       onclose={close}
-      onsaved={() => {
+      onsaved={(saved) => {
+        if (editing && billingChanged(editing, saved)) updated = saved;
         close();
         void refresh();
       }}

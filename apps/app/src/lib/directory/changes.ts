@@ -1,3 +1,14 @@
+import { customerCorrectionField } from "@cinkbot/core/customer-corrections";
+import type { Customer } from "@cinkbot/core/directory";
+
+export function billingChanged(before: Customer, after: Customer) {
+  return (
+    !after.archived &&
+    before.id === after.id &&
+    customerCorrectionField.options.some((key) => before[key] !== after[key])
+  );
+}
+
 type Difference = {
   key: string;
   label: string;

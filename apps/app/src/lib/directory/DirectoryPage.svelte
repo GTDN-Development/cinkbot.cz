@@ -24,6 +24,8 @@
   import ListPagination from "../components/ListPagination.svelte";
   import { rememberPageSize } from "../page-size.ts";
   import { today } from "../invoices/format.ts";
+  import { getInvoices } from "../invoices.remote.ts";
+  import { billingChanged } from "./changes.ts";
   import { onResume, refreshOnReuse } from "../refresh.svelte.ts";
   import type { CatalogItem, Customer } from "@cinkbot/core/directory";
   import {
@@ -62,7 +64,16 @@
   const tab = $derived(archived ? "archived" : "active");
   let pending = $state(false);
   let problem = $state("");
-  let notice = $state.raw<{ row: Row; change: "archived" | "restored" | "saved" } | null>(null);
+  let notice = $state.raw<{
+    row: Row;
+    change: "archived" | "restored" | "saved";
+    billingChanged?: boolean;
+  } | null>(null);
+  const updatedInvoices = $derived(
+    notice?.billingChanged && editable && customers
+      ? getInvoices({ organizationId, customerId: notice.row.id, status: "issued", limit: 1 })
+      : undefined
+  );
   let selected = $state.raw<Row | null | undefined>();
   let heading: HTMLElement;
   let returnTo: HTMLElement | null = null;
@@ -257,8 +268,9 @@
   }
 
   async function saved(row: Row) {
+    const changed = selected && "ico" in selected && "ico" in row && billingChanged(selected, row);
     close();
-    notice = { row, change: "saved" };
+    notice = { row, change: "saved", billingChanged: !!changed };
     await refresh();
   }
 
@@ -404,10 +416,11 @@
   {#if notice && !problem && !listing.error}
     {@const record = notice.row}
     {@const changedStatus = notice.change !== "saved"}
+    {@const offerUpdate = !!updatedInvoices?.current?.issuedCount}
     {@const outside = !searching && !result?.items.some((item) => item.id === record.id)}
     <div
       role="status"
-      class={changedStatus || outside
+      class={changedStatus || outside || offerUpdate
         ? "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-1.5"
         : "sr-only"}
     >
@@ -427,6 +440,15 @@
           onclick={() => archive(record, true)}
         >
           Vrátit zpět
+        </Button>
+      {:else if offerUpdate}
+        <Button
+          size="sm"
+          variant="outline"
+          class="max-md:h-11"
+          href={customerHref(profile.slug, record.id) + "#aktualizovat-faktury"}
+        >
+          Aktualizovat faktury
         </Button>
       {:else if outside && customers}
         <Button

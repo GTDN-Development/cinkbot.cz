@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ArrowRight } from "@lucide/svelte";
+  import ChangedValue from "./ChangedValue.svelte";
+  import { ChevronDown } from "@lucide/svelte";
   import { Button } from "@cinkbot/ui/button";
   import { bulkPageSize, type BulkPreview } from "@cinkbot/core/accounting";
   import { date } from "./format.ts";
@@ -26,6 +27,21 @@
   } = $props();
 
   const eligible = $derived(items.filter((row) => !row.excluded));
+  const omitted = $derived(items.filter((row) => row.excluded));
+  // Common values are shown once for the whole selection. Keep exceptions
+  // next to the invoice, including different previous values of the same field.
+  const shared = $derived(
+    eligible.length < 2
+      ? []
+      : eligible[0].changes.filter(({ field, before, after }) =>
+          eligible.every((row) =>
+            row.changes.some(
+              (change) =>
+                change.field === field && change.before === before && change.after === after
+            )
+          )
+        )
+  );
   const skipped = {
     credit: "Opravný daňový doklad",
     cancellation: "Storno faktura",
@@ -56,71 +72,115 @@
       Další
     </Button>
     <p class="w-full text-xs text-muted-foreground">
-      Opravy potvrzujte po jednotlivých stránkách. Pro přechod na jinou stránku zrušte výběr.
+      {selected.length
+        ? "Pro změnu stránky zrušte výběr."
+        : "Opravy potvrzujte po jednotlivých stránkách."}
     </p>
   </div>
 {/if}
-{#if eligible.length && !single}
-  <label class="flex min-h-10 cursor-pointer items-center gap-3 text-sm font-medium">
-    <input
-      type="checkbox"
-      class="accent-primary size-4"
-      disabled={pending || !!problem}
-      checked={selected.length === eligible.length}
-      indeterminate={!!selected.length && selected.length !== eligible.length}
-      onchange={(event) =>
-        (selected = event.currentTarget.checked ? eligible.map((row) => row.id) : [])}
-    />
-    Vybrat všechny opravitelné na stránce ({eligible.length})
-  </label>
+
+{#snippet differences(changes: BulkPreview["items"][number]["changes"])}
+  <dl class="grid min-w-0 gap-2 text-[13px]">
+    {#each changes as change (change.field)}
+      <div class="grid min-w-0 gap-x-3 gap-y-0.5 sm:grid-cols-[8rem_1fr]">
+        <dt class="text-muted-foreground">
+          {change.field === "bankAccount" ? "Účet na faktuře" : fieldLabels[change.field]}
+        </dt>
+        <dd class="min-w-0"><ChangedValue {change} /></dd>
+      </div>
+    {/each}
+  </dl>
+{/snippet}
+
+{#if shared.length}
+  <div class="min-w-0 rounded-lg bg-muted/60 px-4 py-3">
+    {@render differences(shared)}
+  </div>
 {/if}
-<ul class="grid min-w-0 divide-y border-y text-sm">
-  {#each items as row (row.id)}
-    <li class="grid min-w-0 gap-2 py-3">
-      <label
-        class="flex min-w-0 items-center gap-3"
-        class:cursor-pointer={!single && !row.excluded}
-      >
+
+{#if eligible.length}
+  <div class="grid min-w-0 text-sm">
+    {#if eligible.length > 1}
+      <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
         <input
           type="checkbox"
-          class="accent-primary size-4 shrink-0"
-          hidden={single}
-          value={row.id}
-          disabled={pending || !!problem || !!row.excluded || single}
-          aria-label={"Opravit fakturu " + row.number}
-          bind:group={selected}
+          class="accent-primary size-4"
+          disabled={pending || !!problem}
+          checked={selected.length === eligible.length}
+          indeterminate={!!selected.length && selected.length !== eligible.length}
+          onchange={(event) =>
+            (selected = event.currentTarget.checked ? eligible.map((row) => row.id) : [])}
         />
-        <span>
-          <strong>{row.number}</strong> · {row.customer}<span
-            class="block text-xs text-muted-foreground"
-          >
-            {date(row.issueDate)} · Verze {row.version}
-          </span>
-        </span>
+        {total > bulkPageSize ? "Vše na stránce" : "Všechny faktury"} ({eligible.length})
       </label>
-      {#if row.excluded}
-        <p class="text-[13px] text-muted-foreground" class:ml-7={!single}>
-          Přeskočeno · {skipped[row.excluded]}
-        </p>
-      {:else}
-        {#each row.changes as change (change.field)}
-          <div class="grid min-w-0 gap-1 text-[13px] sm:grid-cols-[8rem_1fr]" class:ml-7={!single}>
-            <span class="text-muted-foreground">
-              {change.field === "bankAccount" ? "Účet na faktuře" : fieldLabels[change.field]}
-            </span>
-            <span class="flex min-w-0 flex-wrap items-center gap-2">
-              <span class="text-muted-foreground line-through">
-                {change.before || "Nevyplněno"}
+    {/if}
+    <ul class="grid min-w-0 divide-y border-y">
+      {#each eligible as row (row.id)}
+        {@const changes = row.changes.filter(
+          (change) => !shared.some((item) => item.field === change.field)
+        )}
+        <li class="grid min-w-0 gap-1">
+          <label
+            class="flex min-h-11 min-w-0 items-center gap-3 py-2"
+            class:cursor-pointer={!single}
+          >
+            <input
+              type="checkbox"
+              class="accent-primary size-4 shrink-0"
+              hidden={single}
+              value={row.id}
+              disabled={pending || !!problem || single}
+              aria-label={"Opravit fakturu " + row.number}
+              bind:group={selected}
+            />
+            <span class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+              <span class="min-w-0">
+                <strong class="font-semibold">{row.number}</strong> · {row.customer}
               </span>
-              <ArrowRight class="size-3.5" /><span class="sr-only">Nově</span><strong>
-                {change.after || "Vymazat údaj"}
-              </strong>
+              <span class="text-[13px] whitespace-nowrap text-muted-foreground">
+                {date(row.issueDate)}<span class="sr-only"> · Verze {row.version}</span>
+              </span>
             </span>
-          </div>
-        {/each}
-      {/if}
-    </li>
-  {:else}
-    <li class="py-4 text-muted-foreground">Výběru neodpovídá žádný vystavený doklad.</li>
-  {/each}
-</ul>
+          </label>
+          {#if changes.length}
+            <div class="min-w-0 pb-3" class:ml-7={!single}>{@render differences(changes)}</div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
+{/if}
+{#if omitted.length}
+  <details
+    class="group/omitted min-w-0 text-[13px]"
+    open={eligible.length === 0 || omitted.length <= 2}
+  >
+    <summary
+      class="flex min-h-10 cursor-pointer list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden"
+    >
+      <ChevronDown
+        class="size-4 transition-transform group-open/omitted:rotate-180 motion-reduce:transition-none"
+      />
+      Beze změny ({omitted.length})
+    </summary>
+    <ul class="grid min-w-0 divide-y border-t text-muted-foreground">
+      {#each omitted as row (row.id)}
+        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+          <label class="flex min-w-0 items-center gap-3">
+            <input
+              type="checkbox"
+              class="size-4 shrink-0"
+              hidden={single}
+              disabled
+              aria-label={"Opravit fakturu " + row.number}
+            />
+            <span class="min-w-0">{row.number} · {row.customer} · {date(row.issueDate)}</span>
+          </label>
+          {#if row.excluded}<span class="ml-auto">{skipped[row.excluded]}</span>{/if}
+        </li>
+      {/each}
+    </ul>
+  </details>
+{:else if !items.length}
+  <p class="text-muted-foreground">Výběru neodpovídá žádný vystavený doklad.</p>
+{/if}

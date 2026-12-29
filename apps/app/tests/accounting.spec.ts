@@ -40,16 +40,19 @@ test("owner hands off a period, reviews a billing change and sees the new revisi
   await expect(page.getByRole("status")).toContainText("Uloženo v");
   await page.setViewportSize({ width: 360, height: 740 });
   await button("Hromadná oprava faktur").click();
-  await expect(page.getByRole("checkbox", { name: "Ulice a číslo" })).toHaveAccessibleDescription(
-    "Nová adresa 42"
-  );
-  await page.getByRole("checkbox", { name: "Ulice a číslo" }).check();
-  await button("Náhled změn").click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox")).toHaveCount(1);
+  await expect(dialog.getByRole("status")).toContainText("1 faktura");
+  await expect(dialog).toContainText("Nová adresa 42");
+  await button("Náhled změn").click();
   await expect(dialog).toContainText("Příkladná 7");
   await expect(dialog).toContainText("Nová adresa 42");
+  const choice = dialog.getByRole("checkbox", { name: "Opravit fakturu " + issued.number });
+  await expect(choice).toBeChecked();
+  await choice.uncheck();
   await expect(button("Potvrdit opravy (0)")).toBeDisabled();
-  await page.getByRole("checkbox", { name: "Opravit fakturu " + issued.number }).check();
+  await choice.check();
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await button("Potvrdit opravy (1)").click();
   await expect(dialog).toContainText("Opravené faktury (1)");
@@ -126,6 +129,10 @@ test("owner corrects one historical supplier by number and tag on a phone withou
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const dialog = page.getByRole("dialog");
   await button("Hromadná oprava faktur").click();
+  await button("Další možnosti").click();
+  await expect(dialog.getByRole("checkbox", { name: "Ulice a číslo" })).toHaveAccessibleDescription(
+    "Příkladná 7"
+  );
   await dialog.getByLabel("Číslo faktury").fill(issued.number!);
   await dialog.getByRole("button", { name: /Filtrovat podle štítku/ }).click();
   const picker = page.getByRole("dialog", { name: "Filtr štítků" });
@@ -134,7 +141,7 @@ test("owner corrects one historical supplier by number and tag on a phone withou
   await expect(dialog.getByRole("button", { name: /Filtrovat podle štítku/ })).toHaveText(
     "Archivace"
   );
-  await dialog.getByRole("radio", { name: "Vlastní údaje" }).click();
+  await dialog.getByRole("combobox", { name: "Údaje dodavatele" }).selectOption("custom");
   await dialog.getByRole("checkbox", { name: "IČO" }).check();
   const ico = dialog.getByRole("textbox", { name: "IČO" });
   await ico.fill("123");
@@ -176,7 +183,8 @@ test("owner corrects one historical supplier by number and tag on a phone withou
   await expect(page).toHaveURL(path + "/nastaveni/fakturacni-udaje");
   await expect(dialog).toContainText("Faktura " + issued.number);
   await expect(dialog.getByLabel("Číslo faktury")).toHaveCount(0);
-  await dialog.getByRole("checkbox", { name: "IČO" }).check();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(button("Náhled změn")).toBeDisabled();
   await expect(ico).toHaveValue("01234567");
   await ico.fill("01234568");
   // The number may have been reassigned while this correction form was open.
@@ -276,7 +284,8 @@ test.describe("account restoration", () => {
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const dialog = page.getByRole("dialog");
     await button("Hromadná oprava faktur").click();
-    await dialog.getByRole("radio", { name: "Původní účet" }).click();
+    await button("Další možnosti").click();
+    await dialog.getByRole("combobox", { name: "Údaje dodavatele" }).selectOption("account");
     const account = dialog.getByLabel("Číslo účtu na původní faktuře");
     await expect(account).toHaveValue("");
     await account.fill("123458/0710");
