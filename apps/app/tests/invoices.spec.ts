@@ -285,8 +285,10 @@ test("mobile directory and catalog selection, draft guard and stale writes", asy
   ]);
   await expect(page.getByRole("menuitemradio", { name: "14 dní" })).toBeChecked();
   await page.keyboard.press("Home");
+  await expect(page.getByRole("menuitemradio", { name: "V den vystavení" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(days).toHaveValue("0");
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
   await expect(terms).toBeFocused();
   await expect(due).toHaveText("Vychází na 30. 1. 2027");
   await terms.click();
