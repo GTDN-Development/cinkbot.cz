@@ -1,6 +1,6 @@
 import { next, rewrite } from "@vercel/functions";
 import Negotiator from "negotiator";
-import { guides, markdownPath } from "./src/data/guides.ts";
+import { guides, markdownPath } from "./src/data/guides.js";
 
 const variants = new Map([
   ["/", "/index.md"],

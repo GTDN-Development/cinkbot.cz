@@ -1,4 +1,5 @@
-// Use the same reading order in the sidebar and the machine-readable index.
+// @ts-check
+// Shared by Astro and Vercel's Node middleware, which loads plain JavaScript at runtime.
 export const guides = [
   { label: "Začínáme", items: ["docs/prvni-faktura", "docs/nastaveni", "docs/ucet"] },
   {
@@ -18,16 +19,22 @@ export const guides = [
   { label: "Open source", items: ["docs/vlastni-instalace", "docs/licence"] },
 ];
 
-export function markdownArticle(id: string) {
+/** @param {string} id */
+export function markdownArticle(id) {
   return id === "docs" ? "index" : id.slice("docs/".length);
 }
 
-export function markdownPath(id: string) {
+/** @param {string} id */
+export function markdownPath(id) {
   return `/docs/${markdownArticle(id)}.md`;
 }
 
 // Static hosts can drop the charset. The UTF-8 signature keeps Czech readable in a browser.
-export function guideResponse(text: string, type: "plain" | "markdown") {
+/**
+ * @param {string} text
+ * @param {"plain" | "markdown"} type
+ */
+export function guideResponse(text, type) {
   return new Response("\uFEFF" + text, {
     headers: { "Content-Type": `text/${type}; charset=utf-8` },
   });

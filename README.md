@@ -125,7 +125,7 @@ The [server check](apps/app/src/lib/server/turnstile.ts) requires a valid single
 
 Run `pnpm dev:web` and open [localhost:4321](http://localhost:4321). The Astro website, [Starlight help center](http://localhost:4321/docs) and [brand kit](http://localhost:4321/znacka) need no credentials or database.
 
-Edit the Czech guides in [apps/web/src/content/docs/docs](apps/web/src/content/docs/docs) and add new pages to [the navigation](apps/web/src/data/guides.ts). Each guide has an HTML page and a Markdown version that readers can open or copy. Run `pnpm build:web` followed by `pnpm preview:web` to try Pagefind search and the generated exports.
+Edit the Czech guides in [apps/web/src/content/docs/docs](apps/web/src/content/docs/docs) and add new pages to [the navigation](apps/web/src/data/guides.js). Each guide has an HTML page and a Markdown version that readers can open or copy. Run `pnpm build:web` followed by `pnpm preview:web` to try Pagefind search and the generated exports.
 
 Start with [the agent overview](https://cinkbot.cz/context.md), [the index](https://cinkbot.cz/llms.txt) or [the complete guide collection](https://cinkbot.cz/llms-full.txt). Static hosts serve explicit paths such as `/index.md`, `/docs/index.md` and `/docs/prvni-faktura.md`. On Vercel, clients can also request a page with `Accept: text/markdown`.
 
