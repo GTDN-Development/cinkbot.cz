@@ -8,7 +8,7 @@ import RegisterButton from "./RegisterButton.astro";
 ---
 
 <section class="overflow-x-clip" aria-labelledby="headline">
-  <div class="wrapper grid grid-cols-1 items-center gap-x-8 gap-y-6 pt-5 pb-9 sm:grid-cols-[53fr_47fr] sm:py-8 lg:pt-10 lg:pb-6 xl:grid-cols-[48fr_52fr]">
+  <div class="wrapper grid grid-cols-1 items-center gap-x-8 gap-y-6 pt-6 pb-3 sm:grid-cols-[53fr_47fr] sm:pt-9 lg:pt-14 lg:pb-0 xl:grid-cols-[48fr_52fr]">
     <div class="min-w-0 lg:pb-6">
       <h1
         id="headline"
@@ -18,7 +18,7 @@ import RegisterButton from "./RegisterButton.astro";
         <br />
         Vy nebo váš&nbsp;agent.
       </h1>
-      <p class="mt-4 max-w-md text-base leading-relaxed tracking-tight text-balance text-white/85 lg:mt-5 lg:text-lg">
+      <p class="mt-4 max-w-md text-base leading-relaxed tracking-tight text-balance text-muted-foreground lg:mt-5 lg:text-lg">
         Česká {repositoryUrl && "open source "}fakturace pro OSVČ a&nbsp;malé&nbsp;firmy.{" "}
         Konečně&nbsp;udělaná&nbsp;dobře.{" "}
         {repositoryUrl
@@ -33,7 +33,7 @@ import RegisterButton from "./RegisterButton.astro";
         <Button
           href={repositoryUrl}
           variant="link"
-          class="mt-2 h-auto min-h-11 max-w-full gap-1.5 px-0 py-2 text-sm font-medium whitespace-normal text-white/80 hover:text-lime max-sm:w-full"
+          class="mt-2 h-auto min-h-11 max-w-full gap-1.5 px-0 py-2 text-sm font-medium whitespace-normal text-muted-foreground hover:text-plum max-sm:w-full"
         >
           <GitHub class="mr-0.5 size-4" aria-hidden="true" />
           Zdroják? Poslužte si.
