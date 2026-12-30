@@ -6,15 +6,18 @@ import FaqIcon from "../components/home/FaqIcon.astro";
 import RegisterButton from "../components/home/RegisterButton.astro";
 import Icon from "../components/ui/Icon.astro";
 import desktop from "../assets/prehled-desktop.webp";
-import { tagline } from "../data/brand";
+import { socialImage } from "../data/brand";
 import { repositoryUrl } from "../site";
 ---
 
 <SiteLayout
   title="Fakturace online zdarma pro OSVČ a malé firmy | Cinkbot"
   description={`Vystavte fakturu s QR kódem zdarma v prohlížeči nebo přes AI agenta. Cinkbot je česká ${repositoryUrl ? "open source " : ""}fakturace pro OSVČ a malé firmy s vlastním MCP serverem.`}
-  image="/znacka/sdileni.png?v=3"
-  imageAlt={`Cinkbot – Vystavit. Poslat. Cink! ${tagline}`}
+  social={{
+    title: "Cinkbot – česká fakturace zdarma pro OSVČ a malé firmy",
+    description: "Pošlete fakturu s QR kódem e-mailem a mějte přehled, kdo ještě nezaplatil.",
+  }}
+  {...socialImage}
   screenshot={desktop.src}
 >
   <main id="obsah">

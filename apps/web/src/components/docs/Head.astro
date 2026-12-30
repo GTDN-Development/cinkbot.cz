@@ -1,16 +1,21 @@
 ---
 import Head from "@astrojs/starlight/components/Head.astro";
 import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?url";
+import { socialImage } from "../../data/brand";
 import { markdownPath } from "../../data/guides";
 import { openApiUrl, robotsFor } from "../../site";
 
 const { entry } = Astro.locals.starlightRoute;
+const imageUrl = new URL(socialImage.image, Astro.site).href;
 ---
 
 <Head />
 <link rel="preload" href={font} as="font" type="font/woff2" crossorigin="anonymous" />
 <meta name="robots" content={robotsFor(`/${entry.id}`)} />
-<meta property="og:image" content={new URL("/znacka/sdileni.png", Astro.site).href} />
+<meta property="og:image" content={imageUrl} />
+<meta property="og:image:alt" content={socialImage.imageAlt} />
+<meta name="twitter:image" content={imageUrl} />
+<meta name="twitter:image:alt" content={socialImage.imageAlt} />
 <link rel="describedby" type="text/plain" href="/llms.txt" />
 <link rel="service-desc" type="application/json" href={openApiUrl} />
 {entry.id !== "404" && <link rel="alternate" type="text/markdown" href={markdownPath(entry.id)} />}

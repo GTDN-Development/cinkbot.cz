@@ -5,12 +5,14 @@ import font from "@cinkbot/ui/fonts/InstrumentSans.woff2?url";
 interface Props {
   title: string;
   description: string;
+  social?: { title: string; description: string };
   image: string;
   imageAlt: string;
   screenshot?: string;
 }
 
 const { title, description, image, imageAlt, screenshot } = Astro.props;
+const social = Astro.props.social ?? { title, description };
 const canonical = new URL(Astro.url.pathname.replace(/\/+$/, "") || "/", Astro.site);
 const imageUrl = new URL(image, Astro.site).href;
 const website = {
@@ -68,8 +70,8 @@ const jsonLd = JSON.stringify({
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content={website.name} />
 <meta property="og:locale" content="cs_CZ" />
-<meta property="og:title" content={title} />
-<meta property="og:description" content={description} />
+<meta property="og:title" content={social.title} />
+<meta property="og:description" content={social.description} />
 <meta property="og:url" content={canonical.href} />
 <meta property="og:image" content={imageUrl} />
 <meta property="og:image:type" content="image/png" />
@@ -77,8 +79,8 @@ const jsonLd = JSON.stringify({
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content={imageAlt} />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content={title} />
-<meta name="twitter:description" content={description} />
+<meta name="twitter:title" content={social.title} />
+<meta name="twitter:description" content={social.description} />
 <meta name="twitter:image" content={imageUrl} />
 <meta name="twitter:image:alt" content={imageAlt} />
 <script is:inline type="application/ld+json" set:html={jsonLd} />

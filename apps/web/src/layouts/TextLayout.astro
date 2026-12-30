@@ -1,6 +1,6 @@
 ---
 import SiteLayout from "./SiteLayout.astro";
-import { tagline } from "../data/brand";
+import { socialImage } from "../data/brand";
 
 interface Props {
   title: string;
@@ -9,12 +9,7 @@ interface Props {
 const { title, description } = Astro.props;
 ---
 
-<SiteLayout
-  title={`${title} – Cinkbot`}
-  description={description}
-  image="/znacka/sdileni.png?v=3"
-  imageAlt={`Cinkbot – Vystavit. Poslat. Cink! ${tagline}`}
->
+<SiteLayout title={`${title} – Cinkbot`} description={description} {...socialImage}>
   <main id="obsah" class="wrapper">
     <article class="typeset mx-auto max-w-prose pt-6 pb-16 text-base leading-relaxed text-pretty md:pt-12 md:pb-20">
       <h1 class="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl">

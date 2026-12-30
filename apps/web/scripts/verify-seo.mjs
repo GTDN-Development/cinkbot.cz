@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { parse, TEXT_NODE } from "ultrahtml";
 import { querySelectorAll } from "ultrahtml/selector";
 import middleware from "../middleware.js";
+import { socialImage } from "../src/data/brand.ts";
 
 const origin = "https://cinkbot.cz";
 const dist = new URL("../dist/", import.meta.url);
@@ -60,8 +61,14 @@ for (const [path, name] of [
     assert.equal(one('link[rel="canonical"]').attributes.href, url);
     assert.equal(meta("og:url"), url);
     assert.equal(meta("twitter:card"), "summary_large_image");
-    assert.equal(meta("og:title"), one("title").children[0].value);
-    assert.equal(meta("og:description"), meta("description"));
+    if (path === "/") {
+      assert.match(meta("og:title"), /^Cinkbot .*fakturace zdarma pro OSVČ a malé firmy/);
+      assert.match(meta("og:image:alt"), /Faktury zdarma\. S AI i bez ní\./);
+      assert.match(meta("og:description"), /QR kódem/);
+    } else {
+      assert.equal(meta("og:title"), one("title").children[0].value);
+      assert.equal(meta("og:description"), meta("description"));
+    }
     const preview = new URL(meta("og:image"));
     assert.equal(preview.origin + preview.pathname, origin + "/" + image);
     assert.equal(meta("og:image:type"), "image/png");
@@ -85,6 +92,37 @@ for (const [path, name] of [
     assert.deepEqual(Buffer.from(kit["Cinkbot/" + name]), png);
   });
 }
+
+test("The website and guides share one versioned image and its accessible description", () => {
+  const image = new URL(socialImage.image, origin);
+  assert.ok(image.searchParams.get("v"));
+  for (const path of indexable) {
+    const doc = pages.get(path);
+    for (const [selector, value] of [
+      ['meta[property="og:image"]', image.href],
+      ['meta[property="og:image:alt"]', socialImage.imageAlt],
+      ['meta[name="twitter:image"]', image.href],
+      ['meta[name="twitter:image:alt"]', socialImage.imageAlt],
+    ]) {
+      const tags = querySelectorAll(doc, selector);
+      assert.deepEqual(
+        tags.map((tag) => tag.attributes.content),
+        [value],
+        path + " " + selector
+      );
+    }
+  }
+});
+
+test("The brand kit includes the GitHub social preview", async () => {
+  const file = "sdileni-github.png";
+  const png = await readFile(new URL("znacka/" + file, dist));
+  const { format, width, height } = await sharp(png).metadata();
+  assert.deepEqual([format, width, height], ["png", 1280, 640]);
+  assert.ok(png.length < 1_000_000);
+  const kit = unzipSync(await readFile(new URL("znacka/cinkbot.zip", dist)));
+  assert.deepEqual(Buffer.from(kit["Cinkbot/" + file]), png);
+});
 
 test("The brand kit includes the code license and separate artwork rules", async () => {
   const kit = unzipSync(await readFile(new URL("znacka/cinkbot.zip", dist)));

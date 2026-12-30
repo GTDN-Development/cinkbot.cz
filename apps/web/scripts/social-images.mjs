@@ -1,6 +1,6 @@
 import { create } from "fontkit";
 import sharp from "sharp";
-import { tagline } from "../src/data/brand.ts";
+import { headline, tagline } from "../src/data/brand.ts";
 
 // Outline the actual brand font so the build does not depend on system fonts.
 function line(face, text, size, baseline, fill, tracking = -0.024) {
@@ -17,9 +17,9 @@ function line(face, text, size, baseline, fill, tracking = -0.024) {
   return `<g transform="translate(76 ${baseline}) scale(${scale} ${-scale})" fill="${fill}">${paths.join("")}</g>`;
 }
 
-function card(body) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">${body}</svg>`;
-  return sharp(Buffer.from(svg), { density: 144 }).resize(1200);
+function card(body, width = 1200, height = 630) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${body}</svg>`;
+  return sharp(Buffer.from(svg), { density: 144 }).resize(width);
 }
 
 export async function socialImages(artwork, colors, font, render) {
@@ -29,11 +29,12 @@ export async function socialImages(artwork, colors, font, render) {
   const caption = family.getVariation({ wght: 500 });
   const bell = await sharp(render)
     .rotate(10, { background: "transparent" })
-    .resize(622)
+    .resize(600)
     .png()
     .toBuffer();
 
-  const home = await card(`
+  function productCard(width, height, copy) {
+    const body = `
     <defs>
       <radialGradient id="light">
         <stop stop-color="#50305e"/><stop offset="1" stop-color="${plum}"/>
@@ -42,18 +43,37 @@ export async function socialImages(artwork, colors, font, render) {
         <stop stop-color="#160822" stop-opacity=".7"/><stop offset="1" stop-color="#160822" stop-opacity="0"/>
       </radialGradient>
     </defs>
-    <rect width="1200" height="630" fill="${plum}"/>
-    <ellipse cx="886" cy="296" rx="536" ry="516" fill="url(#light)"/>
-    <ellipse cx="874" cy="566" rx="247" ry="34" fill="url(#shadow)"/>
-    <g transform="translate(76 58) scale(.46)">${artwork["logo-inverse"]}</g>
-    ${line(title, "Vystavit.", 120, 237, "white")}
-    ${line(title, "Poslat.", 120, 357, "white")}
-    ${line(title, "Cink!", 120, 477, lime)}
-    ${line(caption, tagline, 32, 566, "#e2d9e6", -0.015)}
-  `)
-    .composite([{ input: bell, top: -15, left: 575 }])
-    .png()
-    .toBuffer();
+    <rect width="100%" height="100%" fill="${plum}"/>
+    <ellipse cx="${width - 314}" cy="296" rx="536" ry="516" fill="url(#light)"/>
+    <ellipse cx="${width - 305}" cy="566" rx="247" ry="34" fill="url(#shadow)"/>
+    <g transform="translate(76 58) scale(.5)">${artwork["logo-inverse"]}</g>
+    ${copy}`;
+    return card(body, width, height)
+      .composite([{ input: bell, top: -4, left: width - 599 }])
+      .png()
+      .toBuffer();
+  }
+
+  const home = await productCard(
+    1200,
+    630,
+    `
+    ${line(title, headline[0], 140, 295, "white", -0.03)}
+    ${line(title, headline[1], 140, 440, lime, -0.03)}
+    ${line(caption, tagline, 54, 550, "#e2d9e6", -0.015)}
+  `
+  );
+
+  const github = await productCard(
+    1280,
+    640,
+    `
+    ${line(title, "Česká", 112, 249, "white", -0.03)}
+    ${line(title, "fakturace", 112, 363, "white", -0.03)}
+    ${line(title, "zdarma.", 112, 477, lime, -0.03)}
+    ${line(caption, "Open source  ·  REST API  ·  MCP", 42, 565, "#e2d9e6", -0.015)}
+  `
+  );
 
   const brand = await card(`
     <rect width="1200" height="630" fill="${lime}"/>
@@ -72,5 +92,5 @@ export async function socialImages(artwork, colors, font, render) {
     .png()
     .toBuffer();
 
-  return { "sdileni.png": home, "sdileni-znacka.png": brand };
+  return { "sdileni.png": home, "sdileni-znacka.png": brand, "sdileni-github.png": github };
 }

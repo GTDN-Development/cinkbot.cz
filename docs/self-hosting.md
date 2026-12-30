@@ -87,7 +87,7 @@ To enable [MCP registration](architecture.md#connecting-mcp-clients) on an HTTPS
 
 ## Registration protection
 
-For optional [Turnstile protection](../README.md#registration-protection), create a Managed widget for the hostname in `CINKBOT_ORIGIN`. Set `CINKBOT_TURNSTILE_SITE_KEY` and `CINKBOT_TURNSTILE_SECRET_KEY` together in the private Compose environment file and run `./deploy/cinkbot up`. Leave both empty to disable it.
+For optional [Turnstile protection](development.md#registration-protection), create a Managed widget for the hostname in `CINKBOT_ORIGIN`. Set `CINKBOT_TURNSTILE_SITE_KEY` and `CINKBOT_TURNSTILE_SECRET_KEY` together in the private Compose environment file and run `./deploy/cinkbot up`. Leave both empty to disable it.
 
 When enabled, registration requires JavaScript. Allow scripts and frames from `https://challenges.cloudflare.com` if your proxy sets a Content Security Policy. The app also needs outbound HTTPS access to this host for verification. Check direct and invited registration in a fresh browser session after enabling it. An unavailable verification service blocks new accounts without interrupting existing users' sign-in.
 
