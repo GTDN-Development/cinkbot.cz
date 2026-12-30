@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { headline, tagline } from "../src/data/brand.ts";
 
 // Outline the actual brand font so the build does not depend on system fonts.
-function line(face, text, size, baseline, fill, tracking = -0.024) {
+function line(face, text, size, baseline, fill, tracking = -0.024, left = 76) {
   const scale = size / face.unitsPerEm;
   const { glyphs, positions } = face.layout(text);
   let x = -glyphs[0].bbox.minX;
@@ -14,7 +14,7 @@ function line(face, text, size, baseline, fill, tracking = -0.024) {
     x += xAdvance + face.unitsPerEm * tracking;
     return path;
   });
-  return `<g transform="translate(76 ${baseline}) scale(${scale} ${-scale})" fill="${fill}">${paths.join("")}</g>`;
+  return `<g transform="translate(${left} ${baseline}) scale(${scale} ${-scale})" fill="${fill}">${paths.join("")}</g>`;
 }
 
 function card(body, width = 1200, height = 630) {
@@ -68,10 +68,12 @@ export async function socialImages(artwork, colors, font, render) {
     1280,
     640,
     `
+    <path d="M357 61v46" stroke="white" stroke-opacity=".32" stroke-width="2"/>
+    ${line(caption, "Open source", 39, 98, "#e2d9e6", -0.015, 390)}
     ${line(title, "Česká", 112, 249, "white", -0.03)}
     ${line(title, "fakturace", 112, 363, "white", -0.03)}
     ${line(title, "zdarma.", 112, 477, lime, -0.03)}
-    ${line(caption, "Open source  ·  REST API  ·  MCP", 42, 565, "#e2d9e6", -0.015)}
+    ${line(caption, "Pro vás i vašeho agenta.", 54, 565, "#e2d9e6", -0.015)}
   `
   );
 
