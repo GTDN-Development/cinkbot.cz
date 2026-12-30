@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { ReportPeriod } from "@cinkbot/core/report-period";
+  import { selection, setPeriod, type PeriodSelection } from "#lib/dashboard/report.ts";
   import { navigating, page } from "$app/state";
   import { goto, invalidate } from "$app/navigation";
   import { FilePenLine, Plus } from "@lucide/svelte";
@@ -12,7 +12,6 @@
   import GettingStarted from "#lib/dashboard/GettingStarted.svelte";
   import InvoiceSummary from "#lib/invoices/InvoiceSummary.svelte";
   import { reportPreferences } from "#lib/dashboard/preferences.svelte.ts";
-  import { sum } from "#lib/dashboard/format.ts";
   import { today } from "#lib/invoices/format.ts";
   import { invoiceHref, viewHref } from "#lib/navigation.ts";
   import { onResume } from "#lib/refresh.svelte.ts";
@@ -24,16 +23,15 @@
   const profile = $derived(data.profile);
   const dashboard = $derived(data.dashboard);
   const report = reportPreferences();
-  const total = $derived(sum(dashboard.rows));
-  const period = $derived(dashboard.period);
+  const period = $derived(selection(dashboard));
   let cards = $state<InvoiceSummary>();
   const switching = $derived(
     navigating.to?.url.pathname === page.url.pathname &&
-      navigating.to.url.searchParams.get("period") !== page.url.searchParams.get("period")
+      navigating.to.url.search !== page.url.search
   );
-  function changePeriod(next: ReportPeriod) {
+  function changePeriod(next: PeriodSelection) {
     const target = new URL(page.url.href);
-    target.searchParams.set("period", next);
+    setPeriod(target.searchParams, next);
     report.update({ period: next });
     void goto(target, { reset: false, replace: true });
   }
@@ -124,15 +122,13 @@
     bind:this={cards}
     overview
     busy={switching}
-    filters={{ organizationId: profile.id, period }}
+    filters={{ organizationId: profile.id, ...period }}
     slug={profile.slug}
     activity={{
       today: dashboard.today,
-      count: total.invoiceCount,
-      grossHalere: total.invoicedHalere,
-      paidHalere: total.receivedHalere,
-      paymentCount: total.paymentCount - dashboard.refundCount,
-      refundCount: dashboard.refundCount,
+      from: dashboard.from,
+      to: dashboard.to,
+      ...dashboard.totals,
     }}
     balances={{
       outstandingHalere: dashboard.outstanding.amountHalere,

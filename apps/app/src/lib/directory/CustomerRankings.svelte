@@ -2,7 +2,7 @@
   import { CircleCheck } from "@lucide/svelte";
   import * as Card from "@cinkbot/ui/card";
   import type { CustomerRankings } from "@cinkbot/core/dashboard";
-  import type { ReportPeriod } from "@cinkbot/core/report-period";
+  import type { PeriodSelection } from "../dashboard/report.ts";
   import { reportRange } from "@cinkbot/core/report-period";
   import PeriodSelect from "../dashboard/PeriodSelect.svelte";
   import { today } from "../invoices/format.ts";
@@ -12,18 +12,18 @@
   let {
     data,
     slug,
-    period,
+    period: selected,
     onchange,
   }: {
     data?: CustomerRankings & { today: string };
     slug: string;
-    period: ReportPeriod;
-    onchange: (period: ReportPeriod) => void;
+    period: PeriodSelection;
+    onchange: (period: PeriodSelection) => void;
   } = $props();
   const day = $derived(data?.today ?? today());
   const year = $derived(
-    period === "year" || period === "previousYear"
-      ? reportRange(period, day).to.slice(0, 4)
+    "period" in selected && (selected.period === "year" || selected.period === "previousYear")
+      ? reportRange(selected.period, day).to.slice(0, 4)
       : undefined
   );
 </script>
@@ -52,7 +52,12 @@
             Neuhrazené částky za všechny roky
           </Card.Description>
         {:else}
-          <PeriodSelect {period} today={day} {onchange} label="Období fakturace kontaktů" />
+          <PeriodSelect
+            period={selected}
+            today={day}
+            {onchange}
+            label="Období fakturace kontaktů"
+          />
         {/if}
       </Card.Header>
       <Card.Content aria-busy={!rows} aria-live="polite">

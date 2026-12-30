@@ -13,7 +13,7 @@
     quarters,
     onquarters,
   }: { data: Overview; quarters: boolean; onquarters: (value: boolean) => void } = $props();
-  const range = $derived(rangeLabel(data.period, data.today));
+  const range = $derived(rangeLabel(data));
   const annual = $derived(data.period === "year" || data.period === "previousYear");
   const tabs = [
     { id: "months", label: "Měsíce" },
@@ -40,24 +40,27 @@
       const label =
         key.length === 10
           ? Number(key.slice(8)) + ". " + month + "."
-          : months[month - 1] + (data.period === "rollingYear" ? " " + key.slice(0, 4) : "");
+          : months[month - 1] +
+            (data.period === "rollingYear" || data.period === "custom"
+              ? " " + key.slice(0, 4)
+              : "");
       return { ...row, period: label };
     });
   });
-  const total = $derived(sum(rows));
+  const total = $derived(data.totals);
   const legend = $derived([
     {
       label: "Vyfakturováno",
       color: "bg-chart-1",
-      value: total.invoicedHalere,
+      value: total.grossHalere,
     },
     {
       label: "Přijaté úhrady",
       color: "bg-chart-2",
-      value: total.receivedHalere,
+      value: total.paidHalere,
     },
   ]);
-  const hasActivity = $derived(total.invoiceCount > 0 || total.paymentCount > 0);
+  const hasActivity = $derived(total.count > 0 || total.paymentCount > 0 || total.refundCount > 0);
 </script>
 
 {#snippet chart(label: string)}
@@ -122,7 +125,7 @@
           </Tabs.Content>
         {/each}
       {:else}
-        {#key data.period}
+        {#key range}
           <div class="grid min-w-0 gap-5">{@render chart(interval)}</div>
         {/key}
       {/if}

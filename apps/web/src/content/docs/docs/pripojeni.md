@@ -72,3 +72,35 @@ Při přihlášení v Cinkbotu zkontrolujte fakturační profil a [oprávnění]
 ## Vlastní integrace přes REST API
 
 Pro propojení s vlastním softwarem použijte [specifikaci OpenAPI 3.1](https://app.cinkbot.cz/api/v1/openapi.json). Požadovaná oprávnění najdete u každé operace v `x-required-scopes`. Fakturační profil určuje přístupový token, při volání ho nezadáváte.
+
+### Přehledy a pohyby za období
+
+| Údaj                           | Nástroj MCP                  | Cesta pro `GET` pod `/api/v1` |
+| ------------------------------ | ---------------------------- | ----------------------------- |
+| Přehled fakturace              | `read_dashboard`             | `/dashboard`                  |
+| Kontakty podle obratu a dluhu  | `read_customer_rankings`     | `/invoices/customer-rankings` |
+| Součet podle filtrů faktur     | `read_invoice_activity`      | `/invoices/activity`          |
+| Jednotlivé doklady nebo platby | `read_invoice_activity_rows` | `/invoices/activity/rows`     |
+
+U všech čtyř dotazů je výchozí období od 1. ledna do dneška (`period=year`). Pro minulý měsíc použijte `period=previousMonth`, pro celou historii `period=all`. Vlastní období zadáte místo `period` dvojicí `from` a `to` ve tvaru `YYYY-MM-DD`. Oba dny se započítají. Konec období může být nejpozději dnes podle pražského času.
+
+`read_dashboard` vrátí za zvolené období časovou řadu `rows`, součty `totals` a odběratele s nejvyšším obratem `topCustomers`. Pole `months` a `years` vždy pokrývají kalendářní měsíce letošního roku a posledních pět kalendářních let včetně letoška. Aktuální dluhy zahrnují všechny roky i v žebříčku kontaktů.
+
+Pokud jste přes `read_customer_rankings` dosud získávali obrat za celou historii, zadejte nově `period=all`. Výchozí žebříček zahrnuje jen aktivní kontakty, s `archived=true` jen archivované. Žebříček v kontaktech ukazuje kladné obraty a aktuální jména z adresáře. Přehled v `topCustomers` zahrnuje obě skupiny, používá jména z dokladů a počítá i s nulovým či záporným obratem po dobropisech.
+
+V `totals` najdete počet dokladů `count`, vyfakturovanou částku `grossHalere` a přijaté úhrady po odečtení vratek `paidHalere`. Částky jsou řetězce v celých haléřích. Počty úhrad a vratek uvádí `totals` odděleně v `paymentCount` a `refundCount`. V jednotlivých řádcích grafu `rows` zahrnuje `paymentCount` i vratky.
+
+Pro kontrolu [jednotlivých pohybů](/docs/agenti#které-platby-tvoří-součet) zadejte stejné období a filtry u součtu i rozpisu. Například takto získáte únorové úhrady a vratky k fakturám vystaveným kdykoli.
+
+```http
+GET /api/v1/invoices/activity?from=2026-02-01&to=2026-02-28
+GET /api/v1/invoices/activity/rows?from=2026-02-01&to=2026-02-28&kind=received
+```
+
+Pro vystavené doklady včetně dobropisů a storen použijte `kind=invoiced`. Každý řádek obsahuje ID dokladu `id`, úhrady a vratky mají navíc vlastní `paymentId`. Dokud je `hasMore` pravda, zvyšte `offset` o počet vrácených položek.
+
+### Upozornění a kontrola režimu DPH
+
+S oprávněním `notifications:read` vrátí `GET /api/v1/notifications/count` počet nepřečtených upozornění k fakturám (`count_notifications`). Jejich seznam získáte přes `GET /api/v1/notifications?unreadOnly=true` (`list_notifications`). Bez filtru se zobrazí i přečtená upozornění. Pokud odpověď obsahuje `more: true`, pokračujte zvýšením `offset` o počet vrácených položek.
+
+Před přechodem na plátcovství DPH můžete [ověřit dopad změny](/docs/nastaveni#údaje-dodavatele-a-účty) přes `GET /api/v1/billing-profile/vat-change/preview?vatStatus=payer` (`preview_vat_change`). Potřebujete `supplier:read` a `invoice:read`.

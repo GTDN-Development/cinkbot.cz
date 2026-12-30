@@ -24,6 +24,28 @@ export function mcpGuidance(permissions: readonly Permission[]) {
     hints.push("Find customers by name, IČO or email with list_customers.");
   if (tools.has("list_invoice_summaries") && tools.has("read_invoice"))
     hints.push("Use list_invoice_summaries for lists and read_invoice for details.");
+  if (
+    tools.has("read_dashboard") ||
+    tools.has("read_invoice_activity") ||
+    tools.has("read_customer_rankings")
+  )
+    hints.push(
+      "Reports default to year to date in Prague. Use period or inclusive from and to dates. Balances span all years."
+    );
+  if (tools.has("read_dashboard"))
+    hints.push("Use read_dashboard totals and rows for the selected period.");
+  if (tools.has("read_invoice_activity_rows"))
+    hints.push(
+      "Use read_invoice_activity for totals and read_invoice_activity_rows for documents (invoiced) or payments and refunds (received)."
+    );
+  if (tools.has("list_notifications"))
+    hints.push(
+      "Use list_notifications with unreadOnly for unread invoice alerts. Bank notices are excluded."
+    );
+  if (tools.has("preview_vat_change"))
+    hints.push(
+      "Check preview_vat_change for affected drafts and schedules before a VAT status change."
+    );
   if (tools.has("prepare_invoice") && tools.has("preview_invoice"))
     hints.push(
       "Start new invoices with prepare_invoice. Check preview_invoice for blockers before issuing."

@@ -7,7 +7,7 @@ import { invoiceSettlement } from "./invoice-payment.ts";
 import { draftSnapshot } from "./draft-snapshots.ts";
 import { calculateDraftTotals, maxUnitPriceHalere } from "./draft-totals.ts";
 import { catalogRecord } from "./directory.ts";
-import { reportPeriod } from "./report-period.ts";
+import { reportWindowError, reportWindowFields, validReportWindow } from "./report-period.ts";
 import { invoiceAppearance, missingSupplierFields, supplierSettings } from "./supplier.ts";
 
 export { invoiceTagKey } from "./invoice-tag-names.ts";
@@ -535,39 +535,74 @@ export const invoiceList = z.strictObject({
 });
 export type InvoiceList = z.output<typeof invoiceList>;
 
-export const invoiceActivityInput = z.strictObject({
-  organizationId,
-  period: reportPeriod,
-  search: invoiceListInput.shape.search,
-  tag: invoiceListInput.shape.tag,
-  status: invoiceListInput.shape.status,
-});
+export const invoiceActivityInput = z
+  .strictObject({
+    organizationId,
+    ...reportWindowFields,
+    customerId: invoiceListInput.shape.customerId,
+    search: invoiceListInput.shape.search,
+    tag: invoiceListInput.shape.tag,
+    status: invoiceListInput.shape.status.describe(
+      "Current invoice status, even for past periods. Drafts never contribute activity."
+    ),
+  })
+  .refine(validReportWindow, reportWindowError);
 export type InvoiceActivityInput = z.input<typeof invoiceActivityInput>;
 export const invoiceActivityPageSize = 20;
-export const invoiceActivity = billed.extend({
-  today: dated,
-  paidHalere: billingAmount,
-  paymentCount: z.int().nonnegative(),
-  refundCount: z.int().nonnegative(),
+const activityRange = {
+  today: dated.describe("Current calendar date in Prague."),
+  from: dated.nullable().describe("First day included. Null for all available history."),
+  to: dated.describe("Last day included."),
+};
+export const invoiceActivity = z.strictObject({
+  ...activityRange,
+  count: billed.shape.count.describe("Issued invoices, credits and cancellations."),
+  grossHalere: billingAmount.describe("Signed gross billed by issue date, in whole haléře."),
+  paidHalere: billingAmount.describe(
+    "Net receipts by payment date, in whole haléře. May be negative."
+  ),
+  paymentCount: z.int().nonnegative().describe("Unreversed incoming payments only."),
+  refundCount: z.int().nonnegative().describe("Unreversed refunds only."),
 });
 export type InvoiceActivity = z.output<typeof invoiceActivity>;
 
-export const invoiceActivityRowsInput = invoiceActivityInput.extend({
-  kind: z.enum(["invoiced", "received"]),
+export const invoiceActivityRowsInput = invoiceActivityInput.safeExtend({
+  kind: z
+    .enum(["invoiced", "received"])
+    .describe(
+      "Use invoiced for documents by issue date, received for payments and refunds by payment date."
+    ),
   offset: invoiceListInput.shape.offset,
+  limit: invoiceListInput.shape.limit.removeDefault().default(invoiceActivityPageSize),
+});
+const activityRow = z.strictObject({
+  id: z
+    .uuid()
+    .describe("Document ID for read_invoice. Payments and refunds use the original invoice ID."),
+  number: z.string(),
+  customerName: z.string(),
+  date: dated.describe("Activity date for the selected kind."),
+  issueDate: dated.describe(
+    "Issue date of the linked document, possibly outside the payment period."
+  ),
+  amountHalere: billingAmount.describe("Signed whole haléře. Credits and refunds are negative."),
 });
 export const invoiceActivityRows = z.strictObject({
+  ...activityRange,
   items: z.array(
-    z.strictObject({
-      id: z.uuid(),
-      number: z.string(),
-      customerName: z.string(),
-      date: dated,
-      issueDate: dated,
-      amountHalere: billingAmount,
-    })
+    z.discriminatedUnion("type", [
+      activityRow.extend({
+        type: z.enum(["invoice", "credit"]).describe("Credit includes non-VAT cancellations."),
+      }),
+      activityRow.extend({
+        type: z.enum(["payment", "refund"]),
+        paymentId: z.uuid().describe("Entry ID from list_invoice_payments."),
+      }),
+    ])
   ),
-  hasMore: z.boolean(),
+  hasMore: z
+    .boolean()
+    .describe("If true, repeat the same query with offset increased by items.length."),
 });
 export type InvoiceActivityRows = z.output<typeof invoiceActivityRows>;
 export type InvoiceActivityRow = InvoiceActivityRows["items"][number];

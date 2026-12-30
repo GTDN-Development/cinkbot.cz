@@ -1,4 +1,4 @@
-import type { DashboardPeriod } from "@cinkbot/core/dashboard";
+export { sumDashboardPeriods as sum } from "@cinkbot/core/dashboard";
 
 const cs = new Intl.NumberFormat("cs-CZ");
 
@@ -20,25 +20,6 @@ export const invoices = (n: number) => count(n, "faktura", "faktury", "faktur");
 export const documents = (n: number) => count(n, "doklad", "doklady", "dokladů");
 export const customers = (n: number) => count(n, "kontakt", "kontakty", "kontaktů");
 export const payments = (n: number) => count(n, "platba", "platby", "plateb");
-
-export function sum(rows: DashboardPeriod[]) {
-  let invoiced = 0n,
-    received = 0n,
-    invoiceCount = 0,
-    paymentCount = 0;
-  for (const row of rows) {
-    invoiced += BigInt(row.invoicedHalere);
-    received += BigInt(row.receivedHalere);
-    invoiceCount += row.invoiceCount;
-    paymentCount += row.paymentCount;
-  }
-  return {
-    invoicedHalere: String(invoiced),
-    receivedHalere: String(received),
-    invoiceCount,
-    paymentCount,
-  };
-}
 
 export const months = [
   "Leden",

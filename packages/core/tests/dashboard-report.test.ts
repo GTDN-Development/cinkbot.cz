@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { readDashboard, readOverview } from "../src/dashboard-operations.ts";
+import { readInvoiceActivity } from "../src/invoice-list-operations.ts";
 import { issueCreditNote, saveInvoiceDraft } from "../src/invoice-operations.ts";
 import { recordInvoicePayment, reverseInvoicePayment } from "../src/invoice-payment-operations.ts";
 import { copyCustomer } from "../src/invoice.ts";
@@ -26,6 +27,13 @@ it("fills the selected calendar through today in Prague, including an empty leap
   for (const [period, length, first, last] of cases) {
     const { dashboard } = await execute(db, actor, readOverview, { organizationId, period });
     expect(dashboard).toMatchObject({ period, today: "2040-03-12", refundCount: 0 });
+    const { months, years, ...report } = await execute(db, actor, readDashboard, {
+      organizationId,
+      period,
+    });
+    expect(report).toEqual(dashboard);
+    expect(months).toHaveLength(12);
+    expect(years).toHaveLength(5);
     expect(dashboard.rows).toHaveLength(length);
     expect(dashboard.rows[0].period).toBe(first);
     expect(dashboard.rows.at(-1)?.period).toBe(last);
@@ -72,8 +80,31 @@ it("uses the exact issue window for all customers and keeps current balances ind
   expect(current.outstanding).toEqual({ count: 8, amountHalere: "1550" });
   expect(rolling.outstanding).toEqual(current.outstanding);
   const calendar = await execute(db, actor, readDashboard, { organizationId });
-  expect(calendar.months[0].invoicedHalere).toBe("400");
-  expect(calendar.topCustomers[0].amountHalere).toBe("400");
+  expect(calendar.months[0].invoicedHalere).toBe("0");
+  expect(calendar.topCustomers).toEqual([]);
+  expect(calendar).toMatchObject(current);
+  const custom = await execute(db, actor, readDashboard, {
+    organizationId,
+    from: "2040-01-02",
+    to: "2040-01-02",
+  });
+  expect(custom).toMatchObject({
+    period: "custom",
+    from: "2040-01-02",
+    to: "2040-01-02",
+    rows: [{ period: "2040-01-02", invoicedHalere: "100" }],
+    totals: { count: 1, grossHalere: "100" },
+    topCustomers: [{ count: 1, amountHalere: "100" }],
+    outstanding: current.outstanding,
+    months: calendar.months,
+    years: calendar.years,
+  });
+  const long = await execute(db, actor, readDashboard, {
+    organizationId,
+    from: "2038-12-31",
+    to: "2041-01-01",
+  });
+  expect(long.rows.map((row) => row.period)).toEqual(["2038", "2039", "2040", "2041"]);
 });
 
 it("counts refunds as payments, excludes reversals and starts all history at the first receipt", async () => {
@@ -133,6 +164,21 @@ it("counts refunds as payments, excludes reversals and starts all history at the
   expect(history.rows[0]).toMatchObject({ period: "2035", receivedHalere: "900" });
   expect(history.rows[5]).toMatchObject({ period: "2040", invoicedHalere: "800", invoiceCount: 3 });
   expect(history.topCustomers[0].amountHalere).toBe("800");
+  for (const window of [
+    {},
+    { period: "month" },
+    { period: "all" },
+    { period: "previousYear" },
+    { from: "2040-12-30", to: "2041-01-01" },
+  ]) {
+    const input = { organizationId, ...window };
+    const report = await execute(db, actor, readDashboard, input);
+    expect(report).toMatchObject((await execute(db, actor, readOverview, input)).dashboard);
+    const { today, from, to, totals } = report;
+    expect({ today, from, to, ...totals }).toEqual(
+      await execute(db, actor, readInvoiceActivity, input)
+    );
+  }
 });
 
 it("restricts setup to the owner's UI session even when the owner delegates dashboard access", async () => {

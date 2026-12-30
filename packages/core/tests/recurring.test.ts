@@ -647,12 +647,21 @@ it("follows a renamed default on the recurring page without changing the saved t
 });
 
 it("previews VAT changes and leaves a reversible warning before the worker runs", async () => {
-  const { actor, input, key, supplier, organizationId, other } = await example();
+  const profile = await example();
+  const { actor, input, key, supplier, organizationId, other } = profile;
   const saved = await execute(db, actor, saveRecurringInvoice, {
     ...input,
     nextDate: "2032-02-01",
   });
   const preview = { organizationId, vatStatus: "nonpayer" as const };
+  const reader = await delegateGrant(profile, ["invoice:read", "supplier:read"]);
+  expect(await execute(db, reader, previewVatChange, preview)).toEqual({ drafts: 0, recurring: 1 });
+  for (const scope of ["invoice:read", "supplier:read"]) {
+    const limited = await delegateGrant(profile, [scope]);
+    await expect(execute(db, limited, previewVatChange, preview)).rejects.toMatchObject({
+      code: "access_denied",
+    });
+  }
   expect(await execute(db, actor, previewVatChange, preview)).toEqual({ drafts: 0, recurring: 1 });
   expect(await execute(db, actor, previewVatChange, { ...preview, organizationId: other })).toEqual(
     { drafts: 0, recurring: 0 }

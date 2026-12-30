@@ -84,7 +84,7 @@
   let chartsSection = $state<HTMLDivElement>();
   const rankings = $derived(
     !report.hidden && chartsFor === filters
-      ? getCustomerRankings({ ...filters, period: report.period })
+      ? getCustomerRankings({ ...filters, ...report.period })
       : undefined
   );
   // Render the first page with the document. On the client, keep the query
@@ -127,8 +127,8 @@
   function showList(changes: Partial<DirectoryFilters>, replace = false) {
     cancelLink?.();
     let href = directoryHref(url.pathname, { search, archived, offset, limit, ...changes });
-    if (customers && linkPeriod(url.searchParams.get("period")))
-      href += (href.includes("?") ? "&" : "?") + "period=" + report.period;
+    if (customers && linkPeriod(url.searchParams))
+      href += (href.includes("?") ? "&" : "?") + new URLSearchParams(report.period);
     if (href === url.pathname + url.search) return;
     return goto(href, { shallow: true, replace, state: page.state });
   }

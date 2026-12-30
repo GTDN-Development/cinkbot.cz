@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readDashboard, readOwnerDashboard } from "../src/dashboard-operations.ts";
+import { readDashboard, readOverview, readOwnerDashboard } from "../src/dashboard-operations.ts";
 import {
   createCustomer,
   setCustomerArchived,
@@ -12,6 +12,7 @@ import {
   importInvoice,
   issueCreditNote,
   issueInvoice,
+  listInvoices,
   prepareInvoice,
   saveInvoiceDraft,
 } from "../src/invoice-operations.ts";
@@ -145,6 +146,12 @@ it("returns a complete empty calendar and counts drafts without including their 
   });
   expect(result).toEqual({
     today: "2040-07-01",
+    from: "2040-01-01",
+    to: "2040-07-01",
+    period: "year",
+    rows: Array.from({ length: 7 }, (_, i) => empty("2040-0" + (i + 1))),
+    refundCount: 0,
+    totals: { count: 0, grossHalere: "0", paidHalere: "0", paymentCount: 0, refundCount: 0 },
     draftCount: 1,
     outstanding: { count: 0, amountHalere: "0" },
     overdue: { count: 0, amountHalere: "0", oldestDueDate: null },
@@ -200,9 +207,9 @@ it("groups invoices and unreversed receipts by their own dates across calendar b
     },
     {
       period: "2040",
-      invoicedHalere: "1200",
+      invoicedHalere: "800",
       receivedHalere: "500",
-      invoiceCount: 2,
+      invoiceCount: 1,
       paymentCount: 3,
     },
   ]);
@@ -213,8 +220,8 @@ it("groups invoices and unreversed receipts by their own dates across calendar b
     paymentCount: 0,
   });
   expect(result.months[6]).toMatchObject({ receivedHalere: "100", paymentCount: 1 });
-  expect(result.months[11]).toMatchObject({ invoicedHalere: "400", invoiceCount: 1 });
-  expect(result.topCustomers).toMatchObject([{ count: 2, amountHalere: "1200" }]);
+  expect(result.months[11]).toMatchObject({ invoicedHalere: "0", invoiceCount: 0 });
+  expect(result.topCustomers).toMatchObject([{ count: 1, amountHalere: "800" }]);
   expect(result.outstanding).toEqual({ count: 5, amountHalere: "3100" });
   expect(result.overdue).toEqual({ count: 3, amountHalere: "1800", oldestDueDate: "2035-09-10" });
   expect(result.due.map((row) => row.id)).toEqual([old.id, previous.id, current.id, december.id]);
@@ -277,7 +284,7 @@ it("reports credit notes and actual refunds in their respective periods", async 
   expect(refunded.overpayments).toBeUndefined();
 });
 
-it("uses corrected totals without offsetting debts with overpayments or reordering recent issuances", async () => {
+it("uses corrected issue dates and totals without offsetting debts with overpayments", async () => {
   const { actor, organizationId, issue, form, read, pay } = await example();
   const first = await issue(form("2040-01-01", 100));
   const overpaid = await issue(form("2040-04-20", 800));
@@ -298,23 +305,13 @@ it("uses corrected totals without offsetting debts with overpayments or reorderi
   });
   const result = await read();
   expect(result.recent.map((row) => row.id)).toEqual([
-    paid.id,
     free.id,
     today.id,
     partial.id,
-    overpaid.id,
+    paid.id,
+    first.id,
   ]);
   expect(result.overpayments?.items).toMatchObject([{ id: overpaid.id, overpaidHalere: 300 }]);
-  expect(result.recent[4]).toEqual({
-    id: overpaid.id,
-    number: overpaid.number,
-    customerName: "Pekárna",
-    issueDate: "2039-12-01",
-    dueDate: "2039-12-01",
-    grossHalere: 300,
-    paidHalere: 600,
-    outstandingHalere: 0,
-  });
   expect(result.years[3]).toMatchObject({ invoicedHalere: "300", invoiceCount: 1 });
   expect(result.years[4]).toMatchObject({
     invoicedHalere: "725",
@@ -334,7 +331,18 @@ it("uses corrected totals without offsetting debts with overpayments or reorderi
     requestId: randomUUID(),
     invoice: form("2039-10-01", 50),
   });
-  expect((await read()).overpayments?.items.map((item) => item.id)).toEqual([paid.id, overpaid.id]);
+  const corrected = await read();
+  expect(corrected.overpayments?.items.map((item) => item.id)).toEqual([paid.id, overpaid.id]);
+  expect(corrected.recent[4]).toEqual({
+    id: overpaid.id,
+    number: overpaid.number,
+    customerName: "Pekárna",
+    issueDate: "2039-12-01",
+    dueDate: "2039-12-01",
+    grossHalere: 300,
+    paidHalere: 600,
+    outstandingHalere: 0,
+  });
 });
 
 it("ranks distinct customers numerically and uses the latest billed snapshot after directory changes", async () => {
@@ -463,4 +471,56 @@ it("keeps historical imports in issue date order behind recent live invoices", a
     "20250021",
     "20210021",
   ]);
+});
+
+it("matches the five newest issued invoices across the overview and delegated dashboards", async () => {
+  const profile = await example();
+  const { actor, organizationId, issue, form } = profile;
+  const day = "2026-12-22";
+  const previous = await issue(form("2026-12-21", 100));
+  // The clock stays fixed across these imports. Only their IDs break the tie.
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()].sort();
+  for (const [index, id] of [first, second, third].entries()) {
+    await execute(db, actor, importInvoice, {
+      organizationId,
+      id,
+      requestId: randomUUID(),
+      source: "archivace",
+      externalId: String(index),
+      number: "ARCH-" + index,
+      invoice: form(day, 100),
+    });
+  }
+  const latest = await issue(form(day, 200));
+  await issue(form("2021-01-19", 100));
+  // A later edit breaks the import tie but cannot outrank the later issuance.
+  await execute(db, actor, correctInvoice, {
+    organizationId,
+    id: first,
+    version: 1,
+    paymentVersion: 0,
+    requestId: randomUUID(),
+    invoice: form(day, 150),
+  });
+
+  const list = await execute(db, actor, listInvoices, {
+    organizationId,
+    status: "issued",
+    sort: "issueDate",
+    direction: "desc",
+    limit: 5,
+  });
+  const ids = list.items.map((row) => row.id);
+  expect(ids).toEqual([latest.id, first, third, second, previous.id]);
+  const { dashboard } = await execute(db, actor, readOverview, { organizationId, period: "month" });
+  expect(dashboard.recent.map((row) => row.id)).toEqual(ids);
+  const delegate = await delegateGrant(profile, ["dashboard:read"]);
+  for (const reader of [
+    delegate,
+    { ...delegate, surface: "rest" as const },
+    { ...actor, surface: "webmcp" as const },
+  ]) {
+    const result = await execute(db, reader, readDashboard, { organizationId });
+    expect(result.recent).toEqual(dashboard.recent);
+  }
 });

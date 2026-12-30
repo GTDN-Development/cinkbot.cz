@@ -24,6 +24,8 @@ Vystavení, odeslání faktury a odeslání upomínky mají oddělená oprávně
 ## Příklady zadání
 
 - „Kolik mi ještě dluží?“ Použijte \`read_dashboard\` s oprávněním \`dashboard:read\`. Odlište celkový nedoplatek od částky po splatnosti.
+- „Kolik mi přišlo minulý měsíc?“ Pro součet použijte \`read_dashboard\` s \`period=previousMonth\`. Pro jednotlivé úhrady a vratky volejte \`read_invoice_activity_rows\` s týmž obdobím a \`kind=received\`. Rozhoduje datum úhrady.
+- „Co mám nepřečteného?“ S oprávněním \`notifications:read\` použijte \`list_notifications\` s \`unreadOnly=true\`. Výpis zahrnuje upozornění k fakturám a ponechá je nepřečtená. Bankovní avíza zůstávají v aplikaci.
 - „Ulož kopii faktury do konceptů.“ Použijte \`prepare_invoice_copy\` a \`save_invoice_draft\`. Číslo dokladu vznikne až při [vystavení](${guide("faktury")}).
 - „Napiš mi sem upomínku.“ Zjistěte zbývající dluh z faktury a připravte text v chatu. Zprávu neodesílejte. Před případným [odesláním](${guide("uhrady-a-upominky")}) ověřte, jestli platba mezitím nedorazila.
 

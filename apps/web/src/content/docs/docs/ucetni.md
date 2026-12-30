@@ -14,6 +14,12 @@ description: Jak stáhnout přehled v CSV, faktury v PDF a soubory ISDOC za minu
 
 V archivu najdete přehled `prehled.csv` pro Excel, jednotlivá PDF a samostatné soubory ISDOC pro import do účetního programu.
 
+## Co se změnilo od posledního exportu?
+
+Zvolte stejné období i stejný typ data jako minule a zrušte filtry. V části **Změny od posledního úplného exportu** uvidíte nové a opravené doklady i ty, které po změně data spadají mimo období. Změny úhrad se tu nezobrazují.
+
+Srovnání se pro celý tým aktualizuje po úspěšném exportu všech vystavených dokladů za dané období v aplikaci. Export výběru, stažení přes API ani dotaz agenta toto srovnání neovlivní.
+
 ## Co když je dokladů víc než 100?
 
 Do jednoho balíčku pro účetní se vejde až 100 dokladů. Delší období rozdělte na kratší úseky. Samostatně můžete stáhnout ISDOC až pro 1 000 dokladů nebo CSV až pro 5 000 dokladů.

@@ -206,3 +206,12 @@ it("scopes both sides of payment joins to the profile and requires invoice acces
   expect((await execute(db, reader, listInvoices, wrong)).total).toBe(0);
   expect((await execute(db, reader, readCustomerBilling, wrong)).outstanding.count).toBe(0);
 });
+
+it("keeps future invoices out of this year's monthly billing through today", async () => {
+  const { issue, read } = await example();
+  await issue(200, { issueDate: "2041-01-01", dueDate: "2041-01-15" });
+  await issue(900, { issueDate: "2041-01-02", dueDate: "2041-01-15" });
+  const result = await read();
+  expect(result.issued).toEqual({ count: 1, grossHalere: "200" });
+  expect(result.outstanding).toEqual({ count: 2, amountHalere: "1100" });
+});

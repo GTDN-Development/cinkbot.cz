@@ -494,6 +494,26 @@ it("exports only reviewed revisions across pages and rejects partial matches bef
   ).toMatchObject({ total: 2, items: [ref(first), ref(revised)] });
 });
 
+it("only lets the app record a complete export for the team's comparison", async () => {
+  const profile = await example();
+  const { actor, memberId, period, issue } = profile;
+  await issue();
+  const reader = await delegateGrant(profile, ["invoice:read"]);
+  const { snapshot } = await execute(db, reader, exportInvoices, period);
+  const receipt = { ...period, snapshot };
+  for (const agent of [
+    reader,
+    { ...reader, surface: "rest" as const },
+    { ...actor, surface: "webmcp" as const },
+  ]) {
+    await expect(execute(db, agent, recordAccountingExport, receipt)).rejects.toMatchObject(denied);
+  }
+  expect((await execute(db, reader, previewAccountingExport, period)).comparison).toBeNull();
+  await db.update(member).set({ role: "accountant" }).where(eq(member.id, memberId));
+  await execute(db, actor, recordAccountingExport, receipt);
+  expect((await execute(db, reader, previewAccountingExport, period)).comparison?.total).toBe(0);
+});
+
 it("keeps explicit selections out of the accounting baseline even when they cover a whole period", async () => {
   const { actor, period, issue } = await example();
   const { id, version } = await issue();

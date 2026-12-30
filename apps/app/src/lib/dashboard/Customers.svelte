@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Users } from "@lucide/svelte";
-  import { sum, customers } from "./format.ts";
+  import { customers } from "./format.ts";
   import { rangeLabel } from "./report.ts";
-  import { reportRange } from "@cinkbot/core/report-period";
   import type { Overview } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
@@ -11,20 +10,18 @@
 
   let { data, slug, children }: { data: Overview; slug: string; children: Snippet } = $props();
   const selectedYear = $derived(
-    data.period === "year" || data.period === "previousYear"
-      ? reportRange(data.period, data.today).to.slice(0, 4)
-      : undefined
+    data.period === "year" || data.period === "previousYear" ? data.to.slice(0, 4) : undefined
   );
   const rows = $derived.by(() => {
     const listed = data.topCustomers;
     if (listed.length === data.customerCount) return listed;
-    const total = sum(data.rows);
+    const total = data.totals;
     const rest = {
       id: "",
       name: "Ostatní · " + customers(data.customerCount - listed.length),
-      count: total.invoiceCount - listed.reduce((sum, c) => sum + c.count, 0),
+      count: total.count - listed.reduce((sum, c) => sum + c.count, 0),
       amountHalere: String(
-        BigInt(total.invoicedHalere) - listed.reduce((sum, c) => sum + BigInt(c.amountHalere), 0n)
+        BigInt(total.grossHalere) - listed.reduce((sum, c) => sum + BigInt(c.amountHalere), 0n)
       ),
     };
     return [...listed, rest];
@@ -38,7 +35,7 @@
     </Card.Title>
     {@render children()}
     <Card.Description class="basis-full text-xs">
-      {rangeLabel(data.period, data.today)}
+      {rangeLabel(data)}
     </Card.Description>
   </Card.Header>
   {#if rows.length}

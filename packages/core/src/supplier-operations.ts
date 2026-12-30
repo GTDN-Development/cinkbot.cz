@@ -105,7 +105,8 @@ export const previewVatChange = defineOperation({
   name: "preview_vat_change",
   description:
     "Count drafts with another VAT status and active schedules with incompatible VAT rates.",
-  permission: "supplier:manage",
+  permission: "supplier:read",
+  additionalPermissions: ["invoice:read"],
   kind: "read",
   input: businessInput.extend({ vatStatus: supplierSettings.shape.vatStatus }),
   output: z.object({ drafts: z.int().nonnegative(), recurring: z.int().nonnegative() }),

@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import {
-  readCustomerRankings,
-  readCustomerRankingReport,
-} from "../src/customer-billing-operations.ts";
+import { readCustomerRankings } from "../src/customer-billing-operations.ts";
 import { setCustomerArchived, updateCustomer } from "../src/directory-operations.ts";
 import {
   correctInvoice,
@@ -19,9 +16,15 @@ import { db, delegateGrant } from "./profile-fixture.ts";
 
 it("ranks all issued documents after credits and sums only positive balances per invoice", async () => {
   const { actor, organizationId, issue, customer, pay, write } = await customerBillingFixture();
-  const rank = () => execute(db, actor, readCustomerRankings, { organizationId });
+  const rank = () => execute(db, actor, readCustomerRankings, { organizationId, period: "all" });
   await execute(db, actor, saveInvoiceDraft, write(1200));
-  expect(await rank()).toEqual({ invoiced: [], outstanding: [] });
+  expect(await rank()).toEqual({
+    today: "2041-01-01",
+    from: null,
+    to: "2041-01-01",
+    invoiced: [],
+    outstanding: [],
+  });
 
   const original = await issue(1000);
   await pay(original, 400, "2040-12-14");
@@ -55,7 +58,7 @@ it("ranks all issued documents after credits and sums only positive balances per
     requestId: randomUUID(),
   });
   const contact = { id: customer.id, name: customer.name };
-  expect(await rank()).toEqual({
+  expect(await rank()).toMatchObject({
     invoiced: [{ ...contact, count: 4, amountHalere: "1250" }],
     outstanding: [{ ...contact, count: 2, amountHalere: "550" }],
   });
@@ -71,11 +74,15 @@ it("restricts only billing to the selected period, even at Prague New Year", asy
     issueDate: "2041-01-01",
     dueDate: "2041-01-15",
   });
-  const current = await execute(db, actor, readCustomerRankingReport, {
+  const current = await execute(db, actor, readCustomerRankings, { organizationId });
+  expect(current).toMatchObject({ from: "2041-01-01", to: "2041-01-01", today: "2041-01-01" });
+  const oneDay = await execute(db, actor, readCustomerRankings, {
     organizationId,
-    period: "year",
+    from: "2041-01-01",
+    to: "2041-01-01",
   });
-  const previous = await execute(db, actor, readCustomerRankingReport, {
+  expect(current).toEqual(oneDay);
+  const previous = await execute(db, actor, readCustomerRankings, {
     organizationId,
     period: "previousYear",
   });
@@ -92,7 +99,7 @@ it("restricts only billing to the selected period, even at Prague New Year", asy
 it("ranks numerically across the filtered directory and uses current names even for namesakes", async () => {
   const { actor, organizationId, create, issue, customer, pay } = await customerBillingFixture();
   const rank = (search = "", archived = false) =>
-    execute(db, actor, readCustomerRankings, { organizationId, search, archived });
+    execute(db, actor, readCustomerRankings, { organizationId, search, archived, period: "all" });
   await issue(Number.MAX_SAFE_INTEGER);
   await issue(2);
   for (const value of [2, 9, 15, 20, 100, 120]) {
@@ -124,7 +131,7 @@ it("ranks numerically across the filtered directory and uses current names even 
     archived: true,
   });
   expect((await rank()).invoiced[0].amountHalere).toBe("120");
-  expect(await rank("Mlýn")).toEqual({ invoiced: [], outstanding: [] });
+  expect(await rank("Mlýn")).toMatchObject({ invoiced: [], outstanding: [] });
   expect((await rank("mlyn", true)).outstanding).toEqual([
     { ...top.outstanding[0], name: renamed.name },
   ]);
@@ -145,7 +152,7 @@ it("requires both scopes and isolates contacts, invoices and payment totals by p
     ).rejects.toMatchObject({ code: "access_denied" });
   }
   const reader = await delegateGrant(profile, ["invoice:read", "directory:read"]);
-  const result = await execute(db, reader, readCustomerRankings, { organizationId });
+  const result = await execute(db, reader, readCustomerRankings, { organizationId, period: "all" });
   expect(result.invoiced).toMatchObject([{ id: profile.customer.id, amountHalere: "900" }]);
   expect(result.outstanding).toMatchObject([{ id: profile.customer.id, amountHalere: "800" }]);
   expect(JSON.stringify(result)).not.toContain("Private");

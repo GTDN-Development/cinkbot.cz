@@ -63,6 +63,7 @@ export type Permission =
   | "directory:read"
   | "directory:write"
   | "dashboard:read"
+  | "notifications:read"
   | "invoice:read"
   | "invoice:emails:read"
   | "invoice:payments:read"
@@ -85,6 +86,7 @@ export function delegatedPermissions(current: z.output<typeof role>): Permission
     ...directoryPermissions(current),
     ...(current === "owner" ? (["supplier:read", "supplier:write"] as const) : []),
     "dashboard:read",
+    "notifications:read",
     "invoice:read",
     "invoice:emails:read",
     "invoice:payments:read",

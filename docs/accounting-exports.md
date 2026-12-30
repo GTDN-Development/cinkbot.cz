@@ -20,7 +20,7 @@ The app shows the standard advance for the current Prague month. At a rate bound
 
 ## Checking for changes
 
-A complete file export sets the comparison point for everyone in the profile. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.
+A complete file export in the app sets the comparison point for everyone in the profile. REST downloads and agent queries leave it unchanged. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.
 
 The server records the comparison when it has built the entire file and rechecked the selection. It cannot confirm that the browser saved it or that the accountant imported it. Previewing a period, requesting JSON, using search, a tag, a payment filter or an explicit selection, or failing to generate the file leaves the previous comparison in place. Exporting never locks a document.
 

@@ -70,7 +70,7 @@ async function claimAndPrepare(db: Database, memberId: string, day: string, orig
       .returning({ id: preferences.memberId });
     if (!claimed) return;
     const result = await tx.execute(sql`
-      ${notificationFeed(candidate)}
+      ${notificationFeed(candidate, "member")}
       insert into ${receipt} (member_id, event_id, digest_on)
       select ${memberId}, id, ${day}::date from feed
       where opened_at is null and digest_on is null and ${inArray(sql`kind`, candidate.kinds)}
@@ -82,7 +82,7 @@ async function claimAndPrepare(db: Database, memberId: string, day: string, orig
     const viewer = await recipient(tx, memberId);
     if (!viewer || viewer.last !== day) return;
     const { rows } = await tx.execute<{ kind: NotificationKind; count: string }>(sql`
-      ${notificationFeed(viewer)}
+      ${notificationFeed(viewer, "member")}
       select kind, count(*) from feed
       where opened_at is null and digest_on = ${day}::date and ${inArray(sql`kind`, viewer.kinds)}
       group by kind order by kind

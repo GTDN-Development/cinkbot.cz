@@ -153,7 +153,8 @@ export async function downloadInvoices(
     const content = csv ? Buffer.from(invoiceCsv(rows, kind)) : await archive(rows, kind, signal);
     if (content.byteLength > maxFileBytes) throw new ExportError("too_large");
     signal.throwIfAborted();
-    if (isFullExport(selection.data)) {
+    // Only an explicit full export in the app acknowledges changes for the team.
+    if ((actor.surface ?? "ui") === "ui" && isFullExport(selection.data)) {
       await execute(services().db, actor, recordAccountingExport, { ...selection.data, snapshot });
     } else {
       // PDF rendering can outlast an edit. Recheck the reviewed selection

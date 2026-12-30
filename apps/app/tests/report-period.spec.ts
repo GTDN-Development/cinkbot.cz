@@ -170,3 +170,118 @@ test("customer rankings can be hidden independently, keep balances and remember 
   await page.goto(path + "/kontakty?period=bad");
   await expect(period).toHaveValue("previousYear");
 });
+
+test("custom periods include both endpoints and keep separate dashboard, invoice and contact preferences", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { path, invoice } = await prepareInvoiceProfile(page);
+  const year = Number(invoice.issueDate.slice(0, 4)) - 1;
+  const earlier = year + "-11-29";
+  const from = year + "-11-30";
+  const to = year + "-12-02";
+  async function issue(issueDate: string) {
+    return invoiceRecord.parse(
+      await invoke(page, "issue_invoice", {
+        id: randomUUID(),
+        version: 0,
+        requestId: randomUUID(),
+        invoice: { ...invoice, issueDate, dueDate: year + "-12-15" },
+      })
+    );
+  }
+  const previous = await issue(earlier);
+  const current = await issue(from);
+  expect(
+    await invoke(page, "record_invoice_payment", {
+      id: previous.id,
+      version: previous.version,
+      paymentVersion: 0,
+      requestId: randomUUID(),
+      amountHalere: 10000,
+      paidOn: to,
+      method: "bank",
+    })
+  ).toMatchObject({ invoiceId: previous.id });
+
+  await page.setViewportSize({ width: 320, height: 780 });
+  const period = page.getByRole("combobox", { name: /^Období fakturace (a úhrad|kontaktů)$/ });
+  const dialog = page.getByRole("dialog", { name: "Vlastní období" });
+  const start = dialog.getByRole("textbox", { name: "Datum od", exact: true });
+  const end = dialog.getByRole("textbox", { name: "Datum do", exact: true });
+  const apply = dialog.getByRole("button", { name: "Použít", exact: true });
+  async function choose(first: string, last: string) {
+    await expect(period).toHaveValue("year");
+    await period.selectOption("custom");
+    await start.fill(first);
+    await end.fill(last);
+    await apply.click();
+    await expect(dialog).toBeHidden();
+    await expect(period).toHaveValue("custom");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320
+    );
+  }
+  const summary = page.getByRole("region", {
+    name: /^Souhrn (faktur|vystavených dokladů po filtrování)$/,
+  });
+  const amounts = summary.locator("dt + dd");
+  const linked = "?from=" + to + "&to=" + to;
+  const balances = ["200,04 Kč", "200,04 Kč"];
+
+  await page.goto(path);
+  await period.selectOption("custom");
+  await start.fill(to);
+  await end.fill(from);
+  await expect(apply).toBeDisabled();
+  await end.fill(to);
+  await expect(apply).toBeEnabled();
+  await end.fill("1. 1. " + (year + 2));
+  await expect(apply).toBeDisabled();
+  expect(await dialog.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(320);
+  await dialog.getByRole("button", { name: "Zrušit" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(path);
+  await choose("30. 11. " + year, to);
+  await expect(page).toHaveURL(path + "?from=" + from + "&to=" + to);
+  await expect(amounts).toHaveText(["150,02 Kč", "100 Kč", ...balances]);
+  await summary.getByRole("button", { name: "Přijaté úhrady", exact: true }).click();
+  const receipt = summary.getByRole("region", { name: "Přijaté úhrady podle data platby" });
+  await expect(receipt.getByRole("link")).toContainText(previous.number!);
+  await expect(receipt.locator("time")).toHaveAttribute("datetime", to);
+  await page.goto(path + linked);
+  await expect(amounts).toHaveText(["0 Kč", "100 Kč", ...balances]);
+  await page.goto(path);
+  await expect(amounts).toHaveText(["150,02 Kč", "100 Kč", ...balances]);
+  await summary.getByRole("button", { name: /Upravit období/ }).click();
+  await start.fill(to);
+  await apply.click();
+  await expect(page).toHaveURL(path + linked);
+  await expect(amounts).toHaveText(["0 Kč", "100 Kč", ...balances]);
+  await period.selectOption("previousYear");
+  await expect(page).toHaveURL(path + "?period=previousYear");
+  await expect(amounts).toHaveText(["300,04 Kč", "100 Kč", ...balances]);
+
+  await page.goto(path + "/faktury");
+  await choose(from, from);
+  await expect(amounts).toHaveText(["150,02 Kč", "0 Kč", ...balances]);
+  await summary.getByRole("button", { name: "Vyfakturováno" }).click();
+  const docs = summary.getByRole("region", { name: "Doklady podle data vystavení" });
+  await expect(docs.getByRole("link")).toContainText(current.number!);
+  await page.goto(path + "/faktury" + linked);
+  await expect(amounts).toHaveText(["0 Kč", "100 Kč", ...balances]);
+  await page.goto(path + "/faktury");
+  await expect(amounts).toHaveText(["150,02 Kč", "0 Kč", ...balances]);
+
+  const turnover = page.getByRole("region", { name: "Nejvyšší fakturace" });
+  const debts = page.getByRole("region", { name: "Nejvyšší pohledávky" });
+  await page.goto(path + "/kontakty");
+  await choose(earlier, from);
+  await expect(turnover).toContainText("300,04 Kč");
+  await expect(debts).toContainText("200,04 Kč");
+  await page.goto(path + "/kontakty" + linked);
+  await expect(turnover).toContainText("nemá žádný");
+  await expect(debts).toContainText("200,04 Kč");
+  await page.goto(path + "/kontakty");
+  await expect(turnover).toContainText("300,04 Kč");
+});

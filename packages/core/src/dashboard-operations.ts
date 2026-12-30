@@ -4,6 +4,7 @@ import { customer, invoice, invoicePayment, supplierSettings as settings } from 
 import {
   dashboard,
   overview,
+  sumDashboardPeriods,
   type Dashboard,
   type DashboardInvoice,
   type DashboardPeriod,
@@ -11,7 +12,13 @@ import {
 import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { businessInput, defineOperation, type Transaction } from "./operations.ts";
 import { readLists } from "./read-lists.ts";
-import { reportPeriod, reportRange, type ReportPeriod } from "./report-period.ts";
+import {
+  reportRange,
+  reportWindowError,
+  reportWindowFields,
+  resolveReportWindow,
+  validReportWindow,
+} from "./report-period.ts";
 import { missingSupplierFields, supplierSettings } from "./supplier.ts";
 import { pragueToday, supplierForYear } from "./supplier-operations.ts";
 
@@ -21,7 +28,11 @@ type Range = ReturnType<typeof reportRange>;
 const formats = { day: sql`'YYYY-MM-DD'`, month: sql`'YYYY-MM'`, year: sql`'YYYY'` };
 type Unit = keyof typeof formats;
 
-function reportUnit(period: ReportPeriod): Unit {
+function reportUnit(period: Dashboard["period"], range: Range): Unit {
+  if (period === "custom" && range.from) {
+    const days = (Date.parse(range.to) - Date.parse(range.from)) / 86400000 + 1;
+    return days <= 31 ? "day" : days <= 366 * 2 ? "month" : "year";
+  }
   if (period === "month" || period === "previousMonth") return "day";
   if (period === "all" || period === "fiveYears") return "year";
   return "month";
@@ -31,13 +42,7 @@ function issuedIn({ from, to }: Range) {
   return and(from ? gte(invoice.issueDate, from) : undefined, lte(invoice.issueDate, to));
 }
 
-async function activity(
-  tx: Transaction,
-  organizationId: string,
-  range: Range,
-  unit: Unit,
-  paidThrough = range.to
-) {
+async function activity(tx: Transaction, organizationId: string, range: Range, unit: Unit) {
   const issued = sql<string>`to_char(${invoice.issueDate}, ${formats[unit]})`;
   const invoices = tx
     .select({
@@ -77,7 +82,7 @@ async function activity(
         isNotNull(invoice.number),
         isNull(invoicePayment.reversedAt),
         range.from ? gte(invoicePayment.paidOn, range.from) : undefined,
-        lte(invoicePayment.paidOn, paidThrough)
+        lte(invoicePayment.paidOn, range.to)
       )
     )
     .groupBy(paid);
@@ -96,6 +101,7 @@ function series(range: Range, unit: Unit, groups: Awaited<ReturnType<typeof acti
   const width = { day: 10, month: 7, year: 4 }[unit];
   const periods = new Map<string, DashboardPeriod>();
   if (unit !== "day") date.setUTCDate(1);
+  if (unit === "year") date.setUTCMonth(0);
   while (date <= end) {
     const period = date.toISOString().slice(0, width);
     periods.set(period, {
@@ -132,15 +138,13 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
         issueDate: invoice.issueDate,
         dueDate: invoice.dueDate,
         issuedAt: invoice.issuedAt,
+        updatedAt: invoice.updatedAt,
         creditOfId: invoice.creditOfId,
         grossHalere: invoice.grossHalere,
         paidHalere: fields.paidHalere.as("paidHalere"),
         remaining: sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`.as(
           "remaining"
         ),
-        // Import time belongs in the audit trail, not above today's new documents.
-        recentAt: sql`case when ${invoice.importSource} is null then ${invoice.issuedAt}
-          else ${invoice.issueDate}::timestamp at time zone 'Europe/Prague' end`.as("recent_at"),
       })
       .from(invoice)
       .leftJoin(source, eq(source.invoiceId, invoice.id))
@@ -182,7 +186,13 @@ async function balances(tx: Transaction, organizationId: string, today: string) 
     .select(details)
     .from(documents)
     .where(issued)
-    .orderBy(desc(documents.recentAt), desc(documents.id))
+    // Match the unfiltered invoice list sorted by issue date, including its tie-breakers.
+    .orderBy(
+      desc(documents.issueDate),
+      desc(documents.issuedAt),
+      desc(documents.updatedAt),
+      desc(documents.id)
+    )
     .limit(5)
     .as("recent");
   const items = tx
@@ -294,27 +304,66 @@ async function customers(tx: Transaction, organizationId: string, today: string,
   };
 }
 
+const dashboardInput = businessInput
+  .extend(reportWindowFields)
+  .refine(validReportWindow, reportWindowError);
+
+// The UI and the public dashboard use the same selected period. The public
+// response also keeps its original, fixed month and year arrays for clients.
+async function report(
+  tx: Transaction,
+  today: string,
+  input: z.output<typeof dashboardInput>,
+  calendar?: Awaited<ReturnType<typeof activity>>
+) {
+  const { organizationId } = input;
+  const period: Dashboard["period"] = input.from ? "custom" : (input.period ?? "year");
+  const range = resolveReportWindow(input, today);
+  const unit = reportUnit(period, range);
+  const groups =
+    period === "year" && calendar
+      ? calendar.filter((row) => row.period.startsWith(today.slice(0, 4)))
+      : await activity(tx, organizationId, range, unit);
+  const rows = series(range, unit, groups);
+  const refundCount = groups.reduce((sum, group) => sum + group.refunds, 0);
+  const total = sumDashboardPeriods(rows);
+  return {
+    today,
+    period,
+    ...range,
+    rows,
+    refundCount,
+    totals: {
+      count: total.invoiceCount,
+      grossHalere: total.invoicedHalere,
+      paidHalere: total.receivedHalere,
+      paymentCount: total.paymentCount - refundCount,
+      refundCount,
+    },
+    ...(await balances(tx, organizationId, today)),
+    ...(await customers(tx, organizationId, today, range)),
+  };
+}
+
 export const readDashboard = defineOperation({
   name: "read_dashboard",
   description:
-    "Read a billing profile’s dashboard. Invoices less credit notes use issue dates. Receipts less refunds use payment dates and exclude reversals. Balances span all years. Dates use Prague time and amounts are in haléře.",
+    "Read dashboard totals, rows and top customers for a period (default year to date) or inclusive from/to dates in Prague. Invoices less credits use issue dates. Receipts less refunds use payment dates and exclude reversals. Balances and recent documents span all years. Amounts are in haléře.",
   permission: "dashboard:read",
   kind: "read",
-  input: businessInput,
+  input: dashboardInput,
   output: dashboard,
-  async run({ tx }, { organizationId }) {
+  async run({ tx }, input) {
+    const { organizationId } = input;
     const today = pragueToday();
-    // Keep the public calendar's full issue year, including future-dated invoices.
-    const year = Number(today.slice(0, 4));
+    const year = today.slice(0, 4);
     const annual = { from: year + "-01-01", to: year + "-12-31" };
-    const history = { from: year - 4 + "-01-01", to: annual.to };
-    const groups = await activity(tx, organizationId, history, "month", today);
+    const history = reportRange("fiveYears", today);
+    const groups = await activity(tx, organizationId, history, "month");
     return {
-      today,
+      ...(await report(tx, today, input, groups)),
       months: series(annual, "month", groups),
       years: series(history, "year", groups),
-      ...(await balances(tx, organizationId, today)),
-      ...(await customers(tx, organizationId, today, annual)),
     };
   },
 });
@@ -357,22 +406,10 @@ export const readOverview = defineOperation({
   // must never grant access to supplier setup, including through WebMCP.
   additionalPermissions: ["business:read"],
   kind: "read",
-  input: businessInput.extend({ period: reportPeriod }),
+  input: dashboardInput,
   output: z.strictObject({ dashboard: overview, settings: supplierSettings.nullable() }),
-  async run(context, { organizationId, period }) {
-    const { tx } = context;
-    const today = pragueToday();
-    const range = reportRange(period, today);
-    const unit = reportUnit(period);
-    const groups = await activity(tx, organizationId, range, unit);
-    const dashboard = {
-      today,
-      period,
-      rows: series(range, unit, groups),
-      refundCount: groups.reduce((sum, group) => sum + group.refunds, 0),
-      ...(await balances(tx, organizationId, today)),
-      ...(await customers(tx, organizationId, today, range)),
-    };
+  async run(context, input) {
+    const dashboard = await report(context.tx, pragueToday(), input);
     return { dashboard, settings: await setup(context, dashboard) };
   },
 });

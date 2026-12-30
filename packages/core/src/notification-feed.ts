@@ -21,14 +21,16 @@ export function availableKinds(role: string) {
 // All consumers derive alerts from the same current facts. Resolving a payment,
 // a successful resend or fixing a schedule removes the alert for everyone.
 // The stable source key identifies the event even when its balance changes.
-export function notificationFeed(viewer: {
-  organizationId: string;
-  memberId: string;
-  role: string;
-}) {
+export function notificationFeed(
+  viewer: { organizationId: string; memberId: string; role: string },
+  audience: "member" | "integration"
+) {
   const { organizationId, memberId } = viewer;
-  const transfers = availableKinds(viewer.role).includes("payment")
-    ? sql`
+  // Even an owner's integration (including WebMCP) has no access to bank notices.
+  // Exclude them before counting and paging so neither can reveal their existence.
+  const transfers =
+    audience === "member" && availableKinds(viewer.role).includes("payment")
+      ? sql`
       union all
       select 'payment:' || id || case when b.review_version = 0 then '' else ':' || b.review_version end,
         'payment', id, variable_symbol, coalesce(r.reopened_at, created_at), amount_halere, source
@@ -37,7 +39,7 @@ export function notificationFeed(viewer: {
         and r.organization_id = b.organization_id
       where b.organization_id = ${organizationId} and ${inArray(sql`b.source`, bankSources())}
         and b.reviewed_at is null and b.payment_id is null`
-    : sql``;
+      : sql``;
   return sql`
     with latest as (
       select distinct on (invoice_id, kind)

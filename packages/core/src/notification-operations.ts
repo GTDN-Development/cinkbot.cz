@@ -1,7 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { notificationPreferences, notificationReceipt } from "@cinkbot/db";
-import { businessInput, defineOperation, OperationError } from "./operations.ts";
+import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
 import { availableKinds, notificationFeed } from "./notification-feed.ts";
 import {
   notificationFilter,
@@ -13,31 +13,91 @@ import {
 import { readBankTransaction } from "./bank-operations.ts";
 import { bankEntry } from "./bank.ts";
 
+async function unreadCount(tx: Transaction, feed: SQL) {
+  const { rows } = await tx.execute<{ count: number }>(sql`
+    ${feed}
+    select count(*)::integer as count from feed where opened_at is null
+  `);
+  return rows[0].count;
+}
+
 export const countNotifications = defineOperation({
-  name: "count_notifications",
+  name: "count_ui_notifications",
   description: "Unread notifications for the signed-in member of this profile.",
   permission: "business:read",
   kind: "read",
   input: businessInput,
   output: z.int().nonnegative(),
   async run({ tx, memberId, business }) {
-    const { rows } = await tx.execute<{ count: number }>(sql`
-      ${notificationFeed({ organizationId: business.id, memberId, role: business.role })}
-      select count(*)::integer as count from feed where opened_at is null
-    `);
-    return rows[0].count;
+    return unreadCount(
+      tx,
+      notificationFeed({ organizationId: business.id, memberId, role: business.role }, "member")
+    );
   },
 });
 
+export const countMemberNotifications = defineOperation({
+  name: "count_notifications",
+  description:
+    "Count unread invoice alerts for the connected member. Excludes bank notices. Does not mark alerts as read.",
+  permission: "notifications:read",
+  kind: "read",
+  input: businessInput,
+  output: z.strictObject({ unread: z.int().nonnegative() }),
+  async run({ tx, memberId, business }) {
+    const feed = notificationFeed(
+      { organizationId: business.id, memberId, role: business.role },
+      "integration"
+    );
+    return { unread: await unreadCount(tx, feed) };
+  },
+});
+
+const listInput = businessInput.extend({
+  filter: notificationFilter.default("all"),
+  offset: z.int().min(0).max(2147483647).default(0),
+});
+
+async function readPage(
+  tx: Transaction,
+  feed: SQL,
+  input: z.output<typeof listInput> & { unreadOnly?: boolean }
+) {
+  const filter =
+    input.filter === "all"
+      ? sql`true`
+      : input.filter === "other"
+        ? sql`kind in ('delivery', 'recurring')`
+        : sql`kind = ${input.filter}`;
+  const unread = input.unreadOnly ? sql`and opened_at is null` : sql``;
+  type RawItem = Omit<NotificationItem, "at" | "openedAt" | "amountHalere"> & {
+    at: string;
+    openedAt: string | null;
+    amountHalere: string | null;
+  };
+  const { rows } = await tx.execute<RawItem>(sql`
+    ${feed}
+    select id, kind, target, reference, at, amount::text as "amountHalere", detail, opened_at as "openedAt"
+    from feed where ${filter} ${unread} order by at desc, id desc
+    limit ${notificationPageSize + 1} offset ${input.offset}
+  `);
+  return {
+    items: rows.slice(0, notificationPageSize).map((row) => ({
+      ...row,
+      at: new Date(row.at),
+      openedAt: row.openedAt === null ? null : new Date(row.openedAt),
+      amountHalere: row.amountHalere === null ? null : Number(row.amountHalere),
+    })),
+    more: rows.length > notificationPageSize,
+  };
+}
+
 export const listNotifications = defineOperation({
-  name: "list_notifications",
+  name: "list_ui_notifications",
   description: "List current notifications and the member's digest choices.",
   permission: "business:read",
   kind: "read",
-  input: businessInput.extend({
-    filter: notificationFilter.default("all"),
-    offset: z.int().min(0).max(2147483647).default(0),
-  }),
+  input: listInput,
   output: z.strictObject({
     items: notificationItem.array(),
     more: z.boolean(),
@@ -45,38 +105,63 @@ export const listNotifications = defineOperation({
     digestKinds: notificationKind.array(),
   }),
   async run({ tx, memberId, business }, input) {
-    const filter =
-      input.filter === "all"
-        ? sql``
-        : input.filter === "other"
-          ? sql`where kind in ('delivery', 'recurring')`
-          : sql`where kind = ${input.filter}`;
-    type RawItem = Omit<NotificationItem, "at" | "openedAt" | "amountHalere"> & {
-      at: string;
-      openedAt: string | null;
-      amountHalere: string | null;
-    };
-    const { rows } = await tx.execute<RawItem>(sql`
-      ${notificationFeed({ organizationId: business.id, memberId, role: business.role })}
-      select id, kind, target, reference, at, amount::text as "amountHalere", detail, opened_at as "openedAt"
-      from feed ${filter} order by at desc, id desc
-      limit ${notificationPageSize + 1} offset ${input.offset}
-    `);
+    const feed = notificationFeed(
+      { organizationId: business.id, memberId, role: business.role },
+      "member"
+    );
+    const page = await readPage(tx, feed, input);
     const [settings] = await tx
       .select()
       .from(notificationPreferences)
       .where(eq(notificationPreferences.memberId, memberId));
     const kinds = availableKinds(business.role);
     return {
-      items: rows.slice(0, notificationPageSize).map((row) => ({
-        ...row,
-        at: new Date(row.at),
-        openedAt: row.openedAt === null ? null : new Date(row.openedAt),
-        amountHalere: row.amountHalere === null ? null : Number(row.amountHalere),
-      })),
-      more: rows.length > notificationPageSize,
+      ...page,
       kinds,
       digestKinds: kinds.filter((kind) => settings?.digestKinds.includes(kind)),
+    };
+  },
+});
+
+const invoiceAlert = notificationItem.extend({
+  kind: notificationKind.extract(["reminder", "delivery", "recurring"]),
+  target: z.uuid().describe("Recurring template ID for recurring alerts, otherwise invoice ID."),
+  reference: z.string().describe("Recurring template name or invoice number."),
+  at: z.iso.datetime(),
+  openedAt: z.iso
+    .datetime()
+    .nullable()
+    .describe("When this member opened the alert, or null if unread."),
+});
+
+export const listMemberNotifications = defineOperation({
+  name: "list_notifications",
+  description:
+    "List current invoice alerts for the connected member, newest first. Excludes bank notices. Use filter reminder for unpaid invoices after a reminder or other for delivery failures and blocked schedules. Does not mark alerts as read.",
+  permission: "notifications:read",
+  kind: "read",
+  input: listInput.extend({
+    filter: notificationFilter.extract(["all", "reminder", "other"]).default("all"),
+    unreadOnly: z.boolean().default(false).describe("Only alerts this member has not opened."),
+  }),
+  output: z.strictObject({
+    items: invoiceAlert.array().max(notificationPageSize),
+    more: z.boolean().describe("If true, advance offset by the number of items returned."),
+  }),
+  async run({ tx, memberId, business }, input) {
+    const feed = notificationFeed(
+      { organizationId: business.id, memberId, role: business.role },
+      "integration"
+    );
+    const { items, more } = await readPage(tx, feed, input);
+    return {
+      items: items.map((item) => ({
+        ...item,
+        kind: invoiceAlert.shape.kind.parse(item.kind),
+        at: item.at.toISOString(),
+        openedAt: item.openedAt?.toISOString() ?? null,
+      })),
+      more,
     };
   },
 });
@@ -104,7 +189,7 @@ export const openNotification = defineOperation({
     const {
       rows: [event],
     } = await tx.execute<Pick<NotificationItem, "kind" | "target">>(sql`
-      ${notificationFeed({ organizationId: business.id, memberId, role: business.role })}
+      ${notificationFeed({ organizationId: business.id, memberId, role: business.role }, "member")}
       select kind, target from feed where id = ${id}
     `);
     if (!event) throw new OperationError("not_found");

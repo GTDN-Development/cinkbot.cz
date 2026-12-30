@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { ReportPeriod } from "@cinkbot/core/report-period";
+  import { selection, type PeriodSelection } from "../dashboard/report.ts";
   import { ArrowRight, Check, ChevronDown, CircleAlert, Clock, FileText } from "@lucide/svelte";
   import type { InvoiceActivity, InvoiceActivityInput, InvoiceList } from "@cinkbot/core/invoice";
   import { Skeleton } from "@cinkbot/ui/skeleton";
@@ -31,7 +31,7 @@
     >;
     unpaidHref?: string;
     overdueHref?: string;
-    onperiod: (period: ReportPeriod) => void;
+    onperiod: (period: PeriodSelection) => void;
     overview?: boolean;
     busy?: boolean;
   } = $props();
@@ -115,9 +115,8 @@
       >
         {#if i === 0}
           <PeriodSelect
-            period={filters.period}
+            period={selection(filters)}
             today={activity?.today ?? today()}
-            {overview}
             {busy}
             onchange={onperiod}
           />

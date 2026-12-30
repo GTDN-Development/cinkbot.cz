@@ -220,6 +220,7 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
   expect((await resource.json()).scopes_supported).toEqual(
     expect.arrayContaining([
       "dashboard:read",
+      "notifications:read",
       "supplier:read",
       "supplier:write",
       "invoice:send",
@@ -296,15 +297,47 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     operationId: "apply_bulk_supplier_corrections",
     "x-required-scopes": ["invoice:corrections:write", "invoice:read", "supplier:read"],
   });
+  const windowParams = ["period", "from", "to"].map((name) => ({
+    name,
+    in: "query",
+    required: false,
+    schema: { type: "string" },
+  }));
+  expect(api.paths["/notifications"].get).toMatchObject({
+    operationId: "list_notifications",
+    "x-required-scopes": ["notifications:read"],
+  });
+  expect(api.paths["/notifications/count"].get).toMatchObject({
+    operationId: "count_notifications",
+    "x-required-scopes": ["notifications:read"],
+  });
+  expect(api.paths["/billing-profile/vat-change/preview"].get).toMatchObject({
+    operationId: "preview_vat_change",
+    "x-required-scopes": ["supplier:read", "invoice:read"],
+    parameters: [{ name: "vatStatus", in: "query", required: true }],
+  });
+  for (const [path, name] of [
+    ["activity", "read_invoice_activity"],
+    ["activity/rows", "read_invoice_activity_rows"],
+  ]) {
+    const read = api.paths["/invoices/" + path].get;
+    expect(read).toMatchObject({
+      operationId: name,
+      "x-required-scopes": ["invoice:read", "invoice:payments:read"],
+    });
+    expect(read.parameters.slice(0, 3)).toMatchObject(windowParams);
+  }
   const dashboard = api.paths["/dashboard"].get;
   expect(dashboard).toMatchObject({
     operationId: "read_dashboard",
     "x-required-scope": "dashboard:read",
-    parameters: [],
+    parameters: windowParams,
   });
   expect(dashboard).not.toHaveProperty("requestBody");
   expect(dashboard.responses["200"].content["application/json"].schema.properties).toMatchObject({
     today: { type: "string" },
+    rows: { type: "array" },
+    totals: { properties: { grossHalere: { type: "string" }, paidHalere: { type: "string" } } },
     draftCount: { type: "integer" },
     outstanding: { properties: { amountHalere: { type: "string" } } },
     recent: { type: "array" },
@@ -433,6 +466,7 @@ test("REST advertises dashboard, directory and invoice contracts, and rejects co
     parameters: [
       { name: "search", in: "query", required: false, schema: { type: "string" } },
       { name: "archived", in: "query", required: false, schema: { type: "boolean" } },
+      ...windowParams,
     ],
   });
   const billing = api.paths["/invoices/customer-billing"].get;

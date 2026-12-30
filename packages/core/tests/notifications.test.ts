@@ -11,10 +11,12 @@ import {
   user,
 } from "@cinkbot/db";
 import {
+  countMemberNotifications,
   countNotifications,
   createCustomer,
   execute,
   issueInvoice,
+  listMemberNotifications,
   listNotifications,
   openNotification,
   prepareInvoice,
@@ -28,8 +30,9 @@ import {
 } from "../src/index.ts";
 import { copyCustomer } from "../src/invoice.ts";
 import * as feed from "../src/notification-feed.ts";
+import { notificationPageSize } from "../src/notifications.ts";
 import { defaultSupplierSettings } from "../src/supplier.ts";
-import { db, fixture } from "./profile-fixture.ts";
+import { db, delegateGrant, fixture } from "./profile-fixture.ts";
 
 beforeEach(() => {
   vi.stubEnv("CINKBOT_TEST_TRANSACTIONS", "1");
@@ -38,7 +41,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function pending({ actor, organizationId }: Awaited<ReturnType<typeof fixture>>) {
+type Profile = Awaited<ReturnType<typeof fixture>>;
+
+async function pending({ actor, organizationId }: Profile) {
   const [row] = await db
     .insert(bankTransaction)
     .values({
@@ -124,16 +129,46 @@ it("opens only this member's alerts without resolving the payment and rechecks r
   expect(await count()).toBe(0);
 });
 
-it("uses the current balance, latest send attempt and blocked schedule for each member independently", async () => {
-  const { actor, organizationId } = await fixture();
+async function addAccountant(organizationId: Profile["organizationId"]) {
   const colleague = await fixture();
+  const memberId = randomUUID();
   await db.insert(member).values({
-    id: randomUUID(),
+    id: memberId,
     organizationId,
     userId: colleague.actor.userId,
     role: "accountant",
     createdAt: new Date(),
   });
+  return { ...colleague, organizationId, memberId };
+}
+
+function blockedSchedule(
+  { actor, organizationId }: Profile,
+  customerId: string
+): typeof recurringInvoice.$inferInsert {
+  return {
+    organizationId,
+    id: randomUUID(),
+    version: 2,
+    userId: actor.userId,
+    customerId,
+    name: "Kurz",
+    status: "blocked",
+    problem: "Chybí účet.",
+    startDate: "2020-02-01",
+    nextDate: "2020-02-01",
+    unit: "months",
+    every: 1,
+    monthEnd: false,
+    anchorDay: 1,
+    terms: {},
+    netHalere: 100,
+  };
+}
+
+async function invoiceAlerts() {
+  const profile = await fixture();
+  const { actor, organizationId } = profile;
   const scope = { organizationId };
   await execute(db, actor, updateSupplierSettings, {
     ...defaultSupplierSettings(organizationId, "Test"),
@@ -202,25 +237,8 @@ it("uses the current balance, latest send attempt and blocked schedule for each 
       sentAt: new Date("2020-01-11"),
     },
   ]);
-  const scheduleId = randomUUID();
-  await db.insert(recurringInvoice).values({
-    ...scope,
-    id: scheduleId,
-    version: 2,
-    userId: actor.userId,
-    customerId: customer.id,
-    name: "Kurz",
-    status: "blocked",
-    problem: "Chybí účet.",
-    startDate: "2020-02-01",
-    nextDate: "2020-02-01",
-    unit: "months",
-    every: 1,
-    monthEnd: false,
-    anchorDay: 1,
-    terms: {},
-    netHalere: 100,
-  });
+  const schedule = blockedSchedule(profile, customer.id);
+  await db.insert(recurringInvoice).values(schedule);
   const pay = (paymentVersion: number) =>
     execute(db, actor, recordInvoicePayment, {
       ...scope,
@@ -234,6 +252,13 @@ it("uses the current balance, latest send attempt and blocked schedule for each 
       note: "",
     });
   await pay(0);
+  return { profile, scope, pay, mail, scheduleId: schedule.id };
+}
+
+it("uses the current balance, latest send attempt and blocked schedule for each member independently", async () => {
+  const { profile, scope, pay, mail, scheduleId } = await invoiceAlerts();
+  const { actor, organizationId } = profile;
+  const colleague = await addAccountant(organizationId);
   const view = async (filter = "all") =>
     (await execute(db, actor, listNotifications, { ...scope, filter })).items;
   const count = () => execute(db, colleague.actor, countNotifications, scope);
@@ -255,6 +280,110 @@ it("uses the current balance, latest send attempt and blocked schedule for each 
     .set({ status: "paused", problem: null })
     .where(eq(recurringInvoice.id, scheduleId));
   expect(await view()).toEqual([]);
+});
+
+it("requires notification consent and omits the owner's bank notices and preferences from every integration", async () => {
+  const { profile, scope, scheduleId } = await invoiceAlerts();
+  const { actor, memberId, other } = profile;
+  await pending(profile);
+  await execute(db, actor, setNotificationDigest, { ...scope, kinds: ["payment", "delivery"] });
+  const old = await delegateGrant(profile, [
+    "invoice:read",
+    "dashboard:read",
+    "invoice:emails:read",
+  ]);
+  const denied = { code: "access_denied" };
+  await expect(execute(db, old, listMemberNotifications, scope)).rejects.toMatchObject(denied);
+  await expect(execute(db, old, countMemberNotifications, scope)).rejects.toMatchObject(denied);
+  const client = await delegateGrant(profile, ["notifications:read"]);
+  await expect(
+    execute(db, client, listMemberNotifications, { organizationId: other })
+  ).rejects.toMatchObject(denied);
+  await expect(
+    execute(db, client, listMemberNotifications, { ...scope, filter: "payment" })
+  ).rejects.toMatchObject({ code: "invalid_input" });
+  const ui = await execute(db, actor, listNotifications, scope);
+  expect(ui.items.map((row) => row.kind)).toEqual(["payment", "recurring", "reminder", "delivery"]);
+  const items = ui.items
+    .slice(1)
+    .map((item) => ({ ...item, at: item.at.toISOString(), openedAt: null }));
+  expect(items[0]).toMatchObject({ target: scheduleId, detail: "Chybí účet." });
+  const clients = [
+    client,
+    { ...client, surface: "rest" },
+    { ...actor, surface: "webmcp" },
+  ] as const;
+  for (const viewer of clients) {
+    expect(await execute(db, viewer, listMemberNotifications, scope)).toEqual({
+      items,
+      more: false,
+    });
+    expect(await execute(db, viewer, countMemberNotifications, scope)).toEqual({ unread: 3 });
+    await expect(execute(db, viewer, listNotifications, scope)).rejects.toMatchObject(denied);
+    await expect(execute(db, viewer, countNotifications, scope)).rejects.toMatchObject(denied);
+    await expect(
+      execute(db, viewer, openNotification, { ...scope, id: items[0].id })
+    ).rejects.toMatchObject(denied);
+    await expect(
+      execute(db, viewer, setNotificationDigest, { ...scope, kinds: [] })
+    ).rejects.toMatchObject(denied);
+  }
+  expect(await db.$count(notificationReceipt, eq(notificationReceipt.memberId, memberId))).toBe(0);
+  expect(await execute(db, actor, countNotifications, scope)).toBe(4);
+  await execute(db, actor, openNotification, { ...scope, id: items[0].id });
+  const opened = await execute(db, client, listMemberNotifications, { ...scope, filter: "other" });
+  expect(opened.items).toEqual([{ ...items[0], openedAt: expect.any(String) }, items[2]]);
+  expect(
+    await execute(db, client, listMemberNotifications, {
+      ...scope,
+      filter: "other",
+      unreadOnly: true,
+    })
+  ).toEqual({ items: [items[2]], more: false });
+  expect(
+    await execute(db, client, listMemberNotifications, { ...scope, filter: "reminder" })
+  ).toEqual({
+    items: [items[1]],
+    more: false,
+  });
+  expect(await execute(db, client, countMemberNotifications, scope)).toEqual({ unread: 2 });
+});
+
+it("paginates only visible alerts and keeps unread counts specific to the connected member", async () => {
+  const profile = await fixture();
+  const { organizationId, actor } = profile;
+  const scope = { organizationId };
+  const colleague = await addAccountant(organizationId);
+  const customer = await execute(db, actor, createCustomer, { ...scope, name: "Dílna" });
+  const schedules = Array.from({ length: notificationPageSize + 1 }, () =>
+    blockedSchedule(profile, customer.id)
+  );
+  await db.insert(recurringInvoice).values(schedules);
+  await pending(profile);
+  const owner = await delegateGrant(profile, ["notifications:read"]);
+  const second = await delegateGrant(colleague, ["notifications:read"]);
+  const first = await execute(db, owner, listMemberNotifications, scope);
+  expect(first.items).toHaveLength(notificationPageSize);
+  expect(first.more).toBe(true);
+  const last = await execute(db, owner, listMemberNotifications, {
+    ...scope,
+    offset: first.items.length,
+  });
+  expect(last.items).toHaveLength(1);
+  expect(last.more).toBe(false);
+  expect([...first.items, ...last.items].map(({ target }) => target).sort()).toEqual(
+    schedules.map(({ id }) => id).sort()
+  );
+  await execute(db, actor, openNotification, { ...scope, id: first.items[0].id });
+  const unread = await execute(db, owner, listMemberNotifications, { ...scope, unreadOnly: true });
+  expect(unread).toEqual({ items: [...first.items.slice(1), ...last.items], more: false });
+  expect(await execute(db, owner, countMemberNotifications, scope)).toEqual({
+    unread: notificationPageSize,
+  });
+  expect(await execute(db, second, countMemberNotifications, scope)).toEqual({
+    unread: schedules.length,
+  });
+  expect((await execute(db, second, listMemberNotifications, scope)).items[0].openedAt).toBeNull();
 });
 
 it("sends a single opted-in, unread morning digest for the verified member and drops receipts on revocation", async () => {

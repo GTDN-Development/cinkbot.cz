@@ -489,7 +489,8 @@
             <div>Doklady se od exportu nezměnily.</div>
           {/if}
           <div class="text-xs text-muted-foreground">
-            Porovnáváme verze dokladů. Změny úhrad se zde nezobrazují.
+            Porovnáváme verze dokladů. Změny úhrad se zde nezobrazují. Export přes API toto srovnání
+            nemění.
           </div>
         </div>
       {/if}

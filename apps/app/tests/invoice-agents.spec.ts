@@ -69,11 +69,14 @@ async function invoiceConsent(
   };
   const accessScopes = {
     ...grants,
+    reports:
+      "directory:read dashboard:read notifications:read supplier:read invoice:read invoice:payments:read",
     prepare: "directory:read invoice:read invoice:write invoice:recurring:write",
   };
   type Access = keyof typeof accessScopes;
   const common = [...new Set(Object.values(grants).flatMap((grant) => grant.split(" ")))].join(" ");
   function requested(access: Access) {
+    if (access === "reports") return "directory:read notifications:read " + common;
     return access === "prepare" ? "directory:read " + common + " invoice:recurring:write" : common;
   }
   const clients = new Map<Access, string>();
@@ -169,7 +172,16 @@ async function invoiceConsent(
       await read.click();
       await issue.click();
     }
+    const alerts = consent.getByRole("switch", { name: "Číst moje upozornění k fakturám" });
+    if (access === "reports") {
+      await expect(alerts).not.toBeChecked();
+      await dashboard.click();
+      await read.click();
+      await payments.click();
+      await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
+    }
     const choices = {
+      reports: alerts,
       prepare: consent.getByRole("switch", { name: "Spravovat pravidelné faktury" }),
       supplier: consent.getByRole("switch", { name: /Měnit údaje dodavatele/ }),
       dashboard,
@@ -946,7 +958,7 @@ test.describe("accounting exports", () => {
     baseURL,
   }) => {
     test.setTimeout(60_000);
-    const { organizationId, id, invoice, customer } = await prepareInvoiceProfile(page);
+    const { organizationId, path, id, invoice, customer } = await prepareInvoiceProfile(page);
     const issued = invoiceRecord.parse(
       await invoke(page, "issue_invoice", { id, version: 0, invoice, requestId: randomUUID() })
     );
@@ -1055,6 +1067,35 @@ test.describe("accounting exports", () => {
         arguments: { organizationId, ...data },
       });
       expect(exported.structuredContent).toEqual(current);
+
+      // A full REST download must neither create nor advance the team's comparison.
+      const period = { from: issued.issueDate, to: issued.issueDate };
+      const compare = () => invoke(page, "preview_accounting_export", period);
+      expect((await request.post(download, { headers, data: period })).status()).toBe(200);
+      expect(await compare()).toMatchObject({ comparison: null });
+      const { snapshot } = invoiceExport.parse(await invoke(page, "export_invoices", period));
+      const handoff = await page.request.post(path + "/faktury/export?format=csv", {
+        headers: { origin: new URL(page.url()).origin },
+        data: { ...period, snapshot },
+      });
+      expect(handoff.status()).toBe(200);
+      const added = invoiceRecord.parse(
+        await invoke(page, "issue_invoice", {
+          id: randomUUID(),
+          version: 0,
+          invoice,
+          requestId: randomUUID(),
+        })
+      );
+      const pending = await compare();
+      expect(pending).toMatchObject({
+        comparison: { total: 1, changes: [{ id: added.id, kind: "added" }] },
+      });
+      const full = await request.post(endpoint, { headers, data: period });
+      const rows = await reader.callTool({ name: "export_invoices", arguments: period });
+      expect(rows.structuredContent).toEqual(invoiceExport.parse(await full.json()));
+      expect((await request.post(download, { headers, data: period })).status()).toBe(200);
+      expect(await compare()).toEqual(pending);
     } finally {
       await reader.close();
     }
@@ -1417,6 +1458,11 @@ test.describe("dashboard access", () => {
     expect(response.status()).toBe(200);
     expect(await response.json()).toEqual(expected);
     for (const resource of [
+      "/notifications",
+      "/notifications/count",
+      "/invoices/activity",
+      "/invoices/activity/rows?kind=received",
+      "/billing-profile/vat-change/preview?vatStatus=payer",
       "/customers",
       "/invoices",
       "/invoices/summaries",
@@ -1449,6 +1495,163 @@ test.describe("dashboard access", () => {
     }
     await page.goto(path + "/nastaveni/propojene-aplikace");
     await checkConnections(page, "dashboard", 2, "Číst přehled fakturace");
+  });
+});
+
+test.describe("period reports", () => {
+  const reportClient = { "x-test-client": "127.0.0.212" };
+  test.use({ extraHTTPHeaders: reportClient });
+  test("UI, WebMCP, REST and MCP agree on activity and expose read-only alerts", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000);
+    const { path, id, invoice, customer } = await prepareInvoiceProfile(page);
+    const year = Number(invoice.issueDate.slice(0, 4));
+    const previous = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", {
+        id,
+        version: 0,
+        requestId: randomUUID(),
+        invoice: { ...invoice, issueDate: year - 1 + "-12-01", dueDate: year - 1 + "-12-15" },
+      })
+    );
+    const payment = invoicePayment.parse(
+      await invoke(page, "record_invoice_payment", {
+        id,
+        version: previous.version,
+        paymentVersion: 0,
+        requestId: randomUUID(),
+        amountHalere: 5002,
+        paidOn: invoice.issueDate,
+        method: "bank",
+      })
+    );
+    const current = invoiceRecord.parse(
+      await invoke(page, "issue_invoice", {
+        id: randomUUID(),
+        version: 0,
+        requestId: randomUUID(),
+        invoice,
+      })
+    );
+    await page.goto(path + "?period=month");
+    const summary = page.getByRole("region", { name: "Souhrn faktur", exact: true });
+    const titles = summary.locator('[data-slot="card-title"]');
+    await expect(titles.nth(0)).toHaveText("150,02 Kč");
+    await expect(titles.nth(1)).toHaveText("50,02 Kč");
+    await summary.getByRole("button", { name: "Přijaté úhrady", exact: true }).click();
+    await expect(
+      summary.getByRole("region", { name: "Přijaté úhrady podle data platby" })
+    ).toContainText(previous.number!);
+
+    await using callback = createServer((_request, response) => response.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, reportClient);
+    const api = baseURL + "/api/v1";
+    const headers = { authorization: "Bearer " + (await connect(api, "reports")) };
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "reports");
+    const client = new Client({ name: "period reports", version: "0.1.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const { tools } = await client.listTools();
+      const compare = async (
+        name: string,
+        resource: string,
+        params: Record<string, string | boolean | number> = {}
+      ) => {
+        expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint, name).toBe(true);
+        const web = await invoke(page, name, params);
+        const response = await request.get(api + resource, { headers, params });
+        expect(response.status(), name).toBe(200);
+        expect(await response.json(), name).toEqual(web);
+        const result = await client.callTool({ name, arguments: params });
+        expect(result.isError, name).toBeFalsy();
+        expect(result.structuredContent, name).toEqual(web);
+        return web;
+      };
+      const window = { from: invoice.issueDate, to: invoice.issueDate };
+      const dashboard = dashboardSchema.parse(
+        await compare("read_dashboard", "/dashboard", { period: "month" })
+      );
+      expect(dashboard.totals).toEqual({
+        count: 1,
+        grossHalere: "15002",
+        paidHalere: "5002",
+        paymentCount: 1,
+        refundCount: 0,
+      });
+      expect(await compare("read_dashboard", "/dashboard", window)).toMatchObject({
+        ...window,
+        period: "custom",
+        totals: dashboard.totals,
+      });
+      expect(
+        await compare("read_invoice_activity", "/invoices/activity", {
+          ...window,
+          customerId: customer.id,
+        })
+      ).toEqual({
+        today: invoice.issueDate,
+        ...window,
+        ...dashboard.totals,
+      });
+      expect(
+        await compare("read_invoice_activity_rows", "/invoices/activity/rows", {
+          ...window,
+          kind: "received",
+          limit: 1,
+        })
+      ).toMatchObject({
+        items: [
+          {
+            id,
+            paymentId: payment.id,
+            type: "payment",
+            date: invoice.issueDate,
+            amountHalere: "5002",
+          },
+        ],
+        hasMore: false,
+      });
+      expect(
+        await compare("read_invoice_activity_rows", "/invoices/activity/rows", {
+          period: "month",
+          kind: "invoiced",
+        })
+      ).toMatchObject({
+        items: [{ id: current.id, type: "invoice", amountHalere: "15002" }],
+        hasMore: false,
+      });
+      expect(
+        await compare("read_customer_rankings", "/invoices/customer-rankings", window)
+      ).toMatchObject({
+        invoiced: dashboard.topCustomers,
+        outstanding: [{ count: 2, amountHalere: "25002" }],
+      });
+      expect(await compare("list_notifications", "/notifications", { unreadOnly: true })).toEqual({
+        items: [],
+        more: false,
+      });
+      expect(await compare("count_notifications", "/notifications/count")).toEqual({ unread: 0 });
+      expect(
+        await compare("preview_vat_change", "/billing-profile/vat-change/preview", {
+          vatStatus: "payer",
+        })
+      ).toEqual({ drafts: 0, recurring: 0 });
+      for (const resource of ["/dashboard", "/invoices/activity", "/invoices/customer-rankings"]) {
+        expect(
+          (
+            await request.get(api + resource, { headers, params: { ...window, period: "year" } })
+          ).status()
+        ).toBe(400);
+      }
+    } finally {
+      await client.close();
+    }
   });
 });
 

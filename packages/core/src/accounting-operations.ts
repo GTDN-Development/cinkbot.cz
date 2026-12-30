@@ -104,7 +104,7 @@ function changesSince(previous: DocumentRef[], current: DocumentRef[]) {
 export const previewAccountingExport = defineOperation({
   name: "preview_accounting_export",
   description:
-    "Summarize an export and compare document revisions against the last complete file export for the same dates and date basis. Only unfiltered issued periods up to 5000 documents are compared. Page through comparison.changes with offset, snapshot and comparison.exportedAt as exportedAt. Does not advance the baseline.",
+    "Summarize an export and compare document revisions for the same dates and date basis. Only a complete, unfiltered file export in the app updates the comparison. API downloads and previews leave it unchanged. Periods of up to 5000 issued documents are compared. Page through comparison.changes with offset, snapshot and comparison.exportedAt as exportedAt.",
   permission: "invoice:read",
   kind: "read",
   input: invoiceExportInput.safeExtend({
@@ -164,12 +164,14 @@ export const previewAccountingExport = defineOperation({
   },
 });
 
-// Called only by the file renderer after the complete file has been built.
+// Only UI sessions have business:read. An integration may download the same
+// file without acknowledging revisions on behalf of the team.
 // Reauthorize and revalidate the rendered snapshot before advancing the baseline.
 export const recordAccountingExport = defineOperation({
   name: "record_accounting_export",
-  description: "Record the last complete export's document revisions for this period.",
+  description: "Record the last complete in-app export's document revisions for this period.",
   permission: "invoice:read",
+  additionalPermissions: ["business:read"],
   kind: "write",
   input: invoiceExportInput,
   output: z.object({ total: z.int() }),

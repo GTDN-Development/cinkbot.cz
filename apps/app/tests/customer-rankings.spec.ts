@@ -63,7 +63,7 @@ test("contact rankings include later pages, follow search and update when a paym
   ).toMatchObject({ invoiceId: largest.id });
   await expect(balances.getByRole("link")).toHaveCount(1);
   await expect(balances).toContainText(customer.name);
-  expect(await invoke(page, "read_customer_rankings", { search: "Zahradnictvi" })).toEqual({
+  expect(await invoke(page, "read_customer_rankings", { search: "Zahradnictvi" })).toMatchObject({
     invoiced: [{ id: garden.id, name: garden.name, count: 1, amountHalere: "140050" }],
     outstanding: [],
   });

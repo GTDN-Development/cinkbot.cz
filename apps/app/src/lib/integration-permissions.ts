@@ -13,6 +13,7 @@ export const groups = [
 export const summary: Record<Scope, [(typeof groups)[number]["id"], string]> = {
   "directory:read": ["read", "kontakty a ceník"],
   "dashboard:read": ["read", "přehled"],
+  "notifications:read": ["read", "upozornění"],
   "supplier:read": ["read", "fakturační profil"],
   "supplier:write": ["write", "fakturační profil"],
   "invoice:read": ["read", "faktury a exporty"],
@@ -53,6 +54,7 @@ export const labels: Record<Scope, string> = {
   "directory:read": "Číst kontakty a ceník",
   "directory:write": "Přidávat, upravovat a archivovat kontakty a položky ceníku",
   "dashboard:read": "Číst přehled fakturace",
+  "notifications:read": "Číst moje upozornění k fakturám",
   "supplier:read": "Číst fakturační profil",
   "supplier:write": "Měnit údaje dodavatele ve fakturačním profilu",
   "invoice:read": "Číst faktury a koncepty a exportovat vystavené doklady",
@@ -83,6 +85,8 @@ export const descriptions: Partial<Record<Scope, string>> = {
     "Vyžaduje čtení profilu. Změny platí pro nové i pravidelné faktury a pro e-mail na odpovědi. Vystavené doklady zůstanou beze změny. Tímto oprávněním nelze měnit bankovní účty ani číslování.",
   "dashboard:read":
     "Aplikace uvidí součty faktur a úhrad, dlužné částky, termíny splatnosti, poslední faktury a jména kontaktů s nejvyšším obratem i neaktivních kontaktů.",
+  "notifications:read":
+    "Aplikace uvidí čísla faktur, dlužné částky po upomínce, potíže s doručením, názvy a chyby pravidelných faktur i stav přečtení upozornění. Neuvidí bankovní avíza ani nastavení ranního souhrnu. Čtením se upozornění neoznačí jako přečtená.",
   "invoice:read":
     "Aplikace uvidí fakturační údaje, částky, starší verze dokladů a celkový stav úhrady faktur včetně počtu plateb a vratek. Uvidí také štítky, součty a průměrný termín úhrady podle kontaktů, šablony pravidelných faktur a plánované částky. Může exportovat vystavené faktury.",
   "invoice:emails:read":

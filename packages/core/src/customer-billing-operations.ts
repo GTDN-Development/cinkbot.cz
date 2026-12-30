@@ -7,7 +7,13 @@ import { paymentTotals, signedPayment } from "./invoice-payment-operations.ts";
 import { customerBilling, customerBillingInput, type CustomerBilling } from "./invoice.ts";
 import { defineOperation, type Transaction } from "./operations.ts";
 import { directorySearch } from "./search-queries.ts";
-import { reportPeriod, reportRange } from "./report-period.ts";
+import {
+  reportRange,
+  reportWindowError,
+  reportWindowFields,
+  resolveReportWindow,
+  validReportWindow,
+} from "./report-period.ts";
 import { pragueToday } from "./supplier-operations.ts";
 
 function annualTotals(rows: CustomerBilling["months"]) {
@@ -59,7 +65,12 @@ async function history(
       grossHalere: sql<string>`sum(${documents.grossHalere})::text`.as("grossHalere"),
     })
     .from(documents)
-    .where(between(documents.issueDate, year + "-01-01", year + "-12-31"))
+    .where(
+      and(
+        between(documents.issueDate, year + "-01-01", year + "-12-31"),
+        lte(documents.issueDate, today)
+      )
+    )
     .groupBy(month)
     .as("monthly");
 
@@ -128,7 +139,7 @@ async function history(
 export const readCustomerBilling = defineOperation({
   name: "read_customer_billing",
   description:
-    "Read invoices less credit notes by issue month for one contact and year. Balances and average payment timing span all years and account for refunds. Drafts and reversed payments are excluded.",
+    "Read invoices less credit notes by issue month for one contact and year through today in Prague. Balances and average payment timing span all years and account for refunds. Drafts and reversed payments are excluded.",
   permission: "invoice:read",
   kind: "read",
   input: customerBillingInput,
@@ -151,47 +162,41 @@ export const readCustomerBilling = defineOperation({
   },
 });
 
-const rankingsInput = directoryQuery.omit({ offset: true, limit: true });
+const rankingsInput = directoryQuery
+  .omit({ offset: true, limit: true })
+  .extend(reportWindowFields)
+  .refine(validReportWindow, reportWindowError);
 export const readCustomerRankings = defineOperation({
   name: "read_customer_rankings",
   description:
-    "Rank up to five contacts each by all-time billed amount after credits and by outstanding balance. Applies list_customers search and archive filters across all pages. Excludes drafts and non-positive totals.",
+    "Rank up to five contacts by net billing after credits for a period (default year to date) or inclusive from/to dates in Prague, and by outstanding balance across all years. Applies list_customers search and archive filters across all pages. Excludes drafts and non-positive totals.",
   permission: "directory:read",
   additionalPermissions: ["invoice:read"],
   kind: "read",
   input: rankingsInput,
-  output: customerRankings,
-  async run({ tx }, input) {
-    return rankCustomers(tx, input);
-  },
-});
-
-export const readCustomerRankingReport = defineOperation({
-  ...readCustomerRankings,
-  name: "read_customer_ranking_report",
-  description:
-    "Rank matching contacts by billing in the selected period and by open balances across all years.",
-  input: rankingsInput.extend({ period: reportPeriod }),
-  output: customerRankings.extend({ today: z.iso.date() }),
+  output: customerRankings.extend({
+    today: z.iso.date(),
+    from: z.iso.date().nullable(),
+    to: z.iso.date(),
+  }),
   async run({ tx }, input) {
     const today = pragueToday();
-    return { today, ...(await rankCustomers(tx, input, reportRange(input.period, today))) };
+    const range = resolveReportWindow(input, today);
+    return { today, ...range, ...(await rankCustomers(tx, input, range)) };
   },
 });
 
 async function rankCustomers(
   tx: Transaction,
   input: z.output<typeof rankingsInput>,
-  range?: ReturnType<typeof reportRange>
+  range: ReturnType<typeof reportRange>
 ) {
   const { where } = directorySearch(customer, input);
   const issued = and(where, isNotNull(invoice.number));
   // Keep old debts in scope, even for contacts with no invoices in the selected period.
-  const billedInPeriod = range?.from
+  const billedInPeriod = range.from
     ? between(invoice.issueDate, range.from, range.to)
-    : range
-      ? lte(invoice.issueDate, range.to)
-      : sql`true`;
+    : lte(invoice.issueDate, range.to);
   const { source, fields } = paymentTotals(tx, input.organizationId);
   const remaining = sql`${invoice.grossHalere} - ${fields.creditedHalere} - ${fields.paidHalere}`;
   const open = sql`${remaining} > 0`;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pragueToday } from "./supplier.ts";
 
 export const reportPeriod = z.enum([
   "year",
@@ -13,6 +14,40 @@ export const reportPeriod = z.enum([
 ]);
 export type ReportPeriod = z.infer<typeof reportPeriod>;
 export type CalendarPeriod = Exclude<ReportPeriod, "rollingYear" | "fiveYears" | "all">;
+
+export const reportDate = z.iso.date().regex(/^[1-9]/);
+export const reportWindowFields = {
+  period: reportPeriod
+    .optional()
+    .describe(
+      "Defaults to year (January 1 through today in Prague). Use all for full history. Omit when specifying from and to."
+    ),
+  from: reportDate
+    .optional()
+    .describe("Inclusive first date. Supply both from and to instead of period."),
+  to: reportDate.optional().describe("Inclusive last date, no later than today in Prague."),
+};
+type ReportWindow = { period?: ReportPeriod; from?: string; to?: string };
+
+export function validReportWindow({ period, from, to }: ReportWindow) {
+  if (from === undefined && to === undefined) return true;
+  return (
+    period === undefined &&
+    from !== undefined &&
+    to !== undefined &&
+    from <= to &&
+    to <= pragueToday()
+  );
+}
+
+export const reportWindowError = {
+  message: "Choose a period or supply both from and to in date order through today in Prague.",
+};
+
+export function resolveReportWindow({ period, from, to }: ReportWindow, today: string) {
+  if (from && to) return { from, to };
+  return reportRange(period ?? "year", today);
+}
 
 // Work in calendar dates. The caller supplies the current day in Prague.
 export function calendarRange(period: CalendarPeriod, today: string) {

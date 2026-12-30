@@ -24,6 +24,8 @@ Při [připojení agenta](/docs/pripojeni) vyberte předvolbu **Import dat**. Za
 
 V **Nastavení → Fakturační profil** upravíte adresu, režim DPH nebo e-mail pro odpovědi. Vystavené doklady si ponechají původní údaje.
 
+Před uložením nového režimu DPH uvidíte, kolik konceptů má jiný režim a kolik aktivních [pravidelných faktur](/docs/pravidelne-faktury) vyžaduje úpravu sazeb. Stejnou kontrolu můžete zadat agentovi přes `preview_vat_change`. Stačí mu [čtení fakturačního profilu a faktur](/docs/opravneni). Náhled nic nezmění.
+
 Chcete na starších dokladech opravit třeba adresu dodavatele? Po uložení profilu zvolte **Hromadná oprava faktur**. V poli **Vystaveno od (včetně)** přepište dnešní datum a v náhledu zkontrolujte změny. Najednou můžete potvrdit až 50 oprav. Režim DPH se tím nezmění.
 
 V části **Banka a platby** přidáte účty a vyberete výchozí. Ke každému číslu můžete doplnit **Název účtu**, třeba „Provoz“ nebo „E-shop“. Název vidí jen váš tým v aplikaci. Na faktuře ani v QR platbě se neobjeví.

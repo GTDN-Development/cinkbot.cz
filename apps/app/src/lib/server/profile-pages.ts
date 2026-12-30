@@ -18,10 +18,10 @@ export async function overview({
   depends("app:dashboard");
   const { profile, bankMatching, report } = await parent();
   const input = { organizationId: profile.id };
-  const period = linkPeriod(url.searchParams.get("period"), true) ?? report.period;
+  const period = linkPeriod(url.searchParams) ?? report.period;
   if (bankMatching) depends("app:bank");
   const [overview, bank] = await Promise.all([
-    getOverview({ ...input, period }),
+    getOverview({ ...input, ...period }),
     bankMatching ? getBankOverview(input) : null,
   ]);
   return {

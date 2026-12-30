@@ -18,7 +18,7 @@
   import { getInvoiceTags } from "../invoice-tags.remote.ts";
   import ReportToggle from "../dashboard/ReportToggle.svelte";
   import { reportPreferences } from "../dashboard/preferences.svelte.ts";
-  import { linkPeriod } from "../dashboard/report.ts";
+  import { linkPeriod, setPeriod } from "../dashboard/report.ts";
   import { getInvoices, getInvoiceActivity } from "../invoices.remote.ts";
   import { invoiceHref } from "../navigation.ts";
   import { getWorkspace, type WorkspaceData } from "../workspace.ts";
@@ -67,7 +67,7 @@
   // Refreshing a contact or its billing year does not change the invoice query.
   const organizationId = $derived(profile.id);
   const customerId = $derived(customer?.id);
-  const filters = $derived({ organizationId, status, search, tag, period: report.period });
+  const filters = $derived({ organizationId, status, search, tag, ...report.period });
   const activity = $derived(
     !customer && status !== "draft" && !report.hidden ? getInvoiceActivity(filters) : undefined
   );
@@ -151,8 +151,7 @@
   function href(tab: Group, term: string, start = 0, filter = tag, by: InvoiceOrder = order) {
     const params = new URLSearchParams();
     if (customer && year) params.set("year", year);
-    if (!customer && linkPeriod(url.searchParams.get("period")))
-      params.set("period", report.period);
+    if (!customer && linkPeriod(url.searchParams)) setPeriod(params, report.period);
     if (tab !== "all") params.set("status", tab);
     if (filter) params.set("tag", filter);
     if (term.trim()) params.set("search", term.trim());

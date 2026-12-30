@@ -31,6 +31,7 @@ export const oauthScopes = [
   "directory:read",
   "directory:write",
   "dashboard:read",
+  "notifications:read",
   "supplier:read",
   "supplier:write",
   "invoice:read",

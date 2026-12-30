@@ -159,6 +159,8 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "123 000,45 Kč", "0 Kč"]);
   const previous = await issue("Dílna Borovice", year - 1 + "-01-01", year - 1 + "-01-15", 50099);
   await expect(balances).toHaveText(["123 000,45 Kč", "0 Kč", "123 501,44 Kč", "500,99 Kč"]);
+  const recent = page.getByRole("region", { name: "Poslední faktury" }).getByRole("listitem");
+  await expect(recent).toContainText([current.invoice.number!, previous.invoice.number!]);
   expect(
     await invoke(page, "record_invoice_payment", {
       id: previous.invoice.id,
@@ -189,6 +191,7 @@ test("the dashboard refreshes after agent actions and separates invoice dates fr
   await page.setViewportSize({ width: 375, height: 812 });
   await page.reload();
   await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
+  await expect(recent).toContainText([current.invoice.number!, previous.invoice.number!]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   // An overdue payment should be actionable before scrolling through the charts.
   await expect(

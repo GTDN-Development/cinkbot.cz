@@ -74,7 +74,7 @@
               {/if}
             </span>
             <span class="text-right font-semibold wrap-anywhere tabular-nums">
-              {#if receipts && row.amountHalere.startsWith("-")}Vratka
+              {#if row.type === "refund"}Vratka
               {/if}{amount(row.amountHalere)}
             </span>
           </a>
