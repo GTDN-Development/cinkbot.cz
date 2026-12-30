@@ -60,6 +60,7 @@
   let message = $state("");
   let digestOpen = $state(false);
   let digestError = $state("");
+  let digestVersion = $state(0);
   let kinds = $state<NotificationKind[]>([]);
   let transfer = $state.raw<BankEntry>();
   let trigger: HTMLElement | null;
@@ -154,13 +155,30 @@
     }
   }
 
+  function loadDigest() {
+    kinds = [...list.digestKinds];
+    digestVersion = list.digestVersion;
+  }
+
   async function updateDigest() {
     if (pending) return;
     pending = "digest";
     digestError = problem = message = "";
     try {
-      const result = await saveDigest({ organizationId: profile.id, kinds });
+      const result = await saveDigest({
+        organizationId: profile.id,
+        kinds,
+        version: digestVersion,
+      });
       if (!result.ok) {
+        if (result.reason === "conflict") {
+          await refresh();
+          if (!stale) loadDigest();
+          digestError = stale
+            ? "Nastavení se mezitím změnilo. Obnovte stránku a zkuste to znovu."
+            : "Nastavení se mezitím změnilo. Zkontrolujte aktuální volby a uložte je znovu.";
+          return;
+        }
         digestError = "Zkontrolujte přístup k profilu a obnovte stránku.";
         return;
       }
@@ -184,7 +202,7 @@
         if (pending) return;
         digestOpen = open;
         if (open) {
-          kinds = [...list.digestKinds];
+          loadDigest();
           digestError = "";
         }
       }

@@ -15,7 +15,7 @@ Pro první dotaz stačí povolit **Číst přehled fakturace**. Nástroj `read_d
 
 > Za minulý měsíc mi porovnej fakturaci s přijatými úhradami. Kterým pěti zákazníkům jsem vyfakturoval nejvíc?
 
-Na to stačí stejné oprávnění. Pro porovnání s aplikací zvolte v **Přehledu** stejné období jako v dotazu. Bez zadání období počítá agent od 1. ledna do dneška. Můžete uvést i dvě přesná data nebo požádat o celou historii. V aplikaci najdete volbu **Vlastní období** v přehledu, u souhrnu faktur i v žebříčku kontaktů. Každá obrazovka si pamatuje vlastní volbu.
+Na to stačí stejné oprávnění. Pro porovnání s aplikací zvolte v **Přehledu** stejné období jako v dotazu. Bez zadání období počítá agent od 1. ledna do dneška. Můžete uvést i dvě přesná data nebo požádat o celou historii. V aplikaci najdete volbu **Vlastní období** v přehledu, u souhrnu faktur, v žebříčku kontaktů i v detailu kontaktu. Každá obrazovka si pamatuje vlastní volbu.
 
 Do **Vyfakturováno** se doklad započte podle data vystavení. Dobropisy a storna částku snižují. U **Přijatých úhrad** rozhoduje datum platby. Když zákazník v únoru zaplatí lednovou fakturu, únorový přehled zahrne platbu. Vratky se odečtou a zrušené úhrady se vynechají.
 

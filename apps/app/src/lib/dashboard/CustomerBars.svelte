@@ -1,20 +1,30 @@
 <script lang="ts">
   import type { Dashboard } from "@cinkbot/core/dashboard";
+  import { reportRange } from "@cinkbot/core/report-period";
   import { customerHref } from "../navigation.ts";
   import { wrapAmount } from "../invoices/format.ts";
   import { amount, documents, invoices } from "./format.ts";
+  import type { PeriodSelection } from "./report.ts";
 
   let {
     rows,
     slug,
-    year,
+    today,
+    period,
     outstanding = false,
   }: {
     rows: Dashboard["topCustomers"];
     slug: string;
-    year?: string;
+    today: string;
+    period: PeriodSelection;
     outstanding?: boolean;
   } = $props();
+  const query = $derived.by(() => {
+    if (outstanding) return "";
+    if ("period" in period && (period.period === "year" || period.period === "previousYear"))
+      return "?year=" + reportRange(period.period, today).to.slice(0, 4);
+    return "?" + new URLSearchParams(period);
+  });
 
   // Only the bar geometry uses floating point. A period can contain more credits than invoices.
   const values = $derived(rows.map((row) => Number(row.amountHalere)));
@@ -65,7 +75,7 @@
       {#if row.id}
         <a
           class="group focus-visible:outline-ring grid min-w-0 content-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-11"
-          href={customerHref(slug, row.id) + (year ? "?year=" + year : "")}
+          href={customerHref(slug, row.id) + query}
         >
           {@render bar()}
         </a>

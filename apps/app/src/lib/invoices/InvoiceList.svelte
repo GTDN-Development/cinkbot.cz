@@ -151,7 +151,7 @@
   function href(tab: Group, term: string, start = 0, filter = tag, by: InvoiceOrder = order) {
     const params = new URLSearchParams();
     if (customer && year) params.set("year", year);
-    if (!customer && linkPeriod(url.searchParams)) setPeriod(params, report.period);
+    if (linkPeriod(url.searchParams)) setPeriod(params, report.period);
     if (tab !== "all") params.set("status", tab);
     if (filter) params.set("tag", filter);
     if (term.trim()) params.set("search", term.trim());
@@ -485,6 +485,11 @@
   </div>
   <form method="get" class="mb-3 flex gap-2">
     {#if customer && year}<input type="hidden" name="year" value={year} />{/if}
+    {#if linkPeriod(url.searchParams)}
+      {#each Object.entries(report.period) as [key, value]}
+        <input type="hidden" name={key} {value} />
+      {/each}
+    {/if}
     <input type="hidden" name="status" value={status} />
     {#if limit !== defaultPageSize}<input type="hidden" name="limit" value={limit} />{/if}
     {#if order}

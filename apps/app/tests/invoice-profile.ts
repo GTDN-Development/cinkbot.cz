@@ -13,7 +13,12 @@ export async function prepareInvoiceProfile(
 ) {
   await installToolManager(page);
   await page.goto("/registrace");
-  await register(page, "Test faktur", `invoice-tools-${randomUUID()}@example.test`, mailbox);
+  const password = await register(
+    page,
+    "Test faktur",
+    `invoice-tools-${randomUUID()}@example.test`,
+    mailbox
+  );
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByLabel("IČO", { exact: true }).fill("12345678");
   await page.getByLabel("Ulice a číslo").fill("Příkladná 7");
@@ -61,7 +66,7 @@ export async function prepareInvoiceProfile(
       },
     ],
   });
-  return { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo };
+  return { organizationId, path, id, invoice, customer, bankAccount, recipient, replyTo, password };
 }
 
 export function recurringInput(business: Awaited<ReturnType<typeof prepareInvoiceProfile>>) {

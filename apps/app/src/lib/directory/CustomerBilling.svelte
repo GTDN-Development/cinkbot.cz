@@ -1,19 +1,39 @@
 <script lang="ts">
   import { reportPreferences } from "../dashboard/preferences.svelte.ts";
+  import { linkPeriod, selection, setPeriod, type PeriodSelection } from "../dashboard/report.ts";
   import { today } from "../invoices/format.ts";
+  import InvoiceSummary from "../invoices/InvoiceSummary.svelte";
   import { goto } from "$app/navigation";
   import { page, navigating } from "$app/state";
-  import { CircleAlert, LoaderCircle } from "@lucide/svelte";
-  import type { CustomerBilling } from "@cinkbot/core/invoice";
+  import { LoaderCircle } from "@lucide/svelte";
+  import type {
+    CustomerBilling,
+    InvoiceActivity,
+    InvoiceActivityInput,
+  } from "@cinkbot/core/invoice";
   import { Button } from "@cinkbot/ui/button";
   import * as Card from "@cinkbot/ui/card";
   import * as NativeSelect from "@cinkbot/ui/native-select";
   import BillingChart from "../dashboard/BillingChart.svelte";
-  import { count, documents, invoices, months } from "../dashboard/format.ts";
+  import { count, documents, months } from "../dashboard/format.ts";
   import SummaryAmount from "../dashboard/SummaryAmount.svelte";
 
-  let { data }: { data: CustomerBilling } = $props();
+  let {
+    data,
+    slug,
+    activity,
+    filters,
+  }: {
+    data: CustomerBilling;
+    slug: string;
+    activity: InvoiceActivity;
+    filters: InvoiceActivityInput;
+  } = $props();
   const report = reportPreferences();
+  let summary = $state<InvoiceSummary>();
+  export function refreshRows() {
+    return summary?.refreshRows();
+  }
   const hasChart = $derived(
     data.issued.count > 1 && data.months.some((month) => month.grossHalere !== "0")
   );
@@ -23,21 +43,33 @@
   );
   const timing = $derived(data.paymentTiming);
   const average = $derived(timing.averageDays);
-  const balances = $derived([
-    { title: "Neuhrazeno", value: data.outstanding, status: "unpaid" },
-    { title: "Po splatnosti", value: data.overdue, status: "overdue" },
-  ]);
   const url = $derived(page.shallow?.url ?? page.url);
+  const changingPeriod = $derived(
+    navigating.to?.url.pathname === url.pathname &&
+      ["period", "from", "to"].some(
+        (key) => navigating.to?.url.searchParams.get(key) !== url.searchParams.get(key)
+      )
+  );
   const switching = $derived(
     navigating.to?.url.pathname === url.pathname &&
       navigating.to.url.searchParams.get("year") !== url.searchParams.get("year")
   );
+
+  function changePeriod(period: PeriodSelection) {
+    const target = new URL(url.href);
+    setPeriod(target.searchParams, period);
+    target.hash = "";
+    report.update({ period });
+    void goto(target, { reset: false, replace: true });
+  }
 
   function changeYear(year: string) {
     if (!switching && year === String(data.year)) return;
     report.update({ year: year === today().slice(0, 4) ? undefined : Number(year) });
     const target = new URL(url.href);
     target.searchParams.set("year", year);
+    // Keep the summary independent of the annual chart's year.
+    setPeriod(target.searchParams, selection(filters));
     target.hash = "";
     void goto(target, { reset: false, replace: true });
   }
@@ -45,6 +77,7 @@
   function showInvoices(status: string) {
     const target = new URL(url.pathname, url.href);
     if (url.searchParams.has("year")) target.searchParams.set("year", String(data.year));
+    if (linkPeriod(url.searchParams)) setPeriod(target.searchParams, selection(filters));
     if (url.searchParams.has("limit"))
       target.searchParams.set("limit", url.searchParams.get("limit")!);
     target.searchParams.set("status", status);
@@ -55,20 +88,33 @@
 
 <section
   aria-label="Fakturace kontaktu"
-  class={[
-    "grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4",
-    hasChart ? "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : "lg:grid-cols-4",
-  ]}
+  class="grid min-w-0 gap-3 sm:gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
 >
+  <div class="col-span-full min-w-0">
+    <InvoiceSummary
+      bind:this={summary}
+      overview
+      busy={changingPeriod}
+      {activity}
+      {filters}
+      {slug}
+      balances={{
+        outstandingHalere: data.outstanding.amountHalere,
+        unpaidCount: data.outstanding.count,
+        overdueHalere: data.overdue.amountHalere,
+        overdueCount: data.overdue.count,
+      }}
+      unpaidHref={showInvoices("unpaid")}
+      overdueHref={showInvoices("overdue")}
+      onperiod={changePeriod}
+    />
+  </div>
   <Card.Root
-    class={[
-      "col-span-2 min-w-0 gap-4 self-stretch wrap-anywhere max-sm:[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)] lg:col-span-1",
-      hasChart && "lg:row-span-3",
-    ]}
+    class="min-w-0 gap-4 wrap-anywhere max-sm:[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]"
   >
     <Card.Header class="gap-1" aria-busy={switching}>
       <Card.Description class="flex items-center gap-1.5">
-        {years.length === 1 ? "Vyfakturováno v roce " + data.year : "Vyfakturováno"}
+        {years.length === 1 ? "Fakturace v roce " + data.year : "Roční fakturace"}
         {#if switching}<LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />{/if}
       </Card.Description>
       {#if years.length > 1}
@@ -89,6 +135,9 @@
               {/each}
             </NativeSelect.Root>
             <noscript>
+              {#each Object.entries(selection(filters)) as [key, value]}
+                <input type="hidden" name={key} {value} />
+              {/each}
               {#each ["status", "offset", "limit", "search", "tag", "sort", "direction"] as key}
                 {#if url.searchParams.has(key)}
                   <input type="hidden" name={key} value={url.searchParams.get(key)} />
@@ -111,38 +160,8 @@
     {/if}
   </Card.Root>
 
-  {#each balances as balance}
-    <Card.Root
-      class="relative min-w-0 self-stretch wrap-anywhere max-sm:[--card-spacing:--spacing(3)] sm:[--card-spacing:--spacing(5)]"
-    >
-      <Card.Header class="gap-1">
-        <Card.Description
-          class={[
-            "flex items-center gap-1.5",
-            balance.status === "overdue" && balance.value.count && "text-destructive",
-          ]}
-        >
-          {#if balance.status === "overdue" && balance.value.count}<CircleAlert
-              class="size-4 shrink-0 max-sm:hidden"
-            />{/if}
-          <a
-            class="focus-visible:outline-ring after:absolute after:inset-0 after:rounded-xl hover:underline focus-visible:after:outline-2"
-            href={showInvoices(balance.status)}
-          >
-            {balance.title}
-          </a>
-        </Card.Description>
-        <Card.Title>
-          <SummaryAmount halere={balance.value.amountHalere} />
-        </Card.Title>
-        <p class="text-xs text-muted-foreground sm:text-[13px]">
-          {invoices(balance.value.count) + " za všechny roky"}
-        </p>
-      </Card.Header>
-    </Card.Root>
-  {/each}
   <Card.Root
-    class="col-span-2 min-w-0 self-stretch wrap-anywhere max-sm:[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)] lg:col-span-1"
+    class="min-w-0 self-start wrap-anywhere max-sm:[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]"
   >
     <Card.Header class="gap-1">
       <Card.Description>{timing.count === 1 ? "Zaplaceno" : "Průměrně platí"}</Card.Description>

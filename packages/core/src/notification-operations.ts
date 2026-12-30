@@ -1,8 +1,9 @@
-import { eq, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { notificationPreferences, notificationReceipt } from "@cinkbot/db";
+import { notificationReceipt } from "@cinkbot/db";
 import { businessInput, defineOperation, OperationError, type Transaction } from "./operations.ts";
-import { availableKinds, notificationFeed } from "./notification-feed.ts";
+import { notificationFeed } from "./notification-feed.ts";
+import { readPreferences, updatePreferences } from "./preferences.ts";
 import {
   notificationFilter,
   notificationItem,
@@ -103,22 +104,21 @@ export const listNotifications = defineOperation({
     more: z.boolean(),
     kinds: notificationKind.array(),
     digestKinds: notificationKind.array(),
+    digestVersion: readPreferences.output.shape.version,
   }),
-  async run({ tx, memberId, business }, input) {
+  async run(context, input) {
+    const { tx, memberId, business } = context;
     const feed = notificationFeed(
       { organizationId: business.id, memberId, role: business.role },
       "member"
     );
     const page = await readPage(tx, feed, input);
-    const [settings] = await tx
-      .select()
-      .from(notificationPreferences)
-      .where(eq(notificationPreferences.memberId, memberId));
-    const kinds = availableKinds(business.role);
+    const preferences = await readPreferences.run(context, input);
     return {
       ...page,
-      kinds,
-      digestKinds: kinds.filter((kind) => settings?.digestKinds.includes(kind)),
+      kinds: preferences.availableDigestKinds,
+      digestKinds: preferences.digestKinds,
+      digestVersion: preferences.version,
     };
   },
 });
@@ -215,16 +215,16 @@ export const setNotificationDigest = defineOperation({
   permission: "business:read",
   kind: "write",
   input: businessInput.extend({
+    version: readPreferences.output.shape.version,
     kinds: notificationKind.array().max(notificationKind.options.length),
   }),
   output: notificationKind.array(),
-  async run({ tx, memberId, business }, input) {
-    const digestKinds = availableKinds(business.role).filter((kind) => input.kinds.includes(kind));
-    if (digestKinds.length !== input.kinds.length) throw new OperationError("invalid_input");
-    await tx
-      .insert(notificationPreferences)
-      .values({ memberId, digestKinds })
-      .onConflictDoUpdate({ target: notificationPreferences.memberId, set: { digestKinds } });
+  async run(context, { organizationId, version, kinds }) {
+    const { digestKinds } = await updatePreferences.run(context, {
+      organizationId,
+      version,
+      digestKinds: kinds,
+    });
     return digestKinds;
   },
 });

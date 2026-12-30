@@ -63,3 +63,7 @@ export {
 } from "./invoice-payment-operations.ts";
 export * from "./accounting-operations.ts";
 export * from "./bulk-corrections.ts";
+export * from "./preferences.ts";
+export * from "./settings-operations.ts";
+export * from "./approvals.ts";
+export { readBankSettings, readSecurity, readTeamAccess } from "./access-proposals.ts";

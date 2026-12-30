@@ -32,6 +32,22 @@ export function mcpGuidance(permissions: readonly Permission[]) {
     hints.push(
       "Reports default to year to date in Prague. Use period or inclusive from and to dates. Balances span all years."
     );
+  if (tools.has("read_invoice"))
+    hints.push(
+      "Use download_invoice_pdf or download_invoice_export for files up to 4 MiB. Export requires a matching snapshot."
+    );
+  if (
+    tools.has("request_team_change") ||
+    tools.has("request_bank_change") ||
+    tools.has("request_security_change")
+  )
+    hints.push(
+      "Proposals stay pending until the user decides or they expire. Give approvalUrl to the user to confirm privately in Cinkbot. Never request credentials."
+    );
+  if (tools.has("update_invoice_settings"))
+    hints.push(
+      "Preview invoice settings with the current version, seriesYear and accountingVersion before updating."
+    );
   if (tools.has("read_dashboard"))
     hints.push("Use read_dashboard totals and rows for the selected period.");
   if (tools.has("read_invoice_activity_rows"))

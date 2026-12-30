@@ -76,6 +76,7 @@ export function recurringHref(slug: string, id: string, mode?: "edit" | "copy") 
 }
 
 export function routeView(routeId: string | null) {
+  if (routeId === "/p/[slug]/potvrzeni/[id]") return "integrations";
   if (routeId === "/p/[slug]/profil") return "account";
   if (routeId === "/p/[slug]/faktury/parovani") return "matching";
   if (routeId?.startsWith("/p/[slug]/faktury/pravidelne/")) return "recurring";

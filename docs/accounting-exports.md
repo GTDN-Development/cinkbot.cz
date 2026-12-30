@@ -20,7 +20,7 @@ The app shows the standard advance for the current Prague month. At a rate bound
 
 ## Checking for changes
 
-A complete file export in the app sets the comparison point for everyone in the profile. REST downloads and agent queries leave it unchanged. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.
+A complete file export in the app sets the comparison point for everyone in the profile. REST and MCP downloads leave it unchanged. Reopen the same dates with the same date basis and all issued documents to see additions, revisions and documents that moved outside the period. The file format can differ. The comparison tracks document revisions only. A changed payment balance, lock or team note leaves the revision unchanged.
 
 The server records the comparison when it has built the entire file and rechecked the selection. It cannot confirm that the browser saved it or that the accountant imported it. Previewing a period, requesting JSON, using search, a tag, a payment filter or an explicit selection, or failing to generate the file leaves the previous comparison in place. Exporting never locks a document.
 
@@ -56,7 +56,17 @@ When credits affect a selection, the CSV adds the document type, original invoic
 
 Both CSV variants have one row per invoice, ISO dates and additional columns for each VAT rate present. Import IČO, variable symbols and postal codes as text to preserve leading zeros. Formula-like text gets a leading apostrophe.
 
-Downloads also have a 24 MiB input budget, a 64 MiB file limit and a 90-second preparation timeout. If a batch fails, narrow the period and retry. The server never offers a partial archive.
+Accounting exports have a 24 MiB input budget and a 90-second preparation timeout. The file limit is 64 MiB in the app and REST, and 4 MiB over remote MCP. The server never offers a partial archive.
+
+### Remote MCP files
+
+Both file tools require `invoice:read` and an MCP client that can save embedded resources. For a single saved invoice or draft, call `download_invoice_pdf` with its `id`. Include `version` to retrieve a particular issued revision. This returns one PDF. A period export with `format: "pdf"` returns a ZIP, even for one invoice.
+
+1. Call `preview_accounting_export` with `from`, `to` and any [filters or selected revisions](architecture.md#accounting-exports). Review `total` and `grossHalere`. The preview also suggests the profile's preferred `format`.
+2. Call `download_invoice_export` with the same selection, the chosen `format` and the preview's `snapshot`. A snapshot from `export_invoices` works too. Omit `offset`, `limit` and `exportedAt`.
+3. Check `isError` first. On success, decode `content[0].resource.blob` from base64. Use `structuredContent.filename`, `mimeType` and `sizeBytes` to save and verify the decoded file. The embedded URI identifies this response only. There is no public link.
+
+If a document or payment changed, `conflict` requires a fresh preview and review. For `too_large`, use a smaller selection with a new snapshot or download through the app or REST. The 4 MiB limit applies before base64 encoding. Individual clients may impose lower limits.
 
 ## Choosing an import path
 

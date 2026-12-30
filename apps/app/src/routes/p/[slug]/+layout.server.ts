@@ -41,8 +41,10 @@ export const load = (async ({ request, route, url, params, depends, cookies }) =
         ? "contact"
         : view === "customers" || view === "invoices"
           ? view
-          : "overview"
+          : "overview",
+      selected.defaults
     ),
+    defaultTheme: selected.defaults?.theme,
     testTransactions,
     bankMail,
     bankMatching,

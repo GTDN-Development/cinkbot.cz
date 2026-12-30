@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { error, redirect, type RequestEvent } from "@sveltejs/kit";
 import { businessBySlug, listBusinesses, readInvitationPreview } from "@cinkbot/core";
 import { resolveView, viewHref } from "../navigation.ts";
@@ -45,6 +46,17 @@ export function requireSignIn(url: URL): never {
 
 type Business = Awaited<ReturnType<typeof listBusinesses>>[number];
 
+// This browser preference only selects among current memberships. Never store
+// a readable name or ID, or let a bookmark or a background tab change it.
+async function profilePreference(userId: string) {
+  const { secret } = await services().auth.$context;
+  const token = (id?: string) =>
+    createHmac("sha256", secret)
+      .update(JSON.stringify(["last-profile", userId, id]))
+      .digest("base64url");
+  return { name: "cb-profile-" + token(), token };
+}
+
 export function requireBusiness(business: Business | undefined) {
   if (!business) error(404, "Fakturační profil nebyl nalezen nebo k němu nemáte přístup.");
   return business;
@@ -64,18 +76,26 @@ export async function profileForAction(event: RequestEvent, id: FormDataEntryVal
   );
 }
 
-export async function goToBusiness(headers: Headers, id: string, view?: string) {
-  const current = await identity(headers);
+export async function goToBusiness({ request, cookies }: RequestEvent, id: string, view?: string) {
+  const current = await identity(request.headers);
   if (!current) redirect(303, "/");
   const businesses = await listBusinesses(services().db, current.user.id);
   const business = requireBusiness(businesses.find((item) => item.id === id));
+  const preference = await profilePreference(current.user.id);
+  cookies.set(preference.name, preference.token(business.id), {
+    path: "/",
+    httpOnly: true,
+    secure: services().origin.startsWith("https:"),
+    sameSite: "lax",
+    maxAge: 31_536_000,
+  });
   redirect(303, viewHref(business.slug, resolveView(view ?? null, business.role === "owner")));
 }
 
 // Retain list state on old bookmarks, without carrying form actions or routing parameters forward.
 function legacyTarget(profile: Business, query: URLSearchParams) {
   if (query.get("new") === "1") return "/novy-profil/" + encodeURIComponent(profile.slug);
-  const view = resolveView(query.get("view"), profile.role === "owner");
+  const view = resolveView(query.get("view") || "overview", profile.role === "owner");
   const path = viewHref(profile.slug, view);
   if (view !== "customers" && view !== "catalog") return path;
   const filters = pick(query, filterKeys);
@@ -83,7 +103,7 @@ function legacyTarget(profile: Business, query: URLSearchParams) {
 }
 
 export function accountLoad(mode: "login" | "register" | "invite" | "create") {
-  return async ({ request, url, params }: RequestEvent) => {
+  return async ({ request, url, params, cookies }: RequestEvent) => {
     const query = url.searchParams;
     if (mode === "login") {
       const token = query.get("invite");
@@ -109,11 +129,17 @@ export function accountLoad(mode: "login" | "register" | "invite" | "create") {
       if (mode === "login" && next) redirect(303, next);
       const businesses = await listBusinesses(services().db, current.user.id);
       const id = mode === "login" ? query.get("business") : null;
-      const selected = params.slug
+      let selected = params.slug
         ? await resolveBusiness(businesses, params.slug)
         : id
           ? requireBusiness(businesses.find((item) => item.id === id))
-          : (businesses.find((item) => item.id === current.active) ?? businesses[0]);
+          : businesses.find((item) => item.id === current.active);
+      if (!selected && businesses.length > 1) {
+        const preference = await profilePreference(current.user.id);
+        const saved = cookies.get(preference.name);
+        if (saved) selected = businesses.find((item) => preference.token(item.id) === saved);
+      }
+      selected ??= businesses[0];
       if (mode === "login")
         redirect(303, selected ? legacyTarget(selected, query) : "/novy-profil");
       if (selected && params.slug && selected.slug !== params.slug)

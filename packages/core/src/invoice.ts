@@ -459,7 +459,7 @@ export const invoiceListInput = z
     sort: invoiceSort
       .optional()
       .describe(
-        "Set together with direction. Sort across pages, missing values last. Description is the first line name, amount is signed gross, status starts with overdue in ascending order. Omit both for the default order."
+        "Set together with direction. Sort across pages, missing values last. Description is the first line name, amount is signed gross, status starts with overdue in ascending order. Default: newest issue date first, then drafts. Use saved/desc for last modification. Search prioritizes exact numbers and recurringId orders by scheduled date."
       ),
     direction: invoiceSortDirection.optional().describe("Required when sort is set."),
     offset: z.int().min(0).max(2147483647).default(0),

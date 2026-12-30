@@ -11,6 +11,16 @@ export const groups = [
 
 // Keep the group and the short summary explicit for every new permission.
 export const summary: Record<Scope, [(typeof groups)[number]["id"], string]> = {
+  "settings:read": ["read", "nastavení faktur a daní"],
+  "settings:write": ["write", "nastavení faktur a daní"],
+  "preferences:read": ["read", "moje předvolby"],
+  "preferences:write": ["write", "moje předvolby"],
+  "bank:read": ["read", "nastavení banky"],
+  "bank:write": ["write", "nastavení banky"],
+  "team:read": ["read", "tým a pozvánky"],
+  "team:write": ["write", "tým a pozvánky"],
+  "security:read": ["read", "moje propojení"],
+  "security:write": ["write", "moje propojení"],
   "directory:read": ["read", "kontakty a ceník"],
   "dashboard:read": ["read", "přehled"],
   "notifications:read": ["read", "upozornění"],
@@ -51,6 +61,16 @@ export function describe(scopes: Scope[]) {
 }
 
 export const labels: Record<Scope, string> = {
+  "settings:read": "Číst nastavení faktur a účetnictví",
+  "settings:write": "Měnit vzhled, číslování a účetní nastavení",
+  "preferences:read": "Číst moje předvolby a ranní souhrn",
+  "preferences:write": "Měnit moje předvolby a ranní souhrn",
+  "bank:read": "Číst nastavení banky",
+  "bank:write": "Navrhovat změny bankovních účtů a avíz",
+  "team:read": "Číst členy týmu a pozvánky",
+  "team:write": "Navrhovat změny v týmu",
+  "security:read": "Číst moje propojení a jejich oprávnění",
+  "security:write": "Navrhovat změny oprávnění mých propojení",
   "directory:read": "Číst kontakty a ceník",
   "directory:write": "Přidávat, upravovat a archivovat kontakty a položky ceníku",
   "dashboard:read": "Číst přehled fakturace",
@@ -73,6 +93,24 @@ export const labels: Record<Scope, string> = {
   offline_access: "Obnovovat přístup bez dalšího přihlášení",
 };
 export const descriptions: Partial<Record<Scope, string>> = {
+  "settings:read":
+    "Zahrnuje výchozí hodnoty, texty e-mailů, další číslo faktury a nastavení daní a účetnictví.",
+  "settings:write":
+    "Aplikace může bez dalšího potvrzení měnit šablony, logo a razítko, číselnou řadu, předvolby nových faktur a účetní nastavení.",
+  "preferences:read":
+    "Aplikace uvidí výchozí zobrazení a zvolené druhy upozornění v tomto profilu.",
+  "preferences:write":
+    "Aplikace může změnit výchozí zobrazení a zapnout nebo vypnout zasílání ranního souhrnu na váš e-mail.",
+  "bank:read":
+    "Aplikace uvidí čísla účtů, jejich štítky a nastavení avíz. Neuvidí přeposílací adresy, zůstatky ani platby.",
+  "bank:write":
+    "Změnu účtů, připojení banky nebo automatického párování musíte potvrdit heslem v Cinkbotu.",
+  "team:read": "Zahrnuje jména, e-mailové adresy a role členů i rozpracované pozvánky.",
+  "team:write": "Pozvání, změnu role nebo odebrání přístupu musíte potvrdit heslem v Cinkbotu.",
+  "security:read":
+    "Aplikace uvidí názvy, oprávnění a poslední použití vašich propojení v tomto profilu.",
+  "security:write":
+    "Zrušení propojení i úpravu oprávnění v mezích původního souhlasu musíte potvrdit heslem v Cinkbotu.",
   offline_access:
     "Aplikace si může přístup průběžně obnovovat. Kdykoli ho můžete odebrat v Nastavení v části Moje propojení.",
   "directory:read":

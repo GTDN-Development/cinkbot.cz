@@ -1,3 +1,4 @@
+import { missingReadScope } from "@cinkbot/core/scope-pairs";
 import { error, fail, redirect, type RequestEvent } from "@sveltejs/kit";
 import {
   accessTokenMinutes,
@@ -70,8 +71,11 @@ export const actions: Actions = {
     if (submitted.size !== scopes.length) invalidRequest();
     if (!info.businesses.some((b) => b.id === organizationId))
       return fail(400, { message: "Vyberte fakturační profil." });
-    if (scopes.includes("supplier:write") && !scopes.includes("supplier:read"))
+    const missing = missingReadScope(scopes);
+    if (missing?.read === "supplier:read")
       return fail(400, { message: "Pro úpravy fakturačního profilu je potřeba i jeho čtení." });
+    if (missing)
+      return fail(400, { message: "Pro úpravy je potřeba povolit také odpovídající čtení." });
     if (!scopes.some((scope) => scope !== "offline_access"))
       return fail(400, { message: "Vyberte alespoň jednu činnost." });
     try {

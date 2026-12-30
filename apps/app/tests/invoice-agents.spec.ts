@@ -1,11 +1,16 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
+import { unzipSync } from "fflate";
+import { z } from "zod";
+import { reportPeriod } from "@cinkbot/core/report-period";
+import { amount } from "../src/lib/dashboard/format.ts";
 import { dashboard as dashboardSchema } from "@cinkbot/core/dashboard";
 import { customerRecord } from "@cinkbot/core/directory";
 import {
   copyCustomer,
   customerBilling,
+  invoiceActivityRows,
   invoiceDetail,
   invoiceExport,
   invoiceList,
@@ -21,7 +26,37 @@ import {
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { prepareInvoiceProfile, recurringInput } from "./invoice-profile.ts";
-import { invoke } from "./webmcp.ts";
+import { host, localApp } from "./local-app.ts";
+import { invoke, expectTools } from "./webmcp.ts";
+
+async function downloadMcpFile(
+  client: Client,
+  name: "download_invoice_pdf" | "download_invoice_export",
+  input: Record<string, unknown>,
+  filename: string,
+  mimeType: string
+) {
+  const result = await client.callTool({ name, arguments: input });
+  expect(result.isError, name).toBeFalsy();
+  expect(result.content).toHaveLength(1);
+  const [block] = result.content;
+  if (block?.type !== "resource" || !("blob" in block.resource))
+    throw new Error("Missing embedded file");
+  const { resource } = block;
+  const bytes = Buffer.from(resource.blob, "base64");
+  expect(bytes.byteLength).toBeGreaterThan(0);
+  expect(resource.mimeType).toBe(mimeType);
+  const uri = new URL(resource.uri);
+  expect(uri.protocol).toBe("cinkbot-file:");
+  expect(uri.pathname.split("/").at(-1)).toBe(filename);
+  expect(result.structuredContent).toEqual({ filename, mimeType, sizeBytes: bytes.byteLength });
+  return bytes;
+}
+
+function expectPdf(bytes: Uint8Array) {
+  expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe("%PDF-");
+  expect(Buffer.from(bytes.slice(-1024)).toString("latin1").trimEnd().endsWith("%%EOF")).toBe(true);
+}
 
 async function checkConnections(page: Page, name: string, count: number, ...permissions: string[]) {
   const grants = page.getByRole("listitem").filter({ hasText: "Invoice " + name });
@@ -68,6 +103,8 @@ async function invoiceConsent(
     remind: "invoice:remind",
   };
   const accessScopes = {
+    admin:
+      "settings:read settings:write preferences:read preferences:write team:read team:write bank:read bank:write security:read security:write",
     ...grants,
     reports:
       "directory:read dashboard:read notifications:read supplier:read invoice:read invoice:payments:read",
@@ -76,6 +113,7 @@ async function invoiceConsent(
   type Access = keyof typeof accessScopes;
   const common = [...new Set(Object.values(grants).flatMap((grant) => grant.split(" ")))].join(" ");
   function requested(access: Access) {
+    if (access === "admin") return accessScopes.admin;
     if (access === "reports") return "directory:read notifications:read " + common;
     return access === "prepare" ? "directory:read " + common + " invoice:recurring:write" : common;
   }
@@ -117,87 +155,93 @@ async function invoiceConsent(
       code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
     });
     await consent.goto("/api/auth/oauth2/authorize?" + query);
-    for (const section of ["Čtení", "Zápis", "Odesílání"])
-      await consent.locator("summary").filter({ hasText: section }).click();
-    const dashboard = consent.getByRole("switch", { name: "Číst přehled fakturace" });
-    const read = consent.getByRole("switch", { name: /Číst faktury/ });
-    const history = consent.getByRole("switch", {
-      name: "Číst historii e-mailů s fakturami a upomínkami",
-    });
-    const payments = consent.getByRole("switch", { name: "Číst jednotlivé úhrady faktur" });
-    const record = consent.getByRole("switch", { name: "Zapisovat a rušit úhrady faktur" });
-    const lock = consent.getByRole("switch", { name: "Zamykat a odemykat vystavené doklady" });
-    const notes = consent.getByRole("switch", { name: "Číst interní poznámky u dokladů" });
-    const annotate = consent.getByRole("switch", {
-      name: "Přidávat a upravovat vlastní interní poznámky",
-    });
-    const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
-    const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
-    const credit = consent.getByRole("switch", { name: "Vystavovat dobropisy a storno faktury" });
-    const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
-    const remind = consent.getByRole("switch", { name: "Odesílat upomínky e-mailem" });
-    await expect(dashboard).not.toBeChecked();
-    await expect(dashboard).toHaveAccessibleDescription(/součty faktur a úhrad.*jména.*kontaktů/);
-    await expect(read).not.toBeChecked();
-    await expect(history).not.toBeChecked();
-    await expect(history).toHaveAccessibleDescription(/příjemce.*celé texty zpráv/);
-    await expect(payments).not.toBeChecked();
-    await expect(record).not.toBeChecked();
-    await expect(payments).toHaveAccessibleDescription(/poznámek a zrušených záznamů/);
-    await expect(record).toHaveAccessibleDescription(/Peníze se tím nepřevádějí/);
-    await expect(issue).not.toBeChecked();
-    await expect(issue).toHaveAccessibleDescription(/Se čtením faktur.*štítků v celém profilu/);
-    await expect(correct).not.toBeChecked();
-    await expect(credit).not.toBeChecked();
-    await expect(credit).toHaveAccessibleDescription(/Sníží tím zůstatek faktury/);
-    await expect(email).not.toBeChecked();
-    await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
-    await expect(remind).not.toBeChecked();
-    await expect(remind).toHaveAccessibleDescription(
-      /dlužnou částku.*bez dalšího potvrzení.*jinou adresu/
-    );
-    await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
-    if (access === "issue" || access === "correct" || access === "credit") await read.click();
-    if (access === "review") {
-      await expect(lock).not.toBeChecked();
-      await expect(notes).not.toBeChecked();
-      await expect(annotate).not.toBeChecked();
-      await expect(notes).toHaveAccessibleDescription(/včetně autorů a času zápisu/);
-      await lock.click();
-      await notes.click();
+    if (access === "admin") {
+      await consent.getByRole("checkbox", { name: "Zápis", exact: true }).click();
+      await expect(consent.getByRole("button", { name: "Povolit přístup" })).toBeDisabled();
+      await consent.getByRole("checkbox", { name: "Čtení", exact: true }).click();
+    } else {
+      for (const section of ["Čtení", "Zápis", "Odesílání"])
+        await consent.locator("summary").filter({ hasText: section }).click();
+      const dashboard = consent.getByRole("switch", { name: "Číst přehled fakturace" });
+      const read = consent.getByRole("switch", { name: /Číst faktury/ });
+      const history = consent.getByRole("switch", {
+        name: "Číst historii e-mailů s fakturami a upomínkami",
+      });
+      const payments = consent.getByRole("switch", { name: "Číst jednotlivé úhrady faktur" });
+      const record = consent.getByRole("switch", { name: "Zapisovat a rušit úhrady faktur" });
+      const lock = consent.getByRole("switch", { name: "Zamykat a odemykat vystavené doklady" });
+      const notes = consent.getByRole("switch", { name: "Číst interní poznámky u dokladů" });
+      const annotate = consent.getByRole("switch", {
+        name: "Přidávat a upravovat vlastní interní poznámky",
+      });
+      const issue = consent.getByRole("switch", { name: /vystavovat faktury/ });
+      const correct = consent.getByRole("switch", { name: "Opravovat vystavené faktury" });
+      const credit = consent.getByRole("switch", { name: "Vystavovat dobropisy a storno faktury" });
+      const email = consent.getByRole("switch", { name: "Odesílat faktury e-mailem" });
+      const remind = consent.getByRole("switch", { name: "Odesílat upomínky e-mailem" });
+      await expect(dashboard).not.toBeChecked();
+      await expect(dashboard).toHaveAccessibleDescription(/součty faktur a úhrad.*jména.*kontaktů/);
+      await expect(read).not.toBeChecked();
+      await expect(history).not.toBeChecked();
+      await expect(history).toHaveAccessibleDescription(/příjemce.*celé texty zpráv/);
+      await expect(payments).not.toBeChecked();
+      await expect(record).not.toBeChecked();
+      await expect(payments).toHaveAccessibleDescription(/poznámek a zrušených záznamů/);
+      await expect(record).toHaveAccessibleDescription(/Peníze se tím nepřevádějí/);
+      await expect(issue).not.toBeChecked();
+      await expect(issue).toHaveAccessibleDescription(/Se čtením faktur.*štítků v celém profilu/);
+      await expect(correct).not.toBeChecked();
+      await expect(credit).not.toBeChecked();
+      await expect(credit).toHaveAccessibleDescription(/Sníží tím zůstatek faktury/);
+      await expect(email).not.toBeChecked();
+      await expect(email).toHaveAccessibleDescription(/bez dalšího potvrzení.*PDF.*jinou adresu/);
+      await expect(remind).not.toBeChecked();
+      await expect(remind).toHaveAccessibleDescription(
+        /dlužnou částku.*bez dalšího potvrzení.*jinou adresu/
+      );
+      await expect(correct).toHaveAccessibleDescription(/částku nebo bankovní účet/);
+      if (access === "issue" || access === "correct" || access === "credit") await read.click();
+      if (access === "review") {
+        await expect(lock).not.toBeChecked();
+        await expect(notes).not.toBeChecked();
+        await expect(annotate).not.toBeChecked();
+        await expect(notes).toHaveAccessibleDescription(/včetně autorů a času zápisu/);
+        await lock.click();
+        await notes.click();
+      }
+      if (access === "supplier")
+        await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
+      if (access === "prepare") {
+        await read.click();
+        await issue.click();
+      }
+      const alerts = consent.getByRole("switch", { name: "Číst moje upozornění k fakturám" });
+      if (access === "reports") {
+        await expect(alerts).not.toBeChecked();
+        await dashboard.click();
+        await read.click();
+        await payments.click();
+        await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
+      }
+      const choices = {
+        reports: alerts,
+        prepare: consent.getByRole("switch", { name: "Spravovat pravidelné faktury" }),
+        supplier: consent.getByRole("switch", { name: /Měnit údaje dodavatele/ }),
+        dashboard,
+        read,
+        history,
+        payments,
+        record,
+        review: annotate,
+        issue,
+        writeOnly: issue,
+        correct,
+        credit,
+        send: email,
+        remind,
+      };
+      await choices[access].click();
     }
-    if (access === "supplier")
-      await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
-    if (access === "prepare") {
-      await read.click();
-      await issue.click();
-    }
-    const alerts = consent.getByRole("switch", { name: "Číst moje upozornění k fakturám" });
-    if (access === "reports") {
-      await expect(alerts).not.toBeChecked();
-      await dashboard.click();
-      await read.click();
-      await payments.click();
-      await consent.getByRole("switch", { name: "Číst fakturační profil" }).click();
-    }
-    const choices = {
-      reports: alerts,
-      prepare: consent.getByRole("switch", { name: "Spravovat pravidelné faktury" }),
-      supplier: consent.getByRole("switch", { name: /Měnit údaje dodavatele/ }),
-      dashboard,
-      read,
-      history,
-      payments,
-      record,
-      review: annotate,
-      issue,
-      writeOnly: issue,
-      correct,
-      credit,
-      send: email,
-      remind,
-    };
-    await choices[access].click();
     await consent.getByRole("button", { name: "Povolit přístup" }).click();
     await consent.waitForURL((url) => url.href.startsWith(redirect_uri + "?"));
     const result = new URL(consent.url()).searchParams;
@@ -509,6 +553,8 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
     );
     const { tools } = await reader.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "download_invoice_export",
+      "download_invoice_pdf",
       "export_invoices",
       "list_invoice_summaries",
       "list_invoice_tags",
@@ -572,6 +618,27 @@ test("REST, MCP and WebMCP separate invoice creation, corrections, email and rea
       arguments: { organizationId, id, version: corrected.version },
     });
     expect(historical.structuredContent).toMatchObject({ invoice: corrected, latestVersion: 4 });
+    expectPdf(
+      await downloadMcpFile(
+        reader,
+        "download_invoice_pdf",
+        { id, version: issued.version },
+        "faktura-" + issued.number + "-v2.pdf",
+        "application/pdf"
+      )
+    );
+    for (const [input, code] of [
+      [{ id, version: 5 }, "not_found"],
+      [{ id, organizationId: randomUUID() }, "access_denied"],
+    ] as const) {
+      expect(
+        await reader.callTool({ name: "download_invoice_pdf", arguments: input })
+      ).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code } },
+        content: [{ type: "text" }],
+      });
+    }
     const denied = await reader.callTool({
       name: "correct_invoice",
       arguments: { ...correction, organizationId, id, requestId: randomUUID(), version: 4 },
@@ -1068,12 +1135,84 @@ test.describe("accounting exports", () => {
       });
       expect(exported.structuredContent).toEqual(current);
 
-      // A full REST download must neither create nor advance the team's comparison.
+      for (const name of ["download_invoice_export", "download_invoice_pdf"]) {
+        const tool = tools.find((tool) => tool.name === name)!;
+        expect(tool.annotations).toMatchObject({
+          readOnlyHint: true,
+          idempotentHint: true,
+          destructiveHint: false,
+          openWorldHint: false,
+        });
+        expect(tool.inputSchema.properties?.organizationId).toMatchObject({
+          const: organizationId,
+        });
+        expect(tool.inputSchema.required).not.toContain("organizationId");
+        if (name === "download_invoice_export") {
+          expect(tool.inputSchema.required?.sort()).toEqual(["format", "from", "snapshot", "to"]);
+          expect(tool.inputSchema.properties).not.toHaveProperty("offset");
+          expect(tool.inputSchema.properties).not.toHaveProperty("limit");
+        }
+      }
+      for (const [input, code] of [
+        [{ ...selection, format: "csv" }, "invalid_input"],
+        [{ ...data, format: "csv", limit: 1 }, "invalid_input"],
+        [{ ...data, format: "csv", offset: 0 }, "invalid_input"],
+        [{ ...data, format: "csv", snapshot: original.snapshot }, "conflict"],
+        [{ ...data, format: "csv", organizationId: randomUUID() }, "access_denied"],
+      ] as const) {
+        expect(
+          await reader.callTool({ name: "download_invoice_export", arguments: input })
+        ).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code } },
+          content: [{ type: "text" }],
+        });
+      }
+      const getPdf = (id: string, filename: string) =>
+        downloadMcpFile(reader, "download_invoice_pdf", { id }, filename, "application/pdf");
+      expectPdf(await getPdf(id, "faktura-" + issued.number + ".pdf"));
+      expectPdf(await getPdf(draftId, "nahled-konceptu.pdf"));
+      const getFile = (format: string, label = format, fields: object = data) => {
+        const table = format === "csv" || format === "excel";
+        const filename = "cinkbot-" + label + "-" + issued.issueDate + "_" + issued.issueDate;
+        return downloadMcpFile(
+          reader,
+          "download_invoice_export",
+          { ...fields, format },
+          filename + (table ? ".csv" : ".zip"),
+          table ? "text/csv" : "application/zip"
+        );
+      };
+      expect((await getFile("csv", "prehled")).equals(await file.body())).toBe(true);
+      const excel = await getFile("excel");
+      expect(excel.toString()).toContain('\uFEFF"Číslo faktury";');
+      expect(excel.toString()).toContain('"50,02";"100,00"');
+      const filename = "001-faktura-" + issued.number + "-v1";
+      const pdf = unzipSync(await getFile("pdf"));
+      expect(Object.keys(pdf)).toEqual([filename + ".pdf"]);
+      expectPdf(pdf[filename + ".pdf"]!);
+      const isdoc = unzipSync(await getFile("isdoc"));
+      expect(Object.keys(isdoc)).toEqual([filename + ".isdoc"]);
+      const xml = Buffer.from(isdoc[filename + ".isdoc"]!);
+      expect(xml.toString()).toContain("<ID>" + issued.number + "</ID>");
+      expect(xml.toString()).not.toContain(note);
+      const bundle = unzipSync(await getFile("bundle", "podklady"));
+      expect(Object.keys(bundle).sort()).toEqual([
+        "ISDOC/" + filename + ".isdoc",
+        "PDF/" + filename + ".pdf",
+        "prehled.csv",
+      ]);
+      expectPdf(bundle["PDF/" + filename + ".pdf"]!);
+      expect(xml.equals(bundle["ISDOC/" + filename + ".isdoc"]!)).toBe(true);
+      expect(excel.equals(bundle["prehled.csv"]!)).toBe(true);
+
+      // Full REST and MCP downloads must neither create nor advance the team's comparison.
       const period = { from: issued.issueDate, to: issued.issueDate };
       const compare = () => invoke(page, "preview_accounting_export", period);
       expect((await request.post(download, { headers, data: period })).status()).toBe(200);
-      expect(await compare()).toMatchObject({ comparison: null });
       const { snapshot } = invoiceExport.parse(await invoke(page, "export_invoices", period));
+      await getFile("csv", "prehled", { ...period, snapshot });
+      expect(await compare()).toMatchObject({ comparison: null });
       const handoff = await page.request.post(path + "/faktury/export?format=csv", {
         headers: { origin: new URL(page.url()).origin },
         data: { ...period, snapshot },
@@ -1095,11 +1234,103 @@ test.describe("accounting exports", () => {
       const rows = await reader.callTool({ name: "export_invoices", arguments: period });
       expect(rows.structuredContent).toEqual(invoiceExport.parse(await full.json()));
       expect((await request.post(download, { headers, data: period })).status()).toBe(200);
+      await getFile("csv", "prehled", {
+        ...period,
+        snapshot: invoiceExport.parse(rows.structuredContent).snapshot,
+      });
       expect(await compare()).toEqual(pending);
     } finally {
       await reader.close();
     }
   });
+});
+
+test("MCP rejects incomplete, oversized and superseded PDFs without returning any bytes", async ({
+  browser,
+  playwright,
+}) => {
+  test.setTimeout(60_000);
+  const rendering = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let mode = "incomplete";
+  await using renderer = createServer(async (request, response) => {
+    request.resume();
+    response.setHeader("Content-Type", "application/pdf");
+    if (mode === "incomplete") return response.end("%PDF-1.7");
+    if (mode === "oversized") {
+      response.write("%PDF-1.7\n");
+      response.write(Buffer.alloc(4 * 1024 * 1024));
+      return response.end("\n%%EOF");
+    }
+    rendering.resolve();
+    await release.promise;
+    response.end("%PDF-1.7\n%%EOF");
+  });
+  renderer.listen(0, host);
+  await once(renderer, "listening");
+  const address = renderer.address();
+  if (!address || typeof address === "string") throw new Error("Missing renderer address");
+  await using app = await localApp({
+    env: { GOTENBERG_URL: "http://" + host + ":" + address.port },
+  });
+  const headers = { "x-test-client": "127.0.5.239" };
+  const options = { baseURL: app.origin, extraHTTPHeaders: headers };
+  await using context = await browser.newContext(options);
+  await using request = await playwright.request.newContext(options);
+  const page = await context.newPage();
+  const { id, invoice } = await prepareInvoiceProfile(page);
+  const issued = invoiceRecord.parse(
+    await invoke(page, "issue_invoice", { id, invoice, requestId: randomUUID(), version: 0 })
+  );
+  await using callback = createServer((_request, response) => response.end("OK"));
+  const connect = await invoiceConsent(page, request, callback, headers);
+  const endpoint = new URL("/mcp", app.origin);
+  const token = await connect(endpoint.href, "read");
+  const client = new Client({ name: "PDF checks", version: "0.1.0" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(endpoint, { authProvider: { token: async () => token } })
+    );
+    const pdf = () => client.callTool({ name: "download_invoice_pdf", arguments: { id } });
+    const failure = (code: string) => ({
+      isError: true,
+      structuredContent: { error: { code } },
+      content: [{ type: "text" }],
+    });
+    expect(await pdf()).toMatchObject(failure("unavailable"));
+    mode = "oversized";
+    expect(await pdf()).toMatchObject(failure("too_large"));
+    const period = { from: issued.issueDate, to: issued.issueDate };
+    const { snapshot } = invoiceExport.parse(await invoke(page, "export_invoices", period));
+    expect(
+      await client.callTool({
+        name: "download_invoice_export",
+        arguments: { ...period, snapshot, format: "pdf" },
+      })
+    ).toMatchObject(failure("too_large"));
+
+    mode = "hold";
+    const pending = pdf();
+    await Promise.race([
+      rendering.promise,
+      pending.then(() => {
+        throw new Error("PDF returned before rendering");
+      }),
+    ]);
+    expect(
+      await invoke(page, "correct_invoice", {
+        id,
+        version: issued.version,
+        requestId: randomUUID(),
+        invoice: { ...invoice, note: "Změna při generování" },
+      })
+    ).toMatchObject({ version: issued.version + 1 });
+    release.resolve();
+    expect(await pending).toMatchObject(failure("conflict"));
+  } finally {
+    release.resolve();
+    await client.close();
+  }
 });
 
 test.describe("overdue payment reminders", () => {
@@ -1490,6 +1721,13 @@ test.describe("dashboard access", () => {
         arguments: { organizationId },
       });
       expect(summary.structuredContent).toEqual(expected);
+      for (const name of ["download_invoice_pdf", "download_invoice_export"]) {
+        expect(await client.callTool({ name, arguments: { id } })).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "access_denied" } },
+          content: [{ type: "text" }],
+        });
+      }
     } finally {
       await client.close();
     }
@@ -1642,6 +1880,86 @@ test.describe("period reports", () => {
           vatStatus: "payer",
         })
       ).toEqual({ drafts: 0, recurring: 0 });
+      // Newest issue dates must win even if older records are entered last.
+      for (const n of [2, 3, 4, 5, 6]) {
+        const issueDate = year - n + "-01-19";
+        invoiceRecord.parse(
+          await invoke(page, "issue_invoice", {
+            id: randomUUID(),
+            version: 0,
+            requestId: randomUUID(),
+            invoice: { ...invoice, issueDate, dueDate: issueDate },
+          })
+        );
+      }
+      const latest = invoiceSummaryList.parse(
+        await compare("list_invoice_summaries", "/invoices/summaries", {
+          status: "issued",
+          limit: 5,
+        })
+      );
+      expect(latest.items.map((i) => i.issueDate)).toEqual([
+        current.issueDate,
+        previous.issueDate,
+        ...[2, 3, 4].map((n) => year - n + "-01-19"),
+      ]);
+      await page.goto(path);
+      const recent = page.getByRole("region", { name: "Poslední faktury" }).getByRole("listitem");
+      await expect(recent).toContainText(latest.items.map((i) => i.number!));
+      for (const period of reportPeriod.options) {
+        await page.goto(path + "?period=" + period);
+        await expect(page.getByRole("combobox", { name: "Období fakturace a úhrad" })).toHaveValue(
+          period
+        );
+        await expectTools(page, true);
+        const d = dashboardSchema.parse(await compare("read_dashboard", "/dashboard", { period }));
+        expect(d.recent.map((r) => r.id)).toEqual(latest.items.map((i) => i.id));
+        const { today, from, to, totals } = d;
+        expect(
+          await compare("read_invoice_activity", "/invoices/activity", {
+            period,
+            customerId: customer.id,
+          })
+        ).toEqual({ today, from, to, ...totals });
+        await expect(titles).toHaveText(
+          [
+            totals.grossHalere,
+            totals.paidHalere,
+            d.outstanding.amountHalere,
+            d.overdue.amountHalere,
+          ].map(amount)
+        );
+        expect(
+          await compare("read_customer_rankings", "/invoices/customer-rankings", { period })
+        ).toMatchObject({ from, to, invoiced: d.topCustomers });
+        for (const kind of ["invoiced", "received"]) {
+          const ids = new Set<string>();
+          let total = 0n;
+          for (let offset = 0; offset < 10; offset += 3) {
+            const result = invoiceActivityRows.parse(
+              await compare("read_invoice_activity_rows", "/invoices/activity/rows", {
+                period,
+                kind,
+                limit: 3,
+                offset,
+                customerId: customer.id,
+              })
+            );
+            for (const item of result.items) {
+              const key = "paymentId" in item ? item.paymentId : item.id;
+              expect(ids.has(key)).toBe(false);
+              ids.add(key);
+              total += BigInt(item.amountHalere);
+            }
+            if (!result.hasMore) break;
+            expect(result.items).toHaveLength(3);
+          }
+          expect(ids.size).toBe(
+            kind === "invoiced" ? totals.count : totals.paymentCount + totals.refundCount
+          );
+          expect(String(total)).toBe(kind === "invoiced" ? totals.grossHalere : totals.paidHalere);
+        }
+      }
       for (const resource of ["/dashboard", "/invoices/activity", "/invoices/customer-rankings"]) {
         expect(
           (
@@ -2027,5 +2345,183 @@ test.describe("import verification", () => {
       await expect(details.getByText(name, { exact: false })).toBeVisible();
     await expect(details).toContainText("K importu ho nepotřebujete");
     expect(await details.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  });
+});
+
+test.describe("delegated configuration", () => {
+  const adminClient = { "x-test-client": "127.0.0.228" };
+  test.use({ extraHTTPHeaders: adminClient });
+  test("REST and MCP share defaults and require signed-in confirmation of sensitive proposals", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    test.setTimeout(90000);
+    const { path, password, bankAccount } = await prepareInvoiceProfile(page);
+    await using callback = createServer((_req, res) => res.end("OK"));
+    const connect = await invoiceConsent(page, request, callback, adminClient);
+    const api = baseURL + "/api/v1";
+    const headers = { authorization: "Bearer " + (await connect(api, "admin")) };
+    const mcp = new URL("/mcp", baseURL);
+    const token = await connect(mcp.href, "admin");
+    const client = new Client({ name: "configuration", version: "1.0.0" });
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const res = await client.callTool({ name, arguments: args });
+      expect(res.isError, name).toBeFalsy();
+      return z.record(z.string(), z.unknown()).parse(res.structuredContent);
+    }
+    async function get(resource: string) {
+      const res = await request.get(api + resource, { headers });
+      expect(res.status(), resource).toBe(200);
+      return res.json();
+    }
+    async function propose(resource: string, change: object) {
+      const res = await request.post(api + "/" + resource + "-changes", {
+        headers,
+        data: { change },
+      });
+      expect(res.status(), resource).toBe(201);
+      return res.json();
+    }
+    const go = async (url: string) => {
+      expect(new URL(url).origin).toBe(baseURL);
+      await page.goto(url);
+      await expect(page.getByRole("button", { name: "Potvrdit změnu" })).toBeVisible();
+    };
+    const approve = async (value: string = password) => {
+      await page.getByLabel("Současné heslo").fill(value);
+      await page.getByRole("button", { name: "Potvrdit změnu" }).click();
+    };
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(mcp, { authProvider: { token: async () => token } })
+      );
+      const settings = await get("/invoice-settings");
+      expect(await call("read_invoice_settings")).toEqual(settings);
+      const change = {
+        version: settings.version,
+        accountingVersion: settings.accountingVersion,
+        seriesYear: settings.seriesYear,
+        changes: { defaults: { dueDays: 31 } },
+      };
+      expect(await call("preview_invoice_settings", change)).toMatchObject({
+        after: { defaults: { dueDays: 31 } },
+      });
+      const saved = await request.patch(api + "/invoice-settings", { headers, data: change });
+      expect(saved.status()).toBe(200);
+      expect(await call("read_invoice_settings")).toEqual(await saved.json());
+      const prefs = await get("/preferences");
+      const updated = await call("update_preferences", {
+        version: prefs.version,
+        digestKinds: ["delivery"],
+        defaults: { overview: "month", theme: "dark" },
+      });
+      expect(await get("/preferences")).toEqual(updated);
+      await page.goto(path);
+      await expect(page.getByRole("combobox", { name: "Období fakturace a úhrad" })).toHaveValue(
+        "month"
+      );
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await expectTools(page, true);
+      const webPrefs = await invoke(page, "update_preferences", {
+        version: updated.version,
+        defaults: { overview: "previousQuarter", theme: "light" },
+      });
+      expect(await get("/preferences")).toEqual(webPrefs);
+      await expect(page.getByRole("combobox", { name: "Období fakturace a úhrad" })).toHaveValue(
+        "previousQuarter"
+      );
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      await page.goto(path + "/upozorneni");
+      await page.getByRole("button", { name: /Ranní souhrn/ }).click();
+      const digest = page.getByRole("dialog", { name: "Ranní souhrn" });
+      await expect(digest.getByRole("checkbox", { checked: true })).toHaveCount(1);
+      const disabled = await call("update_preferences", {
+        version: (await get("/preferences")).version,
+        digestKinds: [],
+      });
+      await digest.getByRole("button", { name: "Uložit" }).click();
+      await expect(digest.getByRole("alert")).toContainText("Nastavení se mezitím změnilo");
+      await expect(digest.getByRole("checkbox", { checked: true })).toHaveCount(0);
+      expect(await get("/preferences")).toEqual(disabled);
+      const bank = await get("/bank-settings");
+      expect(await call("read_bank_settings")).toEqual(bank);
+      const replacement = "123457/3030";
+      const pending = await call("request_bank_change", {
+        change: { action: "accounts", version: bank.version, bankAccount: replacement },
+      });
+      expect(pending.status).toBe("pending");
+      expect((await get("/bank-settings")).bankAccount).toBe(bankAccount);
+      expect((await request.get(api + "/bank-changes/" + pending.id, { headers })).status()).toBe(
+        404
+      );
+      await go(String(pending.approvalUrl));
+      await expect(page.getByText(replacement, { exact: true })).toBeVisible();
+      await approve("invalid");
+      await expect(page.getByText(/Zkontrolujte heslo/)).toBeVisible();
+      expect((await get("/bank-settings")).bankAccount).toBe(bankAccount);
+      await approve();
+      await expect(page.getByText("Změna je uložená.")).toBeVisible();
+      expect(await call("read_bank_change", { id: pending.id })).toMatchObject({
+        status: "approved",
+      });
+      expect((await get("/bank-settings")).bankAccount).toBe(replacement);
+      await page.goto(String(pending.approvalUrl));
+      await expect(page.getByRole("button", { name: "Potvrdit změnu" })).toHaveCount(0);
+      const link = await propose("bank", {
+        action: "connect",
+        account: replacement,
+        autoMatch: true,
+        trackBalance: false,
+      });
+      await page.setViewportSize({ width: 320, height: 780 });
+      await go(link.approvalUrl);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        320
+      );
+      await approve();
+      await expect(page.getByText("Změna je uložená.")).toBeVisible();
+      const connected = await call("read_bank_settings");
+      expect(connected).toEqual(await get("/bank-settings"));
+      expect(connected).toMatchObject({
+        connections: [{ account: replacement, autoMatch: true, trackBalance: false }],
+      });
+      expect(JSON.stringify(connected)).not.toContain("aviza.example.test");
+      const invite = await propose("team", {
+        action: "invite",
+        role: "accountant",
+        email: randomUUID() + "@example.test",
+      });
+      expect((await get("/team")).invitations).toHaveLength(0);
+      await go(invite.approvalUrl);
+      await approve();
+      await expect(page.getByText("Pozvánku jsme odeslali.")).toBeVisible();
+      const team = await get("/team");
+      expect(team.invitations).toHaveLength(1);
+      expect(await call("read_team")).toEqual(team);
+      const cancel = await propose("team", {
+        action: "cancel",
+        invitationId: team.invitations[0].id,
+      });
+      await go(cancel.approvalUrl);
+      await page.getByRole("button", { name: "Zamítnout" }).click();
+      await expect(page.getByText("Žádost jste zamítli.")).toBeVisible();
+      expect(await get("/team-changes/" + cancel.id)).toMatchObject({ status: "rejected" });
+      expect((await get("/team")).invitations).toHaveLength(1);
+      const access = await get("/security");
+      const target = access.grants.find((g: { resource: string }) => g.resource === mcp.href);
+      const revoke = await propose("security", {
+        action: "revoke",
+        grantId: target.id,
+        version: target.version,
+      });
+      await go(revoke.approvalUrl);
+      await approve();
+      await expect(page.getByText("Změna je uložená.")).toBeVisible();
+      expect((await get("/security")).grants).toHaveLength(1);
+      expect(await get("/security-changes/" + revoke.id)).toMatchObject({ status: "approved" });
+    } finally {
+      await client.close();
+    }
   });
 });

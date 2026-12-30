@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { convertInvoice, type InvoiceDocument } from "@cinkbot/documents";
 import { z } from "zod";
 import { error, type RequestEvent } from "@sveltejs/kit";
@@ -11,14 +12,45 @@ import {
   previewInvoiceCorrection,
   previewRecurringInvoice,
   type Actor,
+  type OAuthActor,
 } from "@cinkbot/core";
 import { invoiceAppearance, invoiceImageChanges } from "@cinkbot/core/supplier";
 import { invoiceFilePrefix } from "@cinkbot/core/invoice";
 import { LogoError, normalizeLogo } from "@cinkbot/core/logos";
 import { exampleDocument } from "./invoice-example.ts";
+import { bufferInvoicePdf, mcpFileBytes, type InvoiceFile } from "./invoice-file.ts";
 import { measureRead, readIdentity } from "./read-request.ts";
 import { services } from "./services.ts";
 import { resolveBusiness } from "./profiles.ts";
+
+type PdfDocument = InvoiceDocument & { historicalVersion?: number };
+
+function savedDocument({ invoice, latestVersion }: z.output<typeof readInvoiceForPdf.output>) {
+  return {
+    invoice,
+    totals: invoice.totals,
+    number: invoice.number,
+    symbol: invoice.variableSymbol,
+    historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
+  };
+}
+
+export async function savedPdfFile(
+  actor: OAuthActor,
+  input: unknown,
+  signal: AbortSignal
+): Promise<InvoiceFile> {
+  const read = () => execute(services().db, actor, readInvoiceForPdf, input);
+  const saved = await read();
+  const doc = savedDocument(saved);
+  const stream = await convertInvoice(doc, undefined, signal);
+  const bytes = await bufferInvoicePdf(stream, signal, mcpFileBytes);
+  // Rendering happens outside the transaction. Recheck both the live grant and
+  // the saved document (including its latest version) before disclosing bytes.
+  signal.throwIfAborted();
+  if (!isDeepStrictEqual(saved, await read())) throw new OperationError("conflict");
+  return { filename: pdfFilename(doc), mimeType: "application/pdf", bytes };
+}
 
 export async function renderSavedPdf(
   actor: Actor,
@@ -26,21 +58,15 @@ export async function renderSavedPdf(
   request: Request,
   download: boolean
 ) {
-  const { invoice, latestVersion } = await measureRead(request, "invoice", () =>
+  const saved = await measureRead(request, "invoice", () =>
     execute(services().db, actor, readInvoiceForPdf, input)
   );
   // Time through the renderer's response headers without buffering the PDF stream.
   return measureRead(request, "pdf", () =>
     renderInvoicePdf(
-      {
-        invoice,
-        totals: invoice.totals,
-        number: invoice.number,
-        symbol: invoice.variableSymbol,
-        historicalVersion: invoice.version !== latestVersion ? invoice.version : undefined,
-      },
+      savedDocument(saved),
       request.signal,
-      download || invoice.status === "issued"
+      download || saved.invoice.status === "issued"
     )
   );
 }
@@ -55,17 +81,7 @@ export function renderPreviewPdf(
   );
 }
 
-async function renderInvoicePdf(
-  doc: InvoiceDocument & { historicalVersion?: number },
-  signal: AbortSignal,
-  download = false
-) {
-  const body = await convertInvoice(doc, undefined, signal).catch((cause) => {
-    if (cause instanceof LogoError)
-      error(503, "Obrázek na faktuře není dostupný. Zkuste to znovu za chvíli.");
-    throw cause;
-  });
-  if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
+function pdfFilename(doc: PdfDocument) {
   const name = doc.number
     ? (doc.preview ? "nahled-" : "") +
       invoiceFilePrefix(doc.invoice) +
@@ -74,10 +90,21 @@ async function renderInvoicePdf(
     : doc.sample
       ? "ukazka-faktury"
       : "nahled-konceptu";
+  return name + ".pdf";
+}
+
+async function renderInvoicePdf(doc: PdfDocument, signal: AbortSignal, download = false) {
+  const body = await convertInvoice(doc, undefined, signal).catch((cause) => {
+    if (cause instanceof LogoError)
+      error(503, "Obrázek na faktuře není dostupný. Zkuste to znovu za chvíli.");
+    throw cause;
+  });
+  if (!body) error(503, "PDF se nepodařilo vytvořit. Zkuste to znovu.");
   return new Response(body, {
     headers: {
       "content-type": "application/pdf",
-      "content-disposition": (download ? "attachment" : "inline") + '; filename="' + name + '.pdf"',
+      "content-disposition":
+        (download ? "attachment" : "inline") + '; filename="' + pdfFilename(doc) + '"',
       "cache-control": "private, no-store",
     },
   });

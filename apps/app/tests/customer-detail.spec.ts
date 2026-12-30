@@ -85,6 +85,15 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await expect(graph).toContainText("43 000 Kč");
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(5);
   await expect(invoices).not.toContainText(separate.number!);
+  const summary = graph.getByRole("region", { name: "Souhrn faktur" });
+  const totals = summary.locator("dt + dd");
+  await summary.getByLabel("Období fakturace a úhrad").selectOption("previousYear");
+  await expect(totals).toHaveText(["64 000 Kč", "23 000 Kč", "43 000 Kč", "43 000 Kč"]);
+  await summary.getByRole("button", { name: "Vyfakturováno" }).click();
+  const documents = summary.getByRole("region", { name: "Doklady podle data vystavení" });
+  await expect(documents.getByRole("link")).toHaveCount(4);
+  await expect(documents).not.toContainText(separate.number!);
+  await documents.getByRole("button", { name: "Zavřít" }).click();
   await yearSelector.selectOption(String(year - 1));
   await expect(graph).toContainText("2 000 Kč");
   await expect(chart).toHaveCount(0);
@@ -95,7 +104,7 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await expect(graph.getByRole("table").locator("tbody tr")).toHaveCount(12);
   await expect(graph.getByRole("row", { name: /Červen / })).toContainText("25 000 Kč");
   await graph.getByText("Skrýt tabulku").click();
-  await graph.getByRole("link", { name: "Po splatnosti" }).click();
+  await graph.getByRole("link", { name: "Z toho po splatnosti" }).click();
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(4);
   await expect(invoices).not.toContainText(paid.number!);
   await invoices.getByRole("button", { name: "Stav faktur" }).click();
@@ -110,6 +119,9 @@ test("a contact keeps its own invoice history through renames, filtering and arc
   await expect(invoices).toContainText(paid.number!);
 
   // An agent settles the remaining balance while the paid tab is open.
+  await summary.getByRole("button", { name: "Přijaté úhrady" }).click();
+  const receipts = summary.getByRole("region", { name: "Přijaté úhrady podle data platby" });
+  await expect(receipts.getByRole("link")).toHaveCount(2);
   expect(
     await invoke(page, "record_invoice_payment", {
       id: partial.id,
@@ -121,13 +133,16 @@ test("a contact keeps its own invoice history through renames, filtering and arc
       method: "bank",
     })
   ).toMatchObject({ invoiceId: partial.id });
+  await expect(receipts.getByRole("link")).toHaveCount(3);
+  await expect(totals).toHaveText(["64 000 Kč", "43 000 Kč", "23 000 Kč", "23 000 Kč"]);
+  await receipts.getByRole("button", { name: "Zavřít" }).click();
   await expect(graph).toContainText("23 000 Kč");
   await expect(graph).toContainText("V den splatnosti");
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(2);
   await expect(invoices).toContainText(partial.number!);
   await expect(yearSelector).toHaveValue(String(year));
 
-  await graph.getByRole("link", { name: "Po splatnosti" }).click();
+  await graph.getByRole("link", { name: "Z toho po splatnosti" }).click();
   await expect(invoices.getByRole("table").locator("tbody tr")).toHaveCount(3);
   const overdueUrl = page.url();
   await invoices.getByRole("button", { name: "Akce pro " + oldest.number }).click();

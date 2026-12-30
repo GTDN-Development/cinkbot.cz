@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { missingReadScope } from "@cinkbot/core/scope-pairs";
   import { onMount } from "svelte";
   import * as Card from "@cinkbot/ui/card";
   import * as Field from "@cinkbot/ui/field";
@@ -23,9 +24,7 @@
   const available = $derived(data.scopes.filter((scope) => !blockedForProfile(scope)));
   const allowed = $derived(available.some((scope) => scope !== "offline_access" && enabled[scope]));
   const canAct = $derived(available.some((scope) => scope !== "offline_access"));
-  const needsProfileRead = $derived(
-    available.includes("supplier:write") && enabled["supplier:write"] && !enabled["supplier:read"]
-  );
+  const needsRead = $derived(!!missingReadScope(available.filter((s) => enabled[s])));
   let mounted = $state(false);
   onMount(() => {
     mounted = true;
@@ -136,7 +135,7 @@
           type="submit"
           name="decision"
           value="allow"
-          disabled={!canAct || (mounted && (!profile || !allowed || needsProfileRead))}
+          disabled={!canAct || (mounted && (!profile || !allowed || needsRead))}
         >
           Povolit přístup
         </Button>{/if}

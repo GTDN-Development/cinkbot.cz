@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Auth } from "./auth.ts";
 import { businessInput, execute, id, OperationError, role } from "./operations.ts";
 import { cancelInvitation, readBusinessProfile } from "./business.ts";
-import { changeMembership } from "./membership.ts";
+import { changeMembership, inviteMember } from "./membership.ts";
 
 const assignable = role.exclude(["owner"]);
 
@@ -105,12 +105,18 @@ export async function manageOrganization(
       });
       return {};
     }
-    const current = await execute(db, actor, readBusinessProfile, {
+    if (command.action === "inviteMember") {
+      const { organizationId, email, role } = command;
+      const { invite } = await execute(db, actor, inviteMember(auth, headers), {
+        organizationId,
+        email,
+        role,
+      });
+      return { invite, email, role };
+    }
+    await execute(db, actor, readBusinessProfile, {
       organizationId: command.organizationId,
     });
-    if (command.action !== "switchBusiness" && current.role !== "owner") {
-      throw new OperationError("access_denied");
-    }
   }
   switch (command.action) {
     case "createBusiness":
@@ -121,11 +127,6 @@ export async function manageOrganization(
         body: { organizationId: command.organizationId },
       });
       return { organizationId: command.organizationId };
-    case "inviteMember": {
-      const { organizationId, email, role } = command;
-      const result = await api.createInvitation({ headers, body: { email, organizationId, role } });
-      return { invite: result.id, email, role };
-    }
     case "acceptInvitation": {
       const accepted = await api.acceptInvitation({
         headers,

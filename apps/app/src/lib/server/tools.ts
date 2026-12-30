@@ -1,6 +1,20 @@
 import { z } from "zod";
 import {
   readDashboard,
+  readInvoiceSettings,
+  previewInvoiceSettings,
+  patchInvoiceSettings,
+  readPreferences,
+  updatePreferences,
+  readBankSettings,
+  readTeamAccess,
+  readSecurity,
+  requestTeamChange,
+  readTeamChange,
+  requestBankChange,
+  readBankChange,
+  requestSecurityChange,
+  readSecurityChange,
   listMemberNotifications,
   countMemberNotifications,
   searchWorkspace,
@@ -79,9 +93,24 @@ import {
 } from "@cinkbot/core";
 import { services } from "./services.ts";
 
-// This is the explicit public surface. Session management and invitations stay outside it.
+// This is the explicit public surface. Session management and proposal approval stay outside it.
 export const routes = [
   ["GET", "dashboard", readDashboard],
+  ["GET", "invoice-settings", readInvoiceSettings],
+  ["POST", "invoice-settings/preview", previewInvoiceSettings],
+  ["PATCH", "invoice-settings", patchInvoiceSettings],
+  ["GET", "preferences", readPreferences],
+  ["PATCH", "preferences", updatePreferences],
+  ["GET", "bank-settings", readBankSettings],
+  ["GET", "team", readTeamAccess],
+  ["GET", "security", readSecurity],
+  ["POST", "team-changes", requestTeamChange],
+  ["GET", "team-changes/{id}", readTeamChange],
+  ["POST", "bank-changes", requestBankChange],
+  ["GET", "bank-changes/{id}", readBankChange],
+  ["POST", "security-changes", requestSecurityChange],
+  ["GET", "security-changes/{id}", readSecurityChange],
+
   ["GET", "notifications", listMemberNotifications],
   ["GET", "notifications/count", countMemberNotifications],
   ["GET", "search", searchWorkspace],
@@ -234,10 +263,7 @@ const problems = {
     "A matching record or request already exists. Check the current state before retrying.",
   ],
   conflict: [409, "The record has changed. Read the current version before editing."],
-  rate_limited: [
-    429,
-    "This profile has reached its limit of 100 emails in 24 hours. Try again later.",
-  ],
+  rate_limited: [429, "Too many requests. Try again later."],
 } as const;
 
 export function failure(cause: unknown) {

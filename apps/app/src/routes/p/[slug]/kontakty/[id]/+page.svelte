@@ -58,6 +58,7 @@
   let pending = $state(false);
   let problem = $state("");
   let editButton = $state<HTMLButtonElement | null>(null);
+  let billing = $state<CustomerBilling>();
 
   onNavigate(({ to }) => {
     if (to?.url.pathname !== customerHref(profile.slug, customer.id)) {
@@ -66,6 +67,7 @@
   });
 
   function refresh() {
+    void billing?.refreshRows();
     return invalidate("app:customer", true);
   }
   function close() {
@@ -246,7 +248,13 @@
 </header>
 
 {#key customer.id}
-  <CustomerBilling data={data.billing} />
+  <CustomerBilling
+    bind:this={billing}
+    data={data.billing}
+    activity={data.activity}
+    filters={data.filters}
+    slug={profile.slug}
+  />
   <section
     id="faktury"
     tabindex="-1"

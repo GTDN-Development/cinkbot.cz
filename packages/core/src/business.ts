@@ -3,6 +3,7 @@ import {
   invitation,
   member,
   organization,
+  notificationPreferences,
   profileAvatar,
   supplierSettings,
   user,
@@ -10,6 +11,7 @@ import {
 } from "@cinkbot/db";
 import { z } from "zod";
 import { businessInput, defineOperation, id, OperationError, profile, role } from "./operations.ts";
+import { preferenceDefaults } from "./preferences.ts";
 import { profileColors } from "./profile-colors.ts";
 
 export const readBusinessProfile = defineOperation({
@@ -101,11 +103,13 @@ export async function listBusinesses(db: Database, userId: string) {
       slug: organization.slug,
       avatarId: profileAvatar.id,
       profileColor: organization.profileColor,
+      defaults: notificationPreferences.defaults,
       role: member.role,
       ico: sql<string>`coalesce(${supplierSettings.ico}, '')`,
     })
     .from(member)
     .innerJoin(organization, eq(member.organizationId, organization.id))
+    .leftJoin(notificationPreferences, eq(notificationPreferences.memberId, member.id))
     .leftJoin(profileAvatar, eq(profileAvatar.organizationId, organization.id))
     .leftJoin(supplierSettings, eq(supplierSettings.organizationId, organization.id))
     .where(eq(member.userId, userId))
@@ -116,6 +120,7 @@ export async function listBusinesses(db: Database, userId: string) {
       ico: z.string(),
       avatarId: z.uuid().nullable(),
       profileColor: z.enum(profileColors),
+      defaults: preferenceDefaults.nullable().transform((v) => v ?? undefined),
     })
     .array()
     .parse(businesses);

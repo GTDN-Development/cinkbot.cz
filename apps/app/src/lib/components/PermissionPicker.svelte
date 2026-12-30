@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { missingReadScope } from "@cinkbot/core/scope-pairs";
   import { missingImportReads } from "../import-access.ts";
   import ImportReadHint from "./ImportReadHint.svelte";
   import { onMount } from "svelte";
@@ -67,8 +68,8 @@
   const custom = $derived(
     !reading && !importing && !all && available.some((scope) => enabled[scope])
   );
+  const needed = $derived(missingReadScope(available.filter((s) => enabled[s])));
   const editsProfile = $derived(available.includes("supplier:write") && enabled["supplier:write"]);
-  const needsProfileRead = $derived(editsProfile && !enabled["supplier:read"]);
   const sends = $derived(available.some((scope) => summary[scope][0] === "send" && enabled[scope]));
   const issues = $derived(available.includes("invoice:write") && enabled["invoice:write"]);
   const missing = $derived(missingImportReads(available.filter((scope) => enabled[scope])));
@@ -247,40 +248,45 @@
       {/if}
     </div>
   {/if}
-  {#if mounted && editsProfile}
-    {#if needsProfileRead}
-      <div class="rounded-lg border bg-muted/40 p-3 text-sm" role="status">
+  {#if mounted && needed}
+    {@const { read, write } = needed}
+    {@const profile = read === "supplier:read"}
+    <div class="rounded-lg border bg-muted/40 p-3 text-sm" role="status">
+      {#if profile}
         Pro úpravy fakturačního profilu je potřeba i jeho čtení.
-        {#if available.includes("supplier:read")}
-          <Button
-            type="button"
-            class="mt-2 max-md:h-11 max-sm:w-full"
-            size="sm"
-            variant="outline"
-            {disabled}
-            onclick={() => toggle(["supplier:read"], true)}
-          >
-            Povolit čtení profilu
-          </Button>
-        {:else}
-          Aplikace o něj musí požádat při připojení.
-        {/if}
+      {:else}
+        Pro tyto změny je potřeba i oprávnění „{labels[read]}“.
+      {/if}
+      {#if available.includes(read)}
         <Button
           type="button"
           class="mt-2 max-md:h-11 max-sm:w-full"
           size="sm"
-          variant="ghost"
+          variant="outline"
           {disabled}
-          onclick={() => toggle(["supplier:write"], false)}
+          onclick={() => toggle([read], true)}
         >
-          Vypnout úpravy profilu
+          {profile ? "Povolit čtení profilu" : "Povolit čtení"}
         </Button>
-      </div>
-    {:else}
-      <p role="status" class="text-sm font-medium">
-        Aplikace může bez dalšího potvrzení měnit dodavatele pro nové faktury i adresu pro odpovědi.
-      </p>
-    {/if}
+      {:else}
+        Aplikace o něj musí požádat při připojení.
+      {/if}
+      <Button
+        type="button"
+        class="mt-2 max-md:h-11 max-sm:w-full"
+        size="sm"
+        variant="ghost"
+        {disabled}
+        onclick={() => toggle([write], false)}
+      >
+        {profile ? "Vypnout úpravy profilu" : "Vypnout související zápis"}
+      </Button>
+    </div>
+  {/if}
+  {#if mounted && editsProfile && enabled["supplier:read"]}
+    <p role="status" class="text-sm font-medium">
+      Aplikace může bez dalšího potvrzení měnit dodavatele pro nové faktury i adresu pro odpovědi.
+    </p>
   {/if}
   {#if mounted && (issues || sends)}
     <p role="status" class="text-sm font-medium">

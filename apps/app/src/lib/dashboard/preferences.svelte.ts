@@ -1,4 +1,3 @@
-import { untrack } from "svelte";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
 import type { WorkspaceData } from "../workspace.ts";
@@ -10,14 +9,16 @@ import {
   type ReportSettings,
 } from "./report.ts";
 
-// The workspace remounts on account/profile changes. Only user actions persist preferences.
+// Follow server defaults until the user picks a local preference. A shallow
+// navigation can still carry the layout from before that cookie was written.
 export function reportPreferences() {
-  let saved = $state.raw(untrack(() => (page.data as WorkspaceData).report));
+  let local = $state.raw<ReportSettings>();
+  const saved = $derived(local ?? (page.data as WorkspaceData).report);
   const url = $derived(page.shallow?.url ?? page.url);
   const linked = $derived(linkPeriod(url.searchParams));
   function update(patch: Partial<ReportSettings>) {
-    saved = { ...saved, ...patch };
-    saveReport(saved);
+    local = { ...saved, ...patch };
+    saveReport(local);
   }
   return {
     get period() {

@@ -2,6 +2,7 @@ import { run } from "graphile-worker";
 import { z } from "zod";
 import {
   runRecurringInvoices,
+  pruneApprovals,
   scheduleNotificationDigests,
   deliverNotificationDigest,
 } from "@cinkbot/core";
@@ -47,10 +48,14 @@ try {
       .parse(process.env.WORKER_CONCURRENCY ?? 3),
     crontab: [
       "*/5 * * * * recover_invoice_email",
+      "*/5 * * * * prune_approvals",
       "* * * * * issue_recurring_invoices",
       "*/10 * * * * send_notification_digests",
     ].join("\n"),
     taskList: {
+      async prune_approvals() {
+        await pruneApprovals(db);
+      },
       async send_notification_digests() {
         await scheduleNotificationDigests(db);
       },

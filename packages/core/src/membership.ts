@@ -59,3 +59,21 @@ export function changeMembership(
     },
   });
 }
+
+// Both a direct invitation and a reviewed proposal take the profile write
+// lock before Better Auth checks for an existing invitation.
+export function inviteMember(auth: Auth, headers: Headers) {
+  return defineOperation({
+    name: "invite_member",
+    description: "Create a pending invitation for a non-owner role.",
+    permission: "team:manage",
+    kind: "write",
+    input: businessInput.extend({ email: z.email().max(254), role: role.exclude(["owner"]) }),
+    output: z.object({ invite: id }),
+    async run({ tx }, body) {
+      const { api } = createAuth(tx, auth.options.baseURL, auth.options.secret);
+      const result = await api.createInvitation({ headers, body });
+      return { invite: result.id };
+    },
+  });
+}

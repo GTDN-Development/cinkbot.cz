@@ -143,17 +143,21 @@ test("MCP clients use independent grants and only the checked permissions", asyn
   expect(schema.ok()).toBe(true);
   const { paths }: { paths: Record<string, Record<string, Contract>> } = await schema.json();
   const operations = Object.values(paths).flatMap((methods) => Object.values(methods));
-  const namesFor = (allowed: string[]) =>
+  // Remote MCP exposes two additional file representations of JSON reads.
+  const fileTools = ["download_invoice_export", "download_invoice_pdf"];
+  const namesFor = (allowed: string[], remote = true) =>
     operations
       .filter((op) => op["x-required-scopes"].every((scope) => allowed.includes(scope)))
       .map((op) => op.operationId)
+      .concat(remote && allowed.includes("invoice:read") ? fileTools : [])
       .sort();
   const fullCatalog = namesFor(scopes);
-  expect(new Set(fullCatalog).size).toBe(operations.length);
+  const webCatalog = namesFor(scopes, false);
+  expect(new Set(fullCatalog).size).toBe(operations.length + fileTools.length);
   expectToolPermissions(operations);
   await expect
     .poll(() => page.evaluate(() => [...window.testTools.keys()].sort()))
-    .toEqual(fullCatalog);
+    .toEqual(webCatalog);
   const webTools = await page.evaluate(() =>
     [...window.testTools.values()].map(({ name, naturalLanguageProperties }) => ({
       name,
@@ -610,7 +614,7 @@ test("MCP clients use independent grants and only the checked permissions", asyn
           ).length
       )
     )
-    .toBe(fullCatalog.length);
+    .toBe(webCatalog.length);
   await expect(page.getByText(/Import z archivace · ID 12345/)).toBeVisible();
   await expect(page.getByText("Faktura importována")).toBeVisible();
   await page.goto(business.path + "/nastaveni/propojene-aplikace");

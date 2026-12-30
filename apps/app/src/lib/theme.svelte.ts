@@ -1,4 +1,5 @@
 import { createContext, onMount } from "svelte";
+import { page } from "$app/state";
 import { MediaQuery } from "svelte/reactivity";
 
 type Theme = "system" | "light" | "dark";
@@ -16,11 +17,14 @@ function preference(value: string | null | undefined): Theme {
 export function initTheme() {
   // The head script already applied the preference, even if hydration is delayed.
   let value = $state<Theme>(preference(globalThis.document?.documentElement.dataset.theme));
+  const fallback = $derived(preference((page.data as { defaultTheme?: Theme }).defaultTheme));
+  let local = $state(true);
+  const selected = $derived(local ? value : fallback);
   const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
   $effect(() => {
     const root = document.documentElement;
-    const dark = value === "system" ? systemDark.current : value === "dark";
-    root.dataset.theme = value;
+    const dark = selected === "system" ? systemDark.current : selected === "dark";
+    root.dataset.theme = selected;
     if (root.classList.contains("dark") === dark) return;
 
     root.setAttribute("data-theme-changing", "");
@@ -32,7 +36,9 @@ export function initTheme() {
   onMount(() => {
     function sync() {
       try {
-        value = preference(localStorage.getItem(key));
+        const saved = localStorage.getItem(key);
+        local = saved !== null;
+        value = preference(saved);
       } catch {
         // Keep the in-memory preference if storage is blocked.
       }
@@ -51,9 +57,10 @@ export function initTheme() {
   });
   setTheme({
     get value() {
-      return value;
+      return selected;
     },
     select(mode) {
+      local = true;
       value = mode;
       try {
         localStorage.setItem(key, mode);

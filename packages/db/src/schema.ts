@@ -549,6 +549,8 @@ export const notificationPreferences = pgTable("notification_preferences", {
     .references(() => member.id, { onDelete: "cascade" }),
   digestKinds: text("digest_kinds").array().notNull().default([]),
   lastDigestOn: date("last_digest_on"),
+  defaults: jsonb("defaults").notNull().default({}),
+  version: integer("version").notNull().default(1),
 });
 
 // Each live alert derives from an existing transfer, delivery or blocked schedule.
@@ -564,4 +566,28 @@ export const notificationReceipt = pgTable(
     digestOn: date("digest_on"),
   },
   (t) => [primaryKey({ columns: [t.memberId, t.eventId] })]
+);
+
+// A proposed change belongs to the same membership and connection for its
+// entire lifetime. It is not a bearer credential or an approval in itself.
+export const approvalRequest = pgTable(
+  "approval_request",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => member.id, { onDelete: "cascade" }),
+    grantId: text("grant_id").references(() => integrationGrant.id, { onDelete: "cascade" }),
+    grantVersion: integer("grant_version"),
+    sessionId: text("session_id").references(() => session.id, { onDelete: "cascade" }),
+    area: text("area").notNull(),
+    status: text("status").notNull().default("pending"),
+    proposal: jsonb("proposal"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("approval_request_member_idx").on(t.memberId),
+    index("approval_request_expiry_idx").on(t.expiresAt),
+    check("approval_request_origin", sql`(${t.grantId} is null) <> (${t.sessionId} is null)`),
+  ]
 );

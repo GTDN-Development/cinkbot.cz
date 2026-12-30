@@ -155,7 +155,7 @@
                 {#if href}
                   <a
                     {href}
-                    data-sveltekit-reset={false}
+                    data-sveltekit-reset={href.includes("#")}
                     class="after:absolute after:inset-0 hover:underline focus-visible:outline-none"
                   >
                     {card.label}

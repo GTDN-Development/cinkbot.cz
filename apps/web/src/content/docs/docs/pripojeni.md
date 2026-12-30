@@ -104,3 +104,17 @@ Pro vystavené doklady včetně dobropisů a storen použijte `kind=invoiced`. K
 S oprávněním `notifications:read` vrátí `GET /api/v1/notifications/count` počet nepřečtených upozornění k fakturám (`count_notifications`). Jejich seznam získáte přes `GET /api/v1/notifications?unreadOnly=true` (`list_notifications`). Bez filtru se zobrazí i přečtená upozornění. Pokud odpověď obsahuje `more: true`, pokračujte zvýšením `offset` o počet vrácených položek.
 
 Před přechodem na plátcovství DPH můžete [ověřit dopad změny](/docs/nastaveni#údaje-dodavatele-a-účty) přes `GET /api/v1/billing-profile/vat-change/preview?vatStatus=payer` (`preview_vat_change`). Potřebujete `supplier:read` a `invoice:read`.
+
+### Pořadí faktur a kontakt
+
+Seznamy `list_invoices` a `list_invoice_summaries` standardně začínají nejnovějším datem vystavení. U vyhledávání má přednost přesná shoda čísla a pak poslední úprava. U řady pravidelných faktur (`recurringId`) rozhoduje plánované datum. Koncepty se řadí podle uložení. Původní řazení podle poslední úpravy získáte pomocí `sort=saved&direction=desc`. Pro pět posledních vystavených dokladů stačí `status=issued&limit=5`.
+
+Pro rozpis pohybů konkrétního kontaktu přidejte k období `customerId` v nástrojích `read_invoice_activity` a `read_invoice_activity_rows`. Oba nástroje potřebují `invoice:read` i `invoice:payments:read`. Roční graf kontaktu má samostatnou volbu roku.
+
+### Nastavení a přístupy
+
+Vlastní předvolby přečtete přes `GET /preferences` a upravíte přes `PATCH /preferences` s aktuální hodnotou `version`. Pole `digestKinds` obsahuje celý výběr pro ranní e-mail. Prázdný seznam souhrn vypne. Pole `defaults` nahrazuje výchozí nastavení zobrazení.
+
+Pro změnu banky, týmu nebo propojení zavolejte `POST /bank-changes`, `POST /team-changes` nebo `POST /security-changes`. Vraťte uživateli odkaz `approvalUrl` pro [potvrzení v aplikaci](/docs/opravneni#nastavení-a-potvrzování-změn). Všechny cesty začínají `/api/v1`.
+
+Stav ověřte ze stejného propojení přes `GET` na cestě doplněné o `/{id}`. Dokud uživatel žádost nepotvrdí (`approved`) nebo nezamítne (`rejected`), zůstane otevřená (`pending`). Po 15 minutách nevyřízená žádost vyprší (`expired`). Odpojením aplikace se její žádosti smažou.

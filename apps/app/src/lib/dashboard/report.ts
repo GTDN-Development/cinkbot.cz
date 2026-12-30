@@ -1,4 +1,5 @@
 import type { Cookies } from "@sveltejs/kit";
+import type { PreferenceDefaults } from "@cinkbot/core";
 import {
   reportDate,
   reportPeriod,
@@ -76,15 +77,21 @@ export function reportSettings(
   cookies: Cookies,
   userId: string,
   profileId: string,
-  screen: "overview" | "customers" | "invoices" | "contact"
+  screen: "overview" | "customers" | "invoices" | "contact",
+  defaults?: PreferenceDefaults | null
 ) {
   const key = "cb-report-v1-" + encodeURIComponent(JSON.stringify([userId, profileId, screen]));
   const [period, hidden, quarters, year] = (cookies.get(key) ?? "").split(".");
   return {
     key,
-    period: savedPeriod(period),
-    hidden: hidden === "1",
-    quarters: quarters === "1",
+    period: savedPeriod(period || defaults?.[screen] || "year"),
+    hidden:
+      hidden === undefined
+        ? screen === "customers"
+          ? !!defaults?.hideCustomersReport
+          : screen === "invoices" && !!defaults?.hideInvoicesReport
+        : hidden === "1",
+    quarters: quarters === undefined ? !!defaults?.quarters : quarters === "1",
     year: year && /^[1-9]\d{3}$/.test(year) ? Number(year) : undefined,
   };
 }

@@ -223,7 +223,7 @@ it("sorts before pagination using visible historical values, with blanks last in
   }
   const ids = (rows: { id: string }[]) => rows.map(({ id }) => id);
   const normal = await list({});
-  expect(ids(normal.items)).toEqual(ids(saved.toReversed()));
+  expect(ids(normal.items)).toEqual(ids([c, a, b, d]));
   const orders = {
     number: [[c, b, a], [d]],
     symbol: [

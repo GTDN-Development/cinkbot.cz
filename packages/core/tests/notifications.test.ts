@@ -98,7 +98,7 @@ it("opens only this member's alerts without resolving the payment and rechecks r
   expect((await view()).items).toEqual([]);
   await expect(open()).rejects.toMatchObject({ code: "not_found" });
   await expect(
-    execute(db, actor, setNotificationDigest, { ...scope, kinds: ["payment"] })
+    execute(db, actor, setNotificationDigest, { ...scope, version: 0, kinds: ["payment"] })
   ).rejects.toMatchObject({ code: "invalid_input" });
   await db.update(member).set({ role: "owner" }).where(eq(member.id, memberId));
   expect(await execute(db, actor, readBankOverview, scope)).toEqual({ pending: 1, balances: [] });
@@ -286,7 +286,11 @@ it("requires notification consent and omits the owner's bank notices and prefere
   const { profile, scope, scheduleId } = await invoiceAlerts();
   const { actor, memberId, other } = profile;
   await pending(profile);
-  await execute(db, actor, setNotificationDigest, { ...scope, kinds: ["payment", "delivery"] });
+  await execute(db, actor, setNotificationDigest, {
+    ...scope,
+    version: 0,
+    kinds: ["payment", "delivery"],
+  });
   const old = await delegateGrant(profile, [
     "invoice:read",
     "dashboard:read",
@@ -325,7 +329,7 @@ it("requires notification consent and omits the owner's bank notices and prefere
       execute(db, viewer, openNotification, { ...scope, id: items[0].id })
     ).rejects.toMatchObject(denied);
     await expect(
-      execute(db, viewer, setNotificationDigest, { ...scope, kinds: [] })
+      execute(db, viewer, setNotificationDigest, { ...scope, version: 1, kinds: [] })
     ).rejects.toMatchObject(denied);
   }
   expect(await db.$count(notificationReceipt, eq(notificationReceipt.memberId, memberId))).toBe(0);
@@ -395,7 +399,11 @@ it("sends a single opted-in, unread morning digest for the verified member and d
   const send = vi.fn(async (_: { to: string; text: string }) => "sent" as const);
   await run();
   expect(send).not.toHaveBeenCalled();
-  await execute(db, actor, setNotificationDigest, { organizationId, kinds: ["payment"] });
+  await execute(db, actor, setNotificationDigest, {
+    organizationId,
+    version: 0,
+    kinds: ["payment"],
+  });
   await run();
   expect(send).not.toHaveBeenCalled();
   await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
@@ -431,7 +439,11 @@ it("rolls back a failed digest preparation and allows one same-day retry", async
   const { actor, memberId, organizationId } = profile;
   await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
   await pending(profile);
-  await execute(db, actor, setNotificationDigest, { organizationId, kinds: ["payment"] });
+  await execute(db, actor, setNotificationDigest, {
+    organizationId,
+    version: 0,
+    kinds: ["payment"],
+  });
   const job = { memberId, day: "2026-07-14" };
   const now = new Date(job.day + "T05:10:00Z");
   const send = vi.fn(async () => "sent" as const);
@@ -466,8 +478,14 @@ it("retries only temporary digest failures and never resends an ambiguous handof
   const { actor, organizationId } = profile;
   await db.update(user).set({ emailVerified: true }).where(eq(user.id, actor.userId));
   await pending(profile);
-  const preference = (kinds: string[]) =>
-    execute(db, actor, setNotificationDigest, { organizationId, kinds });
+  const preference = async (kinds: string[]) => {
+    const { digestVersion } = await execute(db, actor, listNotifications, { organizationId });
+    return execute(db, actor, setNotificationDigest, {
+      organizationId,
+      version: digestVersion,
+      kinds,
+    });
+  };
   const send = vi
     .fn<Parameters<typeof deliverNotificationDigest>[1]>()
     .mockResolvedValueOnce("retry")
@@ -522,7 +540,11 @@ it("queues one low-priority job per member in the Prague morning and skips stale
   await pending(profile);
   await scheduleNotificationDigests(db, now);
   expect(await jobs()).toEqual([]);
-  await execute(db, actor, setNotificationDigest, { organizationId, kinds: ["payment"] });
+  await execute(db, actor, setNotificationDigest, {
+    organizationId,
+    version: 0,
+    kinds: ["payment"],
+  });
   await scheduleNotificationDigests(db, new Date(day + "T04:50:00Z"));
   expect(await jobs()).toEqual([]);
   await scheduleNotificationDigests(db, now);

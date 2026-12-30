@@ -2,16 +2,13 @@
   import type { Snippet } from "svelte";
   import { Users } from "@lucide/svelte";
   import { customers } from "./format.ts";
-  import { rangeLabel } from "./report.ts";
+  import { rangeLabel, selection } from "./report.ts";
   import type { Overview } from "@cinkbot/core/dashboard";
   import * as Card from "@cinkbot/ui/card";
   import * as Empty from "@cinkbot/ui/empty";
   import CustomerBars from "./CustomerBars.svelte";
 
   let { data, slug, children }: { data: Overview; slug: string; children: Snippet } = $props();
-  const selectedYear = $derived(
-    data.period === "year" || data.period === "previousYear" ? data.to.slice(0, 4) : undefined
-  );
   const rows = $derived.by(() => {
     const listed = data.topCustomers;
     if (listed.length === data.customerCount) return listed;
@@ -41,7 +38,7 @@
   {#if rows.length}
     <Card.Content>
       <div class="border-t pt-3">
-        <CustomerBars {rows} {slug} year={selectedYear} />
+        <CustomerBars {rows} {slug} today={data.today} period={selection(data)} />
       </div>
     </Card.Content>
   {:else}

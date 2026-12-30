@@ -27,7 +27,7 @@ export { pragueToday } from "./supplier.ts";
 
 // The operation's organization lock serializes issuance and changes to the starting number.
 // Reading a preview reserves nothing, and a new year starts with its own sequence.
-async function nextSequence(tx: Transaction, supplier: SupplierSettings, year: number) {
+export async function nextSequence(tx: Transaction, supplier: SupplierSettings, year: number) {
   const { organizationId, numberDigits } = supplier;
   const automatic = tx
     .select({ sequence: invoice.sequence })
@@ -138,7 +138,7 @@ export const previewVatChange = defineOperation({
 
 // All profile edits share a single optimistic version, including changes to the name.
 // A delegated patch must not store a calculated sequence or reset the active series.
-async function saveSettings(
+export async function saveSettings(
   tx: Transaction,
   business: { id: string; name: string },
   name: string,

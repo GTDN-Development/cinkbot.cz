@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { missingReadScope } from "@cinkbot/core/scope-pairs";
   import { SlidersHorizontal, X } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
@@ -38,9 +39,7 @@
   const changed = $derived(
     editable.some((scope) => !!enabled[scope] !== grant.activeScopes.includes(scope))
   );
-  const invalid = $derived(
-    !selected.length || (selected.includes("supplier:write") && !selected.includes("supplier:read"))
-  );
+  const invalid = $derived(!selected.length || !!missingReadScope(selected));
 
   function toggle(next: boolean) {
     if (saving) return;

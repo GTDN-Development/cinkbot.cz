@@ -81,7 +81,10 @@
     void profileRole;
     return connectWebMcp(userId, profileId, (name) => {
       workspace.refresh?.();
-      if (name === "update_billing_profile") void invalidate("app:profiles", true);
+      if (
+        ["update_billing_profile", "update_invoice_settings", "update_preferences"].includes(name)
+      )
+        void invalidate("app:profiles", true);
     });
   });
 </script>

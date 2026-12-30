@@ -132,10 +132,16 @@ function sortText(value: SQLWrapper) {
 }
 
 function invoiceListOrder(
-  { sort, direction }: z.output<typeof invoiceListInput>,
+  { sort, direction, search, recurringId, status }: z.output<typeof invoiceListInput>,
   { order, issued, draft, due, totals, overdue }: ReturnType<typeof invoiceSelection>
 ) {
-  if (!sort) return order;
+  // Keep exact search hits, recurring runs and draft ordering. Older clients
+  // can explicitly request saved/desc for the previous modification order.
+  if (!sort) {
+    if (search || recurringId || status === "draft") return order;
+    sort = "issueDate";
+    direction = "desc";
+  }
   const payer = sql`${invoice.supplier} #>> '{fields,vatStatus}' = 'payer'`;
   const paid = totals.paidHalere;
   const link = invoiceTagLink;

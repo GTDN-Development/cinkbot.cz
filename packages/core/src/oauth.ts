@@ -1,3 +1,4 @@
+import { missingReadScope } from "./scope-pairs.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { mcp } from "@better-auth/mcp";
@@ -47,6 +48,16 @@ export const oauthScopes = [
   "invoice:recurring:write",
   "invoice:send",
   "invoice:remind",
+  "settings:read",
+  "settings:write",
+  "preferences:read",
+  "preferences:write",
+  "team:read",
+  "team:write",
+  "bank:read",
+  "bank:write",
+  "security:read",
+  "security:write",
   "offline_access",
 ] as const;
 
@@ -129,7 +140,11 @@ const prepareGrant = defineOperation({
   output: z.object({ id }),
   async run({ tx, memberId, business }, { scopes }) {
     const allowed: string[] = [...delegatedPermissions(business.role), "offline_access"];
-    if (!scopes.some((s) => s !== "offline_access") || !scopes.every((s) => allowed.includes(s))) {
+    if (
+      missingReadScope(scopes) ||
+      !scopes.some((s) => s !== "offline_access") ||
+      !scopes.every((s) => allowed.includes(s))
+    ) {
       throw new OperationError("access_denied");
     }
     const [grant] = await tx
@@ -259,10 +274,7 @@ export const updateGrant = defineOperation({
     const editable = new Set<string>(delegatedPermissions(business.role));
     if (!scopes.every((scope) => editable.has(scope) && grant.scopes.includes(scope)))
       throw new OperationError("access_denied");
-    if (
-      new Set(scopes).size !== scopes.length ||
-      (scopes.includes("supplier:write") && !scopes.includes("supplier:read"))
-    )
+    if (new Set(scopes).size !== scopes.length || missingReadScope(scopes))
       throw new OperationError("invalid_input");
 
     // Keep offline_access and settings currently unavailable to this role.

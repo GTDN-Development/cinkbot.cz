@@ -129,16 +129,20 @@ test("customer rankings can be hidden independently, keep balances and remember 
   await page.getByRole("button", { name: "Zobrazit grafy" }).click();
   await expect(period).toHaveValue("previousYear");
   await turnover.getByRole("link").click();
+  const detailPeriod = page.getByRole("combobox", { name: "Období fakturace a úhrad" });
+  await expect(detailPeriod).toHaveValue("previousYear");
   const yearField = page.getByLabel("Rok fakturace");
   await expect(yearField).toHaveValue(previousYear);
   await yearField.selectOption(String(year));
   await expect(page).toHaveURL(new RegExp("year=" + year));
+  await expect(detailPeriod).toHaveValue("previousYear");
   await yearField.selectOption(previousYear);
   await expect(page).toHaveURL(new RegExp("year=" + previousYear));
   await page.goto(path + "/kontakty/" + customer.id + "?year=" + year);
   await expect(yearField).toHaveValue(String(year));
   await page.goto(path + "/kontakty/" + customer.id);
   await expect(yearField).toHaveValue(previousYear);
+  await expect(detailPeriod).toHaveValue("year");
   await page.goto(path + "/faktury");
   await expect(page.getByRole("button", { name: "Zobrazit souhrn" })).toHaveAttribute(
     "aria-expanded",
@@ -175,7 +179,7 @@ test("custom periods include both endpoints and keep separate dashboard, invoice
   page,
 }) => {
   test.setTimeout(60_000);
-  const { path, invoice } = await prepareInvoiceProfile(page);
+  const { path, invoice, customer } = await prepareInvoiceProfile(page);
   const year = Number(invoice.issueDate.slice(0, 4)) - 1;
   const earlier = year + "-11-29";
   const from = year + "-11-30";
@@ -245,6 +249,13 @@ test("custom periods include both endpoints and keep separate dashboard, invoice
   await choose("30. 11. " + year, to);
   await expect(page).toHaveURL(path + "?from=" + from + "&to=" + to);
   await expect(amounts).toHaveText(["150,02 Kč", "100 Kč", ...balances]);
+  const detail = path + "/kontakty/" + customer.id;
+  const range = "?from=" + from + "&to=" + to;
+  await expect(
+    page
+      .getByRole("region", { name: "Kontakty podle obratu" })
+      .getByRole("link", { name: customer.name })
+  ).toHaveAttribute("href", detail + range);
   await summary.getByRole("button", { name: "Přijaté úhrady", exact: true }).click();
   const receipt = summary.getByRole("region", { name: "Přijaté úhrady podle data platby" });
   await expect(receipt.getByRole("link")).toContainText(previous.number!);
@@ -284,4 +295,35 @@ test("custom periods include both endpoints and keep separate dashboard, invoice
   await expect(debts).toContainText("200,04 Kč");
   await page.goto(path + "/kontakty");
   await expect(turnover).toContainText("300,04 Kč");
+  await turnover.getByRole("link").click();
+  await expect(page).toHaveURL(detail + "?from=" + earlier + "&to=" + from);
+  await expect(amounts).toHaveText(["300,04 Kč", "0 Kč", ...balances]);
+
+  // The ranking link only overrides this visit. Detail preferences are independent.
+  await page.goto(detail);
+  await choose(from, to);
+  await expect(page).toHaveURL(detail + range);
+  await expect(amounts).toHaveText(["150,02 Kč", "100 Kč", ...balances]);
+  await summary.getByRole("button", { name: "Vyfakturováno" }).click();
+  await expect(docs.getByRole("link")).toContainText(current.number!);
+  await summary.getByRole("button", { name: "Přijaté úhrady" }).click();
+  await expect(receipt.getByRole("link")).toContainText(previous.number!);
+  await expect(receipt.locator("time")).toHaveAttribute("datetime", to);
+  await summary.getByRole("link", { name: "Z toho po splatnosti" }).click();
+  await expect(page).toHaveURL(detail + range + "&status=overdue#faktury");
+  await expect(amounts).toHaveText(["150,02 Kč", "100 Kč", ...balances]);
+  await page.goto(detail + linked);
+  await expect(amounts).toHaveText(["0 Kč", "100 Kč", ...balances]);
+  await expectTools(page, true);
+  // Changing the graph year must neither replace nor remember the linked summary dates.
+  await page.getByLabel("Rok fakturace").selectOption(String(year));
+  await expect(page).toHaveURL(detail + "?year=" + year + "&from=" + to + "&to=" + to);
+  await expect(amounts).toHaveText(["0 Kč", "100 Kč", ...balances]);
+  await page.goto(detail);
+  await expectTools(page, true);
+  await expect(page.getByLabel("Rok fakturace")).toHaveValue(String(year));
+  await expect(amounts).toHaveText(["150,02 Kč", "100 Kč", ...balances]);
+  await period.selectOption("all");
+  await expect(page).toHaveURL(detail + "?period=all");
+  await expect(amounts).toHaveText(["300,04 Kč", "100 Kč", ...balances]);
 });

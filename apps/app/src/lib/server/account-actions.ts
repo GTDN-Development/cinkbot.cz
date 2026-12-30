@@ -111,7 +111,7 @@ function organizationAction(action: OrganizationAction) {
         const previous = action === "switchBusiness" ? routeView(event.route.id) : undefined;
         const view =
           action === "createBusiness" ? "setup" : previous === "setup" ? "overview" : previous;
-        return goToBusiness(request.headers, result.organizationId, view);
+        return goToBusiness(event, result.organizationId, view);
       }
       if (result.invite && result.email && result.role && profile) {
         const invitationUrl = new URL(invitationPath(result.invite), origin).href;

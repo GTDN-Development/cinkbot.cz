@@ -28,10 +28,21 @@ Před uložením nového režimu DPH uvidíte, kolik konceptů má jiný režim 
 
 Chcete na starších dokladech opravit třeba adresu dodavatele? Po uložení profilu zvolte **Hromadná oprava faktur**. V poli **Vystaveno od (včetně)** přepište dnešní datum a v náhledu zkontrolujte změny. Najednou můžete potvrdit až 50 oprav. Režim DPH se tím nezmění.
 
-V části **Banka a platby** přidáte účty a vyberete výchozí. Ke každému číslu můžete doplnit **Název účtu**, třeba „Provoz“ nebo „E-shop“. Název vidí jen váš tým v aplikaci. Na faktuře ani v QR platbě se neobjeví.
+V části **Banka a platby** přidáte účty a vyberete výchozí. Ke každému číslu můžete doplnit **Název účtu**, třeba „Provoz“ nebo „E-shop“. Název vidí váš tým a aplikace s oprávněním číst nastavení banky. Na faktuře ani v QR platbě se neobjeví.
 
 Při vystavování faktury nebo úpravě pravidelné šablony vyberete jiný účet přes **Další možnosti → Bankovní účet**. Přejmenování účtu nezmění platební údaje na vystavených fakturách.
 
 ## Splatnost a e-mailové šablony
 
 V části **Fakturace a číslování** nastavíte obvyklou splatnost a způsob úhrady. V e-mailové šabloně klikněte na **Vložit údaj** u předmětu nebo textu. Na místo kurzoru tak vložíte `{číslo}`, `{splatnost}` nebo `{částka}`. U faktury Cinkbot doplní celou částku, u [upomínky](/docs/uhrady-a-upominky) jen zbývající dluh. Šablona pro faktury se použije i při [automatickém odesílání PDF](/docs/pravidelne-faktury).
+
+## Jak nastavení změnit přes agenta
+
+> U nových faktur chci splatnost 30 dní a šablonu Úsporná. Pro účetní chci standardně exportovat ISDOC. Ukaž mi, co se změní, a zatím nic neukládej.
+
+Jako vlastník profilu povolte [připojenému agentovi](/docs/opravneni) **Číst nastavení faktur a účetnictví**. Přes `read_invoice_settings` zjistí současné hodnoty a přes `preview_invoice_settings` vám ukáže navržené změny. U číselné řady uvidíte i příští číslo faktury a variabilní symbol. Náhled číslo nezarezervuje.
+
+K uložení přes `update_invoice_settings` potřebuje agent navíc oprávnění **Měnit vzhled, číslování a účetní nastavení**. Pokud mezitím nastavení změnil někdo jiný, požádejte agenta o nový náhled.
+
+- U [vzhledu faktur](/docs/vzhled-faktur) můžete změnit šablonu, barvu a QR platbu. Logo a obrázek razítka s podpisem můžete každý zvlášť přidat, vyměnit nebo odebrat. Uložené koncepty a vystavené doklady si ponechají původní vzhled.
+- V **Daně a účetnictví** můžete zvolit způsob evidence, pásmo paušální daně a výchozí formát [exportu pro účetní](/docs/ucetni). Volba pásma slouží k zobrazení orientační zálohy. Režim DPH, údaje dodavatele a bankovní účty se tím nezmění.

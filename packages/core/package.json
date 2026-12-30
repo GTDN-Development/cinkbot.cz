@@ -20,7 +20,8 @@
     "./logos": "./src/logos.ts",
     "./smtp": "./src/smtp.ts",
     "./supplier": "./src/supplier.ts",
-    "./invoice-email": "./src/invoice-email.ts"
+    "./invoice-email": "./src/invoice-email.ts",
+    "./scope-pairs": "./src/scope-pairs.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

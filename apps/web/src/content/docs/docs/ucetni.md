@@ -31,3 +31,9 @@ V seznamu zaškrtněte doklady na jedné stránce. Zvolte **Hromadné akce → E
 ## Jak zamknout zkontrolovaný doklad
 
 Vlastník nebo účetní může v detailu faktury zvolit **Zamknout doklad**. Na zamčenou fakturu lze dál [zapisovat úhrady](/docs/uhrady-a-upominky) a přidávat interní poznámky.
+
+## Jak získat soubory přes agenta
+
+S oprávněním `invoice:read` může vzdálený agent stáhnout jednotlivé PDF pomocí `download_invoice_pdf`. Pro účetní export si nejprve vyžádá náhled `preview_accounting_export` a použije stejný výběr a hodnotu `snapshot` v `download_invoice_export`. Na výběr má PDF, ISDOC, CSV, CSV pro Excel a balíček pro účetní.
+
+Soubor se předává přímo v odpovědi MCP. Klient musí umět otevřít vložené soubory. U souborů nad 4 MiB zmenšete výběr nebo použijte aplikaci či REST. Stažení agentem nezmění výchozí export pro porovnání změn v Cinkbotu.

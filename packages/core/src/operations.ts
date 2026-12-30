@@ -30,7 +30,7 @@ export type OAuthActor = {
 };
 export type Actor = OAuthActor | { userId: string; sessionId: string; surface?: "ui" | "webmcp" };
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-type Context = {
+export type OperationContext = {
   tx: Transaction;
   actor: Actor;
   permissions: readonly Permission[];
@@ -56,6 +56,16 @@ export type Permission =
   | "business:read"
   | "team:manage"
   | "supplier:manage"
+  | "settings:read"
+  | "settings:write"
+  | "preferences:read"
+  | "preferences:write"
+  | "team:read"
+  | "team:write"
+  | "bank:read"
+  | "bank:write"
+  | "security:read"
+  | "security:write"
   | "supplier:read"
   | "supplier:write"
   | "bank:manage"
@@ -84,7 +94,22 @@ export function directoryPermissions(current: z.output<typeof role>): Permission
 export function delegatedPermissions(current: z.output<typeof role>): Permission[] {
   return [
     ...directoryPermissions(current),
-    ...(current === "owner" ? (["supplier:read", "supplier:write"] as const) : []),
+    ...(current === "owner"
+      ? ([
+          "supplier:read",
+          "supplier:write",
+          "settings:read",
+          "settings:write",
+          "team:read",
+          "team:write",
+          "bank:read",
+          "bank:write",
+        ] as const)
+      : []),
+    "preferences:read",
+    "preferences:write",
+    "security:read",
+    "security:write",
     "dashboard:read",
     "notifications:read",
     "invoice:read",
@@ -115,19 +140,18 @@ type Operation<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodT
   kind: "read" | "write";
   input: I;
   output: O;
-  run(context: Context, input: z.output<I>): Promise<z.input<O>>;
+  run(context: OperationContext, input: z.output<I>): Promise<z.input<O>>;
 };
 
-type StagedWrite<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType> = Operation<
-  I,
-  O
-> & {
-  kind: "write";
-  // For immutable uploads only. Resolve the new references outside both
+type StagedOperation<
+  I extends z.ZodType<{ organizationId: string }>,
+  O extends z.ZodType,
+> = Operation<I, O> & {
+  // For immutable uploads and previews. Resolve the new references outside both
   // transactions. The returned write must repeat all checks under the lock.
   stage(input: z.output<I>):
     | {
-        check(context: Context): Promise<void>;
+        check(context: OperationContext): Promise<void>;
         prepare(): Promise<Operation<I, O>["run"]>;
       }
     | undefined;
@@ -155,7 +179,7 @@ export function canExecute(
 export function defineOperation<
   I extends z.ZodType<{ organizationId: string }>,
   O extends z.ZodType,
->(operation: StagedWrite<I, O>): StagedWrite<I, O>;
+>(operation: StagedOperation<I, O>): StagedOperation<I, O>;
 export function defineOperation<
   I extends z.ZodType<{ organizationId: string }>,
   O extends z.ZodType,
@@ -315,7 +339,7 @@ const inputRecord = z.object({ id: z.uuid().toLowerCase() });
 export async function execute<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(
   db: Database | Transaction,
   actor: Actor,
-  operation: Operation<I, O> | PublicLookup<I, O> | StagedWrite<I, O>,
+  operation: Operation<I, O> | PublicLookup<I, O> | StagedOperation<I, O>,
   raw: unknown
 ): Promise<z.output<O>> {
   if (process.env.CINKBOT_LOG_OPERATIONS !== "1") return perform(db, actor, operation, raw);
@@ -344,7 +368,7 @@ export async function execute<I extends z.ZodType<{ organizationId: string }>, O
 async function perform<I extends z.ZodType<{ organizationId: string }>, O extends z.ZodType>(
   db: Database | Transaction,
   actor: Actor,
-  operation: Operation<I, O> | PublicLookup<I, O> | StagedWrite<I, O>,
+  operation: Operation<I, O> | PublicLookup<I, O> | StagedOperation<I, O>,
   raw: unknown
 ): Promise<z.output<O>> {
   const input = operation.input.safeParse(raw);
@@ -409,7 +433,7 @@ async function perform<I extends z.ZodType<{ organizationId: string }>, O extend
     );
     if (!canExecute(permissions, operation)) throw new OperationError("access_denied");
     authorized = performance.now();
-    const context: Context = { tx, actor, business, memberId, permissions };
+    const context: OperationContext = { tx, actor, business, memberId, permissions };
     const result = operation.output.parse(
       "fetchPublic" in operation ? fetched : await (staged ?? operation.run)(context, input.data)
     );

@@ -4,7 +4,8 @@
   import { ArrowDown, ArrowUp, CornerDownLeft, LoaderCircle, Search, X } from "@lucide/svelte";
   import { Button, buttonVariants } from "@cinkbot/ui/button";
   import * as Dialog from "@cinkbot/ui/dialog";
-  import { Kbd } from "@cinkbot/ui/kbd";
+  import * as InputGroup from "@cinkbot/ui/input-group";
+  import { Kbd, KbdGroup } from "@cinkbot/ui/kbd";
   import { searchDirectory } from "../directory.remote.ts";
   import type { WorkspaceData } from "../workspace.ts";
   import { records, resultLimit, shortcuts, type SearchHits } from "./quick-search.ts";
@@ -15,7 +16,7 @@
   let open = $state(false);
   let query = $state("");
   let results = $state<HTMLElement>();
-  let input = $state<HTMLInputElement>();
+  let input = $state<HTMLInputElement | null>(null);
   let hits = $state.raw<SearchHits>([]);
   let loading = $state(false);
   let retry = $state<() => void>();
@@ -192,71 +193,74 @@
         Zadejte název, IČO nebo číslo faktury. Šipkami vyberte výsledek a potvrďte klávesou Enter.
       </Dialog.Description>
     </Dialog.Header>
-    <div
-      class="has-[input:focus-visible]:border-ring/60 flex min-w-0 items-center gap-2 border-b pr-2 pl-4 md:gap-3 md:pr-3 forced-colors:py-1.5"
-    >
-      {#if loading}
-        <LoaderCircle
-          class="size-[18px] shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-        />
-      {:else}
-        <Search class="size-[18px] shrink-0 text-muted-foreground" />
-      {/if}
-      <input
-        bind:this={input}
-        bind:value={query}
-        type="search"
-        placeholder="Hledat nebo spustit akci…"
-        aria-label="Hledat stránku, fakturu, kontakt, položku nebo akci"
-        aria-controls="search-results"
-        maxlength={200}
-        autocomplete="off"
-        spellcheck="false"
-        enterkeyhint="go"
-        class="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground forced-colors:h-11 forced-colors:rounded-md forced-colors:px-2 [&::-webkit-search-cancel-button]:hidden"
-        onfocus={() => (highlighted = undefined)}
-        onkeydown={move}
-      />
-      {#if query}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="text-muted-foreground max-md:size-11"
-          aria-label="Vymazat hledání"
-          onclick={() => {
-            query = "";
-            input?.focus({ preventScroll: true });
-          }}
-        >
-          <X />
-        </Button>
-      {/if}
-      <Dialog.Close
-        aria-label="Zavřít"
-        aria-keyshortcuts="Escape"
-        class={buttonVariants({
-          variant: "ghost",
-          size: "sm",
-          class: "px-1 text-muted-foreground max-md:h-11",
-        })}
+    <div class="p-2 pb-0">
+      <InputGroup.Root
+        class="border-input/50 bg-input/25 has-[[data-slot=input-group-control]:focus-visible]:border-input has-[[data-slot=input-group-control]:focus-visible]:ring-ring/10 h-11 rounded-lg shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-2 md:h-10"
       >
-        <span class="md:hidden">Zavřít</span>
-        <Kbd class="hidden border md:inline-flex">Esc</Kbd>
-      </Dialog.Close>
+        <InputGroup.Input
+          bind:ref={input}
+          bind:value={query}
+          type="search"
+          placeholder="Hledat nebo spustit akci…"
+          aria-label="Hledat stránku, fakturu, kontakt, položku nebo akci"
+          aria-controls="search-results"
+          maxlength={200}
+          autocomplete="off"
+          spellcheck="false"
+          enterkeyhint="go"
+          class="h-full [&::-webkit-search-cancel-button]:hidden"
+          onfocus={() => (highlighted = undefined)}
+          onkeydown={move}
+        />
+        <InputGroup.Addon class="pl-2.5">
+          {#if loading}
+            <LoaderCircle class="animate-spin motion-reduce:animate-none" />
+          {:else}
+            <Search />
+          {/if}
+        </InputGroup.Addon>
+        <InputGroup.Addon align="inline-end" class="gap-0">
+          {#if query}
+            <InputGroup.Button
+              size="icon-sm"
+              class="max-md:size-11"
+              aria-label="Vymazat hledání"
+              onclick={() => {
+                query = "";
+                input?.focus({ preventScroll: true });
+              }}
+            >
+              <X />
+            </InputGroup.Button>
+          {/if}
+          <Dialog.Close
+            aria-label="Zavřít"
+            aria-keyshortcuts="Escape"
+            class={buttonVariants({
+              variant: "ghost",
+              size: "sm",
+              class: "px-1 text-muted-foreground max-md:h-11",
+            })}
+          >
+            <span class="md:hidden">Zavřít</span>
+            <Kbd class="hidden border bg-background md:inline-flex">Esc</Kbd>
+          </Dialog.Close>
+        </InputGroup.Addon>
+      </InputGroup.Root>
     </div>
     <nav
       id="search-results"
       bind:this={results}
       aria-label="Výsledky hledání"
-      class="max-h-[27rem] min-w-0 scroll-py-1 overflow-y-auto overscroll-contain md:max-h-[27.5rem]"
+      class="max-h-108 min-w-0 scroll-py-1 overflow-y-auto overscroll-contain px-2 md:max-h-116"
     >
       {#each groups as group (group.heading)}
-        <section class="p-1.5 not-first:border-t">
-          <h2 class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">{group.heading}</h2>
+        <section class="border-border/70 py-1 not-first:border-t">
+          <h2 class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{group.heading}</h2>
           {#each group.items as item (item.href)}
             {@const active = (highlighted ?? first?.href) === item.href}
             <a
-              class="focus-visible:outline-ring data-active:bg-accent data-active:text-accent-foreground flex min-h-11 min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 md:min-h-9"
+              class="group/result focus-visible:outline-ring data-active:border-input/70 data-active:bg-input/50 flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-sm wrap-anywhere first-of-type:scroll-mt-8 focus-visible:outline-2 focus-visible:-outline-offset-2 md:min-h-8 md:py-1"
               data-active={active ? "" : undefined}
               aria-current={item.href === url.pathname + url.search + url.hash ? "page" : undefined}
               href={item.href}
@@ -274,14 +278,18 @@
                 if (!event.ctrlKey && !event.metaKey && !event.shiftKey) open = false;
               }}
             >
-              <item.icon class="size-4 shrink-0" />
-              <span class="grid min-w-0">
+              <item.icon
+                class="size-4 shrink-0 text-muted-foreground group-data-active/result:text-foreground"
+              />
+              <span class="grid min-w-0 flex-1">
                 <span class="line-clamp-2">{item.label}</span>
                 {#if item.detail}
-                  <span class="line-clamp-2 text-[13px] text-muted-foreground">{item.detail}</span>
+                  <span class="line-clamp-2 text-xs text-muted-foreground">{item.detail}</span>
                 {/if}
               </span>
-              {#if active}<CornerDownLeft class="ml-auto hidden size-4 shrink-0 md:block" />{/if}
+              <CornerDownLeft
+                class="invisible hidden size-4 shrink-0 text-muted-foreground group-data-active/result:visible md:block"
+              />
             </a>
           {/each}
         </section>
@@ -320,11 +328,13 @@
     {#if count}
       <div
         aria-hidden="true"
-        class="hidden h-10 items-center gap-4 border-t bg-muted/50 px-4 text-xs text-muted-foreground md:flex [@media(max-height:26rem)]:hidden"
+        class="border-border/70 hidden h-10 items-center gap-4 border-t bg-muted/60 px-4 text-xs font-medium text-muted-foreground md:flex [@media(max-height:26rem)]:hidden"
       >
-        <span class="flex items-center gap-1">
-          <Kbd class="border bg-background"><ArrowUp /></Kbd>
-          <Kbd class="mr-0.5 border bg-background"><ArrowDown /></Kbd>Výběr
+        <span class="flex items-center gap-1.5">
+          <KbdGroup>
+            <Kbd class="border bg-background"><ArrowUp /></Kbd>
+            <Kbd class="border bg-background"><ArrowDown /></Kbd>
+          </KbdGroup>Výběr
         </span>
         <span class="flex items-center gap-1.5">
           <Kbd class="border bg-background"><CornerDownLeft /></Kbd>Otevřít

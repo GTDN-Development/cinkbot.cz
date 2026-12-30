@@ -87,6 +87,55 @@ async function checkNavigation(page: Page) {
   await expect(page).toHaveURL(path + "/nastaveni/tym");
 }
 
+test("the app root opens the last selected profile's overview across sign-ins", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.0.217" });
+  const email = `overview-${randomUUID()}@example.test`;
+  await page.goto("/registrace");
+  const password = await register(page, "Eva Testová", email);
+  await expect(page).toHaveURL("/novy-profil");
+  await createBusiness(page, "Zahrada");
+  const garden = await currentProfile(page);
+  await page.goto("/novy-profil/" + garden.slug);
+  await createBusiness(page, "Ateliér");
+  const studio = await currentProfile(page);
+  const saved = (await page.context().cookies()).find(({ name }) =>
+    name.startsWith("cb-profile-")
+  )!;
+  expect(saved.httpOnly).toBe(true);
+
+  await page.goto("/");
+  await expect(page).toHaveURL(studio.path);
+  await profileButton(page, "Ateliér").click();
+  await page.getByRole("button", { name: "Zahrada Vlastník" }).click();
+  await expect(page).toHaveURL(garden.path);
+  const latest = (await page.context().cookies()).find(({ name }) => name === saved.name)!;
+  expect(latest.value).not.toBe(saved.value);
+  // An old browser preference must never override a live session.
+  await page.context().addCookies([saved]);
+  await page.goto("/");
+  await expect(page).toHaveURL(garden.path);
+  await page.context().addCookies([latest]);
+  await page.goto(studio.path + "/kontakty");
+  await expect(page).toHaveURL(studio.path + "/kontakty");
+
+  async function signInAgain() {
+    await page.getByRole("button", { name: "Účet a odhlášení" }).click();
+    await page.getByRole("menuitem", { name: "Odhlásit se" }).click();
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByLabel("Heslo").fill(password);
+    await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
+  }
+  await signInAgain();
+  await expect(page).toHaveURL(garden.path);
+  await expect(page.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
+  // No usable preference: fall back to the first accessible profile.
+  await page.context().addCookies([{ ...latest, value: "invalid" }]);
+  await signInAgain();
+  await expect(page).toHaveURL(studio.path);
+});
+
 test("bookmarks and legacy links keep the requested profile after a rename and a switch", async ({
   page,
 }) => {
@@ -508,6 +557,9 @@ test("membership is limited to the invited business and ends on the next request
     await expect(member.getByRole("heading", { name: "Váš přístup" })).toBeVisible();
     await expect(member).toHaveURL(company.path + "/nastaveni/tym");
     expect(await currentProfile(member)).toEqual(company);
+    await member.goto("/");
+    await expect(member).toHaveURL(company.path);
+    await expect(member.getByRole("heading", { name: "Přehled", exact: true })).toBeVisible();
     await member.goto(company.path + "/zacit");
     await expect(member).toHaveURL(company.path + "/nastaveni/tym");
     await expect(member.getByRole("progressbar")).toHaveCount(0);
@@ -657,6 +709,7 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
     const password = await register(page, "Test přihlášení", email);
     await createBusiness(page, "Zahradnictví Test");
     await checkNativeSettings(page);
+    const first = await currentProfile(page);
     const logout = page.getByRole("button", { name: "Odhlásit se" });
     await expect(logout).toBeVisible();
     const desktop = page.viewportSize()!;
@@ -675,6 +728,9 @@ test("sign-in recovery and invitations pinned to a tab work without JavaScript",
       tab.getByRole("banner").locator("summary").filter({ hasText: "Zahradnictví Test" });
     const firstProfile = switcher(page);
     await expect(firstProfile).toBeVisible();
+    await expect(page).toHaveURL(first.path);
+    await page.goto(first.path + "/nastaveni");
+    await expect(page).toHaveURL(first.path + "/nastaveni/fakturacni-udaje");
     const anotherTab = await page.context().newPage();
     await anotherTab.goto(page.url());
     await switcher(anotherTab).click();

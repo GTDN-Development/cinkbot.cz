@@ -90,6 +90,31 @@ Send the version returned by the read and a nonempty `changes` object, for examp
 
 The changes affect new invoices and scheduled issuance. Email also determines the reply address. Review recurring templates after a VAT status change. Saved invoices, drafts, bank accounts, numbering, appearance, profile URL and team permissions are independent. Use the reviewed correction operations for existing documents.
 
+### Invoice and accounting settings
+
+Only owners can delegate [invoice settings](../packages/core/src/settings-operations.ts). `settings:read` allows `read_invoice_settings` (`GET /api/v1/invoice-settings`) and `preview_invoice_settings` (`POST /api/v1/invoice-settings/preview`). Saving with `update_invoice_settings` (`PATCH /api/v1/invoice-settings`) also requires `settings:write`. These operations exclude supplier identity, VAT status, bank accounts and profile access.
+
+Copy `version`, `accountingVersion` and the current Prague `seriesYear` from the read. Preview and save accept the same body. For example, this request sets a 30-day payment term, selects the compact layout and makes ISDOC the default [accounting export](accounting-exports.md).
+
+```json
+{
+  "version": 4,
+  "accountingVersion": 1,
+  "seriesYear": 2026,
+  "changes": {
+    "defaults": { "dueDays": 30 },
+    "appearance": { "template": "compact-v2" },
+    "accounting": { "format": "isdoc" }
+  }
+}
+```
+
+Review `before`, `after` and `changedFields` before sending the same request to save. Omitted values stay unchanged. Both settings records update atomically and only changed records advance their version. On conflict, read and preview again. A change to `numbering` recalculates `nextInvoiceNumber` and `nextVariableSymbol` against existing documents without reserving a number. Existing drafts and issued revisions keep their appearance.
+
+Use `changes.logoChange` and `changes.stampChange` for separate base64 images up to 2 MiB each (PNG, JPEG, WebP or SVG). Send `null` to remove one. URLs, data prefixes and storage keys are rejected. The preview validates both images without storing them. A save normalizes them to PNG outside the database lock and rechecks authorization and both versions before committing. Reads expose `appearance.hasLogo` and `appearance.hasStamp` without the images or keys.
+
+Under `accounting`, a `band` applies only to `method: "flat-tax"`. Changing to another method clears it. `flatTaxAdvances` contains [reference amounts](accounting-exports.md#flat-tax-reference-amounts) for the chosen band when available. It does not determine eligibility or submit a filing.
+
 ## Invoice interfaces
 
 The [editor](../apps/app/src/lib/invoices/Editor.svelte) and [remote functions](../apps/app/src/lib/invoices.remote.ts) use the same [invoice operations](../packages/core/src/invoice-operations.ts) as the API and tools. The invoice permissions are independent of directory access. An application with only directory permissions cannot see drafts or issue invoices.
@@ -151,13 +176,15 @@ The browser remembers the period and collapsed state separately for invoices and
 
 The [floating action bar](../packages/ui/src/action-bar/action-bar.svelte) acts on the current page’s selected rows. It leaves focus on the checkbox when it opens. The Bits UI toolbar handles horizontal navigation, and the menu opens above it. Escape dismisses the active menu or dialog first. Clearing the selection returns focus to the last checkbox. Keep enough room below the footer on selectable pages so dismissing the bar at the bottom preserves the scroll position.
 
-The app shows the newest issue date first by default, then drafts by last save. Issue time breaks same-day ties so a later correction does not change the order. Searches prioritize exact invoice numbers. REST and MCP keep their existing default ordering by last update or recurring date.
+The app, REST, MCP and WebMCP show the newest issue date first, then drafts by last save. Issue time breaks same-day ties so a later correction does not promote an older document. Searches prioritize exact invoice numbers. Requests scoped by recurringId retain scheduled-date order. Clients that previously relied on the implicit modification order should pass `sort=saved&direction=desc` to `list_invoices` and `list_invoice_summaries`.
 
 Use `sort` and `direction` together in the list URL, REST or `list_invoices`, e.g. `GET /api/v1/invoices?status=issued&sort=amount&direction=desc`. Valid keys are `number`, `symbol`, `customer`, `description` (first item), `tags`, `issueDate`, `dueDate`, `amount` (signed gross), `status` (overdue first ascending), `itemCount` and `saved`. PostgreSQL sorts before pagination, leaves missing values last and uses a unique ID as the final tie-breaker. Select a header to cycle through ascending, descending and default order. Switching sort resets the offset and keeps applicable filters. Omit both parameters to restore the default order.
 
 `prepare_invoice_copy` returns the latest document as an unsaved draft with current supplier, dates and active contact. Review `warnings` about an archived contact, a VAT change or negative lines. Resolve them before saving with a fresh UUID and version 0. Credit notes cannot be copied.
 
 The contact directory loads [customer rankings](../packages/core/src/customer-billing-operations.ts) as the charts approach the viewport. `read_customer_rankings` (`GET /api/v1/invoices/customer-rankings`) requires both `directory:read` and `invoice:read`. It returns up to five contacts by net invoiced amount after credits and five by positive outstanding balances. The UI, REST and both MCP interfaces use the same operation. It applies `search` and `archived` across all pages. The period applies only to billing. The default has changed from all history to year to date. Pass `period=all` for all history through today. Hidden charts skip this query.
+
+The contact summary uses `read_invoice_activity` and `read_invoice_activity_rows` with the exact `customerId`. Both require `invoice:read` and `invoice:payments:read`. The summary accepts the same presets and date bounds as the dashboard. The annual chart retains its own year. Old `?year=` links select that year for both unless a period or explicit date range is also present.
 
 The contact page at `/p/[slug]/kontakty/[id]` combines the directory record with `list_invoices` and [`read_customer_billing`](../packages/core/src/customer-billing-operations.ts). Both invoice operations match the profile and contact IDs. Renaming or archiving a contact preserves its history and the billing details on each invoice. A grant with only `invoice:read` can read the figures without access to directory notes.
 
@@ -235,13 +262,17 @@ Use `preview_credit_note` with the proposed `issue_credit_note` input. The reque
 
 ### Accounting exports
 
-`export_invoices` and `POST /api/v1/invoices/export` use the same `invoice:read` permission as the list. Send `from` and `to` as inclusive ISO dates. Optional filters include `dateBy` (`issue` or `tax`), `status` (`issued`, `unpaid`, `overdue` or `paid`) and `search`. JSON results include `items` with settlement summaries, the full `total`, `grossHalere` as a decimal integer string and a `snapshot`. They omit payment entries and their notes.
+`export_invoices` and `POST /api/v1/invoices/export` use the same `invoice:read` permission as the list. Send `from` and `to` as inclusive ISO dates. Optional filters include `dateBy` (`issue` or `tax`), `status` (`issued`, `unpaid`, `overdue` or `paid`), `tag` and `search`. JSON results include `items` with settlement summaries, the full `total`, `grossHalere` as a decimal integer string and a `snapshot`. They omit payment entries and their notes.
 
 To export specific issued documents, include `selected` with 1–100 distinct `{id, version}` pairs from `list_invoices`. The same selection works for the preview, JSON pages and file downloads. Each document must match the current profile, revision, period and filters. A missing, changed, excluded or draft document rejects the entire selection with `conflict`. Results keep the usual date and invoice number order.
 
 Use `offset` and `limit` (default 50, maximum 100) for JSON pages. Pass the entire original selection, filters and `snapshot` on subsequent requests. A changed selection, revision or payment returns HTTP 409. Restart from the first page after reviewing the new totals.
 
-For a complete [file download](accounting-exports.md), add `?format=bundle`, `pdf`, `isdoc`, `csv` or `excel` to the REST endpoint and omit pagination fields. The browser requires the snapshot from its preview. REST clients may supply it too. Each page rechecks access and the snapshot. Rendering starts after the read transactions finish. The server verifies the snapshot once more before returning any file, including filtered exports. A payment during PDF rendering can therefore invalidate the download. Only a complete file export in the app updates the accounting baseline. REST downloads leave it unchanged. The server buffers the complete response, sets `Cache-Control: private, no-store` and discards the files after the request.
+For a complete [file download](accounting-exports.md#downloads), add `?format=bundle`, `pdf`, `isdoc`, `csv` or `excel` to the REST endpoint and omit pagination fields. The browser requires the snapshot from its preview. REST clients may supply it too.
+
+[Remote MCP](../apps/app/src/lib/server/mcp-files.ts) adds two read-only tools with `invoice:read`. For `download_invoice_export`, send the same dates, filters and optional selection as `preview_accounting_export` or `export_invoices`, plus the returned `snapshot` and a `format`. Omit `limit`, `offset` and `exportedAt`. For one saved PDF, call `download_invoice_pdf` with the document `id` and optionally an issued `version`. It rechecks access and the saved revision after rendering. Both tools return a single [embedded resource](accounting-exports.md#remote-mcp-files) of up to 4 MiB before base64 encoding. WebMCP keeps the JSON tools.
+
+The [export generator](../apps/app/src/lib/server/invoice-export.ts) rechecks access and the snapshot on each page. Rendering starts after the read transactions finish. The server verifies the snapshot once more before returning any file, including filtered exports. A payment during PDF rendering can therefore invalidate the download. Only a complete file export in the app updates the accounting baseline. REST and MCP downloads leave it unchanged. The server buffers the complete response, sets `Cache-Control: private, no-store` and discards the files after the request.
 
 `preview_accounting_export` uses the export filters without replacing the last complete file. For an unfiltered issued period up to 5,000 documents, check `comparison` for an earlier export. Page through `comparison.changes` with `offset` and `limit`, passing back `snapshot` and `comparison.exportedAt` as `exportedAt`. Compare `previousNumber` with the current number after renumbering. A conflict requires a new preview.
 
@@ -288,6 +319,8 @@ The app sends account messages through the [shared SMTP transport](../packages/c
 
 Each profile uses a Better Auth organization internally. Inviting an accountant to a sole trader's profile keeps its ID, invoice history and settings intact. A role applies only to the profile named in the invitation. Show the selected profile and role in the switcher.
 
+The login root opens the active profile overview. After a new sign-in, a one-year HttpOnly cookie remembers the last profile explicitly chosen in this browser for this user. The server checks current memberships first and otherwise selects the first available profile. New users without a membership continue to profile creation. Explicit local return paths, invitations, setup and settings preserve their own destinations.
+
 The [profile layout](../apps/app/src/routes/p/%5Bslug%5D/+layout.server.ts) resolves `/p/[slug]` against the signed-in user's memberships. Each section has its own SvelteKit route. Directory filters and pagination live in the query string. New profiles use a slug derived from the name, adding a numeric suffix only when needed. Changing the supplier name leaves the address unchanged. Owners can save the slug, switcher icon, profile color and supplier details in one transaction under **Nastavení → Fakturační profil**. Personal details and the password live under **Nastavení → Osobní účet** across all businesses. Switching businesses keeps the current settings section when the user has access and otherwise opens **Váš přístup**. The update checks the original slug and, when changed, the original icon ID and color preset. A new upload replaces the thumbnail and rotates the ID. Each request for a business icon checks current membership. Personal photos remain private to the user. The database reserves current and former slugs for the same profile. Previous addresses redirect to the current slug with the path and query intact. Legacy links with `business` and `view` redirect after the same membership check.
 
 The membership query includes the [color preset](../packages/core/src/profile-colors.ts) for each organization. The server renders the profile ID in `data-profile-color`. At build time, the [Tailwind plugin](../apps/app/src/lib/profile-theme.ts) derives a light and dark scale for each preset from the shared palette. [App styles](../apps/app/src/app.css) bind each scale to the [shadcn-svelte theme tokens](https://www.shadcn-svelte.com/docs/theming) at the root. This covers the first paint, live previews and portaled menus without runtime CSS injection. Cards and popovers retain their usual surfaces. Each chart series uses a solid fill with at least 3:1 contrast against the card. The same logo mask preserves the original eye cutouts across presets. The default mark stays plum on light backgrounds and uses a lime bell with white lettering on dark backgrounds. A ring around a custom profile photo identifies its preset. Status colors, tags and invoice appearance stay independent. The settings form can temporarily override the preset for a preview.
@@ -310,9 +343,28 @@ Owners manage invitations and access. Owners and clerks can manage drafts, issue
 
 [Role changes and removals](../packages/core/src/membership.ts) run Better Auth and the audit insert in one profile transaction. The event identifies the acting owner in `user_id`, the target membership in `record_id` and the target user and previous and next roles in `membership_change`. Removal sets the next role to null and clears the removed profile as a default for that user's sessions.
 
-An agent can perform any action the person can perform, including issuing, sending and reconciling invoices, within the permissions they grant. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. No extra approval is required solely because an agent made the request. Record the organization, person, integration, interface and affected record in the audit history.
+An agent can perform operations in the public registry within the permissions granted, including issuing, sending and recording invoice payments. Invitation acceptance, forwarding addresses and password entry stay in the app. Bind each grant to one organization. Check current membership, role and grant when listing tools and again on every call. Bank, team and connection changes require a separate confirmation in Cinkbot as described below. Record the organization, person, integration, interface and affected record in the audit history.
 
 The operation determines what `record_id` identifies. Invoice detail, PDF and history reads use the document UUID. Payment and delivery writes identify the returned payment or delivery. Atomic selections share one `batch_id` and record each changed document once. A successful batch with no changes keeps a single event with a null record ID. The [contract checks](../apps/app/tests/tool-contracts.ts) compare JSON inputs and outputs across OpenAPI, MCP and WebMCP and omit each permission in turn to verify discovery.
+
+### Personal preferences and sensitive proposals
+
+New capabilities require fresh OAuth consent. Each write below requires the corresponding read permission. All paths are under `/api/v1`.
+
+| Scope pair                              | Read                                        | Write                                                |
+| --------------------------------------- | ------------------------------------------- | ---------------------------------------------------- |
+| `preferences:read`, `preferences:write` | `GET /preferences` · `read_preferences`     | `PATCH /preferences` · `update_preferences`          |
+| `bank:read`, `bank:write`               | `GET /bank-settings` · `read_bank_settings` | `POST /bank-changes` · `request_bank_change`         |
+| `team:read`, `team:write`               | `GET /team` · `read_team`                   | `POST /team-changes` · `request_team_change`         |
+| `security:read`, `security:write`       | `GET /security` · `read_security`           | `POST /security-changes` · `request_security_change` |
+
+Read the current preferences version first. Supply `version` and either `digestKinds`, `defaults` or both. Each supplied field replaces its value. Use `[]` to disable the digest. The server checks available kinds for the calling member. Defaults include theme, the period for each report, quarter grouping and collapsed summaries. An explicit URL takes precedence over this browser's saved choices, which in turn override profile defaults. Alert contents require a separate scope.
+
+Only owners can propose bank and team changes. A member can manage only their own connections within the original consent. Bank settings exclude forwarding addresses, account balances and notices. Invitation references are opaque IDs for cancellation. They cannot be used to accept invitations. For example, a POST to `/team-changes` can contain `{"change":{"action":"invite","email":"clerk@example.test","role":"clerk"}}`.
+
+A 201 response for these proposals means **pending**. Give the user the returned `approvalUrl`. The user reviews the specific change in Cinkbot, then rejects it or enters their password there to approve it. The API and the tools have no approval operation. For each area, `GET /{area}-changes/{id}` (`read_bank_change`, `read_team_change`, `read_security_change`) reads the status from the requesting connection. The request expires after 15 minutes. A proposal is bound to the exact membership and source grant version or WebMCP session. A changed target, lost permissions, a replay or an expired request prevent approval. Only an explicit rejection sets `rejected`. A stale proposal can stay `pending` until it expires. Revoking the source connection deletes its requests.
+
+The approval operation revalidates the target under the profile lock. It consumes the pending request and makes the change in one transaction. Invitation email is attempted after commit. The user sees a delivery warning if necessary. Only the request ID goes into the audit event. The proposal is cleared on approval or rejection. A five-minute worker task clears expired payloads and removes receipts one day after the expiration time.
 
 ## Supplier settings
 

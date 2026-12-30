@@ -3,8 +3,10 @@
   import { onMount, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import {
+    BookOpen,
     CircleHelp,
     ContactRound,
+    ExternalLink,
     FileText,
     LayoutDashboard,
     Settings,
@@ -50,6 +52,12 @@
   } = $props();
 
   const width = "mx-auto w-full max-w-7xl min-w-0 px-4 sm:px-6 lg:px-8";
+  const guides = {
+    href: "https://cinkbot.cz/docs",
+    target: "_blank",
+    rel: "noopener noreferrer",
+    "aria-description": "Otevře se v nové kartě",
+  } as const;
   const theme = getTheme();
   const currentTheme = $derived(themeChoices.find((choice) => choice.value === theme.value)!);
   const profileId = $derived(data.profile.id);
@@ -161,6 +169,17 @@
         {item.label}
       </a>
     {/each}
+    {#if mobile}
+      <a
+        {...guides}
+        class="focus-visible:outline-ring flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2"
+        onclick={() => (menu = false)}
+      >
+        <CircleHelp class="size-[18px]" aria-hidden="true" />
+        Nápověda
+        <ExternalLink class="ml-auto size-4" aria-hidden="true" />
+      </a>
+    {/if}
   </nav>
 {/snippet}
 
@@ -454,6 +473,11 @@
     </Dialog.Header>
     {#if !shortcuts}
       <div class="grid gap-3">
+        <Button {...guides} variant="outline" class="justify-start max-md:h-11">
+          <BookOpen aria-hidden="true" />
+          Návody Cinkbotu
+          <ExternalLink class="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
+        </Button>
         <p>Další profil vyberete nebo přidáte v horní liště pod ikonou profilu.</p>
         <div class="grid grid-cols-2 gap-2">
           {#each ["account", "team"] as const as target}

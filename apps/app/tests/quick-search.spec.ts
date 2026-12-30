@@ -16,6 +16,14 @@ test("the palette opens contextual actions and keeps navigation usable on a phon
   await listSearch.focus();
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
+  const field = search.locator('[data-slot="input-group"]');
+  await expect(field).toBeVisible();
+  const inset = await field.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const dialog = node.closest('[role="dialog"]')!.getBoundingClientRect();
+    return Math.min(box.left - dialog.left, dialog.right - box.right);
+  });
+  expect(inset).toBeGreaterThan(0);
   await expect(link("Nová faktura")).toHaveAttribute("href", path + "/faktury/nova");
   await expect(link("Nová faktura")).toHaveAttribute("data-active", "");
   await page.emulateMedia({ forcedColors: "active" });
@@ -26,6 +34,7 @@ test("the palette opens contextual actions and keeps navigation usable on a phon
   await input.press("ArrowDown");
   await expect(link("Nový kontakt")).toBeFocused();
   await expect(link("Nový kontakt")).toHaveAttribute("data-active", "");
+  await expect(search.locator("a[data-active]")).toHaveCount(1);
   await page.keyboard.press("ArrowUp");
   await expect(link("Nová faktura")).toBeFocused();
   await input.fill("koncept");
@@ -97,6 +106,31 @@ test("the palette opens contextual actions and keeps navigation usable on a phon
   await trigger.click();
   await expect(link("Nový kontakt")).toBeVisible();
   await expect(link("Nová faktura")).toHaveCount(0);
+});
+
+test("the help dialog and mobile navigation link to the public guides in a new tab", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-test-client": "127.0.5.203" });
+  await prepareInvoiceProfile(page);
+  await page.getByRole("banner").getByRole("button", { name: "Nápověda" }).click();
+  const help = page.getByRole("dialog", { name: "Nápověda" });
+  const desktop = help.getByRole("link", { name: "Návody Cinkbotu" });
+  await expect(desktop).toBeVisible();
+  await expect(desktop).toHaveAttribute("href", "https://cinkbot.cz/docs");
+  await expect(desktop).toHaveAttribute("target", "_blank");
+  await expect(desktop).toHaveAttribute("rel", "noopener noreferrer");
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.getByRole("button", { name: "Otevřít nabídku" }).click();
+  const mobile = page
+    .getByRole("dialog", { name: "Nabídka" })
+    .getByRole("link", { name: "Nápověda" });
+  await expect(mobile).toBeInViewport({ ratio: 1 });
+  await expect(mobile).toHaveAttribute("href", "https://cinkbot.cz/docs");
+  await expect(mobile).toHaveAttribute("target", "_blank");
+  await expect(mobile).toHaveAttribute("rel", "noopener noreferrer");
 });
 
 test("back cancels a palette request before Enter can follow a late result", async ({ page }) => {

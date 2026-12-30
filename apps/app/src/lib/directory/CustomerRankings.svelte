@@ -3,7 +3,6 @@
   import * as Card from "@cinkbot/ui/card";
   import type { CustomerRankings } from "@cinkbot/core/dashboard";
   import type { PeriodSelection } from "../dashboard/report.ts";
-  import { reportRange } from "@cinkbot/core/report-period";
   import PeriodSelect from "../dashboard/PeriodSelect.svelte";
   import { today } from "../invoices/format.ts";
   import { Skeleton } from "@cinkbot/ui/skeleton";
@@ -21,11 +20,6 @@
     onchange: (period: PeriodSelection) => void;
   } = $props();
   const day = $derived(data?.today ?? today());
-  const year = $derived(
-    "period" in selected && (selected.period === "year" || selected.period === "previousYear")
-      ? reportRange(selected.period, day).to.slice(0, 4)
-      : undefined
-  );
 </script>
 
 <div class="mt-2 grid min-w-0 gap-4 md:grid-cols-2">
@@ -62,7 +56,7 @@
       </Card.Header>
       <Card.Content aria-busy={!rows} aria-live="polite">
         {#if !rows}<Skeleton class="h-16 w-full" />{:else if rows.length}
-          <CustomerBars {rows} {slug} {outstanding} year={outstanding ? undefined : year} />
+          <CustomerBars {rows} {slug} {outstanding} today={day} period={selected} />
         {:else if outstanding}
           <p class="flex items-center gap-2 text-muted-foreground">
             <CircleCheck class="size-4 shrink-0" />
